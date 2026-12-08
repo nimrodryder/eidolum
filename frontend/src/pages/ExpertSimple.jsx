@@ -161,7 +161,7 @@ export default function ExpertSimple() {
 
   return (
     <div>
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 sm:pt-8 pb-10">
+      <div className="max-w-2xl lg:max-w-5xl mx-auto px-4 sm:px-6 pt-4 sm:pt-8 pb-10">
         <Link to="/leaderboard" className="inline-flex items-center gap-1 text-sm text-muted min-h-[44px] mb-2">
           <ArrowLeft className="w-4 h-4" /> Best experts
         </Link>
@@ -176,6 +176,9 @@ export default function ExpertSimple() {
           </div>
         </div>
 
+        {/* Desktop: two columns (verdict + open calls | chart + past calls). Phone: one. */}
+        <div className="lg:grid lg:grid-cols-2 lg:gap-12 lg:items-start">
+        <div>
         {/* The one sentence + the one number */}
         {track === null ? (
           <div className="rounded-2xl bg-surface border border-border p-5 mb-4 h-[140px] animate-pulse" />
@@ -214,6 +217,8 @@ export default function ExpertSimple() {
             : <p className="py-5 text-sm text-muted">No open calls right now.</p>}
         </div>
 
+        </div>
+        <div>
         {/* Expert vs the market */}
         {showChart && (
           <>
@@ -237,6 +242,9 @@ export default function ExpertSimple() {
         <div className="border-t border-border mb-6">
           {past.length ? past.map(p => <CallRow key={p.id} p={p} past />)
             : <p className="py-5 text-sm text-muted">No checked calls yet.</p>}
+        </div>
+
+        </div>
         </div>
 
         <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
