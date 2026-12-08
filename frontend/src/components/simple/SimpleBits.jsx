@@ -10,7 +10,7 @@ export function signedPct(v) {
 export function money(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return null;
-  return n >= 100 ? `$${Math.round(n).toLocaleString()}` : `$${n.toFixed(2)}`;
+  return n >= 100 || Number.isInteger(n) ?`$${Math.round(n).toLocaleString()}` : `$${n.toFixed(2)}`;
 }
 
 function initials(name) {

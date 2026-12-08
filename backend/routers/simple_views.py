@@ -12,9 +12,10 @@ Only OPEN calls (outcome = 'pending') made in the last OPEN_CALL_DAYS count,
 with the leaderboard's visibility rules (hidden legacy YouTube rows and hedged
 calls are excluded). Each expert counts once per stock: their latest call.
 """
+import re
 import time as _time
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
@@ -211,3 +212,94 @@ def get_top_picks(request: Request, db: Session = Depends(get_db)):
 def get_ticker_verdict(request: Request, ticker: str, db: Session = Depends(get_db)):
     key = f"ticker|{(ticker or '').upper().strip()}"
     return _cached(key, lambda: build_ticker_verdict(db, ticker))
+
+
+# ── Paste a video link ──────────────────────────────────────────────────────
+# "Is the person in this video worth listening to?" Looks the video up in
+# what we already track. Lookup only: it never fetches or analyses a new
+# video, so it costs nothing to run.
+
+_YT_ID = re.compile(
+    r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})"
+)
+
+
+def youtube_id(url: str | None) -> str | None:
+    if not url:
+        return None
+    url = url.strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", url):
+        return url
+    m = _YT_ID.search(url)
+    return m.group(1) if m else None
+
+
+def build_video_check(db: Session, url: str) -> dict:
+    vid = youtube_id(url)
+    if not vid:
+        return {"status": "bad_link"}
+    try:
+        video = db.execute(sql_text(
+            "SELECT id, forecaster_id, title, published_at FROM videos WHERE youtube_id = :v LIMIT 1"
+        ), {"v": vid}).fetchone()
+        calls = db.execute(sql_text(f"""
+            SELECT p.id, p.forecaster_id, p.ticker, p.direction, p.target_price,
+                   p.prediction_date, p.outcome
+            FROM predictions p
+            WHERE (p.transcript_video_id = :v
+                   OR p.video_id = (SELECT id FROM videos WHERE youtube_id = :v LIMIT 1))
+              AND p.direction IN ('bullish', 'bearish')
+              AND {_VISIBLE}
+            ORDER BY p.prediction_date DESC, p.id
+            LIMIT 50
+        """), {"v": vid}).fetchall()
+    except Exception as e:
+        print(f"[SimpleViews] video check failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {"status": "error", "video_id": vid}
+
+    fid = (video[1] if video else None) or (calls[0][1] if calls else None)
+    if fid is None:
+        return {"status": "not_tracked", "video_id": vid}
+    f = db.execute(sql_text(
+        "SELECT id, name, firm, profile_image_url FROM forecasters WHERE id = :f"
+    ), {"f": fid}).fetchone()
+    name = (f[1] if f else "") or ""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().strip()).strip("-") or None
+    seen = set()
+    out_calls = []
+    for c in calls:
+        key = (c[2], c[3])
+        if key in seen:          # one row per stock + direction in a video
+            continue
+        seen.add(key)
+        out_calls.append({
+            "id": c[0], "ticker": c[2],
+            "direction": "up" if c[3] == "bullish" else "down",
+            "target_price": float(c[4]) if c[4] else None,
+            "date": c[5].isoformat() if c[5] else None,
+            "outcome": c[6],
+        })
+    return {
+        "status": "found",
+        "video_id": vid,
+        "title": video[2] if video else None,
+        "published_at": video[3].isoformat() if video and video[3] else None,
+        "expert": {"id": fid, "name": name, "slug": slug,
+                   "firm": f[2] if f else None,
+                   "profile_image_url": f[3] if f else None},
+        "calls": out_calls,
+    }
+
+
+@router.get("/simple/video-check")
+@limiter.limit("30/minute")
+def get_video_check(request: Request, url: str = Query(..., max_length=500),
+                    db: Session = Depends(get_db)):
+    vid = youtube_id(url)
+    if not vid:
+        return {"status": "bad_link"}
+    return _cached(f"video|{vid}", lambda: build_video_check(db, vid))
