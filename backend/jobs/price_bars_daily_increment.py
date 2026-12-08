@@ -1,24 +1,36 @@
 """
-price_bars_daily_increment.py — keep price_bars current after the one-shot
-Phase 4 harvest, fitting in FMP Free-tier's 250-call/day budget post-Ultimate.
+price_bars_daily_increment.py — keep price_bars current for free.
+
+FMP was the original source here (one call per ticker), but the FMP plan
+was cancelled in late 2026 and every call now returns 429 "Limit Reach".
+
+Source now: Massive (formerly Polygon) "grouped daily" endpoint on the
+free Basic plan. ONE request returns the end-of-day bar for every US
+stock/ETF (~12k tickers) for one trading day, so a month of prices costs
+~21 requests. Free-plan limits: 5 requests/minute and ~2 years of
+history; a day's bars are published ~8:15 PM ET (01:15 UTC next day),
+so the worker runs this at 02:00 UTC.
 
 Logic:
-  - For each ticker present in price_bars, find max(bar_date)
-  - Order tickers by (active_prediction_count DESC, days_behind DESC) so
-    fresh/active tickers harvest first when the call budget is tight
-  - For the top N tickers (default 200 to leave 50/day headroom on the
-    Free tier's 250-cap; under Ultimate this just means we don't backfill
-    deep gaps in a single cycle), fetch incremental EOD via FMP and bulk
-    insert through services.price_store.persist_bars_bulk
-  - Stops when quota_used >= MAX_CALLS_PER_RUN or queue exhausted
+  - Start from the day after the newest bar this job already wrote
+    (source='massive_grouped'); on the very first run start from
+    PRICE_BARS_BACKFILL_START (config, default 2026-06-01, which is
+    where price_bars coverage collapsed). Never earlier than ~2 years.
+  - Walk weekdays up to today, one request per day, sleeping 13s
+    between calls to stay under 5/min.
+  - Weekday holidays return 0 results and are skipped.
+  - A 403 for a recent day means "not published yet" — stop and pick
+    it up next run.
+  - At most PRICE_BARS_INCREMENTAL_MAX_CALLS days per run (default 60,
+    ~13 min), so a long backfill spreads over a few nights.
+  - Bars are inserted with ON CONFLICT DO NOTHING, so bars already
+    fetched by the evaluator are kept.
 
-Feature flag: ENABLE_PRICE_BARS_INCREMENTAL in the config table. Default
-OFF (per the new-job landmine) — flip to "true" via admin only after a
-successful manual run.
+Feature flag: ENABLE_PRICE_BARS_INCREMENTAL in the config table.
 """
 import os
 import time
-from datetime import datetime, date as _date, timedelta
+from datetime import date as _date, datetime, timedelta
 
 import httpx
 from sqlalchemy import text as sql_text
@@ -26,154 +38,170 @@ from sqlalchemy import text as sql_text
 from database import BgSessionLocal
 from feature_flags import _read_bool, _read_int
 
-FMP_KEY = os.getenv("FMP_KEY", "").strip()
-BASE = "https://financialmodelingprep.com/stable/historical-price-eod/full"
+MASSIVE_KEY = os.getenv("MASSIVE_API_KEY", "").strip()
+GROUPED_URL = "https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/{day}"
+SOURCE = "massive_grouped"
 TAG = "[price_bars_increment]"
 
-# Conservative defaults. Override via config keys read at run time.
-DEFAULT_MAX_CALLS = 200
-DEFAULT_INTER_CALL_DELAY_SEC = 0.04  # 1500/min — well under FMP's 3000/min
+DEFAULT_MAX_CALLS = 60
+DEFAULT_BACKFILL_START = _date(2026, 6, 1)
+INTER_CALL_DELAY_SEC = 13.0  # free plan: 5 requests/minute
+HISTORY_LIMIT_DAYS = 2 * 365 - 5  # free plan serves ~2 years back
+CHUNK = 500
 
 
-def _list_stale_tickers(db, limit: int):
-    """Tickers with bars in price_bars, sorted by (active_predictions DESC,
-    days_behind DESC). Active = predictions with outcome='pending' or
-    last_backfill_attempt within 30d."""
-    return db.execute(sql_text("""
-        WITH last_bar AS (
-            SELECT ticker, MAX(bar_date) AS max_d
-              FROM price_bars
-             GROUP BY ticker
-        ),
-        active AS (
-            SELECT ticker, COUNT(*) AS n
-              FROM predictions
-             WHERE ticker IS NOT NULL
-               AND (
-                    outcome = 'pending'
-                 OR last_backfill_attempt > NOW() - INTERVAL '30 days'
-               )
-             GROUP BY ticker
-        )
-        SELECT lb.ticker,
-               lb.max_d AS last_bar_date,
-               (CURRENT_DATE - lb.max_d) AS days_behind,
-               COALESCE(a.n, 0) AS active_predictions
-          FROM last_bar lb
-          LEFT JOIN active a ON a.ticker = lb.ticker
-         WHERE lb.max_d < CURRENT_DATE  -- stale
-         ORDER BY COALESCE(a.n, 0) DESC, (CURRENT_DATE - lb.max_d) DESC
-         LIMIT :lim
-    """), {"lim": limit}).fetchall()
+def _read_date(db, key: str, default: _date) -> _date:
+    try:
+        row = db.execute(
+            sql_text("SELECT value FROM config WHERE key = :k"), {"k": key}
+        ).first()
+        if row and row[0]:
+            return datetime.strptime(str(row[0]).strip()[:10], "%Y-%m-%d").date()
+    except Exception:
+        pass
+    return default
 
 
-def _fetch_incremental(ticker: str, from_date: _date, to_date: _date) -> list:
-    """One FMP call. Returns parsed bars or [] on any error."""
-    if not FMP_KEY:
-        return []
+def _last_fetched_day(db):
+    """Newest bar_date this job wrote, looking back at most ~2 years."""
+    row = db.execute(sql_text("""
+        SELECT MAX(bar_date) FROM price_bars
+         WHERE source = :s AND bar_date >= CURRENT_DATE - 800
+    """), {"s": SOURCE}).first()
+    return row[0] if row and row[0] else None
+
+
+def days_to_fetch(last_done, backfill_start: _date, today: _date, max_days: int) -> list:
+    """Weekdays after `last_done` (or from `backfill_start`) through today."""
+    earliest = today - timedelta(days=HISTORY_LIMIT_DAYS)
+    start = (last_done + timedelta(days=1)) if last_done else backfill_start
+    start = max(start, earliest)
+    out = []
+    d = start
+    while d <= today and len(out) < max_days:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def parse_grouped(payload: dict) -> list:
+    """Massive grouped-daily JSON -> list of bar dicts (ticker, date, ohlcv)."""
+    out = []
+    for r in (payload or {}).get("results") or []:
+        t = (r.get("T") or "").strip().upper()
+        c = r.get("c")
+        ts = r.get("t")
+        if not t or len(t) > 20 or c is None or ts is None:
+            continue
+        try:
+            close = float(c)
+        except (TypeError, ValueError):
+            continue
+        if close <= 0:
+            continue
+        out.append({
+            "ticker": t,
+            "date": datetime.utcfromtimestamp(ts / 1000).strftime("%Y-%m-%d"),
+            "open": r.get("o"), "high": r.get("h"), "low": r.get("l"),
+            "close": close,
+            "volume": int(r["v"]) if r.get("v") is not None else None,
+        })
+    return out
+
+
+def _fetch_day(day: _date):
+    """Returns (status, bars). status: 'ok' | 'not_ready' | 'rate_limited' | 'error'."""
     try:
         r = httpx.get(
-            BASE,
-            params={
-                "symbol": ticker,
-                "from": from_date.strftime("%Y-%m-%d"),
-                "to": to_date.strftime("%Y-%m-%d"),
-                "apikey": FMP_KEY,
-            },
-            timeout=20,
+            GROUPED_URL.format(day=day.isoformat()),
+            # split-adjusted, like the FMP-built history
+            params={"adjusted": "true", "apiKey": MASSIVE_KEY},
+            timeout=60,
         )
-        if r.status_code != 200:
-            print(f"{TAG} {ticker} HTTP {r.status_code}", flush=True)
-            return []
-        data = r.json()
-        hist = data.get("historical", data) if isinstance(data, dict) else data
-        if not isinstance(hist, list):
-            return []
-        out = []
-        for d in hist:
-            if not isinstance(d, dict):
-                continue
-            ds = (d.get("date") or "")[:10]
-            close = d.get("close")
-            if not ds or close is None:
-                continue
-            try:
-                close_f = float(close)
-            except (TypeError, ValueError):
-                continue
-            if close_f <= 0:
-                continue
-            out.append({
-                "date": ds, "close": close_f,
-                "open": d.get("open"), "high": d.get("high"),
-                "low": d.get("low"), "volume": d.get("volume"),
-                "adj_close": d.get("adjClose"),
-            })
-        return out
     except Exception as e:
-        print(f"{TAG} {ticker} exception: {e}", flush=True)
-        return []
+        print(f"{TAG} {day} exception: {e}", flush=True)
+        return "error", []
+    if r.status_code == 200:
+        return "ok", parse_grouped(r.json())
+    if r.status_code == 403:
+        return "not_ready", []
+    if r.status_code == 429:
+        return "rate_limited", []
+    print(f"{TAG} {day} HTTP {r.status_code}", flush=True)
+    return "error", []
+
+
+def _insert_bars(db, bars: list) -> int:
+    for i in range(0, len(bars), CHUNK):
+        chunk = bars[i:i + CHUNK]
+        values, params = [], {}
+        for j, b in enumerate(chunk):
+            values.append(
+                f"(:t{j}, CAST(:d{j} AS date), :o{j}, :h{j}, :l{j}, "
+                f"CAST(:c{j} AS numeric), :v{j}, :s)"
+            )
+            params.update({
+                f"t{j}": b["ticker"], f"d{j}": b["date"], f"o{j}": b["open"],
+                f"h{j}": b["high"], f"l{j}": b["low"], f"c{j}": b["close"],
+                f"v{j}": b["volume"],
+            })
+        params["s"] = SOURCE
+        db.execute(sql_text(
+            "INSERT INTO price_bars (ticker, bar_date, open, high, low, close, volume, source) "
+            "VALUES " + ",".join(values) + " ON CONFLICT (ticker, bar_date) DO NOTHING"
+        ), params)
+    return len(bars)
 
 
 def run_daily_increment():
-    """Entry point called by worker.py via _standalone wrapper.
-
-    Self-contained: opens its own DB session, reads the feature flag,
-    no-ops if disabled, otherwise iterates the stale-ticker queue.
-    """
+    """Entry point called by worker.py via the _standalone wrapper."""
     db = BgSessionLocal()
     try:
         if not _read_bool(db, "ENABLE_PRICE_BARS_INCREMENTAL", default=False):
             print(f"{TAG} disabled (ENABLE_PRICE_BARS_INCREMENTAL=false)", flush=True)
             return
-        if not FMP_KEY:
-            print(f"{TAG} skipped — FMP_KEY not set", flush=True)
+        if not MASSIVE_KEY:
+            print(f"{TAG} skipped — MASSIVE_API_KEY not set", flush=True)
             return
 
         max_calls = _read_int(db, "PRICE_BARS_INCREMENTAL_MAX_CALLS", DEFAULT_MAX_CALLS)
-        tickers = _list_stale_tickers(db, limit=max_calls)
-        if not tickers:
-            print(f"{TAG} no stale tickers — nothing to do", flush=True)
+        backfill_start = _read_date(db, "PRICE_BARS_BACKFILL_START", DEFAULT_BACKFILL_START)
+        days = days_to_fetch(_last_fetched_day(db), backfill_start,
+                             datetime.utcnow().date(), max_calls)
+        if not days:
+            print(f"{TAG} up to date — nothing to do", flush=True)
             return
 
-        from services.price_store import persist_bars_bulk
-
-        print(f"{TAG} starting — {len(tickers)} stale tickers, budget={max_calls}", flush=True)
-        today = datetime.utcnow().date()
-        tickers_updated = 0
-        bars_inserted = 0
-        quota_used = 0
-        t_start = time.time()
-        last_call_t = 0.0
-
-        for row in tickers:
-            if quota_used >= max_calls:
+        print(f"{TAG} starting — {len(days)} days {days[0]}..{days[-1]}", flush=True)
+        t0 = time.time()
+        fetched = bars_total = 0
+        for i, day in enumerate(days):
+            if i:
+                time.sleep(INTER_CALL_DELAY_SEC)
+            status, bars = _fetch_day(day)
+            if status == "rate_limited":
+                time.sleep(65)
+                status, bars = _fetch_day(day)
+            if status == "not_ready":
+                print(f"{TAG} {day} not published yet — stopping", flush=True)
                 break
-            elapsed = time.time() - last_call_t
-            if elapsed < DEFAULT_INTER_CALL_DELAY_SEC:
-                time.sleep(DEFAULT_INTER_CALL_DELAY_SEC - elapsed)
-            last_call_t = time.time()
-
-            from_d = row.last_bar_date + timedelta(days=1)
-            if from_d > today:
-                continue
-            bars = _fetch_incremental(row.ticker, from_d, today)
-            quota_used += 1
-            if bars:
-                n = persist_bars_bulk(row.ticker, bars, source="fmp_increment", db=db)
-                bars_inserted += n
-                tickers_updated += 1
-                # Commit per ticker so a mid-cycle crash leaves a clean boundary
-                try:
-                    db.commit()
-                except Exception as e:
-                    print(f"{TAG} commit err for {row.ticker}: {e}", flush=True)
-                    db.rollback()
-
-        elapsed_s = time.time() - t_start
+            if status != "ok":
+                print(f"{TAG} {day} failed — stopping, will retry next run", flush=True)
+                break
+            fetched += 1
+            if not bars:
+                continue  # market holiday
+            try:
+                bars_total += _insert_bars(db, bars)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                print(f"{TAG} {day} insert failed: {e}", flush=True)
+                break
         print(
-            f"{TAG} done — tickers_updated={tickers_updated} bars_inserted={bars_inserted:,} "
-            f"quota_used={quota_used}/{max_calls} elapsed={elapsed_s:.1f}s",
+            f"{TAG} done — days={fetched}/{len(days)} bars={bars_total:,} "
+            f"elapsed={time.time() - t0:.0f}s",
             flush=True,
         )
     finally:
@@ -181,3 +209,7 @@ def run_daily_increment():
             db.close()
         except Exception:
             pass
+
+
+if __name__ == "__main__":
+    run_daily_increment()
