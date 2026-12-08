@@ -15,4 +15,4 @@ export const SHOW_INVESTOR_LINK = false;
 // calls (Submit, My Calls, Community) are hidden: their links go away and
 // their URLs send people home. Nothing is deleted; flip to false to bring
 // everything back.
-export const SIMPLE_MODE = true;
+export const SIMPLE_MODE = false;
