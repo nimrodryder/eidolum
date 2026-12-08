@@ -6,10 +6,13 @@ import useSEO from '../hooks/useSEO';
 import FollowButton from '../components/FollowButton';
 import Footer from '../components/Footer';
 import LoadingSpinner from '../components/LoadingSpinner';
+import { sourceLabel } from '../components/simple/SimpleBits';
+import { EveryCall, WhereGood, SaysTheyOwn } from '../components/simple/ExpertHistory';
 
 // Simple-mode expert page: one sentence with one number, what they say now,
-// a short list of past calls, and the expert-vs-S&P line. Everything else
-// stays one tap away on the full page (?details=1).
+// the expert-vs-S&P line, where they are right most, and every call with
+// where it was said (video, post, report). Charts and tables of the old
+// page stay one tap away (?details=1).
 
 const fmtPct = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`;
 const fmtUsd = (v) => `${v >= 0 ? '+' : '−'}$${Math.abs(Math.round(v)).toLocaleString()}`;
@@ -102,7 +105,7 @@ function CallRow({ p, past }) {
     <Link to={`/prediction/${p.id}`} className="flex items-center justify-between gap-3 py-3 border-b border-border last:border-b-0 min-h-[52px] hover:bg-surface-2/60 transition-colors">
       <div className="min-w-0">
         <div className="text-[15px] font-semibold text-text-primary">{p.ticker}</div>
-        <div className="text-xs text-muted truncate">{fmtDate(p.prediction_date)}{p.company_name ? ` · ${p.company_name}` : ''}</div>
+        <div className="text-xs text-muted truncate">{fmtDate(p.prediction_date)} · {sourceLabel(p)}{p.company_name ? ` · ${p.company_name}` : ''}</div>
       </div>
       <div className="text-right text-sm shrink-0">
         <div><Direction dir={p.direction} />{p.target_price ? <span className="text-text-secondary"> to ${Number(p.target_price).toLocaleString()}</span> : null}</div>
@@ -115,7 +118,6 @@ function CallRow({ p, past }) {
 export default function ExpertSimple() {
   const { id, slug } = useParams();
   const [data, setData] = useState(null);
-  const [past, setPast] = useState([]);
   const [track, setTrack] = useState(null);
   const [error, setError] = useState(false);
 
@@ -126,14 +128,13 @@ export default function ExpertSimple() {
 
   useEffect(() => {
     let alive = true;
-    setData(null); setPast([]); setTrack(null); setError(false);
+    setData(null); setTrack(null); setError(false);
     const load = slug
       ? getForecasterBySlug(slug, { filter: 'pending', limit: 5 })
       : getForecaster(id, { filter: 'pending', limit: 5 });
     load.then(d => {
       if (!alive) return;
       setData(d);
-      getForecaster(d.id, { filter: 'evaluated', limit: 5 }).then(e => { if (alive) setPast(e.predictions || []); }).catch(() => {});
       getForecasterTrackRecord(d.id).then(t => { if (alive) setTrack(t); }).catch(() => { if (alive) setTrack({ available: false }); });
     }).catch(() => { if (alive) setError(true); });
     return () => { alive = false; };
@@ -172,11 +173,27 @@ export default function ExpertSimple() {
             : <div className="w-14 h-14 rounded-full bg-accent/15 text-accent flex items-center justify-center text-lg font-bold shrink-0" aria-hidden="true">{(name || '?').split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</div>}
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-bold text-text-primary leading-tight truncate">{name}</h1>
-            <div className="text-sm text-text-secondary truncate">{data.firm || (data.platform === 'youtube' ? 'YouTube' : data.platform === 'x' ? 'X' : 'Analyst')}</div>
+            <div className="text-sm text-text-secondary truncate">
+              {data.firm || (data.platform === 'youtube' ? 'YouTube' : data.platform === 'x' ? 'X' : 'Analyst')}
+              {data.subscriber_count > 0 ? ` · ${Number(data.subscriber_count).toLocaleString()} followers` : ''}
+            </div>
           </div>
         </div>
+        {(data.bio || data.channel_url || data.firm_url || data.first_prediction_date) && (
+          <div className="-mt-2 mb-5 text-sm text-text-secondary">
+            {data.bio && <p className="line-clamp-3 mb-1">{data.bio}</p>}
+            <div className="flex flex-wrap gap-x-4">
+              {data.first_prediction_date && <span>Tracked since {new Date(data.first_prediction_date).getFullYear()}</span>}
+              {(data.channel_url || data.firm_url) && (
+                <a href={data.channel_url || data.firm_url} target="_blank" rel="noopener noreferrer" className="text-accent font-medium">
+                  {data.platform === 'youtube' ? 'YouTube channel' : data.platform === 'x' ? 'Profile on X' : 'Website'}
+                </a>
+              )}
+            </div>
+          </div>
+        )}
 
-        {/* Desktop: two columns (verdict + open calls | chart + past calls). Phone: one. */}
+        {/* Desktop: two columns (verdict + open calls | chart + sectors), then every call. Phone: one. */}
         <div className="lg:grid lg:grid-cols-2 lg:gap-12 lg:items-start">
         <div>
         {/* The one sentence + the one number */}
@@ -237,18 +254,19 @@ export default function ExpertSimple() {
           </>
         )}
 
-        {/* Past calls */}
-        <h2 className="text-sm font-semibold text-text-secondary mb-1">Past calls</h2>
-        <div className="border-t border-border mb-6">
-          {past.length ? past.map(p => <CallRow key={p.id} p={p} past />)
-            : <p className="py-5 text-sm text-muted">No checked calls yet.</p>}
-        </div>
+        <WhereGood expertId={data.id} first={first} />
 
         </div>
         </div>
 
-        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          <Link to={detailsHref} className="text-accent font-medium">Full details and every call</Link>
+        <div className="lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-12 lg:items-start">
+          <EveryCall expertId={data.id} first={first} total={Number(data.total_all_predictions) || 0} />
+          <SaysTheyOwn expertId={data.id} first={first} />
+        </div>
+
+
+        <div className="mt-10 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <Link to={detailsHref} className="text-accent font-medium">Charts and full tables</Link>
           <Link to="/how-it-works" className="text-text-secondary">How we check calls</Link>
         </div>
       </div>
