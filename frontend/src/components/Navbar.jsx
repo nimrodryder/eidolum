@@ -9,7 +9,7 @@ import UniversalSearch from './UniversalSearch';
 import DuelModal from './DuelModal';
 import NotificationBell from './NotificationBell';
 import HelpModal from './HelpModal';
-import { SIMPLE_MODE } from '../config/uiSwitches';
+import { SIMPLE_MODE, HIDE_COMMUNITY } from '../config/uiSwitches';
 
 export default function Navbar() {
   const location = useLocation();
@@ -211,6 +211,12 @@ export default function Navbar() {
                         {SIMPLE_MODE ? (<>
                           <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Following" onClick={() => setUserDropdown(false)} />
                           <DropdownItem to="/saved" icon={Bookmark} label="Saved calls" onClick={() => setUserDropdown(false)} />
+                          {!HIDE_COMMUNITY && <>
+                            <DropdownItem to="/submit" icon={Crosshair} label="Submit a call" onClick={() => setUserDropdown(false)} />
+                            <DropdownItem to="/my-calls" icon={BarChart3} label="My calls" onClick={() => setUserDropdown(false)} />
+                            <DropdownItem to="/friends" icon={Users} label="Friends" onClick={() => setUserDropdown(false)} />
+                            <DropdownItem to="/profile" icon={CircleUser} label="My profile" onClick={() => setUserDropdown(false)} />
+                          </>}
                         </>) : (<>
                         <DropdownItem to="/my-calls" icon={BarChart3} label="My Calls" onClick={() => setUserDropdown(false)} />
                         {features.compete && <DropdownItem to="/compete" icon={Trophy} label="Compete" onClick={() => setUserDropdown(false)} />}
@@ -267,6 +273,12 @@ export default function Navbar() {
                         {SIMPLE_MODE ? (<>
                           <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Following" onClick={() => setUserDropdown(false)} />
                           <DropdownItem to="/saved" icon={Bookmark} label="Saved calls" onClick={() => setUserDropdown(false)} />
+                          {!HIDE_COMMUNITY && <>
+                            <DropdownItem to="/submit" icon={Crosshair} label="Submit a call" onClick={() => setUserDropdown(false)} />
+                            <DropdownItem to="/my-calls" icon={BarChart3} label="My calls" onClick={() => setUserDropdown(false)} />
+                            <DropdownItem to="/friends" icon={Users} label="Friends" onClick={() => setUserDropdown(false)} />
+                            <DropdownItem to="/profile" icon={CircleUser} label="My profile" onClick={() => setUserDropdown(false)} />
+                          </>}
                         </>) : (<>
                         <DropdownItem to="/my-calls" icon={BarChart3} label="My Calls" onClick={() => setUserDropdown(false)} />
                         {features.compete && <DropdownItem to="/compete" icon={Trophy} label="Compete" onClick={() => setUserDropdown(false)} />}

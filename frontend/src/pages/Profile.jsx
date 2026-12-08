@@ -12,6 +12,7 @@ import PersonalBests from '../components/PersonalBests';
 import AccuracyChart from '../components/AccuracyChart';
 import AccuracyBreakdown from '../components/AccuracyBreakdown';
 import ShareButton from '../components/ShareButton';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import { getUserProfile, getUserAchievements, getUserPredictions, followUser, unfollowUser, getUserAccuracyHistory, getUserAccuracyByCategory, getUserAccuracyTrend } from '../api';
 
 export default function Profile() {
@@ -174,11 +175,13 @@ export default function Profile() {
                   </div>
                 )}
                 <div className="flex items-center gap-3 mt-1">
+                  {!SIMPLE_MODE && <>
                   <span className="text-xs font-mono font-bold" style={{ color: profile.rank_color || '#D4A843' }}>Lv.{profile.xp_level || 1}</span>
                   <span className="text-[10px]" style={{ color: profile.rank_color || '#6b7280' }}>{profile.level_name || profile.rank_name || 'Newcomer'}</span>
+                  </>}
                   <span className="text-muted text-xs">{profile.followers_count || 0} friends</span>
                 </div>
-                {profile.xp_total != null && (
+                {!SIMPLE_MODE && profile.xp_total != null && (
                   <div className="flex items-center gap-2 mt-1.5">
                     <div className="w-24 h-1.5 bg-surface-2 rounded-full overflow-hidden">
                       <div className="h-full bg-accent rounded-full transition-all" style={{ width: `${profile.xp_progress_pct || 0}%` }} />
@@ -280,7 +283,7 @@ export default function Profile() {
         </div>
 
         {/* Badges */}
-        {earnedBadges.length > 0 && (
+        {!SIMPLE_MODE && earnedBadges.length > 0 && (
           <div className="card mb-6">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs text-muted uppercase tracking-wider">Badges</h3>
