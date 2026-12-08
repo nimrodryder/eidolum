@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getSourceLabel } from '../SourceBadge';
 
 // Small shared pieces for the simple-mode pages (home, stock).
 
@@ -41,4 +42,24 @@ export function Direction({ dir, className = '' }) {
       {up ? '↑ Up' : '↓ Down'}
     </span>
   );
+}
+
+// Where a call came from, in one word: YouTube, X, Wall St, Insider...
+export function sourceLabel(p) {
+  const t = (p?.source_type || '').toLowerCase();
+  if (t === 'youtube') return 'YouTube';
+  if (t === 'x' || t === 'twitter') return 'X';
+  return getSourceLabel(p?.verified_by);
+}
+
+export function timeAgo(iso) {
+  if (!iso) return '';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return '';
+  const h = Math.floor(ms / 3600000);
+  if (h < 1) return 'just now';
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }

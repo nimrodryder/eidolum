@@ -1,10 +1,20 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Home, BarChart3, Zap, Crosshair, User, Search, BookmarkCheck } from 'lucide-react';
+import { Home, BarChart3, Zap, Crosshair, User, Search, BookmarkCheck, Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getDailyChallengeStatus } from '../api';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import UniversalSearch from './UniversalSearch';
+
+// Simple mode: four tabs plus "More", which lists every other main page so
+// nothing the old site had is out of reach on a phone.
+const MORE_LINKS = [
+  { to: '/consensus', label: 'Consensus', note: 'What all analysts say about each stock' },
+  { to: '/smart-money', label: 'Top Calls', note: 'Calls from the most accurate experts' },
+  { to: '/discover', label: 'Discover', note: 'Sectors, themes and heat map' },
+  { to: '/check', label: 'Check a video', note: 'Paste a YouTube link' },
+  { to: '/how-it-works', label: 'How it works', note: 'How we check every call' },
+];
 
 export default function BottomNav() {
   const location = useLocation();
@@ -27,6 +37,8 @@ export default function BottomNav() {
     if (t) { navigate(`/asset/${t}`); setSearch(''); setShowSearch(false); }
   }
 
+  const [showMore, setShowMore] = useState(false);
+  useEffect(() => { setShowMore(false); }, [location.pathname]);
   const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/');
 
   return (
@@ -58,6 +70,20 @@ export default function BottomNav() {
         </div>
       )}
 
+      {showMore && (
+        <div className="fixed inset-0 z-[60] bg-bg/80 backdrop-blur-sm flex items-end sm:hidden" onClick={() => setShowMore(false)}>
+          <div className="w-full bg-surface border-t border-border rounded-t-2xl pt-2 pb-[calc(12px+env(safe-area-inset-bottom,0px))] menu-slide-down" onClick={e => e.stopPropagation()}>
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-border" />
+            {[...MORE_LINKS, isAuthenticated ? { to: '/watchlist', label: 'Following', note: 'Experts and stocks you follow' } : { to: '/login', label: 'Log in', note: 'Follow experts and stocks' }].map(l => (
+              <Link key={l.to} to={l.to} onClick={() => setShowMore(false)} className="flex flex-col justify-center px-5 min-h-[56px] border-b border-border last:border-b-0 active:bg-surface-2">
+                <span className={`text-[16px] font-medium ${isActive(l.to) ? 'text-accent' : 'text-text-primary'}`}>{l.label}</span>
+                <span className="text-xs text-muted">{l.note}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
       <nav className="fixed bottom-0 left-0 right-0 z-50 bg-bg border-t border-border sm:hidden"
            style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         <div className="flex items-center justify-around h-[60px]">
@@ -68,13 +94,15 @@ export default function BottomNav() {
             <BarChart3 className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">{SIMPLE_MODE ? 'Experts' : 'Leaders'}</span>
           </Link>
           {SIMPLE_MODE ? (<>
+            <Link to="/activity" className={`flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/activity') ? 'text-accent' : 'text-muted'}`}>
+              <Zap className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">Latest</span>
+            </Link>
             <button onClick={() => setShowSearch(true)} className="flex flex-col items-center justify-center gap-0.5 w-full h-full text-muted transition-colors">
               <Search className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">Search</span>
             </button>
-            <Link to={isAuthenticated ? '/watchlist' : '/login'} className={`flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/watchlist') || isActive('/login') ? 'text-accent' : 'text-muted'}`}>
-              {isAuthenticated ? <BookmarkCheck className="w-5 h-5" /> : <User className="w-5 h-5" />}
-              <span className="text-[10px] font-medium whitespace-nowrap">{isAuthenticated ? 'Following' : 'Log In'}</span>
-            </Link>
+            <button onClick={() => setShowMore(true)} className={`flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${MORE_LINKS.some(l => isActive(l.to)) ? 'text-accent' : 'text-muted'}`}>
+              <Menu className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">More</span>
+            </button>
           </>) : (<>
           <Link to="/activity" className={`relative flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/activity') ? 'text-accent' : 'text-muted'}`}>
             <Zap className="w-5 h-5" />
