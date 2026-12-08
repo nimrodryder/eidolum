@@ -25,6 +25,8 @@ import Dashboard from './pages/Dashboard';
 import Leaderboard from './pages/Leaderboard';
 import ExpertsSimple from './pages/ExpertsSimple';
 import ExpertSimple from './pages/ExpertSimple';
+import HomeSimple from './pages/HomeSimple';
+import StockSimple from './pages/StockSimple';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import NotFound from './pages/NotFound';
@@ -128,6 +130,12 @@ function ExpertRoute() {
   return SIMPLE_MODE && params.get('details') !== '1' ? <ExpertSimple /> : <ForecasterProfile />;
 }
 
+// Simple mode: the stock page is one verdict sentence; ?details=1 opens the full page.
+function StockRoute() {
+  const [params] = useSearchParams();
+  return SIMPLE_MODE && params.get('details') !== '1' ? <StockSimple /> : <TickerDetail />;
+}
+
 function RouteFallback() {
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
@@ -161,7 +169,7 @@ export default function App() {
       <ErrorBoundary>
       <Suspense fallback={<RouteFallback />}>
       <Routes>
-        <Route path="/" element={isAuthenticated ? <Dashboard /> : <LandingPublic />} />
+        <Route path="/" element={SIMPLE_MODE ? <HomeSimple /> : (isAuthenticated ? <Dashboard /> : <LandingPublic />)} />
         <Route path="/home" element={<Landing />} />
         <Route path="/leaderboard" element={SIMPLE_MODE ? <ExpertsSimple /> : <Leaderboard />} />
         <Route path="/leaderboard/report-cards" element={<ReportCards />} />
@@ -175,7 +183,7 @@ export default function App() {
         )}
         <Route path="/forecaster/:id" element={<ExpertRoute />} />
         <Route path="/analyst/:slug" element={<ExpertRoute />} />
-        <Route path="/asset/:ticker" element={<TickerDetail />} />
+        <Route path="/asset/:ticker" element={<StockRoute />} />
         <Route path="/saved" element={<SavedPredictions />} />
         <Route path="/watchlist" element={<WatchlistPage />} />
         <Route path="/prediction-of-the-day" element={<PredictionOfTheDayPage />} />
