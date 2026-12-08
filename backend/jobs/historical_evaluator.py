@@ -843,6 +843,12 @@ def _try_fmp(ticker: str) -> dict:
         _fmp_calls_date = today_str
     if not FMP_KEY or _fmp_calls_today >= _FMP_DAILY_LIMIT:
         return {}
+    # Same 24h backoff as Tiingo: once FMP says 429 (plan limit reached /
+    # plan cancelled), stop calling it so the batch moves on to Tiingo
+    # instead of spending every ticker on a guaranteed failure.
+    blocked_until = getattr(_try_fmp, "_blocked_until", None)
+    if blocked_until and datetime.utcnow() < blocked_until:
+        return {}
     try:
         # Migrated from /api/v3/historical-price-full/{ticker} (deprecated
         # 2025-08-31, returns 403 Legacy Endpoint) AND from the interim
@@ -859,6 +865,10 @@ def _try_fmp(ticker: str) -> dict:
             timeout=15,
         )
         _fmp_calls_today += 1
+        if r.status_code == 429:
+            _try_fmp._blocked_until = datetime.utcnow() + timedelta(hours=24)
+            print("[HistEval] FMP 429 — blocked for 24h", flush=True)
+            return {}
         if r.status_code != 200:
             return {}
         data = r.json()
@@ -1005,14 +1015,25 @@ def _fetch_history(ticker: str, start, end, force_equity: bool = False) -> dict:
                 _history_cache[cache_key] = prices
             return prices
 
-    # L2 cache: local price_bars table. Sub-ms PK index lookup. No live
-    # API call. Hit short-circuits the FMP/Tiingo/Finnhub chain.
+    # L2 cache: local price_bars table (kept current nightly by
+    # price_bars_daily_increment from Massive's free grouped-daily feed).
+    # Callers usually pass start/end=None ("everything"); that used to skip
+    # this cache entirely and go straight to the paid live chain.
+    # A local series is used on its own only if it is fresh (has a bar in
+    # the last LOCAL_FRESH_DAYS); otherwise the live chain runs and its
+    # bars are merged on top, with the local series as the fallback.
+    local: dict = {}
     try:
         from services.price_store import get_history as _local_history
-        prices = _local_history(ticker, start, end)
-        if prices:
-            _history_cache[cache_key] = prices
-            return prices
+        today = datetime.utcnow().date()
+        local = _local_history(
+            ticker,
+            start or today - timedelta(days=365 * 30),
+            end or today,
+        ) or {}
+        if local and (start is not None or _is_fresh(local, today)):
+            _history_cache[cache_key] = local
+            return local
     except Exception as e:
         print(f"[HistEval] price_store read failed for {ticker}: {e}", flush=True)
 
@@ -1024,16 +1045,29 @@ def _fetch_history(ticker: str, start, end, force_equity: bool = False) -> dict:
     for fetch in sources:
         prices = fetch(ticker)
         if prices:
-            _history_cache[cache_key] = prices
             # Write-through to price_bars so future calls hit the L2 cache.
             try:
                 from services.price_store import persist_bars_bulk
                 persist_bars_bulk(ticker, prices, source="live_eval")
             except Exception as e:
                 print(f"[HistEval] price_store write failed for {ticker}: {e}", flush=True)
+            if local:
+                prices = {**local, **prices}
+            _history_cache[cache_key] = prices
             return prices
 
-    return {}
+    if local:
+        _history_cache[cache_key] = local
+    return local
+
+
+LOCAL_FRESH_DAYS = 5
+
+
+def _is_fresh(prices: dict, today) -> bool:
+    """True if the series has a bar within LOCAL_FRESH_DAYS of today."""
+    cutoff = (today - timedelta(days=LOCAL_FRESH_DAYS)).isoformat()
+    return any(ds >= cutoff for ds in prices if not ds.startswith("_"))
 
 
 def _closest_price(prices: dict, target_date) -> float | None:
