@@ -623,6 +623,12 @@ def _run_cc_text(prompt: str, model: str) -> tuple[str | None, str | None]:
         if env_obj.get("is_error"):
             return None, f"claude_is_error: {str(env_obj.get('result'))[:200]}"
         _run_cc_text.last_latency = latency  # type: ignore[attr-defined]
+        u = env_obj.get("usage") or {}
+        API_USAGE["input"] += u.get("input_tokens") or 0
+        API_USAGE["output"] += u.get("output_tokens") or 0
+        API_USAGE["cache_read"] += u.get("cache_read_input_tokens") or 0
+        API_USAGE["cache_write"] += u.get("cache_creation_input_tokens") or 0
+        API_USAGE["calls"] += 1
         return env_obj.get("result") or "", None
 
 

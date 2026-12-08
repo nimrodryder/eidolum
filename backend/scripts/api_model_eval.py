@@ -16,6 +16,8 @@ Usage (WSL, DB URL in env only):
   DATABASE_PUBLIC_URL=... python3 api_model_eval.py --n 40            # free part only
   DATABASE_PUBLIC_URL=... ANTHROPIC_API_KEY=... \\
       python3 api_model_eval.py --n 40 --spend --model claude-haiku-5-5
+  # or on the Claude subscription via `claude -p` (no API key needed):
+  DATABASE_PUBLIC_URL=... python3 api_model_eval.py --n 40 --spend --backend cc
 
 Needs anthropic SDK >= 0.70 (output_config). Writes a JSON report next to
 the checkpoint (_artifacts/api_model_eval_<model>.json).
@@ -32,7 +34,10 @@ import psycopg2
 
 _args = sys.argv[1:]
 sys.argv = [sys.argv[0]]  # keep the worker's argv parsing import-safe
-os.environ.setdefault("RECOVERY_BACKEND", "api")
+if "--backend" in _args and _args[_args.index("--backend") + 1] == "cc":
+    os.environ["RECOVERY_BACKEND"] = "cc"
+else:
+    os.environ.setdefault("RECOVERY_BACKEND", "api")
 import cc_recover_classifier_errors as ccr  # noqa: E402
 
 CKPT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -138,8 +143,14 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=40, help="videos per class")
     ap.add_argument("--spend", action="store_true", help="call the paid API")
     ap.add_argument("--model", default="claude-haiku-5-5")
+    ap.add_argument("--backend", choices=["api", "cc"], default="api",
+                    help="cc = run through `claude -p` on the Claude subscription "
+                         "(no API bill; cost is still estimated from token usage)")
     a = ap.parse_args(_args)
     ccr._API_MODEL_FOR["sonnet"] = a.model
+    ccr.CLAUDE_MODEL = a.model  # used by the cc backend
+    if a.backend == "cc":
+        os.makedirs(ccr.CC_CWD, exist_ok=True)
 
     url = os.environ["DATABASE_PUBLIC_URL"]
     conn = psycopg2.connect(url)
@@ -211,7 +222,7 @@ def main() -> int:
         print(f"extra calls Sonnet did not make: {fp}")
         print(f"empty videos where the model found calls: {neg_false_calls}/{len(neg)}")
         print(f"quotes not found verbatim in transcript: {bad_quotes}")
-        print(f"errors: {errors}; tokens {u}; cost ${cost:.4f} "
+        print(f"errors: {errors}; tokens {u}; API-price equivalent ${cost:.4f} "
               f"(${report['cost_per_video_usd']:.5f}/video)")
 
     path = os.path.join(os.path.dirname(CKPT), f"api_model_eval_{a.model}.json")
