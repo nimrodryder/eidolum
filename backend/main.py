@@ -4207,6 +4207,9 @@ app.include_router(company_data_router, prefix="/api")
 from routers import themes as themes_router  # Product Themes v1 (gated on ENABLE_PRODUCT_THEMES)
 app.include_router(themes_router.router, prefix="/api")
 
+from routers import investor as investor_router  # weekly investor email: public scorecard + sign-up
+app.include_router(investor_router.router, prefix="/api")
+
 
 @app.get("/health")
 @app.get("/api/health")

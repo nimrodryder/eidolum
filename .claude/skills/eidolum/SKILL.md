@@ -606,3 +606,13 @@ Pattern: `rows_by_pk = {(r['ticker'], r['date']): r for r in rows}` then write `
 | stocktwits_scraper | 6h | immediate | Apify StockTwits |
 | process_logos | 24h | +5min | Logo pipeline |
 | fmp_ultimate | 24h | immediate | One-time backfill |
+
+---
+
+## Weekly investor email (2026-12, built, NOT yet live)
+
+- **Rule (pure, no DB):** `backend/services/investor_picks.py`. Analyst skill = the alpha-leaderboard metric (`services/alpha_rank.py`, table `prediction_alpha_13w`), point-in-time. Stock score = sum of `sign * (skill percentile - 0.5)` over live calls; combined with 6-month momentum. Portfolio = best stock per sector (70%) + 3 overall picks that share <=30% of covering analysts (30%), rebuilt every 4 weeks.
+- **DB side:** `backend/jobs/investor_picks_job.py` (build draft -> publish -> write-once entry prices -> scorecard). Tables from migration `0027_investor_email.sql` (manual, needs `0026` first). Reads `predictions`, never writes them.
+- **Email:** `backend/jobs/investor_email.py`. `INVESTOR_EMAIL_MODE` on the worker = `off` (default) | `draft` | `auto`. Never publishes or sends from stale data; an issue is sent at most once; its own opt-in list `investor_email_subscribers` (NOT `newsletter_subscribers`).
+- **Surfaces:** public `/investor` page + `GET /api/investor/scorecard`; admin tab "Investor Email" (`/admin/investor/*` in `routers/admin.py`). Footer link hidden behind `SHOW_INVESTOR_LINK` (`uiSwitches.js`).
+- **Don't** quote backtest numbers anywhere except via `investor_email.BACKTEST` (one place, shown with the risk note).
