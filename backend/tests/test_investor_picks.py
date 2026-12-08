@@ -12,7 +12,9 @@ around it (jobs/investor_picks_job.py, jobs/investor_email.py):
     is stale, the portfolio is unpublished, or the mode is "off" (the default)
   - the email always carries the risk note and never names a data vendor
 """
+import html as _html
 import os
+import re
 import sys
 import unittest
 from datetime import date, timedelta
@@ -260,8 +262,15 @@ class TestEmailHtml(unittest.TestCase):
               "benchmark_return_pct": 1.0,
               "periods": [{"run_id": 1, "picks": [{"ticker": "AAA", "bucket": "satellite", "return_pct": -4.2}]}]}
         h = self._html(run=run, scorecard=sc)
-        self.assertIn("Read this before you act", h)
-        self.assertIn("not personal investment advice", h)
+        self.assertIn(_html.escape(investor_email.NOT_ADVICE_SHORT), h)
+        self.assertIn(_html.escape(investor_email.NOT_ADVICE_FULL), h)
+        # the notice comes before any stock
+        self.assertLess(h.index(investor_email.NOT_ADVICE_SHORT[:40]), h.index("AAA"))
+        # report what analysts said; never tell the reader what to do
+        text = re.sub(r"<[^>]+>", " ", h).lower()
+        for phrase in ("our picks", "we would", "you should", "your money", "you put", "before you act",
+                       "we recommend", "portfolio", "never invest", "best stock"):
+            self.assertNotIn(phrase, text)
         self.assertIn(investor_email.UNSUB_PLACEHOLDER, h)
         self.assertIn("-4.2%", h)
         self.assertIn("Jane &lt;b&gt;Doe&lt;/b&gt;", h)          # names are escaped
@@ -271,7 +280,7 @@ class TestEmailHtml(unittest.TestCase):
 
     def test_empty_state_and_stale_banner(self):
         h = self._html(data_problems=["no new analyst calls since 2026-10-05 (64 days)"])
-        self.assertIn("No portfolio has been published yet", h)
+        self.assertIn("No list has been published yet", h)
         self.assertIn("data is stale", h)
 
 
