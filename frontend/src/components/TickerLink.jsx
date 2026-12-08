@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import EtfTip from './EtfTip';
 
 /**
  * Clickable ticker symbol that navigates to /ticker/{symbol}.
@@ -6,11 +7,14 @@ import { Link } from 'react-router-dom';
  */
 export default function TickerLink({ ticker, className = '' }) {
   return (
+    <>
     <Link
       to={`/ticker/${ticker}`}
       className={`font-mono font-bold tracking-wider hover:text-accent transition-colors ${className}`}
     >
       {ticker}
     </Link>
+    <EtfTip ticker={ticker} size={11} className="ml-0.5" />
+    </>
   );
 }

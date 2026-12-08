@@ -12,6 +12,7 @@ import Footer from '../components/Footer';
 import RareSignalBanner from '../components/RareSignalBanner';
 import NewsletterSignup from '../components/NewsletterSignup';
 import { getLeaderboard, getControversial, getHotStreaks } from '../api';
+import InfoTip from '../components/InfoTip';
 
 export default function Landing() {
   const [forecasters, setForecasters] = useState([]);
@@ -94,8 +95,8 @@ export default function Landing() {
                 <tr className="text-left text-muted uppercase border-b border-border" style={{ fontSize: '0.7rem', letterSpacing: '0.08em' }}>
                   <th className="px-6 py-3">#</th>
                   <th className="px-6 py-3">Forecaster</th>
-                  <th className="px-6 py-3 text-right">Accuracy</th>
-                  <th className="px-6 py-3 text-right">Alpha</th>
+                  <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
+                  <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Alpha <InfoTip term="alpha" size={11} /></span></th>
                   <th className="px-6 py-3 text-right hidden lg:table-cell">Streak</th>
                 </tr>
               </thead>

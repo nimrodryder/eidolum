@@ -7,6 +7,7 @@ import PlatformBadge from '../components/PlatformBadge';
 import Footer from '../components/Footer';
 import { getHomepageData, getGlobalStats } from '../api';
 import { formatPlus } from '../utils/formatNumber';
+import InfoTip from '../components/InfoTip';
 
 export default function LandingPublic() {
   useSEO({
@@ -130,7 +131,7 @@ export default function LandingPublic() {
                   <tr className="text-left text-muted text-[11px] uppercase tracking-wider border-b border-border">
                     <th className="px-4 py-3 w-12">#</th>
                     <th className="px-4 py-3">Forecaster</th>
-                    <th className="px-4 py-3 text-right">Accuracy</th>
+                    <th className="px-4 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
                     <th className="px-4 py-3 text-right">Scored</th>
                     <th className="px-4 py-3 text-center w-14">Outcome</th>
                     <th className="px-4 py-3 text-center w-14">Direction</th>
