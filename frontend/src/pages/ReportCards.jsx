@@ -6,6 +6,7 @@ import PlatformBadge from '../components/PlatformBadge';
 import Footer from '../components/Footer';
 import { getReportCards } from '../api';
 import { pluralize } from '../utils/pluralize';
+import InfoTip from '../components/InfoTip';
 
 const GRADE_COLORS = {
   'A+': 'text-positive', A: 'text-positive', 'A-': 'text-positive',
@@ -140,7 +141,7 @@ export default function ReportCards() {
                       <th className="px-6 py-3 text-center">Grade</th>
                       <th className="px-6 py-3 text-right">This Month</th>
                       <th className="px-6 py-3 text-right">vs Last Month</th>
-                      <th className="px-6 py-3 text-right">Alpha</th>
+                      <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Alpha <InfoTip term="alpha" size={11} /></span></th>
                       <th className="px-6 py-3 text-right hidden lg:table-cell">Best Call</th>
                       <th className="px-6 py-3 text-right hidden lg:table-cell">Worst Call</th>
                     </tr>

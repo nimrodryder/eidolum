@@ -22,6 +22,7 @@ import CompareButton from '../components/CompareButton';
 import TickerLogo from '../components/TickerLogo';
 import Footer from '../components/Footer';
 import MiniPieChart from '../components/MiniPieChart';
+import InfoTip from '../components/InfoTip';
 import PortfolioSimulator from '../components/PortfolioSimulator';
 import {
   getForecaster,
@@ -394,7 +395,7 @@ export default function ForecasterProfile() {
                     {data.accuracy_rate.toFixed(1)}%
                   </div>
                 </div>
-                <div className="text-muted text-[11px] sm:text-xs">Accuracy</div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" /></div>
                 {/* Mobile-only inline disclaimer. Desktop reads the
                     same line once in the card footer below — keeps
                     the per-tile chrome to a minimum on the wider
@@ -412,17 +413,17 @@ export default function ForecasterProfile() {
                     </div>
                   );
                 })()}
-                <div className="text-muted text-[11px] sm:text-xs">Avg Return</div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Avg Return <InfoTip term="avg_return" /></div>
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
                   {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(2)}%
                 </div>
-                <div className="text-muted text-[11px] sm:text-xs">Alpha vs S&amp;P 500</div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Alpha vs S&amp;P 500 <InfoTip term="alpha" /></div>
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className="font-mono text-xl sm:text-2xl font-bold text-accent">{data.total_predictions}</div>
-                <div className="text-muted text-[11px] sm:text-xs">Scored Predictions</div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Scored Predictions <InfoTip term="scored_predictions" /></div>
               </div>
             </div>
 
@@ -957,10 +958,10 @@ export default function ForecasterProfile() {
                   <th className="px-3 py-3">Ticker</th>
                   <th className="px-3 py-3">Call</th>
                   <th className="px-3 py-3">Source</th>
-                  <th className="px-3 py-3 text-right">Entry</th>
-                  <th className="px-3 py-3 text-center">Outcome</th>
-                  <th className="px-3 py-3 text-right">Return</th>
-                  <th className="px-3 py-3 text-center hidden md:table-cell">Eval Date</th>
+                  <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">Entry <InfoTip term="entry" size={11} /></span></th>
+                  <th className="px-3 py-3 text-center"><span className="inline-flex items-center gap-1">Outcome <InfoTip term="outcome" size={11} /></span></th>
+                  <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">Return <InfoTip term="return" size={11} /></span></th>
+                  <th className="px-3 py-3 text-center hidden md:table-cell"><span className="inline-flex items-center gap-1">Eval Date <InfoTip term="eval_date" size={11} /></span></th>
                 </tr>
               </thead>
               <tbody>

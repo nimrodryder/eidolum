@@ -8,6 +8,7 @@ import Footer from '../components/Footer';
 import { getFirm } from '../api';
 import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
+import InfoTip from '../components/InfoTip';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
@@ -96,7 +97,7 @@ export default function FirmProfile() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
             <div className="card text-center py-4">
               <div className="text-2xl font-mono font-bold text-accent">{data.firm_accuracy}%</div>
-              <div className="text-xs text-muted mt-1">Firm Accuracy</div>
+              <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">Firm Accuracy <InfoTip term="accuracy" /></div>
             </div>
             <div className="card text-center py-4">
               <div className="text-2xl font-mono font-bold text-text-primary">{data.total_scored.toLocaleString()}</div>
@@ -113,7 +114,7 @@ export default function FirmProfile() {
                 <div className={`text-2xl font-mono font-bold ${data.firm_alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
                   {data.firm_alpha >= 0 ? '+' : ''}{data.firm_alpha}%
                 </div>
-                <div className="text-xs text-muted mt-1">Alpha vs S&P</div>
+                <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">Alpha vs S&P <InfoTip term="alpha" /></div>
               </div>
             )}
           </div>
@@ -134,7 +135,7 @@ export default function FirmProfile() {
               <thead>
                 <tr className="text-left text-muted text-[11px] uppercase tracking-wider border-b border-border">
                   <th className="px-5 py-3">Name</th>
-                  <th className="px-5 py-3 text-right">Accuracy</th>
+                  <th className="px-5 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
                   <th className="px-5 py-3 text-right">Scored</th>
                   <th className="px-5 py-3 text-right">Total</th>
                   <th className="px-5 py-3 text-center w-16">Ratio</th>
