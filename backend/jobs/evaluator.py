@@ -551,7 +551,8 @@ def _evaluate_prediction(p: Prediction, price: float, now: datetime):
         spy_ret = _calc_spy_return(p.prediction_date, now)
         if spy_ret is not None:
             p.sp500_return = spy_ret
-            p.alpha = round(stored_return - spy_ret, 2)
+            from services.call_alpha import call_alpha
+            p.alpha = call_alpha(p_direction, stored_return, spy_ret)
     except Exception:
         pass
 
