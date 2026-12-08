@@ -5,6 +5,7 @@ import BookmarkButton from './BookmarkButton';
 import PlatformBadge from './PlatformBadge';
 import { formatTimeRemaining } from '../utils/timeRemaining';
 import { getPendingPredictions } from '../api';
+import EtfTip from './EtfTip';
 
 export default function PendingPredictions() {
   const [predictions, setPredictions] = useState([]);
@@ -65,7 +66,7 @@ function PendingCard({ prediction: p }) {
         <div className="flex items-center gap-2">
           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-lg font-bold hover:underline">
             {p.ticker}
-          </Link>
+          </Link><EtfTip ticker={p.ticker} source={p.source_type} />
           <span className={p.direction === 'bullish' ? 'badge-bull' : 'badge-bear'}>
             {p.direction === 'bullish' ? 'BULL' : 'BEAR'}
           </span>
