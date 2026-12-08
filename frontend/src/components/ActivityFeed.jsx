@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Activity, ExternalLink, TrendingUp, TrendingDown } from 'lucide-react';
 import { getTodayPredictions } from '../api';
 import { formatDate } from '../utils/formatDate';
+import { DIRECTION_WORD } from '../constants/plainWords';
 
 export default function ActivityFeed() {
   const [predictions, setPredictions] = useState([]);
@@ -79,7 +80,7 @@ export default function ActivityFeed() {
                     </Link>
                     {' '}
                     <span className={`text-xs font-semibold uppercase ${isBull ? 'text-positive' : 'text-negative'}`}>
-                      {isBull ? 'BULL' : 'BEAR'}
+                      {isBull ? DIRECTION_WORD.bullish : DIRECTION_WORD.bearish}
                     </span>
                     {' · '}
                     <Link to={`/forecaster/${p.forecaster_id}`} className="text-text-secondary active:text-accent">

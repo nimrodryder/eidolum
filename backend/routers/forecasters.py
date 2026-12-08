@@ -1107,6 +1107,47 @@ _TRACK_CACHE_TTL = 600
 _TRACK_MAX_POINTS = 120
 
 
+def _always_up_baseline(db, forecaster_id, where_clauses, params) -> dict:
+    """Was the expert right more often than someone who always says "up"?
+
+    Over the expert's up AND down calls whose 13-week window closed in the
+    last 2 years: an up call is right if the stock rose, a down call if it
+    fell. The baseline is the share of those same stocks that rose, i.e.
+    what "always up" would have scored on the exact same picks and dates.
+    Shown only from ALPHA_MIN_CALLS calls (same floor as the headline).
+    """
+    from services.alpha_rank import ALPHA_TABLE, ALPHA_MIN_CALLS, ALPHA_WINDOW_DAYS
+    empty = {"direction_calls": 0, "direction_right_pct": None, "always_up_pct": None}
+    where = " AND ".join(list(where_clauses) + [
+        "p.forecaster_id = :fid", "p.direction IN ('bullish','bearish')",
+        "a.window_close <= CURRENT_DATE",
+        f"a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)}",
+    ])
+    try:
+        r = db.execute(sql_text(f"""
+            SELECT COUNT(*),
+                   SUM(CASE WHEN (p.direction = 'bullish' AND a.stock_return > 0)
+                              OR (p.direction = 'bearish' AND a.stock_return < 0) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN a.stock_return > 0 THEN 1 ELSE 0 END)
+            FROM {ALPHA_TABLE} a
+            JOIN predictions p ON p.id = a.prediction_id
+            WHERE {where}
+        """), {**params, "fid": forecaster_id}).fetchone()
+    except Exception as e:
+        print(f"[TrackRecord] baseline unavailable for {forecaster_id}: {e}")
+        try: db.rollback()
+        except Exception: pass
+        return empty
+    n = int(r[0] or 0) if r else 0
+    if n < ALPHA_MIN_CALLS:
+        return {**empty, "direction_calls": n}
+    return {
+        "direction_calls": n,
+        "direction_right_pct": round(100.0 * int(r[1] or 0) / n, 1),
+        "always_up_pct": round(100.0 * int(r[2] or 0) / n, 1),
+    }
+
+
 @router.get("/forecaster/{forecaster_id}/track-record")
 @limiter.limit("30/minute")
 def get_track_record(request: Request, forecaster_id: int, db: Session = Depends(get_db)):
@@ -1143,6 +1184,8 @@ def get_track_record(request: Request, forecaster_id: int, db: Session = Depends
         except Exception: pass
         return empty
 
+    baseline = _always_up_baseline(db, forecaster_id, where_clauses, params)
+
     recent = [float(r[1]) for r in rows if r[4]]
     n_recent = len(recent)
     ranked = n_recent >= ALPHA_MIN_CALLS
@@ -1171,6 +1214,7 @@ def get_track_record(request: Request, forecaster_id: int, db: Session = Depends
         "profit_expert": round(expert, 2),
         "profit_market": round(market, 2),
         "series": series,
+        **baseline,
     }
     _track_cache[forecaster_id] = (result, _time.time())
     return result

@@ -22,6 +22,29 @@ function fmtDate(d) {
   return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// Honesty check: in a rising market, "always say up" is right most of the
+// time. Show whether this expert did better than that on the same stocks.
+// A 3-point margin counts as better; less is "about the same".
+function AlwaysUpCheck({ track, first }) {
+  if (!track || track.direction_right_pct == null || track.always_up_pct == null) return null;
+  const mine = Math.round(track.direction_right_pct);
+  const base = Math.round(track.always_up_pct);
+  const diff = track.direction_right_pct - track.always_up_pct;
+  const verdict = diff >= 3
+    ? { mark: '✓', text: 'Better than always saying up', cls: 'text-positive' }
+    : diff <= -3
+      ? { mark: '✗', text: 'Worse than always saying up', cls: 'text-negative' }
+      : { mark: '≈', text: 'About the same as always saying up', cls: 'text-text-secondary' };
+  return (
+    <div className="mb-4 px-1">
+      <div className={`text-[15px] font-semibold ${verdict.cls}`}>{verdict.mark} {verdict.text}</div>
+      <p className="text-sm text-text-secondary mt-0.5">
+        {first} called the direction right {mine}% of the time. Someone who always said {'↑'} Up on the same stocks would be right {base}%.
+      </p>
+    </div>
+  );
+}
+
 function Direction({ dir }) {
   if (dir === 'bullish') return <span className="text-positive font-semibold whitespace-nowrap">{'↑'} Up</span>;
   if (dir === 'bearish') return <span className="text-negative font-semibold whitespace-nowrap">{'↓'} Down</span>;
@@ -179,6 +202,8 @@ export default function ExpertSimple() {
             </p>
           </div>
         )}
+
+        <AlwaysUpCheck track={track} first={first} />
 
         <div className="mb-8"><FollowButton forecaster={data} /></div>
 

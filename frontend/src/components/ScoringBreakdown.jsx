@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Check, X, Minus } from 'lucide-react';
 import { formatDate } from '../utils/formatDate';
+import { OUTCOME_TEXT } from '../constants/plainWords';
 
 function formatWindowLabel(d) {
   if (d <= 1) return '1-day';
@@ -13,11 +14,11 @@ function formatWindowLabel(d) {
 }
 
 const OUTCOME_STYLES = {
-  correct: { label: 'HIT', color: 'text-positive', icon: Check },
-  hit: { label: 'HIT', color: 'text-positive', icon: Check },
-  near: { label: 'NEAR', color: 'text-warning', icon: Minus },
-  incorrect: { label: 'MISS', color: 'text-negative', icon: X },
-  miss: { label: 'MISS', color: 'text-negative', icon: X },
+  correct: { label: OUTCOME_TEXT.hit, color: 'text-positive', icon: Check },
+  hit: { label: OUTCOME_TEXT.hit, color: 'text-positive', icon: Check },
+  near: { label: OUTCOME_TEXT.near, color: 'text-warning', icon: Minus },
+  incorrect: { label: OUTCOME_TEXT.miss, color: 'text-negative', icon: X },
+  miss: { label: OUTCOME_TEXT.miss, color: 'text-negative', icon: X },
 };
 
 export default function ScoringBreakdown({ prediction: p }) {
@@ -101,16 +102,16 @@ export default function ScoringBreakdown({ prediction: p }) {
                 const absRet = Math.abs(ret || 0);
                 return (
                   <>
-                    <Row label="HIT threshold" value="Stock moves < 5%" />
-                    <Row label="NEAR threshold" value="Stock moves 5–10%" />
+                    <Row label={`${OUTCOME_TEXT.hit} threshold`} value="Stock moves < 5%" />
+                    <Row label={`${OUTCOME_TEXT.near} threshold`} value="Stock moves 5–10%" />
                     <Row label="Movement" value={`${absRet.toFixed(1)}%`} className={absRet <= 5 ? 'text-positive' : absRet <= 10 ? 'text-warning' : 'text-negative'} />
                     <div className="pt-1">
                       <span className={`text-xs font-sans font-medium ${style.color}`}>
                         {outcome === 'hit' || outcome === 'correct'
-                          ? `Stock moved ${absRet.toFixed(1)}% — under 5% → HIT`
+                          ? `Stock moved ${absRet.toFixed(1)}% — under 5% → ${OUTCOME_TEXT.hit}`
                           : outcome === 'near'
-                          ? `Stock moved ${absRet.toFixed(1)}% — between 5–10% → NEAR`
-                          : `Stock moved ${absRet.toFixed(1)}% — over 10% → MISS`}
+                          ? `Stock moved ${absRet.toFixed(1)}% — between 5–10% → ${OUTCOME_TEXT.near}`
+                          : `Stock moved ${absRet.toFixed(1)}% — over 10% → ${OUTCOME_TEXT.miss}`}
                       </span>
                     </div>
                   </>
@@ -128,21 +129,21 @@ export default function ScoringBreakdown({ prediction: p }) {
 
                 return (
                   <>
-                    <Row label="HIT tolerance" value={`${tol}% (for ${formatWindowLabel(windowDays)} window)`} />
+                    <Row label={`${OUTCOME_TEXT.hit} tolerance`} value={`${tol}% (for ${formatWindowLabel(windowDays)} window)`} />
                     <Row label="Target zone" value={`$${targetLow.toFixed(0)} — $${targetHigh.toFixed(0)}`} />
-                    <Row label="NEAR minimum" value={`${minMov}% movement in right direction`} />
+                    <Row label={`${OUTCOME_TEXT.near} minimum`} value={`${minMov}% movement in right direction`} />
                     {evalPrice && <Row label="Actual vs target" value={`$${evalPrice.toFixed(2)} (${targetDist.toFixed(1)}% from $${target.toFixed(0)})`} />}
                     <div className="pt-1">
                       <span className={`text-xs font-sans font-medium ${style.color}`}>
                         {reached
-                          ? `Price $${evalPrice?.toFixed(2)} reached the $${target.toFixed(0)} target → HIT`
+                          ? `Price $${evalPrice?.toFixed(2)} reached the $${target.toFixed(0)} target → ${OUTCOME_TEXT.hit}`
                           : withinTol
-                          ? `Price $${evalPrice?.toFixed(2)} within ${tol}% tolerance of $${target.toFixed(0)} (${targetDist?.toFixed(1)}% away) → HIT`
+                          ? `Price $${evalPrice?.toFixed(2)} within ${tol}% tolerance of $${target.toFixed(0)} (${targetDist?.toFixed(1)}% away) → ${OUTCOME_TEXT.hit}`
                           : enoughMove
-                          ? `Stock moved ${Math.abs(ret).toFixed(1)}% in the right direction but missed target (${targetDist?.toFixed(1)}% away) → NEAR`
+                          ? `Stock moved ${Math.abs(ret).toFixed(1)}% in the right direction but missed target (${targetDist?.toFixed(1)}% away) → ${OUTCOME_TEXT.near}`
                           : !rightDir
-                          ? `Stock moved in the wrong direction (${ret >= 0 ? '+' : ''}${ret?.toFixed(1)}%) → MISS`
-                          : `Stock barely moved (${ret >= 0 ? '+' : ''}${ret?.toFixed(1)}%, needs >${minMov}% for NEAR) → MISS`}
+                          ? `Stock moved in the wrong direction (${ret >= 0 ? '+' : ''}${ret?.toFixed(1)}%) → ${OUTCOME_TEXT.miss}`
+                          : `Stock barely moved (${ret >= 0 ? '+' : ''}${ret?.toFixed(1)}%, needs >${minMov}% for ${OUTCOME_TEXT.near}) → ${OUTCOME_TEXT.miss}`}
                       </span>
                     </div>
                   </>
@@ -157,8 +158,8 @@ export default function ScoringBreakdown({ prediction: p }) {
                   <div className="pt-1">
                     <span className={`text-xs font-sans font-medium ${style.color}`}>
                       {outcome === 'hit' || outcome === 'correct'
-                        ? `Stock moved ${ret >= 0 ? 'up' : 'down'} ${Math.abs(ret || 0).toFixed(1)}% — correct direction → HIT`
-                        : `Stock moved ${ret >= 0 ? 'up' : 'down'} ${Math.abs(ret || 0).toFixed(1)}% — wrong direction → MISS`}
+                        ? `Stock moved ${ret >= 0 ? 'up' : 'down'} ${Math.abs(ret || 0).toFixed(1)}% — correct direction → ${OUTCOME_TEXT.hit}`
+                        : `Stock moved ${ret >= 0 ? 'up' : 'down'} ${Math.abs(ret || 0).toFixed(1)}% — wrong direction → ${OUTCOME_TEXT.miss}`}
                     </span>
                   </div>
                 </>

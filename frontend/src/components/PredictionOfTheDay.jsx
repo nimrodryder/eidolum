@@ -4,6 +4,7 @@ import { Share2, ArrowRight } from 'lucide-react';
 import PlatformBadge from './PlatformBadge';
 import { getPredictionOfTheDay } from '../api';
 import { formatDate } from '../utils/formatDate';
+import { DIRECTION_LONG } from '../constants/plainWords';
 
 export default function PredictionOfTheDay() {
   const [data, setData] = useState(null);
@@ -16,7 +17,7 @@ export default function PredictionOfTheDay() {
 
   const isCorrect = data.outcome === 'correct';
   const returnStr = data.actual_return >= 0 ? `+${data.actual_return.toFixed(1)}%` : `${data.actual_return.toFixed(1)}%`;
-  const directionLabel = data.direction === 'bullish' ? 'BULLISH' : 'BEARISH';
+  const directionLabel = data.direction === 'bullish' ? DIRECTION_LONG.bullish : DIRECTION_LONG.bearish;
   const dateStr = formatDate(data.prediction_date);
 
   function handleShare() {
