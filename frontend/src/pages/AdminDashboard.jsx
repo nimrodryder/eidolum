@@ -27,8 +27,9 @@ import YouTubeRunsInspector from '../components/admin/YouTubeRunsInspector';
 import ProductThemesPanel from '../components/admin/ProductThemesPanel';
 import LivePresencePanel from '../components/admin/LivePresencePanel';
 import PlatformHitRatePanel from '../components/admin/PlatformHitRatePanel';
+import InvestorEmailPanel from '../components/admin/InvestorEmailPanel';
 
-const TABS = ['Overview', 'Users', 'Forecasters', 'Predictions', 'Audit Log', 'YouTube Runs', 'Training Exclusions', 'Product Themes'];
+const TABS = ['Overview', 'Users', 'Forecasters', 'Predictions', 'Audit Log', 'YouTube Runs', 'Training Exclusions', 'Product Themes', 'Investor Email'];
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
@@ -98,6 +99,7 @@ export default function AdminDashboard() {
       {tab === 'YouTube Runs' && <YouTubeRunsInspector />}
       {tab === 'Training Exclusions' && <TrainingExclusionsTab showToast={showToast} />}
       {tab === 'Product Themes' && <ProductThemesPanel showToast={showToast} />}
+      {tab === 'Investor Email' && <InvestorEmailPanel showToast={showToast} />}
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-xl text-xs font-medium bg-surface border border-border shadow-lg">

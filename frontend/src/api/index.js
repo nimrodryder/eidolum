@@ -179,6 +179,45 @@ export function adminGetGlobalHitRate() {
   return api.get('/admin/global-hit-rate', { headers: authHeaders() }).then(r => r.data);
 }
 
+// ── Weekly investor email ────────────────────────────────────────────────────
+export function getInvestorScorecard() {
+  return api.get('/investor/scorecard').then(r => r.data);
+}
+
+export function investorSubscribe(email) {
+  return api.post('/investor/subscribe', { email }).then(r => r.data);
+}
+
+export function investorUnsubscribe(token) {
+  return api.post('/investor/unsubscribe', { token }).then(r => r.data);
+}
+
+export function adminInvestorStatus() {
+  return api.get('/admin/investor/status', { headers: authHeaders() }).then(r => r.data);
+}
+
+export function adminInvestorBuild() {
+  return api.post('/admin/investor/build', null, { headers: authHeaders() }).then(r => r.data);
+}
+
+export function adminInvestorPublish(runId, force = false) {
+  return api.post(`/admin/investor/runs/${runId}/publish`, null, { headers: authHeaders(), params: { force } }).then(r => r.data);
+}
+
+export function adminInvestorPreview(runId) {
+  return api.get('/admin/investor/email/preview', {
+    headers: authHeaders(), params: runId ? { run_id: runId } : {}, responseType: 'text',
+  }).then(r => r.data);
+}
+
+export function adminInvestorTestSend(recipient) {
+  return api.post('/admin/investor/email/test', { recipient }, { headers: authHeaders() }).then(r => r.data);
+}
+
+export function adminInvestorSend() {
+  return api.post('/admin/investor/email/send', null, { headers: authHeaders(), params: { confirm: true } }).then(r => r.data);
+}
+
 export function getForecasterSectors(id) {
   return api.get(`/forecaster/${id}/sectors`).then(r => r.data);
 }
