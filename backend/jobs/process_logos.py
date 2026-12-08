@@ -227,7 +227,6 @@ def process_all_logos(db=None, batch_size: int = 50, rate_limit: float = 0.5, re
             FROM predictions p
             WHERE p.ticker IS NOT NULL AND p.ticker != ''
               AND NOT EXISTS (SELECT 1 FROM processed_logos pl WHERE pl.ticker = p.ticker)
-              AND p.ticker NOT LIKE '%.%'
               AND p.ticker IN (
                   SELECT DISTINCT ticker FROM predictions
                   WHERE created_at > NOW() - INTERVAL '2 years'
@@ -349,14 +348,14 @@ def bulk_fill_missing_logos(db=None, rate_limit: float = 0.15) -> dict:
     try:
         _ensure_logo_attempts_table(db)
 
-        # Phase 2 + Phase 3 query: active tickers, no foreign listings,
+        # Phase 2 + Phase 3 query: active tickers (foreign listings like
+        # NFC.DE / 0005.HK included since 2026-12-08; FMP serves many of them),
         # not failed-and-cooling-down.
         rows = db.execute(sql_text("""
             SELECT p.ticker, COUNT(*) as cnt
             FROM predictions p
             WHERE p.ticker IS NOT NULL AND p.ticker != ''
               AND NOT EXISTS (SELECT 1 FROM processed_logos pl WHERE pl.ticker = p.ticker)
-              AND p.ticker NOT LIKE '%.%'
               AND p.ticker IN (
                   SELECT DISTINCT ticker FROM predictions
                   WHERE created_at > NOW() - INTERVAL '2 years'
