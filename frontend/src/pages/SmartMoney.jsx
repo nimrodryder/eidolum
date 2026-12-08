@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
 import { TrendingUp, TrendingDown, ChevronDown } from 'lucide-react';
@@ -12,9 +13,9 @@ import { SECTOR_OPTIONS } from '../constants/sectors';
 const SECTORS = ['All Sectors', ...SECTOR_OPTIONS];
 const MIN_OPTIONS = [2, 3, 5];
 const SORTS = [
-  { key: 'analysts_count', label: 'Most Analysts' },
-  { key: 'upside', label: 'Highest Upside' },
-  { key: 'sector', label: 'By Sector' },
+  { key: 'analysts_count', label: SIMPLE_MODE ? 'Most analysts' : 'Most Analysts' },
+  { key: 'upside', label: SIMPLE_MODE ? 'Biggest expected move' : 'Highest Upside' },
+  { key: 'sector', label: SIMPLE_MODE ? 'By sector' : 'By Sector' },
 ];
 const PAGE_SIZE = 25;
 
@@ -53,7 +54,7 @@ export default function SmartMoney() {
 
   return (
     <div>
-      <PageHeader title="Top Calls" subtitle="The highest accuracy analysts' active predictions right now." />
+      <PageHeader title="Top Calls" subtitle={SIMPLE_MODE ? 'What the most-often-right analysts are betting on right now.' : "The highest accuracy analysts' active predictions right now."} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
 
         {/* Tabs */}
