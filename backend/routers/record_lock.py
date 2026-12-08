@@ -11,7 +11,10 @@ result with the stored seal (services/record_lock.py). Plain answers:
 """
 import time as _time
 
-from fastapi import APIRouter, Depends, Request
+import base64
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
@@ -77,3 +80,30 @@ def get_record_check(request: Request, prediction_id: int, db: Session = Depends
     result = check_call(db, prediction_id)
     _cache[prediction_id] = (result, _time.time())
     return result
+
+
+@router.get("/record/proof/{batch_no}.ots")
+@limiter.limit("30/minute")
+def get_record_proof(request: Request, batch_no: int, db: Session = Depends(get_db)):
+    """OpenTimestamps proof for a batch seal. Verify with:
+    ots upgrade proof.ots && ots verify -d <seal> proof.ots"""
+    from services.opentimestamps import ots_file
+    try:
+        row = db.execute(sql_text(
+            f"SELECT seal, anchor FROM {LOCK_TABLE} WHERE batch_no = :b"
+        ), {"b": batch_no}).fetchone()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        row = None
+    if not row or not row[1]:
+        raise HTTPException(status_code=404, detail="No proof for this batch yet")
+    receipts = json.loads(row[1])
+    receipt = base64.b64decode(next(iter(receipts.values())))
+    return Response(
+        content=ots_file(bytes.fromhex(row[0]), receipt),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="eidolum-batch-{batch_no}.ots"'},
+    )

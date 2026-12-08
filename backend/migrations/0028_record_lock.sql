@@ -10,8 +10,10 @@
 -- predictions table itself is untouched. Until this table exists the job and
 -- the endpoint are no-ops.
 --
--- `anchor` is reserved for an external timestamp proof of the seal (a place
--- we cannot edit). Empty until that step is chosen.
+-- `anchor` holds the OpenTimestamps calendar receipts for the seal (JSON:
+-- {calendar_url: base64 receipt}), filled by jobs/anchor_record.py. The
+-- receipt proves the seal existed by that time once Bitcoin confirms it, so
+-- not even we can backdate or rewrite a sealed batch.
 --
 -- RUN_STARTUP_DDL is false in prod: run MANUALLY against the prod DB as the
 -- owner role.
@@ -37,5 +39,6 @@ DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_worker') THEN
         GRANT SELECT, INSERT ON record_lock_batches TO app_worker;
+        GRANT UPDATE (anchor) ON record_lock_batches TO app_worker;
     END IF;
 END $$;

@@ -2595,6 +2595,28 @@ def main():
         executor='maintenance',
     )
 
+    # Stamp sealed batches on OpenTimestamps (free public calendars; only the
+    # 32-byte seal leaves our servers). No-op until migration 0028 exists.
+    def _anchor_record():
+        try:
+            from jobs.anchor_record import anchor_record
+            db = BgSessionLocal()
+            try:
+                anchor_record(db)
+            finally:
+                db.close()
+        except Exception as e:
+            log.error(f"[anchor_record] {e}")
+    sched.add_job(
+        _standalone("anchor_record", _anchor_record),
+        "interval", hours=6,
+        id="anchor_record",
+        max_instances=1, coalesce=True,
+        next_run_time=t0 + timedelta(minutes=13),
+        misfire_grace_time=300,
+        executor='maintenance',
+    )
+
     # 13-week alpha per call — fills prediction_alpha_13w from price_bars so
     # the leaderboard can rank by alpha (services/alpha_rank.py). Reads local
     # tables only (no external API), idempotent, and independent of
