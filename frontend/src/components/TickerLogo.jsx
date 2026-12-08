@@ -1,4 +1,11 @@
 import { useState, useEffect } from 'react';
+import { getCryptoInfo } from '../constants/crypto';
+
+// Coin logos bundled in public/crypto/ (svg where available, else png).
+const CRYPTO_LOGO_EXT = {
+  APT: 'png', ARB: 'png', CORE: 'png', HBAR: 'png', HYPE: 'png', NEAR: 'png',
+  OP: 'png', PEPE: 'png', SHIB: 'png', TAO: 'png', WIF: 'png',
+};
 
 // Logos that are WHITE on transparent — invert them on LIGHT mode only.
 // On dark mode (#0d0f13) they're naturally visible as white. Don't invert.
@@ -53,20 +60,27 @@ function LetterAvatar({ letter, size }) {
   );
 }
 
-export default function TickerLogo({ ticker, logoUrl, size = 32 }) {
+export default function TickerLogo({ ticker, logoUrl, size = 32, source }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const theme = useTheme();
   const letter = ticker?.[0] || '?';
-  const processedUrl = `/api/logo/${ticker}.png`;
+  // Crypto coins use their own bundled logo. Symbols that are also stocks
+  // (SOL = ReneSola, LTC = LTC Properties...) keep the stock logo on Wall
+  // St calls; getCryptoInfo handles that using the call's source.
+  const tUpper = (ticker || '').toUpperCase();
+  const isCoin = !!getCryptoInfo(tUpper, source);
+  const processedUrl = isCoin
+    ? `/crypto/${tUpper}.${CRYPTO_LOGO_EXT[tUpper] || 'svg'}`
+    : `/api/logo/${ticker}.png`;
 
   if (failed || !ticker) {
     return <LetterAvatar letter={letter} size={size} />;
   }
 
-  const shouldInvert =
+  const shouldInvert = !isCoin && (
     (theme === 'light' && INVERT_ON_LIGHT.has(ticker)) ||
-    (theme === 'dark' && INVERT_ON_DARK.has(ticker));
+    (theme === 'dark' && INVERT_ON_DARK.has(ticker)));
   const scale = SIZE_OVERRIDE[ticker];
 
   // The letter avatar renders IMMEDIATELY as the base layer and the logo
@@ -80,7 +94,7 @@ export default function TickerLogo({ ticker, logoUrl, size = 32 }) {
         <LetterAvatar letter={letter} size={size} />
       </div>
       <div style={{
-        position: 'absolute', inset: 0, borderRadius: 8,
+        position: 'absolute', inset: 0, borderRadius: isCoin ? '50%' : 8,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         overflow: 'hidden',
       }}>

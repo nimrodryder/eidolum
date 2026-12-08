@@ -1438,7 +1438,7 @@ function PredictionRow({ p, forecaster: fc }) {
         </td>
         <td className="px-3 py-3">
           <div className="flex items-center gap-1.5">
-            <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={18} />
+            <TickerLogo ticker={p.ticker} source={p.source_type} logoUrl={p.logo_url} size={18} />
             <Link to={`/asset/${p.ticker}`} className="ticker-mono text-accent hover:underline" onClick={e => e.stopPropagation()}>{p.ticker}</Link><EtfTip ticker={p.ticker} source={p.source_type} />
           </div>
           {p.sector === 'Crypto' && (
