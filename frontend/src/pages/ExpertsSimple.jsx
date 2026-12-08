@@ -5,6 +5,7 @@ import { getLeaderboard } from '../api';
 import useSEO from '../hooks/useSEO';
 import Footer from '../components/Footer';
 import { useFeatures } from '../context/FeatureContext';
+import { HIDE_COMMUNITY } from '../config/uiSwitches';
 
 // Simple-mode expert ranking: one big number per expert, one Filter button.
 // The engine (alpha ranking, shrinkage, minimum calls) lives in the backend;
@@ -353,6 +354,8 @@ export default function ExpertsSimple() {
           <Link to="/forecasters" className="text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">All experts A to Z</Link>
           <Link to="/leaderboard/report-cards" className="text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">Monthly report cards</Link>
           <Link to="/power-rankings" className="text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">Power rankings</Link>
+          {!HIDE_COMMUNITY && <Link to="/community" className="text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">Community ranking</Link>}
+          {!HIDE_COMMUNITY && features?.compare_analysts && <Link to="/compare" className="text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">Compare two experts</Link>}
         </div>
       </div>
       {filterOpen && <FilterSheet value={f} sources={sources} onApply={apply} onClose={() => setFilterOpen(false)} />}

@@ -16,3 +16,13 @@ export const SHOW_INVESTOR_LINK = false;
 // their URLs send people home. Nothing is deleted; flip to false to bring
 // everything back.
 export const SIMPLE_MODE = true;
+
+// Simple mode, stage 5 (2026-12): community features come back inside the
+// simple design (submit a call, my calls, community ranking, friends,
+// compare experts, people in search). Game pages (badges, duels, seasons,
+// daily challenge, tournaments, told-you-so) stay hidden. Flip to false to
+// hide community again.
+export const SHOW_COMMUNITY = true;
+
+// True when community features should be hidden.
+export const HIDE_COMMUNITY = SIMPLE_MODE && !SHOW_COMMUNITY;
