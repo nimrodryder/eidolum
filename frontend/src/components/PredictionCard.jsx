@@ -456,7 +456,7 @@ function BinaryEventCard({ prediction: p, forecaster: fc, showForecaster, compac
               <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
               <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
                 {p.ticker}
-              </Link><EtfTip ticker={p.ticker} />
+              </Link><EtfTip ticker={p.ticker} source={p.source_type} />
             </>
           )}
           <span
@@ -628,7 +628,7 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
               <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
               <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
                 {p.ticker}
-              </Link><EtfTip ticker={p.ticker} />
+              </Link><EtfTip ticker={p.ticker} source={p.source_type} />
             </>
           )}
           <span
@@ -788,7 +788,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
           <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
             {p.ticker}
-          </Link><EtfTip ticker={p.ticker} />
+          </Link><EtfTip ticker={p.ticker} source={p.source_type} />
           {p.company_name && <span className="text-xs text-muted hidden sm:inline">{p.company_name}</span>}
           <PredictionBadge direction={p.direction} windowDays={windowDays} />
           <TimeframeSourceTag p={p} />

@@ -66,7 +66,7 @@ function PendingCard({ prediction: p }) {
         <div className="flex items-center gap-2">
           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-lg font-bold hover:underline">
             {p.ticker}
-          </Link><EtfTip ticker={p.ticker} />
+          </Link><EtfTip ticker={p.ticker} source={p.source_type} />
           <span className={p.direction === 'bullish' ? 'badge-bull' : 'badge-bear'}>
             {p.direction === 'bullish' ? 'BULL' : 'BEAR'}
           </span>

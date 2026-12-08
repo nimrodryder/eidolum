@@ -117,7 +117,7 @@ export default function RecentPredictions() {
                           </Link>
                           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent font-bold text-sm active:underline">
                             {p.ticker}
-                          </Link><EtfTip ticker={p.ticker} />
+                          </Link><EtfTip ticker={p.ticker} source={p.source_type} />
                           <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${isBull ? 'text-positive bg-positive/10' : 'text-negative bg-negative/10'}`}>
                             {isBull ? 'BULL' : 'BEAR'}
                           </span>
