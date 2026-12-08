@@ -198,6 +198,95 @@ def build_ticker_verdict(db: Session, ticker: str) -> dict:
         "down": down,
         "avg_target": _avg(c[3] for c in calls if c[2] == majority) if majority else None,
         "calls": rows,
+        "everyone": _everyone(_everyone_counts(db, [ticker]).get(ticker)),
+    }
+
+
+def _everyone_counts(db: Session, tickers: list | None = None) -> dict:
+    """{ticker: (up, down)} over ALL tracked people (not only the best).
+
+    Same open-call rules as the best-experts view: latest open call per person
+    per stock in the last OPEN_CALL_DAYS, visibility filters applied. Shown as
+    a small contrast line ("Everyone: 78% say up").
+    """
+    ticker_sql = "AND p.ticker = ANY(:tickers)" if tickers else ""
+    params = {"days": OPEN_CALL_DAYS}
+    if tickers:
+        params["tickers"] = tickers
+    try:
+        rows = db.execute(sql_text(f"""
+            SELECT ticker,
+                   COUNT(*) FILTER (WHERE direction = 'bullish') AS up,
+                   COUNT(*) FILTER (WHERE direction = 'bearish') AS down
+            FROM (
+                SELECT DISTINCT ON (p.forecaster_id, p.ticker)
+                       p.ticker, p.direction
+                FROM predictions p
+                WHERE p.outcome = 'pending'
+                  AND p.direction IN ('bullish', 'bearish')
+                  AND p.prediction_date >= NOW() - make_interval(days => :days)
+                  AND {_VISIBLE}
+                  {ticker_sql}
+                ORDER BY p.forecaster_id, p.ticker, p.prediction_date DESC
+            ) latest
+            GROUP BY ticker
+        """), params).fetchall()
+        return {r[0]: (int(r[1] or 0), int(r[2] or 0)) for r in rows}
+    except Exception as e:
+        print(f"[SimpleViews] everyone counts failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {}
+
+
+def _everyone(counts: tuple | None) -> dict | None:
+    if not counts or (counts[0] + counts[1]) == 0:
+        return None
+    up, down = counts
+    return {"up": up, "down": down, "total": up + down,
+            "up_pct": round(100 * up / (up + down))}
+
+
+def build_stocks(db: Session) -> dict:
+    """Every stock with at least MIN_AGREEING_EXPERTS best-expert open calls."""
+    experts = best_experts(db)
+    calls = _latest_open_calls(db, list(experts))
+    by_ticker: dict = {}
+    for fid, ticker, direction, target, _date in calls:
+        t = by_ticker.setdefault(ticker, {"bullish": [], "bearish": []})
+        t[direction].append((fid, target))
+
+    stocks = []
+    for ticker, sides in by_ticker.items():
+        up, down = len(sides["bullish"]), len(sides["bearish"])
+        if up + down < MIN_AGREEING_EXPERTS:
+            continue
+        verdict = _verdict(up, down)
+        majority = sides["bullish"] if verdict == "up" else sides["bearish"] if verdict == "down" else []
+        stocks.append({
+            "ticker": ticker,
+            "verdict": verdict,
+            "up": up,
+            "down": down,
+            "total": up + down,
+            "avg_target": _avg(t for _, t in majority) if majority else None,
+        })
+    tickers = [s["ticker"] for s in stocks]
+    names = _company_names(db, tickers)
+    everyone = _everyone_counts(db, tickers) if tickers else {}
+    for s in stocks:
+        s["company_name"] = names.get(s["ticker"])
+        s["everyone"] = _everyone(everyone.get(s["ticker"]))
+    # Most-covered first, then the clearest majority.
+    stocks.sort(key=lambda s: (-s["total"], -max(s["up"], s["down"]) / s["total"], s["ticker"]))
+    return {
+        "available": bool(experts),
+        "open_call_days": OPEN_CALL_DAYS,
+        "best_expert_count": len(experts),
+        "counts": {v: sum(1 for s in stocks if s["verdict"] == v) for v in ("up", "down", "split")},
+        "stocks": stocks,
     }
 
 
@@ -212,6 +301,16 @@ def get_top_picks(request: Request, db: Session = Depends(get_db)):
 def get_ticker_verdict(request: Request, ticker: str, db: Session = Depends(get_db)):
     key = f"ticker|{(ticker or '').upper().strip()}"
     return _cached(key, lambda: build_ticker_verdict(db, ticker))
+
+
+@router.get("/simple/stocks")
+@limiter.limit("60/minute")
+def get_stocks(request: Request, verdict: str | None = Query(None, pattern="^(up|down|split)$"),
+               db: Session = Depends(get_db)):
+    data = _cached("stocks", lambda: build_stocks(db))
+    if not verdict:
+        return data
+    return {**data, "stocks": [s for s in data["stocks"] if s["verdict"] == verdict]}
 
 
 # ── Paste a video link ──────────────────────────────────────────────────────

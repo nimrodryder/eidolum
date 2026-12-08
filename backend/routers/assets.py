@@ -573,6 +573,7 @@ def get_asset_consensus(
             "evaluation_date": p.evaluation_date.isoformat() if p.evaluation_date else None,
             "window_days": p.window_days, "context": p.context, "exact_quote": p.exact_quote,
             "source_url": append_youtube_timestamp(p.source_url, p.source_type, p.source_timestamp_seconds, p.video_timestamp_sec), "outcome": "pending", "ticker": ticker,
+            "source_type": p.source_type, "verified_by": p.verified_by,
             "forecaster": {"id": f.id, "name": f.name, "handle": f.handle,
                            "accuracy_rate": round(acc, 1), "firm": getattr(f, 'firm', None)},
         })
