@@ -17,7 +17,7 @@ export const GLOSSARY = {
   },
   alpha: {
     title: 'Alpha vs S&P 500',
-    text: 'Did following this forecaster beat simply buying the S&P 500 index over the same dates? Positive means they beat the market, negative means the index would have done better.',
+    text: 'Did following this forecaster beat simply buying an S&P 500 index fund (like SPY) over the same dates? Positive means they beat the index fund, negative means the index fund would have done better.',
   },
   scored_predictions: {
     title: 'Scored Predictions',
@@ -46,6 +46,10 @@ export const GLOSSARY = {
   streak: {
     title: 'Streak',
     text: 'How many scored calls in a row were right (or wrong) most recently.',
+  },
+  index_fund: {
+    title: 'Index fund',
+    text: 'A cheap fund that simply buys all 500 big US companies in the S&P 500 (for example SPY). It is the "do nothing" option we compare every forecaster against.',
   },
   horizon: {
     title: 'Horizon',
