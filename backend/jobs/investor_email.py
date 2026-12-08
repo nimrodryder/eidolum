@@ -1,5 +1,11 @@
 """investor_email.py — the weekly investor email: build, store, send.
 
+WORDING RULE (owner decision, 2026-12-08): the email REPORTS what named
+analysts said and how those calls did. It never tells the reader what to do:
+no "buy this", "our picks", "we would", "your money". Every stock is shown
+with the analysts behind it, and the not-advice notice appears at the top and
+at the bottom. tests/test_investor_picks.py pins this.
+
 What goes out each week:
   1. the live scorecard (how the published portfolios did vs the S&P 500);
   2. the current portfolio (rebuilt every 4 weeks) and each stock's return
@@ -90,6 +96,18 @@ def _analyst(row) -> str:
 _TD = "padding:9px 8px;border-bottom:1px solid #e5e7eb;font-size:14px;vertical-align:top"
 _TH = "padding:6px 8px;text-align:left;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em"
 _H2 = "margin:28px 0 6px;font-size:17px;color:#111827"
+
+NOT_ADVICE_SHORT = (
+    "A weekly report of what stock analysts said in public and how their past calls turned out. "
+    "It is not investment advice and not a recommendation to buy or sell anything."
+)
+NOT_ADVICE_FULL = (
+    "Eidolum does not give investment advice. This email only reports what analysts said in public "
+    "and measures how their past calls performed. Nothing here is a recommendation to buy, sell or "
+    "hold any security, and nothing here replaces advice that takes your own situation and needs "
+    "into account. The opinions shown belong to the analysts named next to them. "
+    "Any decision you make is your own."
+)
 _NOTE = "margin:0 0 10px;font-size:13px;color:#6b7280;line-height:1.5"
 
 
@@ -109,8 +127,8 @@ def _picks_table(picks: list, returns: dict) -> str:
         )
     return (
         '<table role="presentation" style="width:100%;border-collapse:collapse">'
-        f'<tr><th style="{_TH}">Stock</th><th style="{_TH};text-align:right">Weight</th>'
-        f'<th style="{_TH};text-align:right">Since added</th><th style="{_TH}">Top backers</th></tr>'
+        f'<tr><th style="{_TH}">Stock</th><th style="{_TH};text-align:right">List weight</th>'
+        f'<th style="{_TH};text-align:right">Since listed</th><th style="{_TH}">Bullish analysts</th></tr>'
         f'{rows}</table>'
     )
 
@@ -146,18 +164,18 @@ def render_html(ctx: dict) -> str:
             '<table role="presentation" style="width:100%;border-collapse:collapse;margin:4px 0 0">'
             '<tr>'
             f'<td style="padding:14px;background:#f3f4f6;border-radius:8px 0 0 8px;width:50%">'
-            f'<div style="font-size:12px;color:#6b7280">Our picks since {_e(_nice_date(sc["inception_date"]))}</div>'
+            f'<div style="font-size:12px;color:#6b7280">Tracked list since {_e(_nice_date(sc["inception_date"]))}</div>'
             f'<div style="font-size:26px;font-weight:700;color:{_color(p)}">{_signed(p)}</div></td>'
             f'<td style="padding:14px;background:#f3f4f6;border-radius:0 8px 8px 0;width:50%">'
             f'<div style="font-size:12px;color:#6b7280">S&amp;P 500, same dates</div>'
             f'<div style="font-size:26px;font-weight:700;color:{_color(b)}">{_signed(b)}</div></td>'
             '</tr></table>'
-            f'<p style="{_NOTE};margin-top:8px">Subscribers see the current picks first. Every closed portfolio, winners and losers, '
+            f'<p style="{_NOTE};margin-top:8px">Subscribers see the current list first. Every closed list, winners and losers, '
             f'is on the <a href="{SITE_URL}/investor" style="color:#0a7f5a">public scorecard</a>.</p>'
         )
     else:
         parts.append(
-            f'<p style="{_NOTE}">The live scorecard starts with the first published portfolio. '
+            f'<p style="{_NOTE}">The live scorecard starts with the first published list. '
             f'It will be public at <a href="{SITE_URL}/investor" style="color:#0a7f5a">eidolum.com/investor</a>.</p>'
         )
 
@@ -171,36 +189,38 @@ def render_html(ctx: dict) -> str:
         core = [p for p in run["picks"] if p["bucket"] == "core"]
         eff = run.get("effective_date") or run.get("as_of_date")
         nxt = (date.fromisoformat(run["as_of_date"]) + timedelta(days=picks_job.REBUILD_EVERY_DAYS)).isoformat()
-        parts.append(f'<h2 style="{_H2}">This month\'s portfolio</h2>')
+        parts.append(f'<h2 style="{_H2}">Stocks the top-ranked analysts back most</h2>')
         parts.append(
-            f'<p style="{_NOTE}">Published {_e(_nice_date(eff))}. Rebuilt every four weeks; next rebuild around {_e(_nice_date(nxt))}. '
-            'Weights are a share of the money you put into this strategy, not of your savings.</p>')
+            f'<p style="{_NOTE}">Listed {_e(_nice_date(eff))}. A fixed rule rebuilds this list every four weeks; '
+            f'next rebuild around {_e(_nice_date(nxt))}. Each stock is shown with analysts who are bullish on it. '
+            'The weights are only how we add the list up to compare it with the S&amp;P 500.</p>')
         if sat:
             parts.append(
                 '<p style="margin:14px 0 4px;font-size:14px;font-weight:700;color:#111827">'
-                'Three strongest picks <span style="font-weight:400;color:#6b7280">(30% in total)</span></p>')
+                'Three stocks with the strongest analyst backing '
+                '<span style="font-weight:400;color:#6b7280">(30% of the list)</span></p>')
             parts.append(_picks_table(sat, returns))
         if core:
             parts.append(
                 '<p style="margin:18px 0 4px;font-size:14px;font-weight:700;color:#111827">'
-                'Best stock in each sector <span style="font-weight:400;color:#6b7280">(70% in total)</span></p>')
+                'Most-backed stock in each sector <span style="font-weight:400;color:#6b7280">(70% of the list)</span></p>')
             parts.append(_picks_table(core, returns))
     else:
-        parts.append(f'<h2 style="{_H2}">This month\'s portfolio</h2>')
-        parts.append(f'<p style="{_NOTE}">No portfolio has been published yet.</p>')
+        parts.append(f'<h2 style="{_H2}">Stocks the top-ranked analysts back most</h2>')
+        parts.append(f'<p style="{_NOTE}">No list has been published yet.</p>')
 
     # fresh calls
-    parts.append(f'<h2 style="{_H2}">New calls from proven analysts</h2>')
+    parts.append(f'<h2 style="{_H2}">What top-ranked analysts said this week</h2>')
     if ctx.get("fresh"):
         parts.append(
             f'<p style="{_NOTE}">Bullish calls made this week by analysts in the top 20% of our ranking, '
-            'on widely followed stocks. These are not part of the portfolio.</p>')
+            'on widely followed stocks. These are not part of the tracked list.</p>')
         parts.append(_calls_table(ctx["fresh"], "fresh"))
     else:
         parts.append(f'<p style="{_NOTE}">None this week.</p>')
 
     # ignore
-    parts.append(f'<h2 style="{_H2}">Calls we would ignore</h2>')
+    parts.append(f'<h2 style="{_H2}">What the lowest-ranked analysts said this week</h2>')
     if ctx.get("ignore"):
         parts.append(
             f'<p style="{_NOTE}">Bullish calls made this week by analysts in the bottom 20% of our ranking. '
@@ -211,23 +231,26 @@ def render_html(ctx: dict) -> str:
 
     # how + risk
     bt = BACKTEST
-    parts.append(f'<h2 style="{_H2}">How the picks are made</h2>')
+    parts.append(f'<h2 style="{_H2}">How the list is built</h2>')
     parts.append(
         f'<p style="{_NOTE}">We rank analysts by how much their past buy calls beat the S&amp;P 500 over the '
         'following 13 weeks, not by how often they were "right". A stock scores high when well-ranked '
-        'analysts are bullish on it, and it has to be rising over the last six months. Each month we take '
-        'the best stock in each of the 11 sectors, plus the three best overall from different industries.</p>')
+        'analysts are bullish on it, and it has to be rising over the last six months. Every four weeks the '
+        'rule lists the highest-scoring stock in each of the 11 sectors, plus the three highest overall from '
+        'different industries. No person chooses the stocks.</p>')
     parts.append(
         '<div style="margin:18px 0 0;padding:14px;border:1px solid #f0c36d;background:#fffbeb;border-radius:8px">'
-        '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#92400e">Read this before you act</p>'
+        '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#92400e">Not investment advice</p>'
         '<p style="margin:0;font-size:13px;color:#78350f;line-height:1.55">'
-        f'In a simulation over {bt["period"]} this rule returned {bt["rule_per_year"]} a year, against '
+        f'{NOT_ADVICE_FULL} '
+        f'In a simulation over {bt["period"]} a list built by this rule returned {bt["rule_per_year"]} a year, against '
         f'{bt["sp500_per_year"]} for the S&amp;P 500. That is a simulation: the rule was chosen after looking '
         f'at the same history, real trading costs and taxes are not included, and at its worst the simulated '
-        f'portfolio fell {bt["worst_drop"]}. In its first live months (June to November 2026) the same rule '
+        f'list fell {bt["worst_drop"]}. In its first live months (June to November 2026) the same rule '
         f'lost {bt["live_first_months"]}, while the S&amp;P 500 lost {bt["live_sp500"]}. Past results do not '
-        'predict future results. This email is information, not personal investment advice. Never invest '
-        'money you cannot afford to lose.</p></div>')
+        'predict future results.</p></div>')
+
+    parts.insert(0, f'<p style="{_NOTE};margin:0 0 14px">{NOT_ADVICE_SHORT}</p>')
 
     if ctx.get("data_problems"):
         parts.insert(0,
@@ -249,7 +272,7 @@ def render_html(ctx: dict) -> str:
 {body}
   </div>
   <div style="padding:16px 24px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;line-height:1.5">
-    You are receiving this because you signed up for the investor email at eidolum.com.
+    Not investment advice. You are receiving this because you signed up for the investor email at eidolum.com.
     <a href="{UNSUB_PLACEHOLDER}" style="color:#6b7280">Unsubscribe</a>
   </div>
 </div>
