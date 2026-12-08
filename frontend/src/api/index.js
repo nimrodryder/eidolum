@@ -95,6 +95,12 @@ export function getForecasterBySlug(slug, params = {}) {
   return api.get(`/forecaster/by-slug/${slug}`, { params }).then(r => r.data);
 }
 
+// Simple-mode expert page: the leaderboard's number for this expert plus the
+// "$100 on each pick vs $100 in the S&P 500" chart series.
+export function getForecasterTrackRecord(id) {
+  return api.get(`/forecaster/${id}/track-record`).then(r => r.data);
+}
+
 export function getForecasterSimulator(id, options = {}) {
   // include_trades defaults false so the initial profile-page paint pulls
   // the lean ~25 KB response. The trades-disclosure click fetches once

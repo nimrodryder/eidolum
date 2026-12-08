@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
 
 // ── Eager shell + entry routes ──────────────────────────────────────────────
 // Things that ship in the initial JS download. Kept eager because:
@@ -24,6 +24,7 @@ import LandingPublic from './pages/LandingPublic';
 import Dashboard from './pages/Dashboard';
 import Leaderboard from './pages/Leaderboard';
 import ExpertsSimple from './pages/ExpertsSimple';
+import ExpertSimple from './pages/ExpertSimple';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import NotFound from './pages/NotFound';
@@ -121,6 +122,12 @@ function hideInSimpleMode(element) {
   return SIMPLE_MODE ? <Navigate to="/" replace /> : element;
 }
 
+// Simple mode shows the short expert page; ?details=1 opens the full one.
+function ExpertRoute() {
+  const [params] = useSearchParams();
+  return SIMPLE_MODE && params.get('details') !== '1' ? <ExpertSimple /> : <ForecasterProfile />;
+}
+
 function RouteFallback() {
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
@@ -166,8 +173,8 @@ export default function App() {
         ) : (
           <Route path="/platforms/*" element={<Navigate to="/leaderboard" replace />} />
         )}
-        <Route path="/forecaster/:id" element={<ForecasterProfile />} />
-        <Route path="/analyst/:slug" element={<ForecasterProfile />} />
+        <Route path="/forecaster/:id" element={<ExpertRoute />} />
+        <Route path="/analyst/:slug" element={<ExpertRoute />} />
         <Route path="/asset/:ticker" element={<TickerDetail />} />
         <Route path="/saved" element={<SavedPredictions />} />
         <Route path="/watchlist" element={<WatchlistPage />} />
