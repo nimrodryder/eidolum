@@ -101,11 +101,90 @@ PREFILTER_MODEL = "haiku"          # cheap yes/no screen before the Sonnet call 
                                    # Sonnet for them is the Max-budget win
 PREFILTER_ENABLED = (os.environ.get("RECOVERY_PREFILTER", "on").lower()
                      in ("on", "true", "1", "yes"))  # kill switch: RECOVERY_PREFILTER=off
+# Optional DISJOINT sharding for parallel workers. RECOVERY_SHARD="i/n" makes
+# THIS worker process ONLY videos where mod(abs(hashtext(id)::bigint), n) == i,
+# so e.g. workers "0/2" and "1/2" split the classifier_error queue with ZERO
+# overlap — no double Sonnet calls, no concurrent double-writes to the same
+# video. Unset/blank => single worker, full queue (default unchanged).
+_SHARD_ENV = os.environ.get("RECOVERY_SHARD", "").strip()
+SHARD_IDX = SHARD_COUNT = None
+if "/" in _SHARD_ENV:
+    try:
+        _si, _sn = (int(x) for x in _SHARD_ENV.split("/", 1))
+        if _sn > 1 and 0 <= _si < _sn:
+            SHARD_IDX, SHARD_COUNT = _si, _sn
+    except ValueError:
+        pass
 TRANSCRIPT_FETCH_PACING = 4.0      # seconds between live YouTube transcript fetches —
                                    # 4s/worker keeps the aggregate ~2s across the 2
                                    # parallel workers (avoids the /sorry anti-bot block)
+
+# ── Local direct-fetch mode (2026-12-08) — all env-gated, defaults unchanged ─
+def _env_on(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "on", "true", "yes")
+
+
+# RECOVERY_DIRECT_FETCH=1: fetch transcripts straight from this machine's
+# (residential) connection instead of the Webshare proxy (unpaid since
+# 2026-10-13 -> 402). The proxy env vars are dropped from os.environ at
+# startup, so youtube_classifier builds a plain YouTubeTranscriptApi().
+DIRECT_FETCH = _env_on("RECOVERY_DIRECT_FETCH")
+_PROXY_ENV_VARS = ("WEBSHARE_PROXY_USERNAME", "WEBSHARE_PROXY_PASSWORD",
+                   "EBSHARE_PROXY_USERNAME", "EBSHARE_PROXY_PASSWORD",
+                   "YT_PROXY_HTTP", "YT_PROXY_HTTPS")
+if DIRECT_FETCH:
+    for _k in _PROXY_ENV_VARS:
+        os.environ.pop(_k, None)
+    # A home IP is gentler-paced: >= 8s between fetches (override upward only).
+    try:
+        TRANSCRIPT_FETCH_PACING = max(8.0, float(os.environ.get("RECOVERY_FETCH_PACING", "8")))
+    except ValueError:
+        TRANSCRIPT_FETCH_PACING = 8.0
+
+# RECOVERY_INCLUDE_PROXY_ERRORS=1: the live queue ALSO takes videos whose
+# transcript fetch died on the dead proxy (Railway monitor, since 2026-10-13).
+# Stored status is truncated, e.g. "error: ProxyError: HTTPSConnectionPool(
+# host='www.youtube.com', port=443): Max retries exceeded with url: /watch?v=..
+# (Caused by Pr" — matched by exact prefix + date, nothing else (shorts,
+# transcripts_disabled, VideoUnplayable, ... are NOT swept in).
+INCLUDE_PROXY_ERRORS = _env_on("RECOVERY_INCLUDE_PROXY_ERRORS")
+PROXY_ERROR_SINCE = "2026-10-13"
+_PROXY_ERROR_PREFIX = "error: ProxyError: HTTPSConnectionPool(host='www.youtube.com'%"
+
+# RECOVERY_QUEUE_ORDER=newest: freshest videos first (publish_date DESC)
+# instead of RANDOM(). The exhausted-attempts exclusion still applies.
+QUEUE_NEWEST = os.environ.get("RECOVERY_QUEUE_ORDER", "").strip().lower() == "newest"
+
+# Home-IP anti-bot safety (DIRECT_FETCH only): a fetch that YouTube blocks is
+# NOT written back (the video keeps its status and stays queued, no attempt
+# burned). After BLOCK_STREAK_LIMIT blocks in a row, stop fetching and sleep a
+# long, growing backoff (30min, 60, 120, capped at 4h).
+BLOCK_STREAK_LIMIT = 3
+BLOCK_BACKOFF_BASE = 1800
+BLOCK_BACKOFF_MAX = 4 * 3600
+_BLOCK_MARKERS = ("requestblocked", "ipblocked", "/sorry", "toomanyrequests",
+                  "too many requests", "retryerror")
+
+
+def _is_block_status(status: str) -> bool:
+    s = (status or "").lower()
+    return s.startswith("error") and any(m in s for m in _BLOCK_MARKERS)
+
+
+def _queue_where_sql() -> str:
+    if INCLUDE_PROXY_ERRORS:
+        return ("(transcript_status = 'classifier_error' OR "
+                "(transcript_status LIKE :pxprefix AND processed_at >= :pxsince)) ")
+    return "transcript_status = 'classifier_error' "
+
+
+def _queue_params() -> dict:
+    return ({"pxprefix": _PROXY_ERROR_PREFIX, "pxsince": PROXY_ERROR_SINCE}
+            if INCLUDE_PROXY_ERRORS else {})
+
+
 BATCH_PACING = 15.0                # seconds between batches
-FETCH_TIMEOUT = 30                 # hard cap (s) on one live transcript fetch —
+FETCH_TIMEOUT = 30                # hard cap (s) on one live transcript fetch —
                                    # youtube_transcript_api has no socket timeout.
                                    # 30s = ~4x a healthy fetch (~7s observed); a
                                    # degraded proxy fails fast instead of burning
@@ -294,12 +373,15 @@ def save_checkpoint(cp: dict) -> None:
 
 def init_checkpoint(db) -> dict:
     from sqlalchemy import text as sql_text
-    rows = db.execute(sql_text("""
+    shard_sql = ("AND mod(abs(hashtext(youtube_video_id)::bigint), :sn) = :si "
+                 if SHARD_COUNT else "")
+    rows = db.execute(sql_text(f"""
         SELECT youtube_video_id
         FROM youtube_videos
         WHERE transcript_status = 'classifier_error'
+        {shard_sql}
         ORDER BY publish_date DESC NULLS LAST
-    """)).fetchall()
+    """), ({"sn": SHARD_COUNT, "si": SHARD_IDX} if SHARD_COUNT else {})).fetchall()
     cp = {
         "created_at": _now(),
         "updated_at": _now(),
@@ -540,8 +622,17 @@ def _run_cc_text(prompt: str, model: str) -> tuple[str | None, str | None]:
         blob = (proc.stdout or "") + "\n" + (proc.stderr or "")
         low = blob.lower()
         if ("usage limit" in low or "rate limit" in low
-                or "limit reached" in low or "limit will reset" in low):
-            _log(f"[recover] CC usage limit hit ({model}) — sleeping "
+                or "limit reached" in low or "limit will reset" in low
+                # current claude CLI: {"is_error":true,"api_error_status":429,
+                # "result":"You've hit your Sonnet limit · resets 2pm ..."} —
+                # exits 1 with the message in the json envelope, NOT matching the
+                # phrases above, so without these it fell through to claude_exit_1
+                # and thrashed (abort->relaunch) instead of backing off. 429 is the
+                # precise signal (only appears in the error envelope, never in
+                # classification content).
+                or '"api_error_status":429' in low or '"api_error_status": 429' in low
+                or ("hit your" in low and "limit" in low)):
+            _log(f"[recover] CC usage/rate limit hit ({model}) — sleeping "
                  f"{USAGE_LIMIT_BACKOFF}s then retrying this batch")
             for _ in range(USAGE_LIMIT_BACKOFF // 10):
                 if _stop["flag"]:
@@ -757,6 +848,17 @@ def main() -> int:
              f"videos ({done} historically done); the work queue is now the LIVE "
              f"classifier_error set (random order), not the checkpoint")
 
+    _log(f"[recover] config: prefilter={'ON' if PREFILTER_ENABLED else 'OFF'} | "
+         f"shard={f'{SHARD_IDX}/{SHARD_COUNT}' if SHARD_COUNT else 'none (full queue)'} | "
+         f"batch<={MAX_BATCH_VIDEOS} | checkpoint={os.path.basename(CHECKPOINT)}")
+    _log(f"[recover] fetch mode: "
+         f"{'DIRECT (no proxy, home IP)' if DIRECT_FETCH else 'default (proxy env if set)'} | "
+         f"pacing={TRANSCRIPT_FETCH_PACING}s | queue="
+         f"{'classifier_error + ProxyError since ' + PROXY_ERROR_SINCE if INCLUDE_PROXY_ERRORS else 'classifier_error'} | "
+         f"order={'newest' if QUEUE_NEWEST else 'random'}")
+    block_streak = 0
+    block_backoffs = 0
+
     # The work QUEUE is the LIVE DB set (transcript_status='classifier_error'),
     # queried fresh and in RANDOM order each batch so old backlog and freshly
     # discovered videos interleave — the run never "drains all old first" and
@@ -789,12 +891,17 @@ def main() -> int:
         # Live + RANDOM queue (skip the exclusion clause when empty so an empty
         # array can't trip "cannot determine type of empty array").
         q = ("SELECT youtube_video_id FROM youtube_videos "
-             "WHERE transcript_status = 'classifier_error' ")
-        params = {"lim": q_lim}
+             "WHERE " + _queue_where_sql())
+        params = {"lim": q_lim, **_queue_params()}
         if excl:
             q += "AND NOT (youtube_video_id = ANY(:excl)) "
             params["excl"] = excl
-        q += "ORDER BY RANDOM() LIMIT :lim"
+        if SHARD_COUNT:
+            q += "AND mod(abs(hashtext(youtube_video_id)::bigint), :sn) = :si "
+            params["sn"] = SHARD_COUNT
+            params["si"] = SHARD_IDX
+        q += ("ORDER BY publish_date DESC NULLS LAST LIMIT :lim" if QUEUE_NEWEST
+              else "ORDER BY RANDOM() LIMIT :lim")
         batch_ids = [r[0] for r in db.execute(sql_text(q), params).fetchall()]
 
         # CONTINUOUS: never exit on an empty set — idle + re-poll. Only the stop
@@ -841,6 +948,8 @@ def main() -> int:
         # ── 1. Live re-fetch transcripts (real fetch, hard-timeout-guarded) ─
         _TRANSCRIPT_CACHE.clear()
         _PRED_CACHE.clear()
+        blocked_ids: set = set()
+        block_pause = False
         for vid in batch_ids:
             if _stop["flag"]:
                 break
@@ -853,6 +962,21 @@ def main() -> int:
                     "segments": [], "words": None, "has_word_level": False,
                     "is_generated": False, "fetched_at": datetime.utcnow(),
                 }
+            if DIRECT_FETCH:
+                _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
+                if _is_block_status(_st):
+                    # YouTube anti-bot block on the home IP: don't write it
+                    # back (video stays queued, attempt not burned).
+                    blocked_ids.add(vid)
+                    block_streak += 1
+                    _log(f"[recover] BLOCKED fetch video={vid} "
+                         f"(streak {block_streak}/{BLOCK_STREAK_LIMIT}): {_st[:90]}")
+                    if block_streak >= BLOCK_STREAK_LIMIT:
+                        block_pause = True
+                        break
+                elif _st == "ok":
+                    block_streak = 0
+                    block_backoffs = 0
             # Persist the transcript the moment it's fetched, BEFORE
             # classification — so re-fetching the classifier_error backlog
             # saves the text and this is the LAST time we ever pay the proxy
@@ -952,6 +1076,11 @@ def main() -> int:
             vid for vid in batch_ids
             if (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") != "ok"
         ]
+        if DIRECT_FETCH:
+            # Never write back a blocked fetch, nor a video we never fetched
+            # (batch cut short by a block pause) — both stay queued as-is.
+            process_ids = [vid for vid in process_ids
+                           if vid not in blocked_ids and vid in _TRANSCRIPT_CACHE]
         for vid in process_ids:
             if _stop["flag"]:
                 break
@@ -1090,6 +1219,18 @@ def main() -> int:
         if limit is not None:
             _log(f"[recover] --limit {limit} reached — stopping")
             break
+        if block_pause and not _stop["flag"]:
+            pause = min(BLOCK_BACKOFF_BASE * (2 ** block_backoffs), BLOCK_BACKOFF_MAX)
+            block_backoffs += 1
+            block_streak = 0
+            _log(f"[recover] {BLOCK_STREAK_LIMIT} YouTube blocks in a row on the "
+                 f"home IP — pausing fetches for {pause // 60} min "
+                 f"(backoff #{block_backoffs})")
+            for _ in range(pause // 10):
+                if _stop["flag"]:
+                    break
+                time.sleep(10)
+            continue
         if not _stop["flag"]:
             time.sleep(BATCH_PACING)
 
