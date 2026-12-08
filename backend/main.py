@@ -4172,6 +4172,8 @@ from routers import ticker_discussions
 app.include_router(ticker_discussions.router, prefix="/api")
 from routers import prediction_detail
 app.include_router(prediction_detail.router, prefix="/api")
+from routers import simple_views as simple_views_router  # simple-mode home picks + stock verdict
+app.include_router(simple_views_router.router, prefix="/api")
 app.include_router(watchlist_router.router, prefix="/api")
 app.include_router(controversial.router, prefix="/api")
 from routers import compare as compare_router

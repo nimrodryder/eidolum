@@ -101,6 +101,16 @@ export function getForecasterTrackRecord(id) {
   return api.get(`/forecaster/${id}/track-record`).then(r => r.data);
 }
 
+// Simple-mode home: stocks the best experts agree on right now.
+export function getSimpleTopPicks() {
+  return api.get('/simple/top-picks').then(r => r.data);
+}
+
+// Simple-mode stock page: what the best experts say about one stock.
+export function getSimpleTicker(ticker) {
+  return api.get(`/simple/ticker/${encodeURIComponent(ticker)}`).then(r => r.data);
+}
+
 export function getForecasterSimulator(id, options = {}) {
   // include_trades defaults false so the initial profile-page paint pulls
   // the lean ~25 KB response. The trades-disclosure click fetches once
