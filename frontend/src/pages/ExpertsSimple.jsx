@@ -34,10 +34,10 @@ function initials(name) {
 export function headline(f) {
   if (f.ranked_by === 'alpha') {
     const up = (f.alpha ?? 0) >= 0;
-    return { big: signed(f.alpha), small: up ? 'above the market' : 'below the market', good: up };
+    return { big: signed(f.alpha), good: up };
   }
   const acc = Math.round(Number(f.accuracy_rate) || 0);
-  return { big: `${acc}%`, small: 'of calls right', good: acc >= 50 };
+  return { big: `${acc}%`, good: acc >= 50 };
 }
 
 function Avatar({ f }) {
@@ -70,8 +70,7 @@ function ExpertRow({ f }) {
         </div>
       </div>
       <div className="text-right shrink-0">
-        <div className={`text-xl font-bold tabular-nums leading-tight ${h.good ? 'text-positive' : 'text-negative'}`}>{h.big}</div>
-        <div className="text-[11px] text-muted">{h.small}</div>
+        <div className={`text-xl font-semibold tabular-nums ${h.good ? 'text-positive' : 'text-negative'}`}>{h.big}</div>
       </div>
     </Link>
   );
@@ -168,14 +167,17 @@ export default function ExpertsSimple() {
         </div>
         <p className="text-sm sm:text-[15px] text-text-secondary mb-1">
           {byAlpha || loading
-            ? 'Ranked by how much their stock picks beat the S&P 500 in the 3 months after each call.'
+            ? 'Ranked by how much their picks beat the S&P 500, 3 months after each call.'
             : 'Ranked by how many of their calls came true.'}
         </p>
         {activeFilters.length > 0 && (
           <p className="text-sm text-accent mb-1">Showing: {activeFilters.join(' · ')}</p>
         )}
 
-        <div className="mt-4 rounded-2xl border border-border bg-surface px-3 sm:px-4">
+        {!loading && !failed && rows.length > 0 && (
+          <div className="flex justify-end text-xs text-muted mt-5 pb-1 pr-1">{byAlpha ? 'vs S&P 500' : 'calls right'}</div>
+        )}
+        <div className={`border-t border-border ${loading || failed || rows.length === 0 ? 'mt-5' : ''}`}>
           {loading ? (
             <div className="py-16 text-center text-sm text-muted">Loading experts...</div>
           ) : failed ? (

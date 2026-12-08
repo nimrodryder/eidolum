@@ -287,10 +287,14 @@ export default function Navbar() {
                 </div>
               )}
 
-              {/* Mobile hamburger */}
+              {/* Mobile hamburger. Simple mode drops it: search lives in the
+                  bottom bar and "How it works" in the footer, so the menu
+                  only repeated them. */}
+              {!SIMPLE_MODE && (
               <button onClick={() => setMobileOpen(!mobileOpen)} className="sm:hidden flex items-center justify-center w-10 h-10 rounded-lg text-text-secondary" aria-label="Menu">
                 {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
+              )}
             </div>
           </div>
         </div>
