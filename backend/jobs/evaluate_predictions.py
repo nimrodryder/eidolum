@@ -165,7 +165,8 @@ def evaluate_all_pending(db):
                 spy_ret = _calc_spy_return(p.prediction_date, end_date)
                 if spy_ret is not None:
                     p.sp500_return = spy_ret
-                    p.alpha = round(adjusted - spy_ret, 2)
+                    from services.call_alpha import call_alpha
+                    p.alpha = call_alpha(direction, adjusted, spy_ret)
                 else:
                     p.alpha = adjusted
                 evaluated += 1
