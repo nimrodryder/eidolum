@@ -24,7 +24,7 @@ BOARD = [
 ]
 
 
-def _db(calls, names=None):
+def _db(calls, names=None, everyone=None):
     captured = []
     db = MagicMock()
 
@@ -34,6 +34,8 @@ def _db(calls, names=None):
         res = MagicMock()
         if "ticker_sectors" in sql:
             res.fetchall.return_value = list((names or {}).items())
+        elif "FILTER (WHERE direction" in sql:
+            res.fetchall.return_value = [(t, u, d) for t, (u, d) in (everyone or {}).items()]
         else:
             res.fetchall.return_value = calls
         return res
@@ -150,3 +152,49 @@ class TestVideoCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSimpleStocks(unittest.TestCase):
+    def setUp(self):
+        sv._cache.clear()
+        self.p = patch("routers.leaderboard._alpha_leaderboard_cached", return_value=BOARD)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+
+    def test_stocks_list_verdicts_and_everyone_line(self):
+        calls = [
+            _c(1, "NVDA", "bullish", 200), _c(2, "NVDA", "bullish", 220), _c(3, "NVDA", "bearish"),
+            _c(1, "TGT", "bearish", 100), _c(2, "TGT", "bearish", 110),
+            _c(1, "PYPL", "bullish"), _c(2, "PYPL", "bearish"),
+            _c(3, "AAPL", "bullish", 250),                     # one expert: left out
+        ]
+        db, captured = _db(calls, {"NVDA": "NVIDIA"},
+                           everyone={"NVDA": (39, 11), "TGT": (3, 1)})
+        out = sv.build_stocks(db)
+        by = {s["ticker"]: s for s in out["stocks"]}
+        self.assertEqual(set(by), {"NVDA", "TGT", "PYPL"})
+        self.assertEqual(out["stocks"][0]["ticker"], "NVDA")       # most covered first
+        self.assertEqual((by["NVDA"]["verdict"], by["NVDA"]["up"], by["NVDA"]["down"]), ("up", 2, 1))
+        self.assertEqual(by["NVDA"]["avg_target"], 210.0)
+        self.assertEqual(by["NVDA"]["company_name"], "NVIDIA")
+        self.assertEqual(by["NVDA"]["everyone"], {"up": 39, "down": 11, "total": 50, "up_pct": 78})
+        self.assertEqual(by["TGT"]["verdict"], "down")
+        self.assertEqual(by["PYPL"]["verdict"], "split")
+        self.assertIsNone(by["PYPL"]["avg_target"])
+        self.assertIsNone(by["PYPL"]["everyone"])
+        self.assertEqual(out["counts"], {"up": 1, "down": 1, "split": 1})
+        everyone_sql = [c for c in captured if "FILTER (WHERE direction" in c["sql"]][0]
+        self.assertIn("p.outcome = 'pending'", everyone_sql["sql"])
+        self.assertIn("source_timestamp_seconds IS NULL", everyone_sql["sql"])
+        self.assertNotIn("fids", everyone_sql["params"])           # everyone, not only the best
+
+    def test_ticker_verdict_has_everyone_line(self):
+        db, _ = _db([_c(1, "NVDA", "bullish", 200)], everyone={"NVDA": (3, 1)})
+        out = sv.build_ticker_verdict(db, "nvda")
+        self.assertEqual(out["everyone"]["up_pct"], 75)
+
+    def test_everyone_rounding_and_empty(self):
+        self.assertIsNone(sv._everyone((0, 0)))
+        self.assertEqual(sv._everyone((1, 2))["up_pct"], 33)
