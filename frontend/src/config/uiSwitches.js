@@ -8,3 +8,11 @@ export const SHOW_PLATFORM_PAGES = false;
 // but the footer link to it stays hidden until the first portfolio has been
 // published. Flip to true when the scorecard is ready to be found.
 export const SHOW_INVESTOR_LINK = false;
+
+// Simple mode (2026-12, "dumb proof like an iPhone"): the site shows three
+// places (Home, Experts, Search) plus Following for signed-in users. Game
+// pages (badges, duels, seasons, challenges, friends) and user-submitted
+// calls (Submit, My Calls, Community) are hidden: their links go away and
+// their URLs send people home. Nothing is deleted; flip to false to bring
+// everything back.
+export const SIMPLE_MODE = true;
