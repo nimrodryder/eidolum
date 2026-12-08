@@ -9,6 +9,7 @@ import UniversalSearch from './UniversalSearch';
 import DuelModal from './DuelModal';
 import NotificationBell from './NotificationBell';
 import HelpModal from './HelpModal';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 
 export default function Navbar() {
   const location = useLocation();
@@ -118,6 +119,13 @@ export default function Navbar() {
                 <EidolumLogo size={24} />
                 <span className="font-serif text-lg sm:text-xl text-accent">Eidolum</span>
               </Link>
+              {SIMPLE_MODE ? (
+                <>
+                  <Link to="/" className={`hidden sm:flex text-sm font-normal transition-colors min-h-[44px] items-center whitespace-nowrap ${location.pathname === '/' ? 'text-accent' : 'text-text-secondary hover:text-text-primary'}`}>Home</Link>
+                  <Link to="/leaderboard" className={`hidden sm:flex ${linkClass('/leaderboard')}`}>Experts</Link>
+                  {isAuthenticated && <Link to="/watchlist" className={`hidden sm:flex ${linkClass('/watchlist')}`}>Following</Link>}
+                </>
+              ) : (<>
               <Link to="/leaderboard" className={`hidden sm:flex ${linkClass('/leaderboard')}`}>Leaderboard</Link>
               <Link to="/consensus" className={`hidden sm:flex ${linkClass('/consensus')}`}>Consensus</Link>
               <Link to="/smart-money" className={`hidden sm:flex ${linkClass('/smart-money')}`}>Top Calls</Link>
@@ -128,6 +136,7 @@ export default function Navbar() {
                   <Crosshair className="w-3.5 h-3.5" /> Submit
                 </Link>
               )}
+              </>)}
             </div>
 
             {/* ── RIGHT: Search + Help + Bell + User dropdown ─────── */}
@@ -181,20 +190,23 @@ export default function Navbar() {
                   {userDropdown && (
                     <div className="absolute right-0 top-full mt-2 w-64 bg-surface border border-border rounded-xl shadow-lg z-[60] feed-item-enter max-h-[calc(100vh-80px)] overflow-y-auto">
                       {/* Mini profile header — clickable */}
-                      <Link to="/profile" onClick={() => setUserDropdown(false)} className="block px-4 py-3 border-b border-border bg-surface-2/50 hover:bg-surface-2 transition-colors">
+                      <Link to={SIMPLE_MODE ? '/settings' : '/profile'} onClick={() => setUserDropdown(false)} className="block px-4 py-3 border-b border-border bg-surface-2/50 hover:bg-surface-2 transition-colors">
                         <div className="flex items-center gap-2.5">
                           <div className="w-9 h-9 rounded-full bg-accent/15 flex items-center justify-center font-mono text-sm font-bold text-accent">
                             {(user?.username || '?')[0].toUpperCase()}
                           </div>
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">{user?.display_name || user?.username}</div>
-                            <div className="text-[10px] text-muted font-mono">@{user?.username} &middot; Lv.{userLevel} {levelName}</div>
+                            <div className="text-[10px] text-muted font-mono">@{user?.username}{!SIMPLE_MODE && <> &middot; Lv.{userLevel} {levelName}</>}</div>
                           </div>
                         </div>
                       </Link>
 
                       {/* Menu items */}
                       <div className="py-1">
+                        {SIMPLE_MODE ? (
+                          <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Following" onClick={() => setUserDropdown(false)} />
+                        ) : (<>
                         <DropdownItem to="/my-calls" icon={BarChart3} label="My Calls" onClick={() => setUserDropdown(false)} />
                         {features.compete && <DropdownItem to="/compete" icon={Trophy} label="Compete" onClick={() => setUserDropdown(false)} />}
                         {features.duels && <DropdownItem to="/duels" icon={Swords} label="Duels" onClick={() => setUserDropdown(false)} />}
@@ -203,6 +215,7 @@ export default function Navbar() {
                         <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Watchlist" onClick={() => setUserDropdown(false)} />
                         <DropdownItem to="/saved" icon={Bookmark} label="Saved Predictions" onClick={() => setUserDropdown(false)} />
                         <DropdownItem to="/profile" icon={CircleUser} label="Profile" onClick={() => setUserDropdown(false)} />
+                        </>)}
                         <DropdownItem to="/settings" icon={Settings} label="Settings" onClick={() => setUserDropdown(false)} />
                         <button type="button" onClick={() => { setUserDropdown(false); setShowHelp(true); }}
                           className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-text-secondary hover:text-accent transition-colors text-left min-h-[44px]">
@@ -241,11 +254,14 @@ export default function Navbar() {
                   </button>
                   {userDropdown && (
                     <div className="absolute right-0 top-full mt-2 w-56 bg-surface border border-border rounded-xl shadow-lg overflow-hidden z-[60] feed-item-enter">
-                      <Link to="/profile" onClick={() => setUserDropdown(false)} className="block px-4 py-3 border-b border-border hover:bg-surface-2 transition-colors">
+                      <Link to={SIMPLE_MODE ? '/settings' : '/profile'} onClick={() => setUserDropdown(false)} className="block px-4 py-3 border-b border-border hover:bg-surface-2 transition-colors">
                         <div className="text-sm font-medium">{user?.display_name || user?.username}</div>
                         <div className="text-[10px] text-muted font-mono">@{user?.username}</div>
                       </Link>
                       <div className="py-1">
+                        {SIMPLE_MODE ? (
+                          <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Following" onClick={() => setUserDropdown(false)} />
+                        ) : (<>
                         <DropdownItem to="/my-calls" icon={BarChart3} label="My Calls" onClick={() => setUserDropdown(false)} />
                         {features.compete && <DropdownItem to="/compete" icon={Trophy} label="Compete" onClick={() => setUserDropdown(false)} />}
                         {features.duels && <DropdownItem to="/duels" icon={Swords} label="Duels" onClick={() => setUserDropdown(false)} />}
@@ -254,6 +270,7 @@ export default function Navbar() {
                         <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Watchlist" onClick={() => setUserDropdown(false)} />
                         <DropdownItem to="/saved" icon={Bookmark} label="Saved Predictions" onClick={() => setUserDropdown(false)} />
                         <DropdownItem to="/profile" icon={CircleUser} label="Profile" onClick={() => setUserDropdown(false)} />
+                        </>)}
                         <DropdownItem to="/settings" icon={Settings} label="Settings" onClick={() => setUserDropdown(false)} />
                         {user?.is_admin && (
                           <DropdownItem to="/admin/dashboard" icon={Wrench} label="Admin" onClick={() => setUserDropdown(false)} />
@@ -289,9 +306,11 @@ export default function Navbar() {
                   onClose={() => setMobileOpen(false)}
                 />
               </div>
+              {!SIMPLE_MODE && (<>
               <MobileLink to="/consensus">Consensus</MobileLink>
               <MobileLink to="/smart-money">Top Calls</MobileLink>
               <MobileLink to="/discover">Discover</MobileLink>
+              </>)}
               <button onClick={() => { setMobileOpen(false); setShowHelp(true); }}
                 className="flex items-center gap-2 px-3 py-3 rounded-lg text-text-secondary min-h-[44px] w-full text-left">
                 <HelpCircle className="w-4 h-4" /> How it works

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import EidolumLogo from './EidolumLogo';
 import { useAuth } from '../context/AuthContext';
-import { SHOW_PLATFORM_PAGES, SHOW_INVESTOR_LINK } from '../config/uiSwitches';
+import { SHOW_PLATFORM_PAGES, SHOW_INVESTOR_LINK, SIMPLE_MODE } from '../config/uiSwitches';
 
 function FLink({ to, children }) {
   return (
@@ -46,7 +46,7 @@ export default function Footer() {
             <FLink to="/leaderboard">Leaderboard</FLink>
             <FLink to="/forecasters">Forecasters</FLink>
             <FLink to="/predictions">Predictions</FLink>
-            {isAuthenticated && <FLink to="/submit">Submit</FLink>}
+            {isAuthenticated && !SIMPLE_MODE && <FLink to="/submit">Submit</FLink>}
           </Column>
 
           {/* Trust — methodology lives at /how-it-works (alias /methodology

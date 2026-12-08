@@ -17,7 +17,7 @@ import OnboardingOverlay from './components/OnboardingOverlay';
 import VaultDoorSplash from './components/VaultDoorSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ScrollToTop } from './components/ScrollToTop';
-import { SHOW_PLATFORM_PAGES } from './config/uiSwitches';
+import { SHOW_PLATFORM_PAGES, SIMPLE_MODE } from './config/uiSwitches';
 import LoadingSpinner from './components/LoadingSpinner';
 import Landing from './pages/Landing';
 import LandingPublic from './pages/LandingPublic';
@@ -115,6 +115,11 @@ function ComingSoon({ feature }) {
 // Centered subtle spinner — matches LoadingSpinner used elsewhere on
 // data-fetch waits. Visible for ~100-300ms on first navigation to a
 // previously-uncached route, then vanishes when the chunk lands.
+// Simple mode hides game pages and user-submitted calls: their URLs go home.
+function hideInSimpleMode(element) {
+  return SIMPLE_MODE ? <Navigate to="/" replace /> : element;
+}
+
 function RouteFallback() {
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
@@ -190,26 +195,26 @@ export default function App() {
         <Route path="/auth/callback" element={<GoogleCallback />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/:userId" element={<Profile />} />
-        <Route path="/submit" element={<SubmitCall />} />
-        <Route path="/my-calls" element={<MyCalls />} />
-        <Route path="/community" element={<CommunityLeaderboard />} />
-        <Route path="/badges" element={<Badges />} />
+        <Route path="/submit" element={hideInSimpleMode(<SubmitCall />)} />
+        <Route path="/my-calls" element={hideInSimpleMode(<MyCalls />)} />
+        <Route path="/community" element={hideInSimpleMode(<CommunityLeaderboard />)} />
+        <Route path="/badges" element={hideInSimpleMode(<Badges />)} />
         <Route path="/consensus" element={<Consensus />} />
         <Route path="/expiring" element={<Navigate to="/activity" replace />} />
-        <Route path="/duels" element={features.duels ? <Duels /> : <ComingSoon feature="Duels" />} />
-        <Route path="/compete" element={features.compete ? <Seasons /> : <ComingSoon feature="Compete" />} />
-        <Route path="/seasons" element={features.compete ? <Seasons /> : <ComingSoon feature="Compete" />} />
-        <Route path="/friends" element={<Friends />} />
+        <Route path="/duels" element={hideInSimpleMode(features.duels ? <Duels /> : <ComingSoon feature="Duels" />)} />
+        <Route path="/compete" element={hideInSimpleMode(features.compete ? <Seasons /> : <ComingSoon feature="Compete" />)} />
+        <Route path="/seasons" element={hideInSimpleMode(features.compete ? <Seasons /> : <ComingSoon feature="Compete" />)} />
+        <Route path="/friends" element={hideInSimpleMode(<Friends />)} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/ticker/:symbol" element={<LegacyTickerRedirect />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/prediction/:predictionId" element={<PredictionView />} />
-        <Route path="/daily-challenge" element={<DailyChallengePage />} />
-        <Route path="/prediction/:predictionId/told-you-so" element={<ToldYouSo />} />
+        <Route path="/daily-challenge" element={hideInSimpleMode(<DailyChallengePage />)} />
+        <Route path="/prediction/:predictionId/told-you-so" element={hideInSimpleMode(<ToldYouSo />)} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/controversial" element={<ControversialPage />} />
-        <Route path="/compare/:id1/:id2" element={features.compare_analysts ? <ComparePage /> : <ComingSoon feature="Compare Analysts" />} />
-        <Route path="/compare" element={features.compare_analysts ? <CompareForecasters /> : <ComingSoon feature="Compare Analysts" />} />
+        <Route path="/compare/:id1/:id2" element={hideInSimpleMode(features.compare_analysts ? <ComparePage /> : <ComingSoon feature="Compare Analysts" />)} />
+        <Route path="/compare" element={hideInSimpleMode(features.compare_analysts ? <CompareForecasters /> : <ComingSoon feature="Compare Analysts" />)} />
         <Route path="/analysts" element={<AnalystsPage />} />
         <Route path="/analyst/:name" element={<AnalystProfilePage />} />
         <Route path="/heatmap" element={<HeatmapPage />} />
@@ -221,7 +226,7 @@ export default function App() {
         <Route path="/investor" element={<InvestorScorecard />} />
         <Route path="/firm/:slug" element={<FirmProfile />} />
         <Route path="/earnings" element={<EarningsPage />} />
-        <Route path="/compete/tournaments" element={<Tournaments />} />
+        <Route path="/compete/tournaments" element={hideInSimpleMode(<Tournaments />)} />
         {/* Ship #13B Bug 11: catch-all 404. Must stay at the bottom so
             every explicit route above wins first. Route-specific not-
             found states still fire (e.g. /forecaster/99999999 renders

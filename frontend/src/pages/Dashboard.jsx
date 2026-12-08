@@ -26,6 +26,10 @@ import {
 import formatRoundNumber from '../utils/formatNumber';
 import timeLeft from '../utils/timeLeft';
 import { formatDate } from '../utils/formatDate';
+import { SIMPLE_MODE } from '../config/uiSwitches';
+
+// Simple mode: the home page drops the user's own calls, stats and game cards.
+const SIMPLE_MODE_HIDDEN_BLOCKS = new Set(['personalStats', 'challenges', 'yourOpenCalls']);
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -464,7 +468,7 @@ export default function Dashboard() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
         {showMarathonHero && <EditorialHero />}
         {search}
-        {firstCallCta}
+        {!SIMPLE_MODE && firstCallCta}
 
         {/* Keyed fragments so the isNewcomer flip (profile loads ~100ms after
             mount) REORDERS sections instead of remounting them. The old
@@ -474,7 +478,7 @@ export default function Dashboard() {
         {(isNewcomer
           ? ['top5', 'mostDivided', 'personalStats', 'challenges', 'yourOpenCalls', 'watchlist', 'expiring']
           : ['personalStats', 'challenges', 'yourOpenCalls', 'top5', 'mostDivided', 'watchlist', 'expiring']
-        ).map((k) => (
+        ).filter((k) => !SIMPLE_MODE || !SIMPLE_MODE_HIDDEN_BLOCKS.has(k)).map((k) => (
           <React.Fragment key={k}>
             {{
               top5: top5Block,
