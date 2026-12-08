@@ -67,6 +67,10 @@ const MyCalls                = lazy(() => import('./pages/MyCalls'));
 const CommunityLeaderboard   = lazy(() => import('./pages/CommunityLeaderboard'));
 const Badges                 = lazy(() => import('./pages/Badges'));
 const Consensus              = lazy(() => import('./pages/Consensus'));
+const ConsensusSimple        = lazy(() => import('./pages/ConsensusSimple'));
+const ActivitySimple         = lazy(() => import('./pages/ActivitySimple'));
+const SmartMoneySimple       = lazy(() => import('./pages/SmartMoneySimple'));
+const DiscoverSimple         = lazy(() => import('./pages/DiscoverSimple'));
 const Duels                  = lazy(() => import('./pages/Duels'));
 const Seasons                = lazy(() => import('./pages/Seasons'));
 const Friends                = lazy(() => import('./pages/Friends'));
@@ -132,6 +136,12 @@ function ExpertRoute() {
 }
 
 // Simple mode: the stock page is one verdict sentence; ?details=1 opens the full page.
+// Simple mode shows the restyled page; ?details=1 opens the original one.
+function SimpleOr({ simple, full }) {
+  const [params] = useSearchParams();
+  return SIMPLE_MODE && params.get('details') !== '1' ? simple : full;
+}
+
 function StockRoute() {
   const [params] = useSearchParams();
   return SIMPLE_MODE && params.get('details') !== '1' ? <StockSimple /> : <TickerDetail />;
@@ -217,7 +227,7 @@ export default function App() {
         <Route path="/my-calls" element={hideInSimpleMode(<MyCalls />)} />
         <Route path="/community" element={hideInSimpleMode(<CommunityLeaderboard />)} />
         <Route path="/badges" element={hideInSimpleMode(<Badges />)} />
-        <Route path="/consensus" element={<Consensus />} />
+        <Route path="/consensus" element={<SimpleOr simple={<ConsensusSimple />} full={<Consensus />} />} />
         <Route path="/expiring" element={<Navigate to="/activity" replace />} />
         <Route path="/duels" element={hideInSimpleMode(features.duels ? <Duels /> : <ComingSoon feature="Duels" />)} />
         <Route path="/compete" element={hideInSimpleMode(features.compete ? <Seasons /> : <ComingSoon feature="Compete" />)} />
@@ -225,7 +235,7 @@ export default function App() {
         <Route path="/friends" element={hideInSimpleMode(<Friends />)} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/ticker/:symbol" element={<LegacyTickerRedirect />} />
-        <Route path="/activity" element={<Activity />} />
+        <Route path="/activity" element={<SimpleOr simple={<ActivitySimple />} full={<Activity />} />} />
         <Route path="/prediction/:predictionId" element={<PredictionView />} />
         <Route path="/daily-challenge" element={hideInSimpleMode(<DailyChallengePage />)} />
         <Route path="/prediction/:predictionId/told-you-so" element={hideInSimpleMode(<ToldYouSo />)} />
@@ -236,10 +246,10 @@ export default function App() {
         <Route path="/analysts" element={<AnalystsPage />} />
         <Route path="/analyst/:name" element={<AnalystProfilePage />} />
         <Route path="/heatmap" element={<HeatmapPage />} />
-        <Route path="/discover" element={<Discover />} />
+        <Route path="/discover" element={<SimpleOr simple={<DiscoverSimple />} full={<Discover />} />} />
         <Route path="/sectors" element={<AllSectors />} />
         <Route path="/themes" element={<AllThemes />} />
-        <Route path="/smart-money" element={<SmartMoney />} />
+        <Route path="/smart-money" element={<SimpleOr simple={<SmartMoneySimple />} full={<SmartMoney />} />} />
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/investor" element={<InvestorScorecard />} />
         <Route path="/firm/:slug" element={<FirmProfile />} />

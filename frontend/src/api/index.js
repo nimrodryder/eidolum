@@ -112,6 +112,11 @@ export function checkVideoLink(url) {
   return api.get('/simple/video-check', { params: { url } }).then(r => r.data);
 }
 
+// Simple-mode Consensus: every stock with what the best experts say.
+export function getSimpleStocks() {
+  return api.get('/simple/stocks').then(r => r.data);
+}
+
 export function getSimpleTicker(ticker) {
   return api.get(`/simple/ticker/${encodeURIComponent(ticker)}`).then(r => r.data);
 }
