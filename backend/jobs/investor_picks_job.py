@@ -493,6 +493,19 @@ def scorecard(db, today: date | None = None) -> dict:
     }
 
 
+def hide_open_picks(sc: dict) -> dict:
+    """Public view of the scorecard: email subscribers see the current picks
+    first. A portfolio that has not been replaced yet keeps its dates and its
+    total return vs the S&P 500, but its stock names are withheld until the
+    next portfolio closes it."""
+    out = dict(sc)
+    out["periods"] = [
+        p if p.get("closed") else {**p, "picks": [], "picks_hidden": True}
+        for p in sc.get("periods", [])
+    ]
+    return out
+
+
 if __name__ == "__main__":
     # Dry run: print what the rule would pick today (or on a given date).
     # Reads only — stores nothing.   python -m jobs.investor_picks_job [YYYY-MM-DD]

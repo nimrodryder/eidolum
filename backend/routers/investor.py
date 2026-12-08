@@ -1,6 +1,7 @@
 """Public side of the investor email: the live scorecard and the sign-up.
 
 GET  /api/investor/scorecard    every published portfolio vs the S&P 500
+                                (stock names only once a portfolio is closed)
 POST /api/investor/subscribe    opt in to the weekly email
 POST /api/investor/unsubscribe  opt out with the token from the email footer
 
@@ -30,7 +31,8 @@ _cache = {"at": 0.0, "value": None}
 
 
 def _public_scorecard(db: Session) -> dict:
-    sc = picks_job.scorecard(db)
+    # email-first: the current portfolio's stock names go to subscribers only
+    sc = picks_job.hide_open_picks(picks_job.scorecard(db))
     sc["backtest"] = BACKTEST
     sc["rebuild_every_days"] = picks_job.REBUILD_EVERY_DAYS
     return sc

@@ -226,6 +226,25 @@ class TestSafetyGates(unittest.TestCase):
             self.assertNotIn(verb, src)
 
 
+class TestEmailFirst(unittest.TestCase):
+    def test_public_scorecard_hides_names_of_the_open_portfolio_only(self):
+        pick = {"ticker": "AAA", "bucket": "core", "weight": 1.0}
+        sc = {"ready": True, "live": True, "portfolio_return_pct": 3.0, "periods": [
+            {"run_id": 2, "closed": False, "portfolio_return_pct": 1.0, "picks": [pick]},
+            {"run_id": 1, "closed": True, "portfolio_return_pct": 2.0, "picks": [pick]},
+        ]}
+        pub = pj.hide_open_picks(sc)
+        self.assertEqual(pub["periods"][0]["picks"], [])
+        self.assertTrue(pub["periods"][0]["picks_hidden"])
+        self.assertEqual(pub["periods"][0]["portfolio_return_pct"], 1.0)
+        self.assertEqual(pub["periods"][1]["picks"], [pick])
+        self.assertNotIn("picks_hidden", pub["periods"][1])
+        self.assertNotIn("AAA", str(pub["periods"][0]))
+        # the full scorecard (used for the email) is left untouched
+        self.assertEqual(sc["periods"][0]["picks"], [pick])
+        self.assertEqual(pj.hide_open_picks({"ready": False, "live": False, "periods": []})["periods"], [])
+
+
 class TestEmailHtml(unittest.TestCase):
     def _html(self, **kw):
         ctx = {"issue_date": AS_OF, "run": None, "scorecard": {}, "fresh": [], "ignore": [],
