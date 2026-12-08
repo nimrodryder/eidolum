@@ -25,7 +25,7 @@ function fmtDate(d) {
   return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function Verdict({ data }) {
+export function Verdict({ data }) {
   const total = data.up + data.down;
   if (!data.verdict) {
     return (
