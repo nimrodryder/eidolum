@@ -14,6 +14,7 @@ import CommentSection from './CommentSection';
 import ScoringBreakdown from './ScoringBreakdown';
 import TickerLogo from './TickerLogo';
 import { InlinePlayer, extractYouTubeVideoId } from './EvidenceCard';
+import EtfTip from './EtfTip';
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
@@ -455,7 +456,7 @@ function BinaryEventCard({ prediction: p, forecaster: fc, showForecaster, compac
               <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
               <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
                 {p.ticker}
-              </Link>
+              </Link><EtfTip ticker={p.ticker} />
             </>
           )}
           <span
@@ -627,7 +628,7 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
               <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
               <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
                 {p.ticker}
-              </Link>
+              </Link><EtfTip ticker={p.ticker} />
             </>
           )}
           <span
@@ -787,7 +788,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
           <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
             {p.ticker}
-          </Link>
+          </Link><EtfTip ticker={p.ticker} />
           {p.company_name && <span className="text-xs text-muted hidden sm:inline">{p.company_name}</span>}
           <PredictionBadge direction={p.direction} windowDays={windowDays} />
           <TimeframeSourceTag p={p} />

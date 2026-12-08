@@ -9,6 +9,7 @@ import { getFirm } from '../api';
 import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
 import InfoTip from '../components/InfoTip';
+import EtfTip from '../components/EtfTip';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
@@ -222,7 +223,7 @@ export default function FirmProfile() {
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 text-sm">
-                      <Link to={`/asset/${p.ticker}`} className="font-mono font-bold text-accent">{p.ticker}</Link>
+                      <Link to={`/asset/${p.ticker}`} className="font-mono font-bold text-accent">{p.ticker}</Link><EtfTip ticker={p.ticker} />
                       {p.target_price && <span className="text-muted">target ${p.target_price.toFixed(0)}</span>}
                       <OutcomeBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />
                     </div>

@@ -37,6 +37,7 @@ import useCommentCounts from '../hooks/useCommentCounts';
 import DisclosureCard from '../components/DisclosureCard';
 import { annotateContext, ExplainerLine, ratingChangeLabel } from '../utils/predictionExplainer';
 import { formatDate } from '../utils/formatDate';
+import EtfTip from '../components/EtfTip';
 
 // Kill switch — single named gate for the Ranked Lists card (only render site).
 const SHOW_RANKED_LISTS = false; // temporarily hidden 2026-06-08 — top-5 list dropping rank #1; restore after fixing list_rank bug
@@ -1101,7 +1102,7 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
             {snapshot.positions.map((p) => (
               <tr key={p.ticker} className="border-b border-border/30 hover:bg-surface-1">
                 <td className="px-6 py-3">
-                  <Link to={`/asset/${p.ticker}`} className="ticker-mono text-accent hover:underline">{p.ticker}</Link>
+                  <Link to={`/asset/${p.ticker}`} className="ticker-mono text-accent hover:underline">{p.ticker}</Link><EtfTip ticker={p.ticker} />
                 </td>
                 <td className={`px-6 py-3 text-right font-mono ${p.net_direction > 0 ? 'text-positive' : p.net_direction < 0 ? 'text-negative' : 'text-text-secondary'}`}>
                   {p.net_direction > 0 ? `+${p.net_direction}` : p.net_direction}
@@ -1438,7 +1439,7 @@ function PredictionRow({ p, forecaster: fc }) {
         <td className="px-3 py-3">
           <div className="flex items-center gap-1.5">
             <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={18} />
-            <Link to={`/asset/${p.ticker}`} className="ticker-mono text-accent hover:underline" onClick={e => e.stopPropagation()}>{p.ticker}</Link>
+            <Link to={`/asset/${p.ticker}`} className="ticker-mono text-accent hover:underline" onClick={e => e.stopPropagation()}>{p.ticker}</Link><EtfTip ticker={p.ticker} />
           </div>
           {p.sector === 'Crypto' && (
             <span className="ml-1 text-[9px] font-bold tracking-wide px-1 py-0.5 rounded-full" style={{ backgroundColor: 'rgba(247, 147, 26, 0.15)', color: '#f7931a' }}>CRYPTO</span>

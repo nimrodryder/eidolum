@@ -10,6 +10,7 @@ import { useSavedPredictions } from '../context/SavedPredictionsContext';
 import { getSavedPredictions, updateSavedNote } from '../api';
 import { formatTimeRemaining } from '../utils/timeRemaining';
 import { formatDate } from '../utils/formatDate';
+import EtfTip from '../components/EtfTip';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -323,7 +324,7 @@ function SavedCard({ prediction: p, onUpdate }) {
         <div className="flex items-center gap-2 flex-wrap mb-3">
           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-lg font-bold hover:underline">
             {p.ticker}
-          </Link>
+          </Link><EtfTip ticker={p.ticker} />
           <PredictionBadge direction={p.direction} windowDays={p.window_days || p.evaluation_window_days} />
           {savedDate && <span className="text-muted text-xs">Saved {savedDate}</span>}
         </div>
