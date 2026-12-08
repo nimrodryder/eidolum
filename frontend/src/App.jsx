@@ -17,7 +17,7 @@ import OnboardingOverlay from './components/OnboardingOverlay';
 import VaultDoorSplash from './components/VaultDoorSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ScrollToTop } from './components/ScrollToTop';
-import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY } from './config/uiSwitches';
+import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY, USE_REBUILT_PAGES } from './config/uiSwitches';
 import LoadingSpinner from './components/LoadingSpinner';
 import Landing from './pages/Landing';
 import LandingPublic from './pages/LandingPublic';
@@ -136,19 +136,19 @@ function hideCommunity(element) {
 // Simple mode shows the short expert page; ?details=1 opens the full one.
 function ExpertRoute() {
   const [params] = useSearchParams();
-  return SIMPLE_MODE && params.get('details') !== '1' ? <ExpertSimple /> : <ForecasterProfile />;
+  return USE_REBUILT_PAGES && params.get('details') !== '1' ? <ExpertSimple /> : <ForecasterProfile />;
 }
 
 // Simple mode: the stock page is one verdict sentence; ?details=1 opens the full page.
 // Simple mode shows the restyled page; ?details=1 opens the original one.
 function SimpleOr({ simple, full }) {
   const [params] = useSearchParams();
-  return SIMPLE_MODE && params.get('details') !== '1' ? simple : full;
+  return USE_REBUILT_PAGES && params.get('details') !== '1' ? simple : full;
 }
 
 function StockRoute() {
   const [params] = useSearchParams();
-  return SIMPLE_MODE && params.get('details') !== '1' ? <StockSimple /> : <TickerDetail />;
+  return USE_REBUILT_PAGES && params.get('details') !== '1' ? <StockSimple /> : <TickerDetail />;
 }
 
 function RouteFallback() {
@@ -184,9 +184,9 @@ export default function App() {
       <ErrorBoundary>
       <Suspense fallback={<RouteFallback />}>
       <Routes>
-        <Route path="/" element={SIMPLE_MODE ? <HomeSimple /> : (isAuthenticated ? <Dashboard /> : <LandingPublic />)} />
+        <Route path="/" element={USE_REBUILT_PAGES ? <HomeSimple /> : (isAuthenticated ? <Dashboard /> : <LandingPublic />)} />
         <Route path="/home" element={<Landing />} />
-        <Route path="/leaderboard" element={SIMPLE_MODE ? <ExpertsSimple /> : <Leaderboard />} />
+        <Route path="/leaderboard" element={USE_REBUILT_PAGES ? <ExpertsSimple /> : <Leaderboard />} />
         <Route path="/leaderboard/report-cards" element={<ReportCards />} />
         {SHOW_PLATFORM_PAGES ? (
           <>
