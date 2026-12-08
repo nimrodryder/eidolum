@@ -22,7 +22,7 @@ const SECTIONS = [
     title: 'Core Features',
     items: [
       { icon: TrendingUp, label: 'Analyst Tracker', desc: 'See which Wall Street analysts are actually right, with verified accuracy scores.', link: '/analysts' },
-      { icon: BarChart3, label: 'Leaderboard', desc: 'Top 100 forecasters ranked by real accuracy. Minimum 10 scored predictions.', link: '/leaderboard' },
+      { icon: BarChart3, label: 'Leaderboard', desc: 'Top 100 forecasters ranked by how much their calls beat the S&P 500, with accuracy alongside. Minimum 10 calls.', link: '/leaderboard' },
       { icon: Users, label: 'Consensus Meter', desc: 'See what the crowd thinks about any stock. Bull/bear split across all active predictions.', link: '/consensus' },
       { icon: Crosshair, label: 'Submit a Call', desc: 'Make your own prediction and prove yourself. Locked and timestamped.', link: '/submit' },
     ],

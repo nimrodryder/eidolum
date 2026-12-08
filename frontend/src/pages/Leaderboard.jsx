@@ -72,10 +72,27 @@ const METRICS = [
   // `label` is the full desktop column-header label; `pillLabel` is the short
   // form used by the mobile segmented selector (the desktop dropdown still
   // renders `label`, so "Alpha vs S&P 500" stays intact there).
-  { key: 'avg_return', label: 'Avg Return', shortLabel: 'avg return', pillLabel: 'Avg Return' },
+  // Order = dropdown order. Alpha is first because it is the default ranking.
   { key: 'alpha', label: 'Alpha vs S&P 500', shortLabel: 'alpha vs S&P 500', pillLabel: 'Alpha' },
   { key: 'hit_rate', label: 'Hit Rate', shortLabel: 'hit rate', pillLabel: 'Hit Rate' },
+  { key: 'avg_return', label: 'Avg Return', shortLabel: 'avg return', pillLabel: 'Avg Return' },
 ];
+
+// What each ranking means, in plain words. Shown above the list so nobody has
+// to guess why the order changed. `rankedBy` comes from the API rows: the
+// backend falls back to accuracy when a view has too little price history to
+// rank by alpha, and the copy must say what is actually on screen.
+function rankingNote(metric, rankedBy, direction) {
+  if (metric === 'alpha') {
+    if (rankedBy === 'alpha') {
+      const side = direction === 'bearish' ? 'bearish' : 'bullish';
+      return `Ranked by alpha: how much each forecaster's ${side} calls beat the S&P 500 over the 13 weeks after the call, on average, across their calls from the last 2 years. Forecasters with only a few calls are ranked more cautiously. Accuracy is shown next to it for reference.`;
+    }
+    return 'This view does not have enough price history to rank by alpha yet, so it is ranked by accuracy.';
+  }
+  if (metric === 'hit_rate') return 'Ranked by accuracy: how often each forecaster\'s calls came true.';
+  return null;
+}
 
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
@@ -84,7 +101,8 @@ function getMetricValue(f, metricKey) {
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0 };
+    // alpha_calls = how many calls the average is built from (alpha-ranked rows only).
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, sub: f.alpha_calls ? `${f.alpha_calls} calls` : null };
   }
   // hit_rate
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true };
@@ -112,12 +130,18 @@ export default function Leaderboard() {
   const [emptyMessage, setEmptyMessage] = useState(null);
   const [sector, setSector] = useState(() => searchParams.get('sector') || 'All');
   const [direction, setDirection] = useState(() => searchParams.get('direction') || 'All');
-  // The Eidolum 100 is canonically ranked by accuracy. The metric is driven
-  // ONLY by the URL (?metric=) so a shared link is reproducible and every
-  // device defaults identically — never from per-device localStorage, which
-  // made one browser open on hit_rate and another on avg_return (different
-  // rankings for the same list). Default: hit_rate.
-  const [metric, setMetric] = useState(() => searchParams.get('metric') || 'hit_rate');
+  // The Eidolum 100 is canonically ranked by ALPHA (13-week return above the
+  // S&P 500): the backtest showed past alpha predicts how a forecaster's next
+  // calls do, and accuracy does not. Accuracy stays visible as its own column
+  // and ?metric=hit_rate still ranks by it. The metric is driven ONLY by the
+  // URL (?metric=) so a shared link is reproducible and every device defaults
+  // identically — never from per-device localStorage, which made one browser
+  // open on hit_rate and another on avg_return (different rankings for the
+  // same list). Default: alpha.
+  const [metric, setMetric] = useState(() => {
+    const m = searchParams.get('metric');
+    return METRICS.some(x => x.key === m) ? m : 'alpha';
+  });
   const [metricOpen, setMetricOpen] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const metricRef = useRef(null);
@@ -164,7 +188,7 @@ export default function Leaderboard() {
     if (activeTab !== 'alltime') next.tab = activeTab;
     if (sector !== 'All') next.sector = sector;
     if (direction !== 'All') next.direction = direction;
-    if (metric !== 'hit_rate') next.metric = metric;
+    if (metric !== 'alpha') next.metric = metric;
     if (timeframe !== 'all') next.timeframe = timeframe;
     if (source !== 'all') next.source = source;
     if (minPreds !== 10) next.min_preds = String(minPreds);
@@ -181,14 +205,14 @@ export default function Leaderboard() {
   }, []);
 
   useSEO({
-    title: 'The Eidolum 100 — Top Analyst Accuracy Rankings | Eidolum',
-    description: 'Top 100 forecasters ranked by accuracy. 31,000+ predictions scored against reality. Goldman Sachs to Reddit — see who beats the market.',
+    title: 'The Eidolum 100 — Analysts Who Beat the Market | Eidolum',
+    description: 'Top 100 forecasters ranked by how much their calls beat the S&P 500, with accuracy alongside. Goldman Sachs to Reddit — see who beats the market.',
     url: 'https://www.eidolum.com/leaderboard',
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'CollectionPage',
       name: 'The Eidolum 100 — Top Financial Forecasters',
-      description: 'Top 100 financial forecasters ranked by accuracy against real market data.',
+      description: 'Top 100 financial forecasters ranked by how much their calls beat the S&P 500.',
       url: 'https://eidolum.com/leaderboard',
     },
   });
@@ -210,8 +234,9 @@ export default function Leaderboard() {
     if (activeTab === 'recent') {
       params.sort = 'recent';
     } else {
+      // Alpha is the API default (no sort param). Accuracy must be asked for.
       if (metric === 'avg_return') params.sort = 'avg_return';
-      else if (metric === 'alpha') params.sort = 'alpha';
+      else if (metric === 'hit_rate') params.sort = 'accuracy';
     }
 
     if (sector !== 'All') params.sector = sector;
@@ -285,10 +310,19 @@ export default function Leaderboard() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
+  // What the rows on screen are actually ranked by (see rankingNote).
+  const rankedBy = data[0]?.ranked_by === 'alpha' ? 'alpha' : 'accuracy';
+  const rankedByAlpha = metric === 'alpha' && (loading || rankedBy === 'alpha');
+  const note = activeTab === 'alltime' && !loading && data.length > 0
+    ? rankingNote(metric, rankedBy, direction)
+    : null;
+
   return (
     <div>
       <style>{`@keyframes leaderboardFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-      <PageHeader title="The Eidolum 100" subtitle="The top 100 financial forecasters, ranked by accuracy against real market data." watermark />
+      <PageHeader title="The Eidolum 100" subtitle={rankedByAlpha
+        ? 'The top 100 financial forecasters, ranked by how much their calls beat the S&P 500.'
+        : 'The top 100 financial forecasters, ranked against real market data.'} watermark />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
 
         {/* Tabs — horizontal scroll on mobile */}
@@ -457,6 +491,11 @@ export default function Leaderboard() {
               <WeekView weekData={weekData} data={data} />
             ) : (
               <>
+                {note && (
+                  <p className="text-muted text-xs sm:text-[13px] leading-relaxed mb-3 sm:mb-4 max-w-3xl" data-testid="lb-ranking-note">
+                    {note}
+                  </p>
+                )}
                 {/* Mobile: card list */}
                 <div className="lg:hidden space-y-3" key={metric}>
                   {data.map((f, idx) => (
@@ -574,7 +613,12 @@ export default function Leaderboard() {
                               {(() => {
                                 if (f.total_predictions === 0) return <span className="font-mono text-muted">—</span>;
                                 const mv = getMetricValue(f, metric);
-                                return <span className={`font-mono tnum ${metric === 'hit_rate' ? 'text-text-secondary' : mv.positive ? 'text-positive' : 'text-negative'}`}>{mv.text}</span>;
+                                return (
+                                  <>
+                                    <span className={`font-mono tnum ${metric === 'hit_rate' ? 'text-text-secondary' : mv.positive ? 'text-positive' : 'text-negative'}`}>{mv.text}</span>
+                                    {mv.sub && <div className="text-muted text-[10px] font-mono">{mv.sub}</div>}
+                                  </>
+                                );
                               })()}
                             </td>
                             <td className="px-3 py-3 text-right">
