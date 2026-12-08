@@ -1,11 +1,12 @@
 import { ArrowLeftRight, Check } from 'lucide-react';
 import { useCompare } from '../context/CompareContext';
 import { useFeatures } from '../context/FeatureContext';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 
 export default function CompareButton({ forecaster, size = 'small' }) {
   const { addToCompare, isInCompare, removeFromCompare } = useCompare();
   const features = useFeatures();
-  if (!features.compare_analysts) return null;
+  if (SIMPLE_MODE || !features.compare_analysts) return null;
   if (!forecaster?.id) return null;
 
   const inCompare = isInCompare(forecaster.id);

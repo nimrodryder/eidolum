@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { getRareSignals } from '../api';
+import { DIRECTION_LONG } from '../constants/plainWords';
 
 export default function RareSignalBanner({ ticker = null }) {
   const [signals, setSignals] = useState([]);
@@ -43,7 +44,7 @@ export default function RareSignalBanner({ ticker = null }) {
             <p className="text-text-primary text-sm sm:text-base mb-2">
               <span className="font-bold">{signal.forecaster_count}</span> of the top {signal.total_top10} most accurate investors are all{' '}
               <span className={`font-bold ${isBull ? 'text-positive' : 'text-negative'}`}>
-                {isBull ? 'BULLISH' : 'BEARISH'}
+                {isBull ? DIRECTION_LONG.bullish : DIRECTION_LONG.bearish}
               </span>{' '}
               on <Link to={`/asset/${signal.ticker}`} className="font-mono text-accent font-bold hover:underline">{signal.ticker}</Link> right now
             </p>

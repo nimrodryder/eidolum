@@ -16,6 +16,7 @@ import LeaderboardCard from '../components/LeaderboardCard';
 import FollowButton from '../components/FollowButton';
 import SectionHeader from '../components/SectionHeader';
 import { getLeaderboard, getAvailableTimeframes } from '../api';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 
 // Ship #13B Bug 13: all 11 Morningstar sectors. Real Estate /
 // Utilities / Basic Materials were missing before so there was no way
@@ -419,7 +420,7 @@ export default function Leaderboard() {
                     // X brand is black/white; neutral gray stays visible in
                     // both themes (black pill vanishes on dark, white on light).
                     { key: 'x', label: 'X', color: '#8b98a5' },
-                    { key: 'community', label: 'Community', color: '#34d399' },
+                    ...(SIMPLE_MODE ? [] : [{ key: 'community', label: 'Community', color: '#34d399' }]),
                     // StockTwits intentionally hidden: coverage too sparse to
                     // surface. ?source=stocktwits still works — the backend
                     // filter is untouched, only the pill is hidden.

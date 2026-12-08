@@ -11,6 +11,7 @@ import Footer from '../components/Footer';
 import { getAnalystProfile, getAnalystAccuracyHistory, getAnalystSubscriptionStatus, subscribeAnalyst, unsubscribeAnalyst } from '../api';
 import { useLimitReached, getLimitReachedMessage } from '../context/LimitReachedContext';
 import { formatDate } from '../utils/formatDate';
+import { OUTCOME_TEXT } from '../constants/plainWords';
 
 export default function AnalystProfile() {
   const { name } = useParams();
@@ -214,7 +215,7 @@ export default function AnalystProfile() {
                     </div>
                     {p.outcome === 'correct' && <span className="text-positive text-xs font-mono flex items-center gap-0.5"><Check className="w-3 h-3" /> Correct</span>}
                     {p.outcome === 'incorrect' && <span className="text-negative text-xs font-mono flex items-center gap-0.5"><X className="w-3 h-3" /> Incorrect</span>}
-                    {p.outcome === 'pending' && <span className="text-muted text-xs">Pending</span>}
+                    {p.outcome === 'pending' && <span className="text-muted text-xs">{OUTCOME_TEXT.pending}</span>}
                   </div>
                   <div className="text-xs text-muted">
                     {p.target_price && <span>Target: ${p.target_price} </span>}
@@ -249,7 +250,7 @@ export default function AnalystProfile() {
                       <td className="px-4 py-3 text-center">
                         {p.outcome === 'correct' && <span className="text-positive text-xs font-mono"><Check className="w-3 h-3 inline" /> Correct</span>}
                         {p.outcome === 'incorrect' && <span className="text-negative text-xs font-mono"><X className="w-3 h-3 inline" /> Incorrect</span>}
-                        {p.outcome === 'pending' && <span className="text-muted text-xs">Pending</span>}
+                        {p.outcome === 'pending' && <span className="text-muted text-xs">{OUTCOME_TEXT.pending}</span>}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs">
                         {p.actual_return != null ? (

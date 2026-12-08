@@ -1,8 +1,10 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Home, BarChart3, Zap, Crosshair, User, Search } from 'lucide-react';
+import { Home, BarChart3, Zap, Crosshair, User, Search, BookmarkCheck } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getDailyChallengeStatus } from '../api';
+import { SIMPLE_MODE } from '../config/uiSwitches';
+import UniversalSearch from './UniversalSearch';
 
 export default function BottomNav() {
   const location = useLocation();
@@ -12,7 +14,7 @@ export default function BottomNav() {
   const [challengeDot, setChallengeDot] = useState(false);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || SIMPLE_MODE) return;
     getDailyChallengeStatus()
       .then(d => { if (d.enabled && !d.entered) setChallengeDot(true); else setChallengeDot(false); })
       .catch(() => {});
@@ -32,6 +34,17 @@ export default function BottomNav() {
       {showSearch && (
         <div className="fixed inset-0 z-[60] bg-bg/90 backdrop-blur-sm flex items-end sm:hidden">
           <div className="w-full bg-surface border-t border-border p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] menu-slide-down">
+            {SIMPLE_MODE ? (
+              <div className="flex gap-2 items-start">
+                <UniversalSearch
+                  className="flex-1"
+                  inputClassName="text-base min-h-[48px]"
+                  onClose={() => setShowSearch(false)}
+                  autoFocus
+                />
+                <button type="button" onClick={() => setShowSearch(false)} className="px-4 py-3 text-muted text-sm font-medium">Cancel</button>
+              </div>
+            ) : (
             <form onSubmit={handleSearch} className="flex gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
@@ -40,6 +53,7 @@ export default function BottomNav() {
               </div>
               <button type="button" onClick={() => setShowSearch(false)} className="px-4 py-3 text-muted text-sm font-medium">Cancel</button>
             </form>
+            )}
           </div>
         </div>
       )}
@@ -51,8 +65,17 @@ export default function BottomNav() {
             <Home className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">Home</span>
           </Link>
           <Link to="/leaderboard" className={`flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/leaderboard') ? 'text-accent' : 'text-muted'}`}>
-            <BarChart3 className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">Leaders</span>
+            <BarChart3 className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">{SIMPLE_MODE ? 'Experts' : 'Leaders'}</span>
           </Link>
+          {SIMPLE_MODE ? (<>
+            <button onClick={() => setShowSearch(true)} className="flex flex-col items-center justify-center gap-0.5 w-full h-full text-muted transition-colors">
+              <Search className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">Search</span>
+            </button>
+            <Link to={isAuthenticated ? '/watchlist' : '/login'} className={`flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/watchlist') || isActive('/login') ? 'text-accent' : 'text-muted'}`}>
+              {isAuthenticated ? <BookmarkCheck className="w-5 h-5" /> : <User className="w-5 h-5" />}
+              <span className="text-[10px] font-medium whitespace-nowrap">{isAuthenticated ? 'Following' : 'Log In'}</span>
+            </Link>
+          </>) : (<>
           <Link to="/activity" className={`relative flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/activity') ? 'text-accent' : 'text-muted'}`}>
             <Zap className="w-5 h-5" />
             {challengeDot && <span className="absolute top-2 right-[calc(50%-2px)] w-2 h-2 rounded-full bg-accent" />}
@@ -70,6 +93,7 @@ export default function BottomNav() {
           <Link to={isAuthenticated ? '/profile' : '/login'} className={`flex flex-col items-center justify-center gap-0.5 w-full h-full transition-colors ${isActive('/profile') || isActive('/login') ? 'text-accent' : 'text-muted'}`}>
             <User className="w-5 h-5" /><span className="text-[10px] font-medium whitespace-nowrap">{isAuthenticated ? 'Profile' : 'Log In'}</span>
           </Link>
+          </>)}
         </div>
       </nav>
     </>

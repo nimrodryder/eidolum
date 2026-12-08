@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Crosshair, Check, Trophy, BarChart3, Users, Target } from 'lucide-react';
+import { OUTCOME_SHORT } from '../constants/plainWords';
 
 const STEPS = [
   {
@@ -24,7 +25,7 @@ const STEPS = [
         <p className="text-text-secondary text-sm mb-4">Every prediction gets one of three scores:</p>
         <div className="space-y-3">
           <div className="flex items-center gap-3">
-            <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ backgroundColor: '#34d399', color: '#000' }}>HIT</span>
+            <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_SHORT.hit}</span>
             <span className="text-sm text-text-secondary">The analyst nailed it. Target reached.</span>
           </div>
           <div className="flex items-center gap-3">
@@ -32,7 +33,7 @@ const STEPS = [
             <span className="text-sm text-text-secondary">Right direction, missed the target.</span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ backgroundColor: '#f87171', color: '#fff' }}>MISS</span>
+            <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ backgroundColor: '#f87171', color: '#fff' }}>{OUTCOME_SHORT.miss}</span>
             <span className="text-sm text-text-secondary">Wrong call entirely.</span>
           </div>
         </div>

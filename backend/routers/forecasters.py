@@ -1092,3 +1092,129 @@ def get_portfolio_simulator(
 
     _sim_cache[forecaster_id] = (result, _time.time())
     return {**result, "trades": result["trades"] if include_trades else None}
+
+
+# ── Simple track record (the expert page's one number + the chart) ─────────
+#
+# Same definition as the alpha-ranked leaderboard so the number on the list
+# and the number on the profile always match: average 13-week return above
+# the S&P 500 over BULLISH calls whose window closed in the last 2 years,
+# minimum ALPHA_MIN_CALLS calls to count as ranked. The chart uses every
+# bullish call ever priced: "$100 on each pick" vs "$100 in the S&P 500 at
+# the same time", added up in date order.
+_track_cache: dict = {}
+_TRACK_CACHE_TTL = 600
+_TRACK_MAX_POINTS = 120
+
+
+def _always_up_baseline(db, forecaster_id, where_clauses, params) -> dict:
+    """Was the expert right more often than someone who always says "up"?
+
+    Over the expert's up AND down calls whose 13-week window closed in the
+    last 2 years: an up call is right if the stock rose, a down call if it
+    fell. The baseline is the share of those same stocks that rose, i.e.
+    what "always up" would have scored on the exact same picks and dates.
+    Shown only from ALPHA_MIN_CALLS calls (same floor as the headline).
+    """
+    from services.alpha_rank import ALPHA_TABLE, ALPHA_MIN_CALLS, ALPHA_WINDOW_DAYS
+    empty = {"direction_calls": 0, "direction_right_pct": None, "always_up_pct": None}
+    where = " AND ".join(list(where_clauses) + [
+        "p.forecaster_id = :fid", "p.direction IN ('bullish','bearish')",
+        "a.window_close <= CURRENT_DATE",
+        f"a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)}",
+    ])
+    try:
+        r = db.execute(sql_text(f"""
+            SELECT COUNT(*),
+                   SUM(CASE WHEN (p.direction = 'bullish' AND a.stock_return > 0)
+                              OR (p.direction = 'bearish' AND a.stock_return < 0) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN a.stock_return > 0 THEN 1 ELSE 0 END)
+            FROM {ALPHA_TABLE} a
+            JOIN predictions p ON p.id = a.prediction_id
+            WHERE {where}
+        """), {**params, "fid": forecaster_id}).fetchone()
+    except Exception as e:
+        print(f"[TrackRecord] baseline unavailable for {forecaster_id}: {e}")
+        try: db.rollback()
+        except Exception: pass
+        return empty
+    n = int(r[0] or 0) if r else 0
+    if n < ALPHA_MIN_CALLS:
+        return {**empty, "direction_calls": n}
+    return {
+        "direction_calls": n,
+        "direction_right_pct": round(100.0 * int(r[1] or 0) / n, 1),
+        "always_up_pct": round(100.0 * int(r[2] or 0) / n, 1),
+    }
+
+
+@router.get("/forecaster/{forecaster_id}/track-record")
+@limiter.limit("30/minute")
+def get_track_record(request: Request, forecaster_id: int, db: Session = Depends(get_db)):
+    from services.alpha_rank import ALPHA_TABLE, ALPHA_MIN_CALLS, ALPHA_WINDOW_DAYS
+    from routers.leaderboard import _leaderboard_filter_clauses
+
+    cached = _track_cache.get(forecaster_id)
+    if cached and (_time.time() - cached[1]) < _TRACK_CACHE_TTL:
+        return cached[0]
+
+    empty = {
+        "forecaster_id": forecaster_id, "available": False,
+        "min_calls": ALPHA_MIN_CALLS, "recent_calls": 0, "ranked": False,
+        "beat_market_pct": None, "total_picks": 0, "series": [],
+    }
+    built = _leaderboard_filter_clauses(db, scored_only=False)
+    if built is None:
+        return empty
+    where_clauses, params, _ = built
+    where = " AND ".join(where_clauses + ["p.forecaster_id = :fid", "p.direction = 'bullish'",
+                                          "a.window_close <= CURRENT_DATE"])
+    try:
+        rows = db.execute(sql_text(f"""
+            SELECT a.window_close, a.alpha_13w, a.stock_return, a.spy_return,
+                   a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)} AS recent
+            FROM {ALPHA_TABLE} a
+            JOIN predictions p ON p.id = a.prediction_id
+            WHERE {where}
+            ORDER BY a.window_close ASC, a.prediction_id ASC
+        """), {**params, "fid": forecaster_id}).fetchall()
+    except Exception as e:
+        print(f"[TrackRecord] unavailable for {forecaster_id}: {e}")
+        try: db.rollback()
+        except Exception: pass
+        return empty
+
+    baseline = _always_up_baseline(db, forecaster_id, where_clauses, params)
+
+    recent = [float(r[1]) for r in rows if r[4]]
+    n_recent = len(recent)
+    ranked = n_recent >= ALPHA_MIN_CALLS
+    expert = market = 0.0
+    series = []
+    for r in rows:
+        expert += float(r[2])   # $ gained on a $100 pick (return is in percent)
+        market += float(r[3])   # $ gained on $100 in the S&P over the same days
+        series.append({"date": r[0].isoformat(), "expert": round(expert, 2), "market": round(market, 2)})
+    if len(series) > _TRACK_MAX_POINTS:
+        step = -(-len(series) // _TRACK_MAX_POINTS)   # ceil, so at most MAX points
+        last = series[-1]
+        series = series[::step]
+        if series[-1] is not last:
+            series.append(last)
+
+    result = {
+        "forecaster_id": forecaster_id,
+        "available": True,
+        "min_calls": ALPHA_MIN_CALLS,
+        "recent_calls": n_recent,
+        "ranked": ranked,
+        # Shown only when ranked; a small sample is not a track record.
+        "beat_market_pct": round(sum(recent) / n_recent, 2) if ranked else None,
+        "total_picks": len(rows),
+        "profit_expert": round(expert, 2),
+        "profit_market": round(market, 2),
+        "series": series,
+        **baseline,
+    }
+    _track_cache[forecaster_id] = (result, _time.time())
+    return result

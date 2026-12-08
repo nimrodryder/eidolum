@@ -1,0 +1,305 @@
+"""Simple-mode views (2026-12): home "top picks" and the plain stock verdict.
+
+The simple site answers one question per screen. Home: "which stocks do the
+best experts agree on right now?". Stock page: "what do the best experts say
+about this stock?".
+
+"Best experts" = the alpha leaderboard (services/alpha_rank.py), keeping only
+experts whose picks beat the S&P 500 on average (alpha > 0). Reusing the
+leaderboard keeps one definition of "good" across the whole site.
+
+Only OPEN calls (outcome = 'pending') made in the last OPEN_CALL_DAYS count,
+with the leaderboard's visibility rules (hidden legacy YouTube rows and hedged
+calls are excluded). Each expert counts once per stock: their latest call.
+"""
+import re
+import time as _time
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import text as sql_text
+from sqlalchemy.orm import Session
+
+from database import get_db
+from rate_limit import limiter
+from routers._prediction_filters import hedged_filter_sql
+
+router = APIRouter()
+
+OPEN_CALL_DAYS = 180
+# A stock is a "top pick" only when at least this many best experts agree.
+MIN_AGREEING_EXPERTS = 2
+# A verdict needs this share of the best experts on one side; else "split".
+VERDICT_SHARE = 2 / 3
+TOP_PICKS_LIMIT = 10
+_CACHE_TTL = 600
+
+_cache: dict = {}
+
+_VISIBLE = (
+    "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+    + hedged_filter_sql("p")
+)
+
+
+def _cached(key, build):
+    hit = _cache.get(key)
+    if hit and (_time.time() - hit[1]) < _CACHE_TTL:
+        return hit[0]
+    value = build()
+    _cache[key] = (value, _time.time())
+    return value
+
+
+def best_experts(db: Session) -> dict:
+    """{forecaster_id: board row} for ranked experts who beat the market."""
+    from routers.leaderboard import _alpha_leaderboard_cached
+
+    rows = _alpha_leaderboard_cached(db, limit=100) or []
+    return {r["id"]: r for r in rows if (r.get("alpha") or 0) > 0}
+
+
+def _latest_open_calls(db: Session, fids: list, ticker: str | None = None) -> list:
+    """Latest open bullish/bearish call per (expert, ticker)."""
+    if not fids:
+        return []
+    ticker_sql = "AND p.ticker = :ticker" if ticker else ""
+    params = {"fids": fids, "days": OPEN_CALL_DAYS}
+    if ticker:
+        params["ticker"] = ticker
+    try:
+        return db.execute(sql_text(f"""
+            SELECT DISTINCT ON (p.forecaster_id, p.ticker)
+                   p.forecaster_id, p.ticker, p.direction, p.target_price,
+                   p.prediction_date
+            FROM predictions p
+            WHERE p.forecaster_id = ANY(:fids)
+              AND p.outcome = 'pending'
+              AND p.direction IN ('bullish', 'bearish')
+              AND p.prediction_date >= NOW() - make_interval(days => :days)
+              AND {_VISIBLE}
+              {ticker_sql}
+            ORDER BY p.forecaster_id, p.ticker, p.prediction_date DESC
+        """), params).fetchall()
+    except Exception as e:
+        print(f"[SimpleViews] open calls query failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return []
+
+
+def _company_names(db: Session, tickers: list) -> dict:
+    if not tickers:
+        return {}
+    try:
+        rows = db.execute(sql_text(
+            "SELECT ticker, company_name FROM ticker_sectors WHERE ticker = ANY(:t)"
+        ), {"t": tickers}).fetchall()
+        return {r[0]: r[1] for r in rows if r[1]}
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {}
+
+
+def _expert_brief(row: dict) -> dict:
+    return {
+        "id": row["id"], "name": row.get("name"), "slug": row.get("slug"),
+        "firm": row.get("firm"), "profile_image_url": row.get("profile_image_url"),
+        "alpha": row.get("alpha"),
+    }
+
+
+def _verdict(up: int, down: int) -> str | None:
+    total = up + down
+    if total == 0:
+        return None
+    if up / total >= VERDICT_SHARE:
+        return "up"
+    if down / total >= VERDICT_SHARE:
+        return "down"
+    return "split"
+
+
+def _avg(values):
+    vals = [float(v) for v in values if v is not None and float(v) > 0]
+    return round(sum(vals) / len(vals), 2) if vals else None
+
+
+def build_top_picks(db: Session) -> dict:
+    experts = best_experts(db)
+    calls = _latest_open_calls(db, list(experts))
+    by_ticker: dict = {}
+    for fid, ticker, direction, target, _date in calls:
+        t = by_ticker.setdefault(ticker, {"bullish": [], "bearish": []})
+        t[direction].append((fid, target))
+
+    picks = []
+    for ticker, sides in by_ticker.items():
+        up, down = len(sides["bullish"]), len(sides["bearish"])
+        verdict = _verdict(up, down)
+        if verdict not in ("up", "down"):
+            continue
+        agree = sides["bullish"] if verdict == "up" else sides["bearish"]
+        if len(agree) < MIN_AGREEING_EXPERTS:
+            continue
+        agree_experts = sorted((experts[fid] for fid, _ in agree),
+                               key=lambda r: -(r.get("alpha") or 0))
+        picks.append({
+            "ticker": ticker,
+            "verdict": verdict,
+            "agree": len(agree),
+            "total": up + down,
+            "avg_target": _avg(t for _, t in agree),
+            "experts": [_expert_brief(r) for r in agree_experts[:3]],
+            "_score": (len(agree), sum(r.get("alpha") or 0 for r in agree_experts)),
+        })
+    picks.sort(key=lambda p: (-p["_score"][0], -p["_score"][1], p["ticker"]))
+    picks = picks[:TOP_PICKS_LIMIT]
+    names = _company_names(db, [p["ticker"] for p in picks])
+    for p in picks:
+        p.pop("_score")
+        p["company_name"] = names.get(p["ticker"])
+    return {
+        "available": bool(experts),
+        "open_call_days": OPEN_CALL_DAYS,
+        "best_expert_count": len(experts),
+        "picks": picks,
+    }
+
+
+def build_ticker_verdict(db: Session, ticker: str) -> dict:
+    ticker = (ticker or "").upper().strip()
+    experts = best_experts(db)
+    calls = _latest_open_calls(db, list(experts), ticker=ticker)
+    up = sum(1 for c in calls if c[2] == "bullish")
+    down = sum(1 for c in calls if c[2] == "bearish")
+    verdict = _verdict(up, down)
+    majority = "bullish" if verdict == "up" else "bearish" if verdict == "down" else None
+    rows = []
+    for fid, _t, direction, target, date in calls:
+        rows.append({
+            "expert": _expert_brief(experts[fid]),
+            "direction": "up" if direction == "bullish" else "down",
+            "target_price": float(target) if target else None,
+            "date": date.isoformat() if date else None,
+        })
+    rows.sort(key=lambda r: -(r["expert"]["alpha"] or 0))
+    return {
+        "ticker": ticker,
+        "company_name": _company_names(db, [ticker]).get(ticker),
+        "available": bool(experts),
+        "open_call_days": OPEN_CALL_DAYS,
+        "verdict": verdict,
+        "up": up,
+        "down": down,
+        "avg_target": _avg(c[3] for c in calls if c[2] == majority) if majority else None,
+        "calls": rows,
+    }
+
+
+@router.get("/simple/top-picks")
+@limiter.limit("60/minute")
+def get_top_picks(request: Request, db: Session = Depends(get_db)):
+    return _cached("top-picks", lambda: build_top_picks(db))
+
+
+@router.get("/simple/ticker/{ticker}")
+@limiter.limit("60/minute")
+def get_ticker_verdict(request: Request, ticker: str, db: Session = Depends(get_db)):
+    key = f"ticker|{(ticker or '').upper().strip()}"
+    return _cached(key, lambda: build_ticker_verdict(db, ticker))
+
+
+# ── Paste a video link ──────────────────────────────────────────────────────
+# "Is the person in this video worth listening to?" Looks the video up in
+# what we already track. Lookup only: it never fetches or analyses a new
+# video, so it costs nothing to run.
+
+_YT_ID = re.compile(
+    r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})"
+)
+
+
+def youtube_id(url: str | None) -> str | None:
+    if not url:
+        return None
+    url = url.strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", url):
+        return url
+    m = _YT_ID.search(url)
+    return m.group(1) if m else None
+
+
+def build_video_check(db: Session, url: str) -> dict:
+    vid = youtube_id(url)
+    if not vid:
+        return {"status": "bad_link"}
+    try:
+        video = db.execute(sql_text(
+            "SELECT id, forecaster_id, title, published_at FROM videos WHERE youtube_id = :v LIMIT 1"
+        ), {"v": vid}).fetchone()
+        calls = db.execute(sql_text(f"""
+            SELECT p.id, p.forecaster_id, p.ticker, p.direction, p.target_price,
+                   p.prediction_date, p.outcome
+            FROM predictions p
+            WHERE (p.transcript_video_id = :v
+                   OR p.video_id = (SELECT id FROM videos WHERE youtube_id = :v LIMIT 1))
+              AND p.direction IN ('bullish', 'bearish')
+              AND {_VISIBLE}
+            ORDER BY p.prediction_date DESC, p.id
+            LIMIT 50
+        """), {"v": vid}).fetchall()
+    except Exception as e:
+        print(f"[SimpleViews] video check failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {"status": "error", "video_id": vid}
+
+    fid = (video[1] if video else None) or (calls[0][1] if calls else None)
+    if fid is None:
+        return {"status": "not_tracked", "video_id": vid}
+    f = db.execute(sql_text(
+        "SELECT id, name, firm, profile_image_url FROM forecasters WHERE id = :f"
+    ), {"f": fid}).fetchone()
+    name = (f[1] if f else "") or ""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().strip()).strip("-") or None
+    seen = set()
+    out_calls = []
+    for c in calls:
+        key = (c[2], c[3])
+        if key in seen:          # one row per stock + direction in a video
+            continue
+        seen.add(key)
+        out_calls.append({
+            "id": c[0], "ticker": c[2],
+            "direction": "up" if c[3] == "bullish" else "down",
+            "target_price": float(c[4]) if c[4] else None,
+            "date": c[5].isoformat() if c[5] else None,
+            "outcome": c[6],
+        })
+    return {
+        "status": "found",
+        "video_id": vid,
+        "title": video[2] if video else None,
+        "published_at": video[3].isoformat() if video and video[3] else None,
+        "expert": {"id": fid, "name": name, "slug": slug,
+                   "firm": f[2] if f else None,
+                   "profile_image_url": f[3] if f else None},
+        "calls": out_calls,
+    }
+
+
+@router.get("/simple/video-check")
+@limiter.limit("30/minute")
+def get_video_check(request: Request, url: str = Query(..., max_length=500),
+                    db: Session = Depends(get_db)):
+    vid = youtube_id(url)
+    if not vid:
+        return {"status": "bad_link"}
+    return _cached(f"video|{vid}", lambda: build_video_check(db, vid))
