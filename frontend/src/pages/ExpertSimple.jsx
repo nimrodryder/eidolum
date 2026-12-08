@@ -157,11 +157,11 @@ export default function ExpertSimple() {
         {track === null ? (
           <div className="rounded-2xl bg-surface border border-border p-5 mb-4 h-[140px] animate-pulse" />
         ) : ranked ? (
-          <div className={`rounded-2xl p-5 mb-4 border ${beat >= 0 ? 'bg-positive/10 border-positive/25' : 'bg-negative/10 border-negative/25'}`}>
+          <div className="rounded-2xl p-5 mb-4 bg-surface border border-border">
             <p className="text-[15px] text-text-primary leading-snug">
               If you bought every stock {first} picked, you {beat >= 0 ? 'beat' : 'trailed'} the S&amp;P 500 by
             </p>
-            <div className={`text-4xl sm:text-5xl font-extrabold tabular-nums leading-tight my-1 ${beat >= 0 ? 'text-positive' : 'text-negative'}`}>
+            <div className={`text-4xl sm:text-5xl font-bold tabular-nums leading-tight my-1 ${beat >= 0 ? 'text-positive' : 'text-negative'}`}>
               {fmtPct(beat)} <span className="text-lg font-semibold">per pick</span>
             </div>
             <p className="text-sm text-text-secondary">
@@ -184,7 +184,7 @@ export default function ExpertSimple() {
 
         {/* What they say now */}
         <h2 className="text-sm font-semibold text-text-secondary mb-1">What {first} says now</h2>
-        <div className="rounded-2xl border border-border bg-surface px-4 mb-8">
+        <div className="border-t border-border mb-8">
           {open.length ? open.map(p => <CallRow key={p.id} p={p} />)
             : <p className="py-5 text-sm text-muted">No open calls right now.</p>}
         </div>
@@ -193,10 +193,10 @@ export default function ExpertSimple() {
         {showChart && (
           <>
             <h2 className="text-sm font-semibold text-text-secondary mb-1">{first} vs the S&amp;P 500</h2>
-            <div className="rounded-2xl border border-border bg-surface p-4 mb-8">
+            <div className="border-t border-border pt-3 mb-8">
               <p className="text-[15px] text-text-primary mb-3">
-                $100 on each of {first}'s {track.total_picks} picks: <span className={`font-semibold tabular-nums ${track.profit_expert >= 0 ? 'text-positive' : 'text-negative'}`}>{fmtUsd(track.profit_expert)}</span>.
-                {' '}The same in the S&amp;P 500: <span className={`font-semibold tabular-nums ${track.profit_market >= 0 ? 'text-positive' : 'text-negative'}`}>{fmtUsd(track.profit_market)}</span>.
+                $100 on each of {track.total_picks} picks: <span className={`font-semibold tabular-nums ${track.profit_expert >= 0 ? 'text-positive' : 'text-negative'}`}>{fmtUsd(track.profit_expert)}</span>.
+                {' '}Same in the S&amp;P 500: <span className={`font-semibold tabular-nums ${track.profit_market >= 0 ? 'text-positive' : 'text-negative'}`}>{fmtUsd(track.profit_market)}</span>.
               </p>
               <VsMarketChart series={track.series} />
               <div className="flex gap-4 text-xs text-text-secondary mt-2">
@@ -209,7 +209,7 @@ export default function ExpertSimple() {
 
         {/* Past calls */}
         <h2 className="text-sm font-semibold text-text-secondary mb-1">Past calls</h2>
-        <div className="rounded-2xl border border-border bg-surface px-4 mb-6">
+        <div className="border-t border-border mb-6">
           {past.length ? past.map(p => <CallRow key={p.id} p={p} past />)
             : <p className="py-5 text-sm text-muted">No checked calls yet.</p>}
         </div>
