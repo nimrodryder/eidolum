@@ -123,7 +123,11 @@ export default function Navbar() {
                 <>
                   <Link to="/" className={`hidden sm:flex text-sm font-normal transition-colors min-h-[44px] items-center whitespace-nowrap ${location.pathname === '/' ? 'text-accent' : 'text-text-secondary hover:text-text-primary'}`}>Home</Link>
                   <Link to="/leaderboard" className={`hidden sm:flex ${linkClass('/leaderboard')}`}>Experts</Link>
-                  {isAuthenticated && <Link to="/watchlist" className={`hidden sm:flex ${linkClass('/watchlist')}`}>Following</Link>}
+                  <Link to="/consensus" className={`hidden md:flex ${linkClass('/consensus')}`}>Consensus</Link>
+                  <Link to="/smart-money" className={`hidden md:flex ${linkClass('/smart-money')}`}>Top Calls</Link>
+                  <Link to="/activity" className={`hidden sm:flex ${linkClass('/activity')}`}>Latest</Link>
+                  <Link to="/discover" className={`hidden lg:flex ${linkClass('/discover')}`}>Discover</Link>
+                  {isAuthenticated && <Link to="/watchlist" className={`hidden lg:flex ${linkClass('/watchlist')}`}>Following</Link>}
                 </>
               ) : (<>
               <Link to="/leaderboard" className={`hidden sm:flex ${linkClass('/leaderboard')}`}>Leaderboard</Link>
@@ -204,9 +208,10 @@ export default function Navbar() {
 
                       {/* Menu items */}
                       <div className="py-1">
-                        {SIMPLE_MODE ? (
+                        {SIMPLE_MODE ? (<>
                           <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Following" onClick={() => setUserDropdown(false)} />
-                        ) : (<>
+                          <DropdownItem to="/saved" icon={Bookmark} label="Saved calls" onClick={() => setUserDropdown(false)} />
+                        </>) : (<>
                         <DropdownItem to="/my-calls" icon={BarChart3} label="My Calls" onClick={() => setUserDropdown(false)} />
                         {features.compete && <DropdownItem to="/compete" icon={Trophy} label="Compete" onClick={() => setUserDropdown(false)} />}
                         {features.duels && <DropdownItem to="/duels" icon={Swords} label="Duels" onClick={() => setUserDropdown(false)} />}
@@ -259,9 +264,10 @@ export default function Navbar() {
                         <div className="text-[10px] text-muted font-mono">@{user?.username}</div>
                       </Link>
                       <div className="py-1">
-                        {SIMPLE_MODE ? (
+                        {SIMPLE_MODE ? (<>
                           <DropdownItem to="/watchlist" icon={BookmarkCheck} label="Following" onClick={() => setUserDropdown(false)} />
-                        ) : (<>
+                          <DropdownItem to="/saved" icon={Bookmark} label="Saved calls" onClick={() => setUserDropdown(false)} />
+                        </>) : (<>
                         <DropdownItem to="/my-calls" icon={BarChart3} label="My Calls" onClick={() => setUserDropdown(false)} />
                         {features.compete && <DropdownItem to="/compete" icon={Trophy} label="Compete" onClick={() => setUserDropdown(false)} />}
                         {features.duels && <DropdownItem to="/duels" icon={Swords} label="Duels" onClick={() => setUserDropdown(false)} />}
