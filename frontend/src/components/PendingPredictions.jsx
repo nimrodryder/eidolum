@@ -6,6 +6,7 @@ import PlatformBadge from './PlatformBadge';
 import { formatTimeRemaining } from '../utils/timeRemaining';
 import { getPendingPredictions } from '../api';
 import EtfTip from './EtfTip';
+import { DIRECTION_WORD } from '../constants/plainWords';
 
 export default function PendingPredictions() {
   const [predictions, setPredictions] = useState([]);
@@ -68,7 +69,7 @@ function PendingCard({ prediction: p }) {
             {p.ticker}
           </Link><EtfTip ticker={p.ticker} source={p.source_type} />
           <span className={p.direction === 'bullish' ? 'badge-bull' : 'badge-bear'}>
-            {p.direction === 'bullish' ? 'BULL' : 'BEAR'}
+            {p.direction === 'bullish' ? DIRECTION_WORD.bullish : DIRECTION_WORD.bearish}
           </span>
         </div>
         <div className="flex items-center gap-1">

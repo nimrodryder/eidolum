@@ -19,6 +19,7 @@ import timeLeft from '../utils/timeLeft';
 import PlatformBadge from '../components/PlatformBadge';
 import { getSourceBadgeKey } from '../utils/getSourceBadgeKey';
 import { formatDate } from '../utils/formatDate';
+import { OUTCOME_TEXT, DIRECTION_WORD } from '../constants/plainWords';
 
 const TABS = [
   { key: 'all', label: 'All' },
@@ -44,8 +45,8 @@ function borderColor(item) {
 }
 
 function DirectionBadge({ direction }) {
-  if (direction === 'bullish') return <span title="Expects the stock price to go up" className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded text-positive bg-positive/10">BULL</span>;
-  if (direction === 'bearish') return <span title="Expects the stock price to go down" className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded text-negative bg-negative/10">BEAR</span>;
+  if (direction === 'bullish') return <span title="Expects the stock price to go up" className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded text-positive bg-positive/10">{DIRECTION_WORD.bullish}</span>;
+  if (direction === 'bearish') return <span title="Expects the stock price to go down" className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded text-negative bg-negative/10">{DIRECTION_WORD.bearish}</span>;
   return <span title="Expects the stock to stay roughly flat" className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded text-muted bg-surface-2">HOLD</span>;
 }
 
@@ -61,11 +62,11 @@ function OutcomeBadge({ outcome, actualReturn, evaluationDeferred, evaluationDef
     );
   }
   const cfg = {
-    hit: { label: 'HIT', cls: 'text-positive bg-positive/10', icon: Check, tip: 'Prediction was correct within tolerance' },
-    correct: { label: 'HIT', cls: 'text-positive bg-positive/10', icon: Check, tip: 'Prediction was correct within tolerance' },
-    near: { label: 'NEAR', cls: 'text-yellow-400 bg-yellow-400/10', icon: Minus, tip: 'Right direction but missed the target' },
-    miss: { label: 'MISS', cls: 'text-negative bg-negative/10', icon: X, tip: 'Wrong direction or barely moved' },
-    incorrect: { label: 'MISS', cls: 'text-negative bg-negative/10', icon: X, tip: 'Wrong direction or barely moved' },
+    hit: { label: OUTCOME_TEXT.hit, cls: 'text-positive bg-positive/10', icon: Check, tip: 'Prediction was correct within tolerance' },
+    correct: { label: OUTCOME_TEXT.hit, cls: 'text-positive bg-positive/10', icon: Check, tip: 'Prediction was correct within tolerance' },
+    near: { label: OUTCOME_TEXT.near, cls: 'text-yellow-400 bg-yellow-400/10', icon: Minus, tip: 'Right direction but missed the target' },
+    miss: { label: OUTCOME_TEXT.miss, cls: 'text-negative bg-negative/10', icon: X, tip: 'Wrong direction or barely moved' },
+    incorrect: { label: OUTCOME_TEXT.miss, cls: 'text-negative bg-negative/10', icon: X, tip: 'Wrong direction or barely moved' },
   };
   const c = cfg[outcome] || cfg.miss;
   const Icon = c.icon;

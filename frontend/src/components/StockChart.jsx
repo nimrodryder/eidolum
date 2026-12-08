@@ -5,6 +5,8 @@ import { X as XIcon } from 'lucide-react';
 import { getTickerChart } from '../api';
 import downsample from '../utils/downsample';
 import { formatDate } from '../utils/formatDate';
+import { OUTCOME_WORD, directionWord } from '../constants/plainWords';
+import { OUTCOME_TEXT } from '../constants/plainWords';
 
 const PERIODS = [
   { key: '1m', label: '1M' },
@@ -22,7 +24,7 @@ const OUTCOME_COLORS = {
 };
 
 const OUTCOME_LABELS = {
-  hit: 'HIT', correct: 'HIT', near: 'NEAR', miss: 'MISS', incorrect: 'MISS', pending: 'Pending',
+  ...OUTCOME_WORD,
 };
 
 function makePriceTooltip(predictionsByDate) {
@@ -323,7 +325,7 @@ export default function StockChart({ ticker }) {
                         p.direction === 'neutral' ? 'bg-yellow-400/10 text-yellow-400' :
                         'bg-negative/10 text-negative'
                       }`}>
-                        {p.direction === 'bullish' ? 'BULL' : p.direction === 'neutral' ? 'HOLD' : 'BEAR'}
+                        {directionWord(p.direction)}
                       </span>
                       <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
                         style={{ backgroundColor: outcomeColor + '1a', color: outcomeColor }}>
@@ -356,16 +358,16 @@ export default function StockChart({ ticker }) {
           Stock price
         </span>
         {dots.some(d => d.outcome === 'hit' || d.outcome === 'correct') && (
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#34d399' }} /> Hit</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#34d399' }} /> {OUTCOME_TEXT.hit}</span>
         )}
         {dots.some(d => d.outcome === 'near') && (
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#fbbf24' }} /> Near</span>
         )}
         {dots.some(d => d.outcome === 'miss' || d.outcome === 'incorrect') && (
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f87171' }} /> Miss</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f87171' }} /> {OUTCOME_TEXT.miss}</span>
         )}
         {dots.some(d => d.outcome === 'pending' || !d.outcome) && (
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#6b7280' }} /> Pending</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#6b7280' }} /> {OUTCOME_TEXT.pending}</span>
         )}
       </div>
       <p className="text-[10px] italic text-muted/70 text-center mt-1 px-2">

@@ -17,6 +17,7 @@ import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
 import { getTickerDetail } from '../api';
 import EtfTip from '../components/EtfTip';
+import { OUTCOME_TEXT } from '../constants/plainWords';
 
 // ── Accuracy badge color helper ────────────────────────────────────────────
 
@@ -289,11 +290,11 @@ function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason })
     );
   }
   const cfg = {
-    hit: { label: 'HIT', cls: 'text-positive bg-positive/10 border-positive/30', Icon: Check },
-    correct: { label: 'HIT', cls: 'text-positive bg-positive/10 border-positive/30', Icon: Check },
-    near: { label: 'NEAR', cls: 'text-yellow-400 bg-yellow-400/10 border-yellow-400/30', Icon: Minus },
-    miss: { label: 'MISS', cls: 'text-negative bg-negative/10 border-negative/30', Icon: X },
-    incorrect: { label: 'MISS', cls: 'text-negative bg-negative/10 border-negative/30', Icon: X },
+    hit: { label: OUTCOME_TEXT.hit, cls: 'text-positive bg-positive/10 border-positive/30', Icon: Check },
+    correct: { label: OUTCOME_TEXT.hit, cls: 'text-positive bg-positive/10 border-positive/30', Icon: Check },
+    near: { label: OUTCOME_TEXT.near, cls: 'text-yellow-400 bg-yellow-400/10 border-yellow-400/30', Icon: Minus },
+    miss: { label: OUTCOME_TEXT.miss, cls: 'text-negative bg-negative/10 border-negative/30', Icon: X },
+    incorrect: { label: OUTCOME_TEXT.miss, cls: 'text-negative bg-negative/10 border-negative/30', Icon: X },
   };
   const c = cfg[outcome] || cfg.miss;
   return (

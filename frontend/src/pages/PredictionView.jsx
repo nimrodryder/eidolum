@@ -12,6 +12,7 @@ import ShareButton from '../components/ShareButton';
 import Footer from '../components/Footer';
 import { getPredictionDetail } from '../api';
 import { formatDate } from '../utils/formatDate';
+import { DIRECTION_PLAIN } from '../constants/plainWords';
 
 export default function PredictionView() {
   const { predictionId } = useParams();
@@ -49,8 +50,8 @@ export default function PredictionView() {
 
           <div className="flex items-center gap-2 mb-4">
             {isBull
-              ? <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold bg-positive/10 text-positive border border-positive/20"><TrendingUp className="w-4 h-4" /> BULLISH</span>
-              : <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold bg-negative/10 text-negative border border-negative/20"><TrendingDown className="w-4 h-4" /> BEARISH</span>}
+              ? <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold bg-positive/10 text-positive border border-positive/20"><TrendingUp className="w-4 h-4" /> {DIRECTION_PLAIN.bullish}</span>
+              : <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold bg-negative/10 text-negative border border-negative/20"><TrendingDown className="w-4 h-4" /> {DIRECTION_PLAIN.bearish}</span>}
           </div>
 
           {/* Forecaster */}

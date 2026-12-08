@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { getForecasterSimulator } from '../api';
 import { formatDate } from '../utils/formatDate';
+import { DIRECTION_WORD } from '../constants/plainWords';
 
 // "YYYY-MM-DD" → UTC midnight epoch ms. Used to feed Recharts a numeric
 // X-axis so ticks can land at evenly-spaced calendar positions rather
@@ -392,7 +393,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
                       </td>
                       <td className="py-1.5 pr-3">
                         <span className={t.direction === 'bullish' ? 'text-positive' : t.direction === 'bearish' ? 'text-negative' : 'text-warning'}>
-                          {t.direction === 'bullish' ? 'BULL' : t.direction === 'bearish' ? 'BEAR' : 'HOLD'}
+                          {DIRECTION_WORD[t.direction] || DIRECTION_WORD.neutral}
                         </span>
                       </td>
                       <td className={`py-1.5 pr-3 text-right font-mono ${t.return_pct >= 0 ? 'text-positive' : 'text-negative'}`}>

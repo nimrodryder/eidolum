@@ -15,6 +15,7 @@ import ScoringBreakdown from './ScoringBreakdown';
 import TickerLogo from './TickerLogo';
 import { InlinePlayer, extractYouTubeVideoId } from './EvidenceCard';
 import EtfTip from './EtfTip';
+import { DIRECTION_PLAIN } from '../constants/plainWords';
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
@@ -812,7 +813,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
         {p.target_price != null ? (
           <span className="text-text-secondary">Target: ${p.target_price.toFixed(0)}</span>
         ) : (
-          <span className="text-muted">Direction: {p.direction === 'bullish' ? 'Bullish' : p.direction === 'bearish' ? 'Bearish' : 'Hold'} (no target)</span>
+          <span className="text-muted">Direction: {DIRECTION_PLAIN[p.direction] || DIRECTION_PLAIN.neutral} (no target)</span>
         )}
         {!isPending && p.actual_return != null && p.entry_price != null && (
           <>

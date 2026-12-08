@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Check, Crosshair, BarChart3, Trophy, Users, Clock, TrendingUp, Shield, Database, Lock, FileText, Calendar, AlertTriangle, Tag } from 'lucide-react';
 import Footer from '../components/Footer';
 import useSEO from '../hooks/useSEO';
+import { OUTCOME_SHORT, OUTCOME_TEXT, OUTCOME_WORD } from '../constants/plainWords';
 
 export default function HowItWorks() {
   useSEO({
@@ -70,18 +71,18 @@ export default function HowItWorks() {
 
           <div className="grid gap-4 sm:grid-cols-3 mb-8">
             <div className="card py-5 text-center">
-              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>HIT</div>
-              <h3 className="font-semibold mb-1">Hit</h3>
+              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_SHORT.hit}</div>
+              <h3 className="font-semibold mb-1">{OUTCOME_TEXT.hit}</h3>
               <p className="text-xs text-text-secondary">The stock reached the target price within tolerance. Score: 1.0</p>
             </div>
             <div className="card py-5 text-center">
-              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#fbbf24', color: '#000' }}>NEAR</div>
-              <h3 className="font-semibold mb-1">Near</h3>
+              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#fbbf24', color: '#000' }}>{OUTCOME_SHORT.near}</div>
+              <h3 className="font-semibold mb-1">{OUTCOME_TEXT.near}</h3>
               <p className="text-xs text-text-secondary">The stock moved in the right direction but missed the target. Score: 0.5</p>
             </div>
             <div className="card py-5 text-center">
-              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#f87171', color: '#fff' }}>MISS</div>
-              <h3 className="font-semibold mb-1">Miss</h3>
+              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#f87171', color: '#fff' }}>{OUTCOME_SHORT.miss}</div>
+              <h3 className="font-semibold mb-1">{OUTCOME_TEXT.miss}</h3>
               <p className="text-xs text-text-secondary">The stock went the wrong way or barely moved. Score: 0.0</p>
             </div>
           </div>
@@ -97,7 +98,7 @@ export default function HowItWorks() {
             <div className="text-[10px] text-accent font-mono font-bold tracking-widest mb-2">REAL EXAMPLE</div>
             <p className="text-sm text-text-primary leading-relaxed">
               Goldman Sachs said <span className="font-mono text-accent font-semibold">AAPL</span> would hit $195.
-              It reached $198. Score: <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>HIT</span>
+              It reached $198. Score: <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_WORD.hit}</span>
             </p>
           </div>
         </section>

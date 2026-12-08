@@ -10,6 +10,7 @@ import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
 import InfoTip from '../components/InfoTip';
 import EtfTip from '../components/EtfTip';
+import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD } from '../constants/plainWords';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
@@ -24,11 +25,11 @@ function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason })
   }
   if (!outcome) return null;
   const map = {
-    hit: { label: 'HIT', cls: 'bg-positive/15 text-positive' },
-    correct: { label: 'HIT', cls: 'bg-positive/15 text-positive' },
-    near: { label: 'NEAR', cls: 'bg-warning/15 text-warning' },
-    miss: { label: 'MISS', cls: 'bg-negative/15 text-negative' },
-    incorrect: { label: 'MISS', cls: 'bg-negative/15 text-negative' },
+    hit: { label: OUTCOME_WORD.hit, cls: 'bg-positive/15 text-positive' },
+    correct: { label: OUTCOME_WORD.hit, cls: 'bg-positive/15 text-positive' },
+    near: { label: OUTCOME_WORD.near, cls: 'bg-warning/15 text-warning' },
+    miss: { label: OUTCOME_WORD.miss, cls: 'bg-negative/15 text-negative' },
+    incorrect: { label: OUTCOME_WORD.miss, cls: 'bg-negative/15 text-negative' },
   };
   const m = map[outcome];
   if (!m) return null;
@@ -108,7 +109,7 @@ export default function FirmProfile() {
               <div className="flex justify-center mb-1">
                 <MiniPieChart hits={data.hits} nears={data.nears} misses={data.misses} size={36} />
               </div>
-              <div className="text-xs text-muted mt-1">HIT / NEAR / MISS</div>
+              <div className="text-xs text-muted mt-1">{OUTCOME_TEXT.hit} / {OUTCOME_TEXT.near} / {OUTCOME_TEXT.miss}</div>
             </div>
             {data.firm_alpha != null && (
               <div className="card text-center py-4">
@@ -219,7 +220,7 @@ export default function FirmProfile() {
                     p.direction === 'bearish' ? 'bg-negative/15 text-negative' :
                     'bg-muted/15 text-muted'
                   }`}>
-                    {p.direction === 'bullish' ? 'BULL' : p.direction === 'bearish' ? 'BEAR' : 'HOLD'}
+                    {DIRECTION_WORD[p.direction] || DIRECTION_WORD.neutral}
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 text-sm">
