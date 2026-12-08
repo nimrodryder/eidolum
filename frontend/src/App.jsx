@@ -23,6 +23,7 @@ import Landing from './pages/Landing';
 import LandingPublic from './pages/LandingPublic';
 import Dashboard from './pages/Dashboard';
 import Leaderboard from './pages/Leaderboard';
+import ExpertsSimple from './pages/ExpertsSimple';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import NotFound from './pages/NotFound';
@@ -155,7 +156,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={isAuthenticated ? <Dashboard /> : <LandingPublic />} />
         <Route path="/home" element={<Landing />} />
-        <Route path="/leaderboard" element={<Leaderboard />} />
+        <Route path="/leaderboard" element={SIMPLE_MODE ? <ExpertsSimple /> : <Leaderboard />} />
         <Route path="/leaderboard/report-cards" element={<ReportCards />} />
         {SHOW_PLATFORM_PAGES ? (
           <>
