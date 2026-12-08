@@ -88,6 +88,98 @@ def _standalone(name, fn):
     return wrapper
 
 
+# ── Memory controls (cost) ─────────────────────────────────────────────────
+# Railway bills RAM by the minute, and a long-lived Python process keeps its
+# peak memory after a heavy job finishes. Three env-gated levers, all OFF by
+# default so deploying this changes nothing until the env vars are set:
+#   WORKER_DISABLED_JOBS  comma-separated job ids to not schedule at all
+#                         (sources that are dead: FMP, Benzinga, ...).
+#   WORKER_ISOLATED_JOBS  comma-separated job ids (or "*") to run in a forked
+#                         child process; the child's memory is returned to the
+#                         OS when it exits, so the idle worker stays small.
+#   WORKER_ISOLATED_TIMEOUT_S  kill an isolated child after this many seconds
+#                         (default 6h).
+#   WORKER_LOG_JOB_RSS=1  log resident memory before/after every job, to see
+#                         which jobs grow the process.
+
+def _rss_mb():
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) / 1024
+    except Exception:
+        pass
+    return -1.0
+
+
+def _env_ids(name):
+    return {s.strip() for s in os.getenv(name, "").split(",") if s.strip()}
+
+
+def _run_isolated(job_id, fn, timeout_s):
+    """Run fn() in a forked child and wait for it. Errors are logged, not raised."""
+    import multiprocessing as mp
+
+    def _child():
+        # Never reuse the parent's pooled DB sockets in the child.
+        try:
+            from database import engine as _e, bg_engine as _b
+            _e.dispose(close=False)
+            if _b is not _e:
+                _b.dispose(close=False)
+        except Exception as e:  # pragma: no cover - best effort
+            log.warning(f"[isolate:{job_id}] engine dispose failed: {e}")
+        try:
+            fn()
+        except Exception as e:
+            log.error(f"[isolate:{job_id}] {e}")
+            os._exit(1)
+        os._exit(0)
+
+    p = mp.get_context("fork").Process(target=_child, name=f"job-{job_id}", daemon=True)
+    p.start()
+    p.join(timeout_s)
+    if p.is_alive():
+        log.error(f"[isolate:{job_id}] still running after {timeout_s}s, killing child")
+        p.kill()
+        p.join(10)
+    elif p.exitcode:
+        log.warning(f"[isolate:{job_id}] child exited with code {p.exitcode}")
+
+
+def _wrap_job(job_id, fn, isolate, log_rss, timeout_s):
+    def wrapper(*a, **kw):
+        before = _rss_mb() if log_rss else 0
+        if isolate:
+            scheduler_last_run[job_id] = datetime.utcnow()
+            _run_isolated(job_id, lambda: fn(*a, **kw), timeout_s)
+        else:
+            fn(*a, **kw)
+        if log_rss:
+            after = _rss_mb()
+            log.info(f"[rss] {job_id}: {before:.0f} -> {after:.0f} MB"
+                     f"{' (isolated)' if isolate else ''}")
+    return wrapper
+
+
+def _apply_job_env_overrides(sched):
+    disabled = _env_ids("WORKER_DISABLED_JOBS")
+    isolated = _env_ids("WORKER_ISOLATED_JOBS")
+    log_rss = os.getenv("WORKER_LOG_JOB_RSS", "") == "1"
+    timeout_s = int(os.getenv("WORKER_ISOLATED_TIMEOUT_S", str(6 * 3600)))
+    for j in list(sched.get_jobs()):
+        if j.id in disabled:
+            sched.remove_job(j.id)
+            log.info(f"[Worker] {j.id} disabled by WORKER_DISABLED_JOBS")
+            continue
+        isolate = "*" in isolated or j.id in isolated
+        if isolate or log_rss:
+            sched.modify_job(j.id, func=_wrap_job(j.id, j.func, isolate, log_rss, timeout_s))
+            if isolate:
+                log.info(f"[Worker] {j.id} runs in a child process")
+
+
 # ── Job functions ───────────────────────────────────────────────────────────
 def _massive_benzinga(db):
     from jobs.massive_benzinga import scrape_massive_ratings
@@ -2715,12 +2807,17 @@ def main():
 
     # Benzinga historical backfill — runs as daemon thread (forward + reverse)
     # This is the biggest volume lever: 2020→today (forward) then 2019→2011 (reverse)
-    try:
-        from jobs.benzinga_backfill import auto_resume_backfill
-        log.info("[Worker] Starting Benzinga historical backfill daemon")
-        auto_resume_backfill()  # spawns its own daemon thread internally
-    except Exception as e:
-        log.error(f"[Worker] Benzinga backfill failed to start: {e}")
+    if "benzinga_backfill" in _env_ids("WORKER_DISABLED_JOBS"):
+        log.info("[Worker] benzinga_backfill disabled by WORKER_DISABLED_JOBS")
+    else:
+        try:
+            from jobs.benzinga_backfill import auto_resume_backfill
+            log.info("[Worker] Starting Benzinga historical backfill daemon")
+            auto_resume_backfill()  # spawns its own daemon thread internally
+        except Exception as e:
+            log.error(f"[Worker] Benzinga backfill failed to start: {e}")
+
+    _apply_job_env_overrides(sched)
 
     for j in sched.get_jobs():
         log.info(f"[Worker] {j.id} → next={getattr(j, 'next_run_time', 'pending')}")
