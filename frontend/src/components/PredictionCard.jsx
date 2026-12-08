@@ -14,6 +14,7 @@ import CommentSection from './CommentSection';
 import ScoringBreakdown from './ScoringBreakdown';
 import TickerLogo from './TickerLogo';
 import { InlinePlayer, extractYouTubeVideoId } from './EvidenceCard';
+import EtfTip from './EtfTip';
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
@@ -452,10 +453,10 @@ function BinaryEventCard({ prediction: p, forecaster: fc, showForecaster, compac
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           {!tickerIsSentinel && (
             <>
-              <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
+              <TickerLogo ticker={p.ticker} source={p.source_type} logoUrl={p.logo_url} size={20} />
               <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
                 {p.ticker}
-              </Link>
+              </Link><EtfTip ticker={p.ticker} source={p.source_type} />
             </>
           )}
           <span
@@ -624,10 +625,10 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           {!tickerIsSentinel && (
             <>
-              <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
+              <TickerLogo ticker={p.ticker} source={p.source_type} logoUrl={p.logo_url} size={20} />
               <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
                 {p.ticker}
-              </Link>
+              </Link><EtfTip ticker={p.ticker} source={p.source_type} />
             </>
           )}
           <span
@@ -784,10 +785,10 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
       {/* Line 2: Ticker + company name + direction + score badge */}
       <div className="flex items-center justify-between mb-2 pr-12 md:pr-10">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
-          <TickerLogo ticker={p.ticker} logoUrl={p.logo_url} size={20} />
+          <TickerLogo ticker={p.ticker} source={p.source_type} logoUrl={p.logo_url} size={20} />
           <Link to={`/asset/${p.ticker}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
             {p.ticker}
-          </Link>
+          </Link><EtfTip ticker={p.ticker} source={p.source_type} />
           {p.company_name && <span className="text-xs text-muted hidden sm:inline">{p.company_name}</span>}
           <PredictionBadge direction={p.direction} windowDays={windowDays} />
           <TimeframeSourceTag p={p} />

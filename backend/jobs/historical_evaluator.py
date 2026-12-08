@@ -5,6 +5,7 @@ historical prices WITHOUT holding DB connections during yfinance calls.
 Pattern: read → close → fetch prices → open → write → close
 Runs as background task, processes 50 tickers at a time with 5s breaks.
 """
+from services.call_alpha import call_alpha
 import os
 import re
 import time
@@ -344,7 +345,8 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                 updates.append({
                     "id": p["id"], "outcome": outcome, "ret": spread, "ep": etf_start,
                     "fid": p["forecaster_id"], "direction": p["direction"], "summary": summary,
-                    "spy_return": spy_return, "alpha": spread,
+                    "spy_return": spy_return,
+                    "alpha": (-spread if p["direction"] == "bearish" else spread),
                 })
                 affected_forecasters.add(p["forecaster_id"])
                 if outcome in ("hit", "correct"):
@@ -414,7 +416,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                     p.get("position_closed_at") or p["evaluation_date"],
                 )
                 spy_return = _calc_spy_return(p.get("prediction_date"), p.get("evaluation_date"))
-                pred_alpha = round(ret - spy_return, 2) if spy_return is not None else None
+                pred_alpha = call_alpha(p["direction"], ret, spy_return)
                 updates.append({
                     "id": p["id"], "outcome": outcome, "ret": ret, "ep": ref,
                     "fid": p["forecaster_id"], "direction": p["direction"], "summary": summary,
@@ -513,7 +515,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
 
             # Calculate benchmark (SPY) return for alpha
             spy_return = _calc_spy_return(p.get("prediction_date"), p.get("evaluation_date"))
-            pred_alpha = round(ret - spy_return, 2) if spy_return is not None else None
+            pred_alpha = call_alpha(direction, ret, spy_return)
 
             summary = _build_summary(p["ticker"], direction, outcome, ref, eval_price, target, ret)
             updates.append({
@@ -843,6 +845,12 @@ def _try_fmp(ticker: str) -> dict:
         _fmp_calls_date = today_str
     if not FMP_KEY or _fmp_calls_today >= _FMP_DAILY_LIMIT:
         return {}
+    # Same 24h backoff as Tiingo: once FMP says 429 (plan limit reached /
+    # plan cancelled), stop calling it so the batch moves on to Tiingo
+    # instead of spending every ticker on a guaranteed failure.
+    blocked_until = getattr(_try_fmp, "_blocked_until", None)
+    if blocked_until and datetime.utcnow() < blocked_until:
+        return {}
     try:
         # Migrated from /api/v3/historical-price-full/{ticker} (deprecated
         # 2025-08-31, returns 403 Legacy Endpoint) AND from the interim
@@ -859,6 +867,10 @@ def _try_fmp(ticker: str) -> dict:
             timeout=15,
         )
         _fmp_calls_today += 1
+        if r.status_code == 429:
+            _try_fmp._blocked_until = datetime.utcnow() + timedelta(hours=24)
+            print("[HistEval] FMP 429 — blocked for 24h", flush=True)
+            return {}
         if r.status_code != 200:
             return {}
         data = r.json()
@@ -1005,14 +1017,25 @@ def _fetch_history(ticker: str, start, end, force_equity: bool = False) -> dict:
                 _history_cache[cache_key] = prices
             return prices
 
-    # L2 cache: local price_bars table. Sub-ms PK index lookup. No live
-    # API call. Hit short-circuits the FMP/Tiingo/Finnhub chain.
+    # L2 cache: local price_bars table (kept current nightly by
+    # price_bars_daily_increment from Massive's free grouped-daily feed).
+    # Callers usually pass start/end=None ("everything"); that used to skip
+    # this cache entirely and go straight to the paid live chain.
+    # A local series is used on its own only if it is fresh (has a bar in
+    # the last LOCAL_FRESH_DAYS); otherwise the live chain runs and its
+    # bars are merged on top, with the local series as the fallback.
+    local: dict = {}
     try:
         from services.price_store import get_history as _local_history
-        prices = _local_history(ticker, start, end)
-        if prices:
-            _history_cache[cache_key] = prices
-            return prices
+        today = datetime.utcnow().date()
+        local = _local_history(
+            ticker,
+            start or today - timedelta(days=365 * 30),
+            end or today,
+        ) or {}
+        if local and (start is not None or _is_fresh(local, today)):
+            _history_cache[cache_key] = local
+            return local
     except Exception as e:
         print(f"[HistEval] price_store read failed for {ticker}: {e}", flush=True)
 
@@ -1024,16 +1047,29 @@ def _fetch_history(ticker: str, start, end, force_equity: bool = False) -> dict:
     for fetch in sources:
         prices = fetch(ticker)
         if prices:
-            _history_cache[cache_key] = prices
             # Write-through to price_bars so future calls hit the L2 cache.
             try:
                 from services.price_store import persist_bars_bulk
                 persist_bars_bulk(ticker, prices, source="live_eval")
             except Exception as e:
                 print(f"[HistEval] price_store write failed for {ticker}: {e}", flush=True)
+            if local:
+                prices = {**local, **prices}
+            _history_cache[cache_key] = prices
             return prices
 
-    return {}
+    if local:
+        _history_cache[cache_key] = local
+    return local
+
+
+LOCAL_FRESH_DAYS = 5
+
+
+def _is_fresh(prices: dict, today) -> bool:
+    """True if the series has a bar within LOCAL_FRESH_DAYS of today."""
+    cutoff = (today - timedelta(days=LOCAL_FRESH_DAYS)).isoformat()
+    return any(ds >= cutoff for ds in prices if not ds.startswith("_"))
 
 
 def _closest_price(prices: dict, target_date) -> float | None:
@@ -1220,7 +1256,7 @@ def refresh_all_forecaster_stats():
                     continue
                 _rets.append(_tr)
                 if dr[7] is not None:
-                    _alphas.append(_tr - float(dr[7]))
+                    _alphas.append(call_alpha(dr[2], _tr, dr[7]))
             avg_ret = (sum(_rets) / len(_rets)) if _rets else None
             avg_alpha = (sum(_alphas) / len(_alphas)) if _alphas else None
 
@@ -1543,7 +1579,7 @@ def _process_conditional_calls(now: datetime) -> dict:
                    prediction_date, window_days,
                    trigger_type, trigger_ticker, trigger_price,
                    trigger_deadline, trigger_fired_at, outcome_window_days,
-                   created_at
+                   created_at, trigger_condition
             FROM predictions
             WHERE prediction_category = 'conditional_call'
               AND (outcome = 'pending' OR outcome IS NULL OR outcome = '')
@@ -1566,7 +1602,7 @@ def _process_conditional_calls(now: datetime) -> dict:
          prediction_date, window_days,
          trigger_type, trigger_ticker, trigger_price,
          trigger_deadline, trigger_fired_at, outcome_window_days,
-         created_at) = r
+         created_at, trigger_condition) = r
 
         # Phase 1: trigger not yet fired
         if trigger_fired_at is None:

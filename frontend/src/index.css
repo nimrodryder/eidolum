@@ -660,3 +660,40 @@ tbody tr { border-bottom: 1px solid rgba(255,255,255,0.08); }
     animation: none !important;
   }
 }
+
+/* ── InfoTip: plain-language "i" explanations (components/InfoTip.jsx) ── */
+.info-tip-bubble {
+  background: #0d1117;
+  color: #e6edf3;
+  border: 1px solid rgba(212, 168, 67, 0.3);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  word-break: break-word;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  animation: infoTipIn 0.12s ease-out;
+}
+.info-tip-title {
+  color: #D4A843;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+[data-theme="light"] .info-tip-bubble {
+  background: #ffffff;
+  color: #16140E;
+  border-color: #E3DCC9;
+  box-shadow: 0 6px 20px rgba(22, 20, 14, 0.12);
+}
+[data-theme="light"] .info-tip-title { color: #A07D2C; }
+@keyframes infoTipIn {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}

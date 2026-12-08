@@ -5906,7 +5906,7 @@ def backfill_alpha():
         dbs.execute(_t("SET statement_timeout = '60000'"))
 
         rows = dbs.execute(_t("""
-            SELECT id, actual_return, prediction_date, evaluation_date
+            SELECT id, actual_return, prediction_date, evaluation_date, direction
             FROM predictions
             WHERE outcome IN ('hit','near','miss','correct','incorrect')
               AND alpha IS NULL
@@ -5920,7 +5920,8 @@ def backfill_alpha():
         for r in rows:
             spy_ret = _calc_spy_return(r[2], r[3])
             if spy_ret is not None:
-                alpha = round(float(r[1]) - spy_ret, 2)
+                from services.call_alpha import call_alpha
+                alpha = call_alpha(r[4], r[1], spy_ret)
                 dbs.execute(_t("UPDATE predictions SET sp500_return=:s, alpha=:a WHERE id=:id"),
                             {"s": spy_ret, "a": alpha, "id": r[0]})
                 updated += 1

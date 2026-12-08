@@ -6,6 +6,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import Footer from '../components/Footer';
 import PageHeader from '../components/PageHeader';
 import MiniPieChart from '../components/MiniPieChart';
+import InfoTip from '../components/InfoTip';
 import PlatformBadge from '../components/PlatformBadge';
 import { getSourceBadgeKey } from '../utils/getSourceBadgeKey';
 import { useFeatures } from '../context/FeatureContext';
@@ -402,6 +403,11 @@ export default function Leaderboard() {
                   <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted pointer-events-none" />
                 </div>
               )}
+              {activeTab !== 'week' && (
+                <span className="lg:hidden shrink-0 inline-flex items-center -ml-1">
+                  <InfoTip term={metric} size={14} />
+                </span>
+              )}
 
               {/* Source filter */}
               {activeTab !== 'week' && (
@@ -445,7 +451,7 @@ export default function Leaderboard() {
                   with the "Top Ranked / New Calls / Recently Scored" pills. */}
               {activeTab !== 'week' && (
                 <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[10px] uppercase tracking-wider text-muted mr-1 hidden sm:inline">Horizon:</span>
+                  <span className="text-[10px] uppercase tracking-wider text-muted mr-1 hidden sm:inline-flex items-center gap-1">Horizon <InfoTip term="horizon" size={11} /></span>
                   {[
                     { key: 'all', label: 'All', tip: 'All prediction timeframes' },
                     { key: 'short', label: 'Short', tip: 'Predictions 90 days or less' },
@@ -507,8 +513,8 @@ export default function Leaderboard() {
                         <tr className="text-left text-muted uppercase border-b border-border" style={{ fontSize: '0.72rem', letterSpacing: '0.06em', fontWeight: 500 }}>
                           <th className="px-3 py-3 w-16">Rank</th>
                           <th className="px-3 py-3">Forecaster</th>
-                          <th className="px-3 py-3 text-right">Accuracy</th>
-                          <th className="px-3 py-3 text-center hidden lg:table-cell w-14">Direction</th>
+                          <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
+                          <th className="px-3 py-3 text-center hidden lg:table-cell w-14"><span className="inline-flex items-center gap-1">Direction <InfoTip term="direction" size={11} /></span></th>
                           <th className="px-3 py-3 text-right">
                             <div className="relative inline-block" ref={metricRef}>
                               <button
@@ -518,6 +524,7 @@ export default function Leaderboard() {
                                 {METRICS.find(m => m.key === metric)?.label}
                                 <ChevronDown className={`w-3 h-3 transition-transform ${metricOpen ? 'rotate-180' : ''}`} />
                               </button>
+                              <InfoTip term={metric} size={11} className="ml-1" />
                               {metricOpen && (
                                 <div className="absolute right-0 top-full mt-1 bg-surface border border-accent/20 rounded-lg shadow-lg z-50 min-w-[180px] py-1">
                                   {METRICS.map(m => (
@@ -536,7 +543,7 @@ export default function Leaderboard() {
                             </div>
                           </th>
                           <th className="px-3 py-3 text-right">Predictions</th>
-                          <th className="px-3 py-3 text-center hidden xl:table-cell w-16">Streak</th>
+                          <th className="px-3 py-3 text-center hidden xl:table-cell w-16"><span className="inline-flex items-center gap-1">Streak <InfoTip term="streak" size={11} /></span></th>
                           <th className="px-3 py-3 hidden xl:table-cell w-[180px]">Top Sector</th>
                           <th className="px-2 py-3 text-center hidden lg:table-cell w-14">Follow</th>
                         </tr>

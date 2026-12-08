@@ -111,7 +111,9 @@ def _evaluate_pending(db: Session):
             continue
         p.actual_return = actual
         p.sp500_return = sp500
-        p.alpha = round(actual - (sp500 or 0), 2) if sp500 is not None else actual
+        _signed = -actual if (p.direction or "").lower() in ("bearish", "bear") else actual
+        from services.call_alpha import call_alpha
+        p.alpha = call_alpha(p.direction, _signed, sp500) if sp500 is not None else _signed
         p.outcome = evaluate_prediction(p.direction, actual)
         p.evaluation_date = eval_date
     db.commit()

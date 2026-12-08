@@ -32,10 +32,15 @@ import re
 _KEY_SCRUB_RE = re.compile(
     r'(?i)(apikey|api_key|token)=[^&\s"\'<>]+',
 )
+# Google APIs (YouTube Data API etc.) authenticate with a bare ?key=<key>.
+# \b keeps this from firing inside longer names such as "sort_key=" or
+# "pageKey=" while still catching "?key=" and "&key=".
+_BARE_KEY_RE = re.compile(r'(?i)\b(key)=[^&\s"\'<>]+')
 
 
 def _scrub(text: str) -> str:
-    return _KEY_SCRUB_RE.sub(lambda m: f"{m.group(1)}=<REDACTED>", text)
+    text = _KEY_SCRUB_RE.sub(lambda m: f"{m.group(1)}=<REDACTED>", text)
+    return _BARE_KEY_RE.sub(lambda m: f"{m.group(1)}=<REDACTED>", text)
 
 
 def _scrub_arg(arg):
@@ -79,12 +84,46 @@ class KeyScrubFilter(logging.Filter):
         return True
 
 
+class _ScrubbingStream:
+    """Wraps sys.stdout / sys.stderr so print() output is scrubbed too.
+
+    Most job code reports errors with print(f"... {e}"), and an httpx
+    exception's str() carries the full request URL, query-string key
+    included. The logging filter never sees those lines, so we scrub at
+    the stream instead. Everything except write() is delegated.
+    """
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, s):
+        try:
+            if isinstance(s, str) and "=" in s:
+                s = _scrub(s)
+        except Exception:
+            pass
+        return self._stream.write(s)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def install_stream_scrubber() -> None:
+    """Idempotently wrap sys.stdout and sys.stderr with _ScrubbingStream."""
+    import sys
+    for attr in ("stdout", "stderr"):
+        cur = getattr(sys, attr, None)
+        if cur is not None and not isinstance(cur, _ScrubbingStream):
+            setattr(sys, attr, _ScrubbingStream(cur))
+
+
 def install_key_scrubber() -> None:
     """Attach KeyScrubFilter to the loggers most likely to emit URLs.
 
     Idempotent: re-installing is a no-op (filters compare by identity, so
     add the same instance every time and it only sticks once per logger).
     """
+    install_stream_scrubber()
     f = KeyScrubFilter()
     for name in (
         "",  # root — catches anything not handled by a more specific logger
