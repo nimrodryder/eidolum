@@ -510,6 +510,69 @@ def _extract_json_array(s: str):
     return None
 
 
+# ── Optional Anthropic API backend (cost: replaces the Max-plan dependency) ──
+# RECOVERY_BACKEND=api sends the SAME prompt to the Messages API instead of
+# `claude -p`. Default "cc" keeps the current behavior byte-for-byte.
+# Model aliases map to API ids; override with RECOVERY_API_MODEL /
+# RECOVERY_API_PREFILTER_MODEL. Usage (tokens) is accumulated in API_USAGE so
+# callers/evals can report real cost.
+RECOVERY_BACKEND = os.environ.get("RECOVERY_BACKEND", "cc").lower()
+_API_MODEL_FOR = {
+    "sonnet": os.environ.get("RECOVERY_API_MODEL", "claude-haiku-5-5"),
+    "haiku": os.environ.get("RECOVERY_API_PREFILTER_MODEL", "claude-haiku-5-5"),
+}
+API_MAX_TOKENS = int(os.environ.get("RECOVERY_API_MAX_TOKENS", "16000"))
+API_USAGE = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "calls": 0}
+_VIDEOS_MARKER = "\nVIDEOS TO "  # instructions end here; transcripts follow
+
+
+def _run_api_text(prompt: str, model: str) -> tuple[str | None, str | None]:
+    """One Messages API call with the same prompt. Instructions (stable) go
+    in a cached block, the per-batch transcripts after it."""
+    import anthropic  # lazy: only needed for the API backend
+    api_model = _API_MODEL_FOR.get(model, model)
+    cut = prompt.find(_VIDEOS_MARKER)
+    if cut > 0:
+        content = [
+            {"type": "text", "text": prompt[:cut],
+             "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": prompt[cut:]},
+        ]
+    else:
+        content = [{"type": "text", "text": prompt}]
+    client = getattr(_run_api_text, "_client", None)
+    if client is None:
+        client = anthropic.Anthropic(max_retries=4)
+        _run_api_text._client = client  # type: ignore[attr-defined]
+    t0 = time.time()
+    try:
+        with client.messages.stream(
+            model=api_model, max_tokens=API_MAX_TOKENS,
+            output_config={"effort": os.environ.get("RECOVERY_API_EFFORT", "low")},
+            messages=[{"role": "user", "content": content}],
+        ) as stream:
+            msg = stream.get_final_message()
+    except anthropic.RateLimitError as e:
+        return None, f"api_rate_limited: {str(e)[:200]}"
+    except anthropic.APIStatusError as e:
+        return None, f"api_status_{e.status_code}: {str(e)[:200]}"
+    except anthropic.APIConnectionError as e:
+        return None, f"api_connection: {str(e)[:200]}"
+    u = msg.usage
+    API_USAGE["input"] += u.input_tokens or 0
+    API_USAGE["output"] += u.output_tokens or 0
+    API_USAGE["cache_read"] += getattr(u, "cache_read_input_tokens", 0) or 0
+    API_USAGE["cache_write"] += getattr(u, "cache_creation_input_tokens", 0) or 0
+    API_USAGE["calls"] += 1
+    _run_cc_text.last_latency = time.time() - t0  # type: ignore[attr-defined]
+    if msg.stop_reason == "refusal":
+        return None, "api_refusal"
+    if msg.stop_reason == "max_tokens":
+        return None, "api_max_tokens"
+    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+    return text, None
+
+
 def _run_cc_text(prompt: str, model: str) -> tuple[str | None, str | None]:
     """Run one `claude -p` call and return (result_text, error).
 
@@ -517,6 +580,8 @@ def _run_cc_text(prompt: str, model: str) -> tuple[str | None, str | None]:
     a usage-limit pause is never reported as a failure. Returns (None, tag)
     only on a genuine error the caller should handle.
     """
+    if RECOVERY_BACKEND == "api":
+        return _run_api_text(prompt, model)
     cmd = [
         _claude_bin(), "-p",
         "--output-format", "json",
