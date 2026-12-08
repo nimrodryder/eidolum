@@ -5,6 +5,7 @@ historical prices WITHOUT holding DB connections during yfinance calls.
 Pattern: read → close → fetch prices → open → write → close
 Runs as background task, processes 50 tickers at a time with 5s breaks.
 """
+from services.call_alpha import call_alpha
 import os
 import re
 import time
@@ -344,7 +345,8 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                 updates.append({
                     "id": p["id"], "outcome": outcome, "ret": spread, "ep": etf_start,
                     "fid": p["forecaster_id"], "direction": p["direction"], "summary": summary,
-                    "spy_return": spy_return, "alpha": spread,
+                    "spy_return": spy_return,
+                    "alpha": (-spread if p["direction"] == "bearish" else spread),
                 })
                 affected_forecasters.add(p["forecaster_id"])
                 if outcome in ("hit", "correct"):
@@ -414,7 +416,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                     p.get("position_closed_at") or p["evaluation_date"],
                 )
                 spy_return = _calc_spy_return(p.get("prediction_date"), p.get("evaluation_date"))
-                pred_alpha = round(ret - spy_return, 2) if spy_return is not None else None
+                pred_alpha = call_alpha(p["direction"], ret, spy_return)
                 updates.append({
                     "id": p["id"], "outcome": outcome, "ret": ret, "ep": ref,
                     "fid": p["forecaster_id"], "direction": p["direction"], "summary": summary,
@@ -513,7 +515,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
 
             # Calculate benchmark (SPY) return for alpha
             spy_return = _calc_spy_return(p.get("prediction_date"), p.get("evaluation_date"))
-            pred_alpha = round(ret - spy_return, 2) if spy_return is not None else None
+            pred_alpha = call_alpha(direction, ret, spy_return)
 
             summary = _build_summary(p["ticker"], direction, outcome, ref, eval_price, target, ret)
             updates.append({
@@ -1254,7 +1256,7 @@ def refresh_all_forecaster_stats():
                     continue
                 _rets.append(_tr)
                 if dr[7] is not None:
-                    _alphas.append(_tr - float(dr[7]))
+                    _alphas.append(call_alpha(dr[2], _tr, dr[7]))
             avg_ret = (sum(_rets) / len(_rets)) if _rets else None
             avg_alpha = (sum(_alphas) / len(_alphas)) if _alphas else None
 
@@ -1577,7 +1579,7 @@ def _process_conditional_calls(now: datetime) -> dict:
                    prediction_date, window_days,
                    trigger_type, trigger_ticker, trigger_price,
                    trigger_deadline, trigger_fired_at, outcome_window_days,
-                   created_at
+                   created_at, trigger_condition
             FROM predictions
             WHERE prediction_category = 'conditional_call'
               AND (outcome = 'pending' OR outcome IS NULL OR outcome = '')
@@ -1600,7 +1602,7 @@ def _process_conditional_calls(now: datetime) -> dict:
          prediction_date, window_days,
          trigger_type, trigger_ticker, trigger_price,
          trigger_deadline, trigger_fired_at, outcome_window_days,
-         created_at) = r
+         created_at, trigger_condition) = r
 
         # Phase 1: trigger not yet fired
         if trigger_fired_at is None:
