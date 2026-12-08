@@ -152,7 +152,7 @@ def render_html(ctx: dict) -> str:
             f'<div style="font-size:12px;color:#6b7280">S&amp;P 500, same dates</div>'
             f'<div style="font-size:26px;font-weight:700;color:{_color(b)}">{_signed(b)}</div></td>'
             '</tr></table>'
-            f'<p style="{_NOTE};margin-top:8px">Every pick we have ever published, winners and losers, '
+            f'<p style="{_NOTE};margin-top:8px">Subscribers see the current picks first. Every closed portfolio, winners and losers, '
             f'is on the <a href="{SITE_URL}/investor" style="color:#0a7f5a">public scorecard</a>.</p>'
         )
     else:

@@ -114,6 +114,12 @@ function Period({ period, open }) {
         </div>
       </summary>
       <div className="mt-3">
+        {period.picks_hidden && (
+          <p className="text-sm text-text-secondary leading-relaxed">
+            Email subscribers get the current picks first. The stocks in this portfolio appear here,
+            with every result, once the next portfolio replaces it.
+          </p>
+        )}
         {strong.length > 0 && (
           <>
             <div className="text-xs uppercase tracking-wider text-muted mb-1">Three strongest picks (30%)</div>
