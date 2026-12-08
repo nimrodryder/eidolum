@@ -2504,6 +2504,29 @@ def main():
         executor='maintenance',
     )
 
+    # Weekly investor email (jobs/investor_email.py). INVESTOR_EMAIL_MODE
+    # decides what this may do on its own: off (default) = nothing, draft =
+    # prepare drafts for admin preview, auto = also publish and send. It never
+    # publishes or sends from stale data. Mondays 13:30 UTC, before the US open.
+    def _investor_weekly():
+        try:
+            from jobs.investor_email import run_investor_weekly
+            db = BgSessionLocal()
+            try:
+                run_investor_weekly(db)
+            finally:
+                db.close()
+        except Exception as e:
+            log.error(f"[investor_weekly] {e}")
+    sched.add_job(
+        _standalone("investor_weekly", _investor_weekly),
+        "cron", day_of_week="mon", hour=13, minute=30,
+        id="investor_weekly",
+        max_instances=1, coalesce=True,
+        misfire_grace_time=3600,
+        executor='maintenance',
+    )
+
     # price_bars daily increment — keeps the local EOD cache current from
     # Massive's free grouped-daily endpoint (all US tickers, 1 call per day).
     # Gated by ENABLE_PRICE_BARS_INCREMENTAL. 02:00 UTC: Massive publishes a

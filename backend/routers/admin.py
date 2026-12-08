@@ -4,6 +4,8 @@ import re as _re
 import threading
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text as sql_text
 from database import get_db
@@ -2414,3 +2416,135 @@ def global_hit_rate(
         "avg_forecaster_hit_rate_pct": round(float(fc[0]), 1) if fc and fc[0] is not None else 0.0,
         "forecasters_counted": int(fc[1] or 0) if fc else 0,
     }
+
+
+# ── Weekly investor email (2026-12) ─────────────────────────────────────────
+# Build / publish the monthly portfolio and preview / send the weekly email.
+# Selection rule: services/investor_picks.py. DB side: jobs/investor_picks_job.py.
+# Email: jobs/investor_email.py. Nothing reaches a subscriber unless an admin
+# calls /send here (confirm=true) or INVESTOR_EMAIL_MODE=auto is set on the worker.
+
+def _investor_date(value):
+    if not value:
+        return None
+    try:
+        return datetime.datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
+
+
+class InvestorTestSend(BaseModel):
+    recipient: str
+    run_id: Optional[int] = None
+
+
+@router.get("/admin/investor/status")
+@limiter.limit("60/minute")
+def investor_status(request: Request, admin: bool = Depends(require_admin),
+                    db: Session = Depends(get_db)):
+    from jobs import investor_picks_job as picks_job
+    from jobs import investor_email
+    if not picks_job.tables_ready(db):
+        return {"ready": False, "mode": investor_email.mode(),
+                "detail": "Run migrations 0026 and 0027 first."}
+    issues = db.execute(sql_text(
+        "SELECT id, issue_date, subject, sent_at, recipients FROM investor_email_issues "
+        "ORDER BY issue_date DESC LIMIT 12")).fetchall()
+    return {
+        "ready": True,
+        "mode": investor_email.mode(),
+        "subscribers": len(investor_email.active_subscribers(db)),
+        "runs": picks_job.list_runs(db),
+        "issues": [{"id": r[0], "issue_date": r[1].isoformat(), "subject": r[2],
+                    "sent_at": r[3].isoformat() if r[3] else None, "recipients": r[4]} for r in issues],
+    }
+
+
+@router.post("/admin/investor/build")
+@limiter.limit("10/minute")
+def investor_build(request: Request, as_of: str = None, admin: bool = Depends(require_admin),
+                   db: Session = Depends(get_db)):
+    """Compute the portfolio as of a date (default today) and store it as a draft."""
+    from jobs import investor_picks_job as picks_job
+    db.execute(sql_text("SET LOCAL statement_timeout = '120s'"))
+    out = picks_job.build_run(db, _investor_date(as_of))
+    if out.get("ok"):
+        out["run"] = picks_job.get_run(db, run_id=out["run_id"])
+    return out
+
+
+@router.get("/admin/investor/runs/{run_id}")
+@limiter.limit("60/minute")
+def investor_run(request: Request, run_id: int, admin: bool = Depends(require_admin),
+                 db: Session = Depends(get_db)):
+    from jobs import investor_picks_job as picks_job
+    run = picks_job.get_run(db, run_id=run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
+
+
+@router.post("/admin/investor/runs/{run_id}/publish")
+@limiter.limit("10/minute")
+def investor_publish(request: Request, run_id: int, force: bool = False,
+                     admin: bool = Depends(require_admin), db: Session = Depends(get_db)):
+    """Make a draft portfolio public (scorecard + next email). A run built from
+    stale data needs force=true."""
+    from jobs import investor_picks_job as picks_job
+    from routers.investor import invalidate_scorecard_cache
+    out = picks_job.publish_run(db, run_id, force=force)
+    if out.get("ok"):
+        picks_job.fill_entry_prices(db)
+        invalidate_scorecard_cache()
+    return out
+
+
+@router.get("/admin/investor/email/preview")
+@limiter.limit("20/minute")
+def investor_email_preview(request: Request, run_id: int = None, as_of: str = None,
+                           admin: bool = Depends(require_admin), db: Session = Depends(get_db)):
+    """The email exactly as it would be sent today. run_id previews a draft run."""
+    from jobs import investor_email
+    db.execute(sql_text("SET LOCAL statement_timeout = '120s'"))
+    issue = investor_email.build_issue(db, _investor_date(as_of), run_id=run_id)
+    if not issue.get("ok"):
+        return JSONResponse(issue, status_code=409)
+    return Response(content=issue["html"], media_type="text/html")
+
+
+@router.post("/admin/investor/email/test")
+@limiter.limit("5/minute")
+def investor_email_test(request: Request, body: InvestorTestSend,
+                        admin: bool = Depends(require_admin), db: Session = Depends(get_db)):
+    """Send the current issue to ONE address, marked [TEST]. No subscriber is touched."""
+    from jobs import investor_email
+    db.execute(sql_text("SET LOCAL statement_timeout = '120s'"))
+    try:
+        return investor_email.send_test(db, body.recipient.strip(), run_id=body.run_id)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Send failed: {type(e).__name__}")
+
+
+@router.post("/admin/investor/email/send")
+@limiter.limit("2/minute")
+def investor_email_send(request: Request, confirm: bool = False, force_stale: bool = False,
+                        admin: bool = Depends(require_admin)):
+    """Send this week's issue to ALL subscribers. Requires confirm=true, a
+    published portfolio and fresh data; an issue goes out at most once. Runs in
+    the background — check /admin/investor/status for the result."""
+    if not confirm:
+        raise HTTPException(status_code=400, detail="Pass confirm=true to send to all subscribers.")
+
+    def _bg():
+        from database import BgSessionLocal
+        from jobs import investor_email
+        bdb = BgSessionLocal()
+        try:
+            investor_email.send_issue(bdb, force_stale=force_stale)
+        except Exception as e:
+            print(f"[investor_email] admin send failed: {e}")
+        finally:
+            bdb.close()
+
+    threading.Thread(target=_bg, daemon=True).start()
+    return {"status": "started"}
