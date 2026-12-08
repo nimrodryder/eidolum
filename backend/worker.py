@@ -2480,10 +2480,10 @@ def main():
         executor='maintenance',
     )
 
-    # price_bars daily increment — keeps the local EOD cache current after the
-    # Phase 4 one-shot harvest. Gated by ENABLE_PRICE_BARS_INCREMENTAL flag
-    # (default false). Designed to fit FMP Free-tier's 250/day budget once
-    # the Ultimate window ends.
+    # price_bars daily increment — keeps the local EOD cache current from
+    # Massive's free grouped-daily endpoint (all US tickers, 1 call per day).
+    # Gated by ENABLE_PRICE_BARS_INCREMENTAL. 02:00 UTC: Massive publishes a
+    # day's bars at ~01:15 UTC.
     def _price_bars_daily_increment():
         try:
             from jobs.price_bars_daily_increment import run_daily_increment
@@ -2492,7 +2492,7 @@ def main():
             log.error(f"[price_bars_daily_increment] {e}")
     sched.add_job(
         _standalone("price_bars_daily_increment", _price_bars_daily_increment),
-        "cron", hour=0, minute=30, timezone="UTC",
+        "cron", hour=2, minute=0, timezone="UTC",
         id="price_bars_daily_increment",
         misfire_grace_time=3600, max_instances=1, coalesce=True,
         executor='maintenance',
