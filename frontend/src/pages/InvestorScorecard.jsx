@@ -50,7 +50,7 @@ function SubscribeBox() {
         <h2 className="font-semibold text-sm">Get the weekly email</h2>
       </div>
       <p className="text-sm text-text-secondary mb-3">
-        The current portfolio, how every pick is doing, and the new calls worth knowing about. Free. One email a week.
+        Which stocks the top-ranked analysts back right now, how earlier lists did, and what analysts said this week. Free. One email a week. Not investment advice.
       </p>
       <div className="flex flex-col sm:flex-row gap-2">
         <input
@@ -82,7 +82,7 @@ function PickRow({ pick }) {
       <div className="text-right shrink-0">
         <div className={`text-sm font-semibold tabular-nums ${tone(pick.return_pct)}`}>{fmtPct(pick.return_pct)}</div>
         <div className="text-[11px] text-muted">
-          {pick.entry_price ? `bought at $${Number(pick.entry_price).toFixed(2)}` : 'not bought yet'}
+          {pick.entry_price ? `listed at $${Number(pick.entry_price).toFixed(2)}` : 'not counted yet'}
           {pick.stale_price ? ' · price not updated' : ''}
         </div>
       </div>
@@ -102,7 +102,7 @@ function Period({ period, open }) {
               {fmtDate(period.start_date || period.effective_date)} to {period.closed ? fmtDate(period.end_date) : 'today'}
             </div>
             <div className="text-xs text-muted">
-              {period.closed ? 'Closed portfolio' : period.started ? 'Current portfolio' : 'Published, starts at the next market close'}
+              {period.closed ? 'Closed list' : period.started ? 'Current list' : 'Published, starts at the next market close'}
             </div>
           </div>
           <div className="text-right shrink-0">
@@ -116,19 +116,19 @@ function Period({ period, open }) {
       <div className="mt-3">
         {period.picks_hidden && (
           <p className="text-sm text-text-secondary leading-relaxed">
-            Email subscribers get the current picks first. The stocks in this portfolio appear here,
-            with every result, once the next portfolio replaces it.
+            Email subscribers get the current list first. The stocks on this list appear here,
+            with every result, once the next list replaces it.
           </p>
         )}
         {strong.length > 0 && (
           <>
-            <div className="text-xs uppercase tracking-wider text-muted mb-1">Three strongest picks (30%)</div>
+            <div className="text-xs uppercase tracking-wider text-muted mb-1">Strongest analyst backing (30%)</div>
             {strong.map(p => <PickRow key={`s-${p.ticker}`} pick={p} />)}
           </>
         )}
         {sectors.length > 0 && (
           <>
-            <div className="text-xs uppercase tracking-wider text-muted mt-4 mb-1">Best stock in each sector (70%)</div>
+            <div className="text-xs uppercase tracking-wider text-muted mt-4 mb-1">Most-backed stock in each sector (70%)</div>
             {sectors.map(p => <PickRow key={`c-${p.ticker}`} pick={p} />)}
           </>
         )}
@@ -139,8 +139,8 @@ function Period({ period, open }) {
 
 export default function InvestorScorecard() {
   useSEO({
-    title: 'Investor Scorecard: every pick, tracked in public | Eidolum',
-    description: 'The live track record of the Eidolum investor portfolio against the S&P 500. Every pick we publish stays on the record, winners and losers.',
+    title: 'Investor Scorecard: what top-ranked analysts back, tracked in public | Eidolum',
+    description: 'Which stocks the best-ranked analysts are bullish on, tracked against the S&P 500. Every list stays on the record, winners and losers. Not investment advice.',
   });
   const [params] = useSearchParams();
   const unsubscribeToken = params.get('unsubscribe');
@@ -173,9 +173,9 @@ export default function InvestorScorecard() {
 
         <h1 className="font-bold text-2xl sm:text-3xl mb-3">Investor scorecard</h1>
         <p className="text-text-secondary text-base leading-relaxed mb-6">
-          Once a month we publish a portfolio of 14 stocks, chosen by a fixed rule from the analysts with the best
-          record of beating the market. Every portfolio stays on this page, measured against the S&amp;P 500 over
-          the same dates. Nothing is removed afterwards.
+          Every four weeks a fixed rule lists the 14 stocks that the analysts with the best record of beating the
+          market are most bullish on. We report what those analysts said and track every list on this page against
+          the S&amp;P 500 over the same dates. Nothing is removed afterwards. This is a report, not investment advice.
         </p>
 
         {failed && <div className="card py-4 text-sm text-muted mb-6">Could not load the scorecard. Please try again later.</div>}
@@ -185,7 +185,7 @@ export default function InvestorScorecard() {
           <div className="card py-4 mb-6">
             <div className="font-semibold text-sm mb-1">No live results yet</div>
             <p className="text-sm text-text-secondary">
-              The first portfolio has not been published. When it is, its results will appear here from day one.
+              The first list has not been published. When it is, its results will appear here from day one.
             </p>
           </div>
         )}
@@ -194,7 +194,7 @@ export default function InvestorScorecard() {
           <>
             <div className="grid grid-cols-2 gap-3 mb-2">
               <div className="card py-4">
-                <div className="text-xs text-muted">Our picks since {fmtDate(data.inception_date)}</div>
+                <div className="text-xs text-muted">Tracked list since {fmtDate(data.inception_date)}</div>
                 <div className={`text-3xl font-bold tabular-nums ${tone(data.portfolio_return_pct)}`}>
                   {fmtPct(data.portfolio_return_pct)}
                 </div>
@@ -207,24 +207,25 @@ export default function InvestorScorecard() {
               </div>
             </div>
             <p className="text-xs text-muted mb-6">
-              {data.periods_beating_benchmark} of {data.n_periods} monthly portfolios beat the S&amp;P 500.
+              {data.periods_beating_benchmark} of {data.n_periods} lists beat the S&amp;P 500.
               Prices only: dividends, trading costs and taxes are not included. Each stock is counted from the
               first closing price after we published it.
             </p>
 
-            <h2 className="font-bold text-lg mb-3">Every portfolio we published</h2>
+            <h2 className="font-bold text-lg mb-3">Every list we published</h2>
             {data.periods.map((p, i) => <Period key={p.run_id} period={p} open={i === 0} />)}
           </>
         )}
 
         <div className="my-8"><SubscribeBox /></div>
 
-        <h2 className="font-bold text-lg mb-2">How the picks are made</h2>
+        <h2 className="font-bold text-lg mb-2">How the list is built</h2>
         <p className="text-sm text-text-secondary leading-relaxed mb-6">
           We rank analysts by how much their past buy calls beat the S&amp;P 500 over the following 13 weeks,
           not by how often they were &quot;right&quot;. A stock scores high when well-ranked analysts are bullish on it,
-          and it also has to be rising over the last six months. Each month the portfolio takes the best stock
-          in each of the 11 sectors (70%) and the three best overall from different industries (30%).
+          and it also has to be rising over the last six months. Every four weeks the rule lists the highest-scoring stock
+          in each of the 11 sectors (70%) and the three highest overall from different industries (30%).
+          No person chooses the stocks.
           See the <Link to="/leaderboard" className="text-accent">leaderboard</Link> for the analyst ranking.
         </p>
 
@@ -232,15 +233,18 @@ export default function InvestorScorecard() {
           <div className="rounded-xl border p-4" style={{ borderColor: 'rgba(212,168,67,0.5)' }}>
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
-              <h2 className="font-semibold text-sm">Read this before you act</h2>
+              <h2 className="font-semibold text-sm">Not investment advice</h2>
             </div>
             <p className="text-sm text-text-secondary leading-relaxed">
-              In a simulation over {bt.period} this rule returned {bt.rule_per_year} a year, against {bt.sp500_per_year} for
+              Eidolum does not give investment advice. This page only reports what analysts said in public and measures
+              how their past calls performed. Nothing here is a recommendation to buy, sell or hold any security, and
+              nothing here replaces advice that takes your own situation and needs into account. Any decision you make
+              is your own.{' '}
+              In a simulation over {bt.period} a list built by this rule returned {bt.rule_per_year} a year, against {bt.sp500_per_year} for
               the S&amp;P 500. That is a simulation: the rule was chosen after looking at the same history, trading costs
-              and taxes are not included, and at its worst the simulated portfolio fell {bt.worst_drop}. In its first live
+              and taxes are not included, and at its worst the simulated list fell {bt.worst_drop}. In its first live
               months (June to November 2026) the same rule lost {bt.live_first_months}, while the S&amp;P 500
-              lost {bt.live_sp500}. Past results do not predict future results. This page is information, not personal
-              investment advice. Never invest money you cannot afford to lose.
+              lost {bt.live_sp500}. Past results do not predict future results.
             </p>
           </div>
         )}
