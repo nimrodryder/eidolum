@@ -4172,6 +4172,8 @@ from routers import ticker_discussions
 app.include_router(ticker_discussions.router, prefix="/api")
 from routers import prediction_detail
 app.include_router(prediction_detail.router, prefix="/api")
+from routers import record_lock as record_lock_router  # locked record: was a call edited after we saw it?
+app.include_router(record_lock_router.router, prefix="/api")
 app.include_router(watchlist_router.router, prefix="/api")
 app.include_router(controversial.router, prefix="/api")
 from routers import compare as compare_router
