@@ -17,7 +17,7 @@ import OnboardingOverlay from './components/OnboardingOverlay';
 import VaultDoorSplash from './components/VaultDoorSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ScrollToTop } from './components/ScrollToTop';
-import { SHOW_PLATFORM_PAGES, SIMPLE_MODE } from './config/uiSwitches';
+import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY } from './config/uiSwitches';
 import LoadingSpinner from './components/LoadingSpinner';
 import Landing from './pages/Landing';
 import LandingPublic from './pages/LandingPublic';
@@ -129,6 +129,10 @@ function hideInSimpleMode(element) {
   return SIMPLE_MODE ? <Navigate to="/" replace /> : element;
 }
 
+function hideCommunity(element) {
+  return HIDE_COMMUNITY ? <Navigate to="/" replace /> : element;
+}
+
 // Simple mode shows the short expert page; ?details=1 opens the full one.
 function ExpertRoute() {
   const [params] = useSearchParams();
@@ -223,16 +227,16 @@ export default function App() {
         <Route path="/auth/callback" element={<GoogleCallback />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/:userId" element={<Profile />} />
-        <Route path="/submit" element={hideInSimpleMode(<SubmitCall />)} />
-        <Route path="/my-calls" element={hideInSimpleMode(<MyCalls />)} />
-        <Route path="/community" element={hideInSimpleMode(<CommunityLeaderboard />)} />
+        <Route path="/submit" element={hideCommunity(<SubmitCall />)} />
+        <Route path="/my-calls" element={hideCommunity(<MyCalls />)} />
+        <Route path="/community" element={hideCommunity(<CommunityLeaderboard />)} />
         <Route path="/badges" element={hideInSimpleMode(<Badges />)} />
         <Route path="/consensus" element={<SimpleOr simple={<ConsensusSimple />} full={<Consensus />} />} />
         <Route path="/expiring" element={<Navigate to="/activity" replace />} />
         <Route path="/duels" element={hideInSimpleMode(features.duels ? <Duels /> : <ComingSoon feature="Duels" />)} />
         <Route path="/compete" element={hideInSimpleMode(features.compete ? <Seasons /> : <ComingSoon feature="Compete" />)} />
         <Route path="/seasons" element={hideInSimpleMode(features.compete ? <Seasons /> : <ComingSoon feature="Compete" />)} />
-        <Route path="/friends" element={hideInSimpleMode(<Friends />)} />
+        <Route path="/friends" element={hideCommunity(<Friends />)} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/ticker/:symbol" element={<LegacyTickerRedirect />} />
         <Route path="/activity" element={<SimpleOr simple={<ActivitySimple />} full={<Activity />} />} />
@@ -241,8 +245,8 @@ export default function App() {
         <Route path="/prediction/:predictionId/told-you-so" element={hideInSimpleMode(<ToldYouSo />)} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/controversial" element={<ControversialPage />} />
-        <Route path="/compare/:id1/:id2" element={hideInSimpleMode(features.compare_analysts ? <ComparePage /> : <ComingSoon feature="Compare Analysts" />)} />
-        <Route path="/compare" element={hideInSimpleMode(features.compare_analysts ? <CompareForecasters /> : <ComingSoon feature="Compare Analysts" />)} />
+        <Route path="/compare/:id1/:id2" element={hideCommunity(features.compare_analysts ? <ComparePage /> : <ComingSoon feature="Compare Analysts" />)} />
+        <Route path="/compare" element={hideCommunity(features.compare_analysts ? <CompareForecasters /> : <ComingSoon feature="Compare Analysts" />)} />
         <Route path="/analysts" element={<AnalystsPage />} />
         <Route path="/analyst/:name" element={<AnalystProfilePage />} />
         <Route path="/heatmap" element={<HeatmapPage />} />

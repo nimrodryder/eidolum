@@ -5,7 +5,7 @@ import { universalSearch, followUser, unfollowUser } from '../api';
 import { useAuth } from '../context/AuthContext';
 import TypeBadge from './TypeBadge';
 import FriendButton from './FriendButton';
-import { SIMPLE_MODE } from '../config/uiSwitches';
+import { SIMPLE_MODE, HIDE_COMMUNITY } from '../config/uiSwitches';
 
 // Tunables for the live-autocomplete behavior.
 const DEBOUNCE_MS = 200;            // delay after last keystroke before fetching
@@ -61,7 +61,7 @@ export default function UniversalSearch({
   onClose,
   className = '',
   inputClassName = '',
-  placeholder = SIMPLE_MODE ? 'Search a stock or an expert...' : 'Search any ticker, analyst, or person...',
+  placeholder = SIMPLE_MODE ? (HIDE_COMMUNITY ? 'Search a stock or an expert...' : 'Search a stock, an expert or a person...') : 'Search any ticker, analyst, or person...',
   onStartDuel,
   autoFocus = false,
 }) {
@@ -222,7 +222,7 @@ export default function UniversalSearch({
     for (const t of (results.tickers || [])) {
       raw.push({ kind: 'ticker', key: `ticker-${t.ticker}`, data: t, originalIdx: raw.length });
     }
-    for (const u of (SIMPLE_MODE ? [] : (results.users || []))) {
+    for (const u of (HIDE_COMMUNITY ? [] : (results.users || []))) {
       raw.push({ kind: 'user', key: `user-${u.user_id}`, data: u, originalIdx: raw.length });
     }
     const q = query.trim().toLowerCase();
@@ -453,13 +453,13 @@ export default function UniversalSearch({
                         onAction={(action) => handleFriendAction(u.user_id, action)}
                       />
                     </div>
-                    <button
+                    {!SIMPLE_MODE && <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); handleDuel(u); }}
                       className="text-[10px] text-warning font-medium flex items-center gap-0.5 ml-1 hover:text-warning/80"
                     >
                       <Swords className="w-3 h-3" />
-                    </button>
+                    </button>}
                   </div>
                 )}
               </div>
