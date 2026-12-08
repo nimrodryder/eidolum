@@ -27,6 +27,7 @@ import ExpertsSimple from './pages/ExpertsSimple';
 import ExpertSimple from './pages/ExpertSimple';
 import HomeSimple from './pages/HomeSimple';
 import StockSimple from './pages/StockSimple';
+import VideoCheckSimple from './pages/VideoCheckSimple';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import NotFound from './pages/NotFound';
@@ -184,6 +185,7 @@ export default function App() {
         <Route path="/forecaster/:id" element={<ExpertRoute />} />
         <Route path="/analyst/:slug" element={<ExpertRoute />} />
         <Route path="/asset/:ticker" element={<StockRoute />} />
+        <Route path="/check" element={<VideoCheckSimple />} />
         <Route path="/saved" element={<SavedPredictions />} />
         <Route path="/watchlist" element={<WatchlistPage />} />
         <Route path="/prediction-of-the-day" element={<PredictionOfTheDayPage />} />

@@ -72,6 +72,10 @@ export default function HomeSimple() {
           <UniversalSearch className="w-full" inputClassName="text-base min-h-[52px]" />
         </div>
 
+        <Link to="/check" className="mt-3 block text-[15px] text-accent font-medium min-h-[44px] leading-[44px]">
+          Watching a stock video? Check the person in it
+        </Link>
+
         <section className="mt-10">
           <h2 className="text-[17px] font-semibold text-text-primary">What the best experts agree on</h2>
           <p className="mt-1 text-[13px] text-text-secondary">Stocks where 2 or more top experts made the same call in the last 6 months.</p>

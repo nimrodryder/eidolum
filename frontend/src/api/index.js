@@ -107,6 +107,11 @@ export function getSimpleTopPicks() {
 }
 
 // Simple-mode stock page: what the best experts say about one stock.
+// Simple-mode "paste a video link": is this person worth listening to?
+export function checkVideoLink(url) {
+  return api.get('/simple/video-check', { params: { url } }).then(r => r.data);
+}
+
 export function getSimpleTicker(ticker) {
   return api.get(`/simple/ticker/${encodeURIComponent(ticker)}`).then(r => r.data);
 }
