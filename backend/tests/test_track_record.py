@@ -18,7 +18,7 @@ from routers import forecasters as fc
 from services.alpha_rank import ALPHA_MIN_CALLS, ALPHA_TABLE, ALPHA_WINDOW_DAYS
 
 
-def _db(rows=None, fail=False):
+def _db(rows=None, fail=False, baseline=(0, 0, 0)):
     captured = []
     db = MagicMock()
 
@@ -28,6 +28,7 @@ def _db(rows=None, fail=False):
             raise RuntimeError('relation "prediction_alpha_13w" does not exist')
         res = MagicMock()
         res.fetchall.return_value = rows or []
+        res.fetchone.return_value = baseline
         return res
 
     db.execute.side_effect = _execute
@@ -90,6 +91,25 @@ class TestTrackRecord(unittest.TestCase):
         out = _call(4, db)
         self.assertLessEqual(len(out["series"]), fc._TRACK_MAX_POINTS + 2)
         self.assertAlmostEqual(out["series"][-1]["expert"], 1000.0)
+
+
+class TestAlwaysUpBaseline(unittest.TestCase):
+    def test_baseline_uses_same_calls_both_directions(self):
+        db, captured = _db([], baseline=(40, 26, 22))
+        out = _call(7, db)
+        sql = next(c["sql"] for c in captured if "stock_return > 0" in c["sql"])
+        self.assertIn("p.direction IN ('bullish','bearish')", sql)
+        self.assertIn(f"CURRENT_DATE - {ALPHA_WINDOW_DAYS}", sql)
+        self.assertIn("source_timestamp_seconds IS NULL", sql)
+        self.assertEqual(out["direction_calls"], 40)
+        self.assertEqual(out["direction_right_pct"], 65.0)
+        self.assertEqual(out["always_up_pct"], 55.0)
+
+    def test_baseline_hidden_below_floor(self):
+        db, _ = _db([], baseline=(ALPHA_MIN_CALLS - 1, 9, 1))
+        out = _call(7, db)
+        self.assertIsNone(out["direction_right_pct"])
+        self.assertIsNone(out["always_up_pct"])
 
 
 if __name__ == "__main__":
