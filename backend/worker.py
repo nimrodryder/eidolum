@@ -2480,6 +2480,30 @@ def main():
         executor='maintenance',
     )
 
+    # 13-week alpha per call — fills prediction_alpha_13w from price_bars so
+    # the leaderboard can rank by alpha (services/alpha_rank.py). Reads local
+    # tables only (no external API), idempotent, and independent of
+    # ENABLE_EVALUATOR. No-op until migration 0026 has created the table.
+    def _refresh_alpha_13w():
+        try:
+            from jobs.refresh_alpha_13w import refresh_alpha_13w
+            db = BgSessionLocal()
+            try:
+                refresh_alpha_13w(db)
+            finally:
+                db.close()
+        except Exception as e:
+            log.error(f"[refresh_alpha_13w] {e}")
+    sched.add_job(
+        _standalone("refresh_alpha_13w", _refresh_alpha_13w),
+        "interval", hours=6,
+        id="refresh_alpha_13w",
+        max_instances=1, coalesce=True,
+        next_run_time=t0 + timedelta(minutes=7),
+        misfire_grace_time=300,
+        executor='maintenance',
+    )
+
     # price_bars daily increment — keeps the local EOD cache current after the
     # Phase 4 one-shot harvest. Gated by ENABLE_PRICE_BARS_INCREMENTAL flag
     # (default false). Designed to fit FMP Free-tier's 250/day budget once

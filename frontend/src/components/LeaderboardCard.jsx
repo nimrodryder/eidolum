@@ -16,7 +16,9 @@ function getMetricValue(f, metricKey) {
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label: 'alpha vs S&P 500' };
+    // alpha_calls is only present on alpha-ranked rows (13-week alpha).
+    const label = f.alpha_calls ? `alpha vs S&P 500 · ${f.alpha_calls} calls` : 'alpha vs S&P 500';
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label };
   }
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true, label: 'hit rate' };
 }
