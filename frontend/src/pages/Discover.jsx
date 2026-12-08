@@ -11,6 +11,7 @@ import TickerLogo from '../components/TickerLogo';
 import { searchTickers, getTrendingTickers, getSectors, getThemes, getExpiringPredictions, getLeaderboard, getHomepageData } from '../api';
 import { pluralize } from '../utils/pluralize';
 import { formatSectorName } from '../utils/formatSectorName';
+import { DIRECTION_WORD } from '../constants/plainWords';
 
 function formatBullBear(bull, bear) {
   const total = bull + bear;
@@ -204,7 +205,7 @@ export default function Discover() {
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-accent font-bold">{p.ticker}</span>
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${p.direction === 'bullish' ? 'bg-positive/10 text-positive' : 'bg-negative/10 text-negative'}`}>
-                      {p.direction === 'bullish' ? 'BULL' : 'BEAR'}
+                      {p.direction === 'bullish' ? DIRECTION_WORD.bullish : DIRECTION_WORD.bearish}
                     </span>
                     <span className="text-text-secondary text-xs truncate max-w-[150px]">{p.forecaster_name || p.forecaster?.name}</span>
                   </div>

@@ -6,6 +6,8 @@ import Footer from '../components/Footer';
 import { getRecentPredictions } from '../api';
 import { formatDate } from '../utils/formatDate';
 import EtfTip from '../components/EtfTip';
+import { DIRECTION_WORD } from '../constants/plainWords';
+import { DIRECTION_PLAIN } from '../constants/plainWords';
 
 export default function RecentPredictions() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -74,8 +76,8 @@ export default function RecentPredictions() {
             className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text-primary"
           >
             <option value="">All directions</option>
-            <option value="bullish">Bullish</option>
-            <option value="bearish">Bearish</option>
+            <option value="bullish">{DIRECTION_PLAIN.bullish}</option>
+            <option value="bearish">{DIRECTION_PLAIN.bearish}</option>
           </select>
           <button onClick={applyFilters} className="bg-accent/10 text-accent border border-accent/20 rounded-lg px-4 py-2 text-sm font-medium active:bg-accent/20">
             Filter
@@ -119,7 +121,7 @@ export default function RecentPredictions() {
                             {p.ticker}
                           </Link><EtfTip ticker={p.ticker} source={p.source_type} />
                           <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${isBull ? 'text-positive bg-positive/10' : 'text-negative bg-negative/10'}`}>
-                            {isBull ? 'BULL' : 'BEAR'}
+                            {isBull ? DIRECTION_WORD.bullish : DIRECTION_WORD.bearish}
                           </span>
                           {p.outcome && (
                             <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${outcomeColor} bg-surface-2`}>
