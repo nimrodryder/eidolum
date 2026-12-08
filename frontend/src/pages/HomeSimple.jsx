@@ -64,14 +64,20 @@ export default function HomeSimple() {
 
   return (
     <div>
-      <div className="max-w-2xl mx-auto px-4 pt-8 pb-16">
-        <h1 className="font-serif text-[32px] leading-tight text-text-primary">Which stock experts are actually right?</h1>
+      <div className="max-w-2xl lg:max-w-5xl mx-auto px-4 sm:px-6 pt-8 lg:pt-14 pb-16">
+        <h1 className="font-serif text-[32px] lg:text-5xl leading-tight text-text-primary">Which stock experts are actually right?</h1>
         <p className="mt-2 text-[15px] text-text-secondary">We check every call against real prices.</p>
 
-        <div className="mt-6">
+        <div className="mt-6 lg:max-w-2xl">
           <UniversalSearch className="w-full" inputClassName="text-base min-h-[52px]" />
         </div>
 
+        <Link to="/check" className="mt-3 block text-[15px] text-accent font-medium min-h-[44px] leading-[44px]">
+          Watching a stock video? Check the person in it
+        </Link>
+
+        {/* Desktop: the two lists side by side. Phone: stacked. */}
+        <div className="lg:grid lg:grid-cols-2 lg:gap-12">
         <section className="mt-10">
           <h2 className="text-[17px] font-semibold text-text-primary">What the best experts agree on</h2>
           <p className="mt-1 text-[13px] text-text-secondary">Stocks where 2 or more top experts made the same call in the last 6 months.</p>
@@ -98,6 +104,7 @@ export default function HomeSimple() {
           </div>
           <Link to="/leaderboard" className="inline-block mt-4 text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">See all experts</Link>
         </section>
+        </div>
       </div>
       <Footer />
     </div>

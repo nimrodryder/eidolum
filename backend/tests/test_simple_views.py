@@ -107,5 +107,46 @@ class TestSimpleViews(unittest.TestCase):
         self.assertEqual(out["calls"], [])
 
 
+class TestVideoCheck(unittest.TestCase):
+    def setUp(self):
+        sv._cache.clear()
+
+    def test_youtube_id_forms(self):
+        vid = "dQw4w9WgXcQ"
+        for url in [f"https://www.youtube.com/watch?v={vid}", f"https://youtu.be/{vid}?t=30",
+                    f"https://m.youtube.com/watch?feature=share&v={vid}", f"https://www.youtube.com/shorts/{vid}",
+                    f"https://youtube.com/live/{vid}", vid]:
+            self.assertEqual(sv.youtube_id(url), vid, url)
+        self.assertIsNone(sv.youtube_id("https://example.com/watch?v=abc"))
+        self.assertIsNone(sv.youtube_id(""))
+
+    def test_not_tracked(self):
+        db = MagicMock()
+        res = MagicMock(); res.fetchone.return_value = None; res.fetchall.return_value = []
+        db.execute.return_value = res
+        self.assertEqual(sv.build_video_check(db, "dQw4w9WgXcQ")["status"], "not_tracked")
+
+    def test_found_dedupes_calls(self):
+        db = MagicMock()
+        video = (5, 9, "My picks", datetime(2026, 11, 1))
+        calls = [(1, 9, "NVDA", "bullish", 200, datetime(2026, 11, 1), "pending"),
+                 (2, 9, "NVDA", "bullish", 210, datetime(2026, 11, 1), "pending"),
+                 (3, 9, "TGT", "bearish", None, datetime(2026, 11, 1), "hit")]
+        def _execute(stmt, params=None):
+            sql = str(stmt); res = MagicMock()
+            if "FROM videos WHERE youtube_id" in sql and "predictions" not in sql:
+                res.fetchone.return_value = video
+            elif "FROM forecasters" in sql:
+                res.fetchone.return_value = (9, "Meet Someone", None, None)
+            else:
+                res.fetchall.return_value = calls
+            return res
+        db.execute.side_effect = _execute
+        out = sv.build_video_check(db, "dQw4w9WgXcQ")
+        self.assertEqual(out["status"], "found")
+        self.assertEqual(out["expert"]["slug"], "meet-someone")
+        self.assertEqual([(c["ticker"], c["direction"]) for c in out["calls"]], [("NVDA", "up"), ("TGT", "down")])
+
+
 if __name__ == "__main__":
     unittest.main()

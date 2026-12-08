@@ -95,10 +95,12 @@ export default function StockSimple() {
 
   return (
     <div>
-      <div className="max-w-2xl mx-auto px-4 pt-6 pb-16">
+      <div className="max-w-2xl lg:max-w-5xl mx-auto px-4 sm:px-6 pt-6 lg:pt-12 pb-16">
         <h1 className="text-[28px] font-bold text-text-primary">{ticker}</h1>
         {data?.company_name && <div className="text-[15px] text-text-secondary">{data.company_name}</div>}
 
+        {/* Desktop: verdict beside the list. Phone: stacked. */}
+        <div className="lg:grid lg:grid-cols-2 lg:gap-12 lg:items-start">
         <div className="mt-5">
           {failed ? (
             <p className="text-[15px] text-text-secondary">Couldn&apos;t load this stock. Try again in a minute.</p>
@@ -110,13 +112,14 @@ export default function StockSimple() {
         </div>
 
         {data?.calls?.length > 0 && (
-          <section className="mt-8">
+          <section className="mt-8 lg:mt-5">
             <h2 className="text-[17px] font-semibold text-text-primary">Who says what</h2>
             <div className="mt-3 border-t border-border">
               {data.calls.map(c => <CallRow key={c.expert.id} c={c} />)}
             </div>
           </section>
         )}
+        </div>
 
         <div className="mt-8 flex flex-wrap gap-x-6">
           <Link to={`/asset/${ticker}?details=1`} className="text-[15px] font-medium text-accent min-h-[44px] leading-[44px]">Every call and the price chart</Link>
