@@ -14,7 +14,8 @@ export default function InversePortfolio() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    getLeaderboard().then((list) => {
+    // Explicit accuracy ranking: this page picks the least accurate forecaster.
+    getLeaderboard({ sort: 'accuracy' }).then((list) => {
       setForecasters(list);
       // Default to lowest accuracy forecaster (most interesting)
       if (list.length > 0) {

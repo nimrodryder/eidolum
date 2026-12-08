@@ -15,6 +15,10 @@ from services.prediction_visibility import (
 )
 from routers._prediction_filters import hedged_filter_sql
 from feature_flags import is_insider_congress_sources_enabled
+from services.alpha_rank import (
+    ALPHA_TABLE, ALPHA_WINDOW_DAYS, ALPHA_SHRINK_K, ALPHA_MIN_CALLS,
+    shrunk_alpha_score_sql,
+)
 
 # yt_visible is the only user-facing visibility filter:
 #   yt_visible — legacy YouTube rows missing source_timestamp_seconds
@@ -845,14 +849,20 @@ CALL_TYPE_MAP = {
 }
 
 
-def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="accuracy",
-                                 limit=100, min_predictions=35, direction=None, timeframe=None,
-                                 source=None) -> list:
-    """SQL-based filtered leaderboard. Returns ranked list."""
+def _leaderboard_filter_clauses(db: Session, sector=None, call_type=None, direction=None,
+                                timeframe=None, source=None, scored_only=True):
+    """Shared WHERE-clause builder for every live leaderboard aggregation.
+
+    Returns (where_clauses, params, is_alt_source), or None when the request
+    targets an alt source (insider/congress) whose feature flag is off.
+    ``scored_only`` adds the scored-outcome predicate (accuracy needs it; the
+    13-week alpha ranking does not — it prices every call the same way).
+    """
     where_clauses = [
-        "p.outcome IN ('hit','near','miss','correct','incorrect')",
         "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)",
     ]
+    if scored_only:
+        where_clauses.insert(0, "p.outcome IN ('hit','near','miss','correct','incorrect')")
     # Insider/Congress are a dedicated source axis behind
     # ENABLE_INSIDER_CONGRESS_SOURCES. When one of those filters is selected
     # we (a) hard-gate on the flag — returning [] when off, a second line of
@@ -862,7 +872,7 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
     # alt-source-EXCLUDING bundle, so insider/congress never bleed into them.
     _is_alt_source = source in ("insider", "congress")
     if _is_alt_source and not is_insider_congress_sources_enabled(db):
-        return []
+        return None
     # Hide hedged/hypothetical predictions from filtered leaderboard. The
     # helper output starts with " AND " for trailing-append usage; here
     # we strip the leading " AND " since this slot is joined by AND
@@ -912,6 +922,21 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
         where_clauses.append("p.window_days > 90 AND p.window_days < 365")
     elif timeframe == "long":
         where_clauses.append("p.window_days >= 365")
+
+    return where_clauses, params, _is_alt_source
+
+
+def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="accuracy",
+                                 limit=100, min_predictions=35, direction=None, timeframe=None,
+                                 source=None) -> list:
+    """SQL-based filtered leaderboard. Returns ranked list."""
+    _built = _leaderboard_filter_clauses(
+        db, sector=sector, call_type=call_type, direction=direction,
+        timeframe=timeframe, source=source,
+    )
+    if _built is None:
+        return []
+    where_clauses, params, _is_alt_source = _built
 
     where_sql = " AND ".join(where_clauses)
     params["min_preds"] = min_predictions
@@ -1046,6 +1071,217 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
     return results
 
 
+# ── Alpha-ranked leaderboard (the default ranking since 2026-12) ─────────────
+#
+# See services/alpha_rank.py for the metric and the backtest behind it. In
+# short: forecasters are ranked by the average 13-week return above the S&P 500
+# of their BULLISH calls from the last 2 years, shrunk toward zero for small
+# samples. Accuracy stays on every row as a secondary stat.
+#
+# A slice needs at least ALPHA_MIN_BOARD ranked forecasters to use the alpha
+# ranking; thinner slices (e.g. social sources with little price history) and
+# deployments where the prediction_alpha_13w table is not there yet fall back
+# to the accuracy ranking. Rows carry ranked_by so the UI can say which one
+# it is showing.
+ALPHA_MIN_BOARD = 10
+_ALPHA_RETRY_AFTER = 600          # seconds to wait after the alpha query errors
+_alpha_unavailable_until: float = 0
+
+
+def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100,
+                             min_calls=None, direction=None, timeframe=None,
+                             source=None) -> list | None:
+    """Alpha-ranked leaderboard. Returns a ranked list, or None when the alpha
+    ranking does not apply (neutral-direction filter, gated alt source)."""
+    if direction == "neutral":
+        return None
+    built = _leaderboard_filter_clauses(
+        db, sector=sector, call_type=call_type, direction=direction,
+        timeframe=timeframe, source=source, scored_only=False,
+    )
+    if built is None:
+        return None
+    where_clauses, params, _is_alt_source = built
+    has_slice = bool(sector or call_type or timeframe or (direction and direction != "All")
+                     or (source and source != "all"))
+
+    # Bullish calls carry the signal. A bearish filter ranks on bearish calls
+    # instead (alpha_13w is sign-flipped for them, so positive is still good).
+    alpha_dir = "bearish" if (direction == "bearish" or call_type == "bearish") else "bullish"
+    alpha_where = list(where_clauses) + [
+        f"p.direction = '{alpha_dir}'",
+        "a.window_close <= CURRENT_DATE",
+        f"a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)}",
+    ]
+    n_floor = max(int(min_calls or 0), ALPHA_MIN_CALLS)
+    score_sql = shrunk_alpha_score_sql("AVG(a.alpha_13w)", "COUNT(*)", ALPHA_SHRINK_K)
+
+    ranked = db.execute(sql_text(f"""
+        SELECT p.forecaster_id, COUNT(*) AS n, AVG(a.alpha_13w) AS mean_alpha
+        FROM {ALPHA_TABLE} a
+        JOIN predictions p ON p.id = a.prediction_id
+        WHERE {" AND ".join(alpha_where)}
+        GROUP BY p.forecaster_id
+        HAVING COUNT(*) >= :alpha_min_calls
+        ORDER BY {score_sql} DESC, COUNT(*) DESC, p.forecaster_id ASC
+        LIMIT :lim
+    """), {**params, "alpha_min_calls": n_floor, "lim": min(int(limit or 100), 100)}).fetchall()
+    if not ranked:
+        return []
+
+    fids = [r[0] for r in ranked]
+    frows = db.execute(sql_text("""
+        SELECT f.id, f.name, f.handle, f.platform, f.channel_url, f.subscriber_count,
+               f.profile_image_url, f.streak, f.firm,
+               COALESCE(f.total_predictions, 0), COALESCE(f.correct_predictions, 0),
+               COALESCE(f.accuracy_score, 0), COALESCE(f.avg_return, 0),
+               COALESCE(f.disclosure_count, 0), f.avg_follow_through_3m
+        FROM forecasters f WHERE f.id = ANY(:fids)
+    """), {"fids": fids}).fetchall()
+    fmap = {r[0]: r for r in frows}
+
+    # Secondary stats (accuracy, hit count, avg return). The unfiltered board
+    # reads the cached forecaster stats so it matches the profile page exactly;
+    # a sliced board recomputes them inside the slice.
+    slice_stats = {}
+    if has_slice:
+        acc_built = _leaderboard_filter_clauses(
+            db, sector=sector, call_type=call_type, direction=direction,
+            timeframe=timeframe, source=source, scored_only=True,
+        )
+        acc_where, acc_params, _ = acc_built
+        for r in db.execute(sql_text(f"""
+            SELECT p.forecaster_id, COUNT(*) AS total,
+                   SUM(CASE WHEN p.outcome IN ('hit','correct') THEN 1 ELSE 0 END) AS hits,
+                   ROUND((SUM(CASE WHEN p.outcome IN ('hit','correct') THEN 1.0 ELSE 0 END)
+                         + SUM(CASE WHEN p.outcome = 'near' THEN 0.5 ELSE 0 END))
+                         / NULLIF(COUNT(*), 0) * 100, 1) AS accuracy,
+                   COALESCE(AVG(p.actual_return) FILTER (WHERE p.direction IN ('bullish','bearish')), 0) AS avg_return
+            FROM predictions p
+            WHERE p.forecaster_id = ANY(:fids) AND {" AND ".join(acc_where)}
+            GROUP BY p.forecaster_id
+        """), {**acc_params, "fids": fids}).fetchall():
+            slice_stats[r[0]] = r
+
+    import re as _re
+    results = []
+    for fid, n, mean_alpha in ranked:
+        f = fmap.get(fid)
+        if f is None:
+            continue
+        if has_slice:
+            st = slice_stats.get(fid)
+            total = int(st[1]) if st else 0
+            hits = int(st[2] or 0) if st else 0
+            accuracy = float(st[3] or 0) if st else 0.0
+            avg_return = round(float(st[4] or 0), 2) if st else 0.0
+        else:
+            total, hits = int(f[9] or 0), int(f[10] or 0)
+            accuracy, avg_return = float(f[11] or 0), float(f[12] or 0)
+        streak_val = f[7] or 0
+        _name = f[1] or ""
+        _slug = _re.sub(r'[^a-z0-9]+', '-', _name.lower().strip()).strip('-') or "unknown"
+        results.append({
+            "id": fid, "name": _name, "handle": f[2], "slug": _slug,
+            "platform": f[3] or "youtube", "channel_url": f[4],
+            "subscriber_count": f[5], "profile_image_url": f[6],
+            "streak": {"type": "winning" if streak_val > 0 else "losing" if streak_val < 0 else "none", "count": abs(streak_val)},
+            "firm": f[8],
+            "accuracy_rate": accuracy,
+            "total_predictions": total,
+            "evaluated_predictions": total,
+            "correct_predictions": hits,
+            "scored_count": total,
+            # The ranking stat: plain average 13-week return above the S&P 500
+            # over alpha_calls calls. The shrunk sort key is never exposed.
+            "alpha": round(float(mean_alpha or 0), 2),
+            "alpha_calls": int(n),
+            "alpha_direction": alpha_dir,
+            "ranked_by": "alpha",
+            "avg_return": avg_return,
+            "disclosure_count": int(f[13] or 0),
+            "avg_follow_through_3m": float(f[14]) if f[14] is not None else None,
+            "rank": len(results) + 1,
+            "rank_movement": {"direction": "none", "change": 0},
+            "has_disclosed_positions": False,
+            "conflict_count": 0, "conflict_rate": 0,
+            "verified_predictions": total,
+            "sector_strengths": [],
+            "hits": 0, "nears": 0, "misses": 0, "pending_count": 0,
+            "bullish_count": 0, "bearish_count": 0, "neutral_count": 0,
+        })
+
+    # Outcome + direction counts for the pie charts (same query as the other boards).
+    if results:
+        try:
+            count_rows = db.execute(sql_text(f"""
+                SELECT forecaster_id, outcome, direction, COUNT(*) as cnt
+                FROM predictions
+                WHERE forecaster_id = ANY(:fids)
+                  AND NOT (source_type = 'youtube' AND source_timestamp_seconds IS NULL){_HEDGED_NA_ALT if _is_alt_source else _HEDGED_NA}
+                GROUP BY forecaster_id, outcome, direction
+            """), {"fids": [r["id"] for r in results]}).fetchall()
+            counts_by_fid = {}
+            for row in count_rows:
+                c = counts_by_fid.setdefault(row[0], {"hits": 0, "nears": 0, "misses": 0, "pending": 0, "bullish": 0, "bearish": 0, "neutral": 0})
+                if row[1] in ("hit", "correct"): c["hits"] += row[3]
+                elif row[1] == "near": c["nears"] += row[3]
+                elif row[1] in ("miss", "incorrect"): c["misses"] += row[3]
+                elif row[1] == "pending": c["pending"] += row[3]
+                if row[2] == "bullish": c["bullish"] += row[3]
+                elif row[2] == "bearish": c["bearish"] += row[3]
+                elif row[2] == "neutral": c["neutral"] += row[3]
+            for r in results:
+                c = counts_by_fid.get(r["id"], {})
+                r.update({"hits": c.get("hits", 0), "nears": c.get("nears", 0), "misses": c.get("misses", 0),
+                          "pending_count": c.get("pending", 0), "bullish_count": c.get("bullish", 0),
+                          "bearish_count": c.get("bearish", 0), "neutral_count": c.get("neutral", 0)})
+        except Exception as e:
+            print(f"[Leaderboard] Alpha counts query error: {e}")
+            try: db.rollback()
+            except Exception: pass
+
+    _enrich_primary_source(results, db)
+    _enrich_sector_strengths(results, db)
+    _enrich_category_stats(results, db)
+    _enrich_ranking_stats(results, db)
+    return results
+
+
+def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=100,
+                              min_predictions=None, direction=None, timeframe=None,
+                              source=None) -> list | None:
+    """Alpha board with the shared 10-minute cache. Returns None when the
+    caller should fall back to the accuracy ranking: the alpha table is not
+    available, the query failed, or the slice is too thin to rank by alpha."""
+    global _alpha_unavailable_until
+    cache_key = f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}"
+    cached = _filtered_cache.get(cache_key)
+    if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
+        return cached[0]
+    if _time.time() < _alpha_unavailable_until:
+        return None
+    try:
+        results = _build_alpha_leaderboard(
+            db, sector=sector, call_type=call_type, limit=limit,
+            min_calls=min_predictions, direction=direction, timeframe=timeframe,
+            source=source,
+        )
+    except Exception as e:
+        # Most likely the prediction_alpha_13w table has not been created yet
+        # (migration 0026). Back off so a missing table costs one failed query
+        # per window, not one per request.
+        print(f"[Leaderboard] Alpha ranking unavailable, using accuracy: {e}")
+        try: db.rollback()
+        except Exception: pass
+        _alpha_unavailable_until = _time.time() + _ALPHA_RETRY_AFTER
+        return None
+    if results is not None and len(results) < ALPHA_MIN_BOARD:
+        results = None
+    _filtered_cache[cache_key] = (results, _time.time())
+    return results
+
+
 @router.get("/leaderboard")
 @limiter.limit("60/minute")
 def get_leaderboard(
@@ -1078,6 +1314,22 @@ def get_leaderboard(
     # display limit are unchanged. (Overrides the include_dormant query param,
     # which the UI never sends.)
     include_dormant = True
+
+    # Default ranking = alpha (13-week return above the S&P 500, see
+    # services/alpha_rank.py). ?sort=accuracy keeps the previous accuracy
+    # ranking. When the alpha board is unavailable or the slice is too thin,
+    # fall through to the accuracy ranking below.
+    eff_sort = sort or "alpha"
+    if eff_sort == "alpha":
+        alpha_results = _alpha_leaderboard_cached(
+            db, sector=sector, call_type=call_type, limit=limit,
+            min_predictions=min_predictions, direction=direction,
+            timeframe=timeframe, source=source,
+        )
+        if alpha_results:
+            return _apply_dormancy(db, list(alpha_results), True)[:limit]
+        eff_sort = "accuracy"
+    sort = eff_sort
 
     # Any filter/sort beyond default -> use SQL-based filtered leaderboard
     has_filter = sector or call_type or direction or timeframe or source or (sort and sort != "accuracy") or (min_predictions and min_predictions > 10)
@@ -1400,14 +1652,23 @@ def compute_homepage_payload(db: Session) -> dict:
     top5 = []
     try:
         global _leaderboard_cache, _cache_time
-        lb_list = _leaderboard_cache
-        if not (lb_list and (_time.time() - _cache_time) < CACHE_TTL):
-            refreshed = _refresh_leaderboard(db)
-            if isinstance(refreshed, list):
-                lb_list = refreshed
-                _leaderboard_cache = refreshed
-                _cache_time = _time.time()
+        # Alpha board first (the default leaderboard ranking); accuracy board
+        # only as the same fallback the /leaderboard endpoint uses.
+        lb_list = _alpha_leaderboard_cached(db)
+        if not lb_list:
+            lb_list = _leaderboard_cache
+            if not (lb_list and (_time.time() - _cache_time) < CACHE_TTL):
+                refreshed = _refresh_leaderboard(db)
+                if isinstance(refreshed, list):
+                    lb_list = refreshed
+                    _leaderboard_cache = refreshed
+                    _cache_time = _time.time()
         ranked = _apply_dormancy(db, list(lb_list or []), include_dormant=False)
+        if len(ranked) < 5:
+            # The leaderboard itself shows dormant forecasters (2026-06-16), so
+            # when the non-dormant set cannot fill the widget, show the same
+            # top rows the leaderboard does rather than an empty/stale card.
+            ranked = _apply_dormancy(db, list(lb_list or []), include_dormant=True)
         top5 = [dict(a) for a in ranked[:5]]
         for i, a in enumerate(top5):
             a["rank"] = i + 1

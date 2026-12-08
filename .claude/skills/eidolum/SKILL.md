@@ -565,6 +565,9 @@ Maps `verified_by` field to human-readable provider name:
 - `SourceBadge.jsx` maps `verified_by` directly to human-readable provider names
 
 ### Leaderboard
+- **Default ranking = ALPHA since 2026-12 (not accuracy).** Backtest: accuracy rank has no predictive power for a forecaster's next calls; past 13-week alpha does (top-20% minus bottom-20% +0.95% per call, t=3.4, 11/14 years). The metric lives in `services/alpha_rank.py`: average 13-week return above SPY of BULLISH calls whose window closed in the last 2 years, min 10 calls, sorted by the hidden shrunk score `alpha * n / (n + 20)`. Show the raw average + call count, never the score. Accuracy stays on every row; `?sort=accuracy` (frontend `?metric=hit_rate`) is the old ranking.
+- Per-call values come from the `prediction_alpha_13w` side table (migration `0026`, manual DDL), filled from `price_bars` by the worker job `jobs/refresh_alpha_13w.py` (every 6h, no external API, INSERT-only, never touches `predictions`). **Do NOT rank on the stored `predictions.alpha`** (own-window 90/365d alpha): it was tested and carries no signal, and for bearish calls it is `signed_return - spy` rather than `-(return - spy)`.
+- If the table is missing or a slice has fewer than 10 rankable forecasters, `/api/leaderboard` falls back to the accuracy ranking; rows carry `ranked_by` so the UI says which one is shown.
 - Source filter: `?source=wallst|x|stocktwits|youtube|community`
 - Backend filters by `verified_by` values in `_build_filtered_leaderboard()`
 - `primary_source` and `primary_verified_by` enriched on each forecaster from their most common prediction source
