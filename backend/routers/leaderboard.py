@@ -449,21 +449,40 @@ def _enrich_sector_strengths(results: list, db: Session):
               AND ts.sector IS NOT NULL AND ts.sector != '' AND ts.sector != 'Other'
               AND {_YT_VIS_P}{_HEDGED_P}
             GROUP BY p.forecaster_id, ts.sector
-            HAVING COUNT(*) >= 3
-            ORDER BY p.forecaster_id, score DESC
         """), {"fids": fids}).fetchall()
 
-        sector_by_fid = {}
+        # ts.sector holds raw reference strings (SIC "AIRCRAFT ENGINES &
+        # ENGINE PARTS", GICS sub-industries, ...). Fold them into the
+        # display buckets BEFORE picking the top 3, so the leaderboard
+        # never shows a raw label and one sector is never split across
+        # several raw strings. Residual "Other" is dropped (as before).
+        from utils.sector import display_sector
+        merged: dict = {}
         for row in sector_rows:
             fid = int(row[0])
-            if fid not in sector_by_fid:
-                sector_by_fid[fid] = []
-            if len(sector_by_fid[fid]) < 3:
-                sector_by_fid[fid].append({
-                    "sector": row[1],
-                    "accuracy": round(float(row[3]) / row[2] * 100, 1) if row[2] > 0 else 0,
-                    "count": row[2],
-                })
+            canon = display_sector(row[1])
+            if canon == "Other":
+                continue
+            b = merged.setdefault(fid, {}).setdefault(canon, [0, 0.0])
+            b[0] += int(row[2] or 0)
+            b[1] += float(row[3] or 0)
+
+        sector_by_fid = {}
+        for fid, by_canon in merged.items():
+            items = [
+                {
+                    "sector": canon,
+                    "accuracy": round(score / total * 100, 1) if total > 0 else 0,
+                    "count": total,
+                    "_score": score,
+                }
+                for canon, (total, score) in by_canon.items()
+                if total >= 3
+            ]
+            items.sort(key=lambda d: d["_score"], reverse=True)
+            for d in items:
+                d.pop("_score")
+            sector_by_fid[fid] = items[:3]
 
         for r in results:
             r["sector_strengths"] = sector_by_fid.get(int(r["id"]), [])
