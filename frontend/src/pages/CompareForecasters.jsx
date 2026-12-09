@@ -1,3 +1,4 @@
+import { pw } from '../constants/plainWords';
 import { useState, useEffect, useRef } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useSearchParams, Link } from 'react-router-dom';
@@ -6,12 +7,12 @@ import Footer from '../components/Footer';
 import { compareForecasters, searchForecasters } from '../api';
 
 const METRICS = [
-  { key: 'accuracy', label: 'Accuracy', fmt: v => `${v}%`, higher: true },
+  { key: 'accuracy', label: pw('Right', 'Accuracy'), fmt: v => `${v}%`, higher: true },
   { key: 'total_scored', label: 'Predictions Scored', fmt: v => v, higher: true },
   { key: 'hit_count', label: 'Hits', fmt: v => v, higher: true },
   { key: 'near_count', label: 'Nears', fmt: v => v, higher: true },
   { key: 'miss_count', label: 'Misses', fmt: v => v, higher: false },
-  { key: 'avg_return', label: 'Avg Return', fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
+  { key: 'avg_return', label: pw('Average gain', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
   { key: 'alpha', label: 'Alpha vs S&P', fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
   { key: 'simulated_10k', label: '$10K Simulated', fmt: v => `$${Number(v).toLocaleString()}`, higher: true },
 ];
@@ -189,7 +190,7 @@ export default function CompareForecasters() {
             {/* Sector comparison */}
             {Object.keys({ ...(data.a.sector_accuracy || {}), ...(data.b.sector_accuracy || {}) }).length > 0 && (
               <div className="card mb-6">
-                <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Sector Accuracy</h3>
+                <h3 className="text-xs text-muted uppercase tracking-wider mb-3">{pw('Right by sector', 'Sector Accuracy')}</h3>
                 <div className="space-y-2">
                   {Object.keys({ ...(data.a.sector_accuracy || {}), ...(data.b.sector_accuracy || {}) }).map(s => {
                     const va = data.a.sector_accuracy?.[s] ?? 0;

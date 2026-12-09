@@ -1,4 +1,5 @@
 import { Lock } from 'lucide-react';
+import { pw } from '../constants/plainWords';
 import { formatDate } from '../utils/formatDate';
 
 // All data-aggregator verified_by values render as the generic 'Wall St'
@@ -42,7 +43,7 @@ export default function SourceBadge({ verifiedBy, date, showLocked = true }) {
           display: 'inline-flex', alignItems: 'center', gap: 3,
           fontSize: 10, color: 'var(--color-text-tertiary)',
         }}>
-          <Lock size={10} /> Locked {formatted}
+          <Lock size={10} /> {pw('Recorded', 'Locked')} {formatted}
         </span>
       )}
     </div>

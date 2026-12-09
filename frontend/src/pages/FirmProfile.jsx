@@ -10,7 +10,7 @@ import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
 import InfoTip from '../components/InfoTip';
 import EtfTip from '../components/EtfTip';
-import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD } from '../constants/plainWords';
+import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD, pw } from '../constants/plainWords';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
@@ -99,11 +99,11 @@ export default function FirmProfile() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
             <div className="card text-center py-4">
               <div className="text-2xl font-mono font-bold text-accent">{data.firm_accuracy}%</div>
-              <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">Firm Accuracy <InfoTip term="accuracy" /></div>
+              <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">{pw('How often the firm is right', 'Firm Accuracy')} <InfoTip term="accuracy" /></div>
             </div>
             <div className="card text-center py-4">
               <div className="text-2xl font-mono font-bold text-text-primary">{data.total_scored.toLocaleString()}</div>
-              <div className="text-xs text-muted mt-1">Scored</div>
+              <div className="text-xs text-muted mt-1">{pw('Checked', 'Scored')}</div>
             </div>
             <div className="card text-center py-4">
               <div className="flex justify-center mb-1">
@@ -116,7 +116,7 @@ export default function FirmProfile() {
                 <div className={`text-2xl font-mono font-bold ${data.firm_alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
                   {data.firm_alpha >= 0 ? '+' : ''}{data.firm_alpha}%
                 </div>
-                <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">Alpha vs S&P <InfoTip term="alpha" /></div>
+                <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">{pw('Beat S&P by', 'Alpha vs S&P')} <InfoTip term="alpha" /></div>
               </div>
             )}
           </div>
@@ -124,7 +124,7 @@ export default function FirmProfile() {
 
         {data.total_scored === 0 && (
           <div className="card text-center py-8 mb-8">
-            <p className="text-text-secondary">Predictions are being scored. Accuracy stats will appear once evaluations complete.</p>
+            <p className="text-text-secondary">{pw('Calls are still being checked. Results will show up once they are done.', 'Predictions are being scored. Accuracy stats will appear once evaluations complete.')}</p>
           </div>
         )}
 
@@ -137,8 +137,8 @@ export default function FirmProfile() {
               <thead>
                 <tr className="text-left text-muted text-[11px] uppercase tracking-wider border-b border-border">
                   <th className="px-5 py-3">Name</th>
-                  <th className="px-5 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
-                  <th className="px-5 py-3 text-right">Scored</th>
+                  <th className="px-5 py-3 text-right"><span className="inline-flex items-center gap-1">{pw('Right', 'Accuracy')} <InfoTip term="accuracy" size={11} /></span></th>
+                  <th className="px-5 py-3 text-right">{pw('Checked', 'Scored')}</th>
                   <th className="px-5 py-3 text-right">Total</th>
                   <th className="px-5 py-3 text-center w-16">Ratio</th>
                 </tr>

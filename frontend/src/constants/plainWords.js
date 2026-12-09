@@ -35,3 +35,19 @@ export const DIRECTION_PLAIN = SIMPLE_MODE
 export const OUTCOME_SHORT = SIMPLE_MODE
   ? { hit: '✓', correct: '✓', near: '≈', miss: '✗', incorrect: '✗' }
   : { hit: 'HIT', correct: 'HIT', near: 'NEAR', miss: 'MISS', incorrect: 'MISS' };
+
+// Plain-words sweep (2026-12): pick the everyday wording in simple mode.
+export const pw = (simple, original) => (SIMPLE_MODE ? simple : original);
+
+// "365d window" -> "1 year". Used where a call's checking period is shown.
+export function plainDays(days) {
+  const d = Number(days);
+  if (!Number.isFinite(d) || d <= 0) return '';
+  if (d % 365 === 0) return `${d / 365} year${d === 365 ? '' : 's'}`;
+  if (d >= 28 && d % 30 === 0) return `${d / 30} month${d === 30 ? '' : 's'}`;
+  if (d % 7 === 0 && d < 28) return `${d / 7} week${d === 7 ? '' : 's'}`;
+  return `${d} days`;
+}
+
+// A percent "right" is good from 50% up in simple mode (was 60%).
+export const GOOD_PCT = SIMPLE_MODE ? 50 : 60;

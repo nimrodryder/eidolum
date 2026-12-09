@@ -1,3 +1,4 @@
+import { pw } from '../constants/plainWords';
 import ShareButton from './ShareButton';
 
 export default function TrackRecordCard({ profile }) {
@@ -25,11 +26,11 @@ export default function TrackRecordCard({ profile }) {
       <div className="grid grid-cols-3 gap-3 mb-4">
         <div className="text-center">
           <div className="font-mono text-lg font-bold text-accent">{profile.accuracy_percentage || 0}%</div>
-          <div className="text-[10px] text-muted">Accuracy</div>
+          <div className="text-[10px] text-muted">{pw('Right', 'Accuracy')}</div>
         </div>
         <div className="text-center">
           <div className="font-mono text-lg font-bold">{profile.scored_predictions || 0}</div>
-          <div className="text-[10px] text-muted">Scored</div>
+          <div className="text-[10px] text-muted">{pw('Checked', 'Scored')}</div>
         </div>
         <div className="text-center">
           <div className="font-mono text-lg font-bold text-warning">{profile.streak_best || 0}</div>

@@ -1,3 +1,4 @@
+import { pw } from '../constants/plainWords';
 import { useState, useEffect } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -114,7 +115,7 @@ export default function ReportCards() {
                       )}
                       {rc.alpha !== 0 && (
                         <div className="flex justify-between">
-                          <span className="text-muted">Alpha</span>
+                          <span className="text-muted">{pw('Beat S&P by', 'Alpha')}</span>
                           <span className={`font-mono ${rc.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>{rc.alpha >= 0 ? '+' : ''}{rc.alpha.toFixed(2)}%</span>
                         </div>
                       )}
@@ -141,7 +142,7 @@ export default function ReportCards() {
                       <th className="px-6 py-3 text-center">Grade</th>
                       <th className="px-6 py-3 text-right">This Month</th>
                       <th className="px-6 py-3 text-right">vs Last Month</th>
-                      <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Alpha <InfoTip term="alpha" size={11} /></span></th>
+                      <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">{pw('Beat S&P by', 'Alpha')} <InfoTip term="alpha" size={11} /></span></th>
                       <th className="px-6 py-3 text-right hidden lg:table-cell">Best Call</th>
                       <th className="px-6 py-3 text-right hidden lg:table-cell">Worst Call</th>
                     </tr>

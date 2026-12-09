@@ -5,7 +5,7 @@ import { X as XIcon } from 'lucide-react';
 import { getTickerChart } from '../api';
 import downsample from '../utils/downsample';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_WORD, directionWord } from '../constants/plainWords';
+import { OUTCOME_WORD, directionWord, pw } from '../constants/plainWords';
 import { OUTCOME_TEXT } from '../constants/plainWords';
 
 const PERIODS = [
@@ -334,7 +334,7 @@ export default function StockChart({ ticker }) {
                       </span>
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-[10px] text-muted font-mono">
-                      {p.price_at_prediction && <span>Entry ${p.price_at_prediction.toFixed(2)}</span>}
+                      {p.price_at_prediction && <span>{pw('Price then', 'Entry')} ${p.price_at_prediction.toFixed(2)}</span>}
                       {p.target && <span>Target ${p.target.toFixed(0)}</span>}
                       {evalDate && <span>Expires {evalDate}</span>}
                     </div>

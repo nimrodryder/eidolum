@@ -19,7 +19,7 @@ import { getTickerDetail, getSimpleTicker } from '../api';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Verdict } from './StockSimple';
 import EtfTip from '../components/EtfTip';
-import { OUTCOME_TEXT } from '../constants/plainWords';
+import { OUTCOME_TEXT, pw } from '../constants/plainWords';
 
 // ── Accuracy badge color helper ────────────────────────────────────────────
 
@@ -333,7 +333,7 @@ function TimelineBar({ predictionDate, evaluationDate }) {
     <div className="mt-3">
       <div className="flex justify-between text-[10px] text-muted mb-1">
         <span>{formatDate(predictionDate)}</span>
-        <span>{isComplete ? 'Evaluated' : `${Math.max(0, Math.ceil((end - now) / 86400000))}d left`}</span>
+        <span>{isComplete ? pw('Checked', 'Evaluated') : pw(`${Math.max(0, Math.ceil((end - now) / 86400000))} days left`, `${Math.max(0, Math.ceil((end - now) / 86400000))}d left`)}</span>
         <span>{formatDate(evaluationDate)}</span>
       </div>
       <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
@@ -392,7 +392,7 @@ function PredictionItem({ p, showOutcome = false }) {
 
       {/* ── Summary line (always visible) ────────────────────── */}
       <div className="flex gap-3 text-xs font-mono text-text-secondary mb-1">
-        {p.entry_price != null && <span>Entry: ${p.entry_price.toFixed(2)}</span>}
+        {p.entry_price != null && <span>{pw('Price then', 'Entry')}: ${p.entry_price.toFixed(2)}</span>}
         {p.target_price != null && <span>Target: ${p.target_price.toFixed(0)}</span>}
       </div>
 
@@ -409,7 +409,7 @@ function PredictionItem({ p, showOutcome = false }) {
           return <span className={`font-mono ${tr.isUrgent ? 'text-warning font-semibold' : ''}`}>{tr.label}</span>;
         })()}
         {isScored && p.evaluation_date && (
-          <span>Evaluated {formatDate(p.evaluation_date, { relative: true })}</span>
+          <span>{pw('Checked', 'Evaluated')} {formatDate(p.evaluation_date, { relative: true })}</span>
         )}
       </div>
 
@@ -421,7 +421,7 @@ function PredictionItem({ p, showOutcome = false }) {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {p.entry_price != null && (
               <div className="bg-surface-2 rounded-lg p-2.5">
-                <div className="text-[10px] text-muted uppercase tracking-wider mb-0.5">Entry Price</div>
+                <div className="text-[10px] text-muted uppercase tracking-wider mb-0.5">{pw('Price then', 'Entry Price')}</div>
                 <div className="font-mono text-sm font-bold text-text-primary">${p.entry_price.toFixed(2)}</div>
               </div>
             )}
@@ -459,7 +459,7 @@ function PredictionItem({ p, showOutcome = false }) {
             )}
             {p.evaluation_date && (
               <div className="flex items-center gap-1.5 text-muted">
-                <Clock className="w-3 h-3" /> {isScored ? 'Evaluated' : 'Evaluates'}: <span className="text-text-secondary font-mono">{formatDate(p.evaluation_date)}</span>
+                <Clock className="w-3 h-3" /> {isScored ? pw('Checked', 'Evaluated') : pw('Will be checked', 'Evaluates')}: <span className="text-text-secondary font-mono">{formatDate(p.evaluation_date)}</span>
               </div>
             )}
             {(p.window_days || p.evaluation_window_days) && (

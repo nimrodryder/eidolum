@@ -1,3 +1,4 @@
+import { pw } from '../constants/plainWords';
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -94,11 +95,11 @@ export default function CredibilityBadge({
           <div className="font-medium text-sm mb-2">{username || 'Unknown'}</div>
           <div className="space-y-1">
             <div className="flex justify-between">
-              <span className="text-muted">Accuracy</span>
+              <span className="text-muted">{pw('Right', 'Accuracy')}</span>
               <span className={`font-mono ${accColor}`}>{hasAccuracy ? `${accuracy.toFixed(1)}%` : 'No scored calls'}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted">Scored</span>
+              <span className="text-muted">{pw('Checked', 'Scored')}</span>
               <span className="text-text-secondary font-mono">{scored} predictions</span>
             </div>
             {streak > 0 && (
