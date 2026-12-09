@@ -1,0 +1,129 @@
+{
+ "ticker": "AAPL",
+ "company_name": "Apple Inc.",
+ "logo_url": "https://vendor.example/article",
+ "logo_domain": "apple.com",
+ "description": "VENDOR TEXT - must never be shown",
+ "sector": "Technology",
+ "total_predictions": 1698,
+ "total_all_predictions": 1698,
+ "bullish_count": 1012,
+ "bearish_count": 489,
+ "neutral_count": 197,
+ "bullish_pct": 59.6,
+ "bearish_pct": 28.8,
+ "neutral_pct": 11.6,
+ "pending_count": 187,
+ "recent_predictions": [
+  {
+   "prediction_id": 781045,
+   "ticker": "AAPL",
+   "direction": "bullish",
+   "target_price": null,
+   "entry_price": 305.59,
+   "prediction_date": "2026-08-17T16:03:00",
+   "outcome": "hit",
+   "actual_return": 16.58,
+   "context": "VENDOR TEXT - must never be shown",
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "source_type": "article",
+   "verified_by": "vendor_feed",
+   "forecaster": {
+    "id": 1378,
+    "name": "Roth Capital",
+    "handle": "RothCapital",
+    "channel_url": "https://vendor.example/article",
+    "accuracy_rate": 39.4
+   }
+  },
+  {
+   "prediction_id": 781023,
+   "ticker": "AAPL",
+   "direction": "bearish",
+   "target_price": 200.0,
+   "entry_price": 304.91,
+   "prediction_date": "2026-08-11T19:24:59",
+   "outcome": "miss",
+   "actual_return": -15.25,
+   "context": "VENDOR TEXT - must never be shown",
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "source_type": "article",
+   "verified_by": "vendor_feed",
+   "forecaster": {
+    "id": 599,
+    "name": "Jefferies",
+    "handle": "Jefferies",
+    "channel_url": "https://vendor.example/article",
+    "accuracy_rate": 48.7
+   }
+  },
+  {
+   "prediction_id": 781001,
+   "ticker": "AAPL",
+   "direction": "bullish",
+   "prediction_date": "2026-08-01T00:00:00",
+   "outcome": "pending",
+   "source_url": "https://vendor.example/article",
+   "forecaster": {
+    "id": 10,
+    "name": "HSBC",
+    "handle": "HSBC",
+    "channel_url": "https://vendor.example/article",
+    "accuracy_rate": 46.3
+   }
+  }
+ ],
+ "top_accurate_forecasters": [
+  {
+   "id": 4275,
+   "name": "Daiwa Capital",
+   "handle": "DaiwaCapital",
+   "ticker_accuracy": 100,
+   "ticker_predictions": 5
+  },
+  {
+   "id": 9313,
+   "name": "Credit Agricole",
+   "handle": "CreditAgricole",
+   "ticker_accuracy": 100,
+   "ticker_predictions": 6
+  }
+ ],
+ "pending_predictions": [
+  {
+   "id": 781256,
+   "direction": "bullish",
+   "target_price": 380.0,
+   "entry_price": null,
+   "prediction_date": "2026-12-09T10:33:08.987805",
+   "evaluation_date": "2027-01-08T10:33:08.987805",
+   "window_days": 30,
+   "context": "VENDOR TEXT - must never be shown",
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "outcome": "pending",
+   "ticker": "AAPL",
+   "source_type": "youtube",
+   "verified_by": "vendor_feed",
+   "forecaster": {
+    "id": 9908,
+    "name": "The Investor Channel",
+    "handle": "theinvestorchannel",
+    "accuracy_rate": 57.5,
+    "firm": null
+   }
+  }
+ ],
+ "bulls": [
+  {
+   "forecaster_id": 10058,
+   "name": "The Swedish Investor",
+   "firm": null,
+   "accuracy": 100,
+   "target": 400.0
+  }
+ ],
+ "bears": []
+}

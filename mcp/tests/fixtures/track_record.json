@@ -1,0 +1,21 @@
+{
+ "forecaster_id": 1106,
+ "available": true,
+ "min_calls": 10,
+ "recent_calls": 50,
+ "ranked": true,
+ "beat_market_pct": 0.64,
+ "total_picks": 76,
+ "profit_expert": 390.87,
+ "profit_market": 353.61,
+ "series": [
+  {
+   "date": "2017-01-06",
+   "expert": 34.01,
+   "market": 5.66
+  }
+ ],
+ "direction_calls": 52,
+ "direction_right_pct": 65.4,
+ "always_up_pct": 69.2
+}

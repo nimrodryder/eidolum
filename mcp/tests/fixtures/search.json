@@ -1,0 +1,24 @@
+[
+ {
+  "id": 9270,
+  "name": "Miller Tabak",
+  "handle": "MillerTabak",
+  "platform": "institutional",
+  "total_predictions": 310,
+  "scored_predictions": 310,
+  "correct_predictions": 170,
+  "accuracy": 54.8,
+  "most_recent": "2020-11-25T00:00:00"
+ },
+ {
+  "id": 1142,
+  "name": "Mark Miller",
+  "handle": "MarkMiller",
+  "platform": "institutional",
+  "total_predictions": 89,
+  "scored_predictions": 89,
+  "correct_predictions": 41,
+  "accuracy": 46.1,
+  "most_recent": "2026-01-15T00:00:00"
+ }
+]
