@@ -149,6 +149,9 @@ RAW_SECTOR_ALIASES: dict[str, str] = {
     "measuring & controlling devices, nec": "Technology",
     "optical instruments & lenses": "Technology",
     "plastics products, nec": "Basic Materials",
+    # 2026-12-09: consumer electronics (Morningstar Technology), was
+    # caught by the "video" substring as Communication Services.
+    "household audio & video equipment": "Technology",
 
     # Non-Morningstar bucket labels the pipeline sometimes emits
     "crypto": UNKNOWN_SECTOR,
@@ -192,11 +195,29 @@ _SUBSTRING_RULES: tuple[tuple[str, str], ...] = (
     ("reit", "Real Estate"),
     ("real estate", "Real Estate"),
     ("realty", "Real Estate"),
-    ("electric", "Utilities"),
+    # 2026-12-09: the bare ("electric", "Utilities") rule also matched
+    # "ELECTRICAL INDUSTRIAL APPARATUS", "Electrical Equipment & Parts",
+    # "MISC ELECTRICAL MACHINERY" etc. and stamped equipment makers
+    # (AEIS, IPGP, LASR, Vertiv-style names) as Utilities. Only real
+    # power-utility strings map to Utilities now; electrical EQUIPMENT
+    # strings are Industrials (Morningstar "Electrical Equipment & Parts").
+    ("electric services", "Utilities"),
+    ("electric & other services", "Utilities"),
+    ("electric and other services", "Utilities"),
+    ("regulated electric", "Utilities"),
+    ("electric utilit", "Utilities"),
+    ("electric power", "Utilities"),
+    ("power producer", "Utilities"),
+    ("cogeneration", "Utilities"),
+    ("electric housewares", "Consumer Cyclical"),
+    ("electrical", "Industrials"),
+    ("electric lighting", "Industrials"),
+    ("wiring", "Industrials"),
     ("natural gas distribution", "Utilities"),
     ("water utility", "Utilities"),
     ("utility", "Utilities"),
     ("utilities", "Utilities"),
+    ("utilit", "Utilities"),
     ("chemical", "Basic Materials"),
     ("metal", "Basic Materials"),
     ("mining", "Basic Materials"),
@@ -248,6 +269,15 @@ _SUBSTRING_RULES: tuple[tuple[str, str], ...] = (
     ("industrial", "Industrials"),
     ("transportation", "Industrials"),
     ("engineering", "Industrials"),
+    # 2026-12-09: SIC strings that used to fall through to Unknown/Other
+    # and leak as raw uppercase labels ("AIRCRAFT ENGINES & ENGINE PARTS").
+    ("aircraft", "Industrials"),
+    ("engines", "Industrials"),
+    ("turbine", "Industrials"),
+    ("transformer", "Industrials"),
+    ("laser", "Technology"),
+    ("scientific & technical instrument", "Technology"),
+    ("instrument", "Technology"),
     ("services-", "Industrials"),  # generic SIC "services-foo" catchall
 )
 
