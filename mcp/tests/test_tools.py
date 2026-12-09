@@ -479,7 +479,9 @@ async def test_ticker_calls():
         checked[1]["forecaster"]["name"] == "Jefferies"
         and checked[1]["direction"] == "down"
     )
-    assert out["most_accurate_on_this_ticker"][0]["accuracy_on_this_ticker_pct"] == 100
+    # The fixture's list is 100% on 5-6 calls: too few, so nobody is ranked.
+    assert out["most_accurate_on_this_ticker"] == []
+    assert "No forecaster" in out["most_accurate_note"]
     assert out["open_calls"][0]["check_date"] == "2027-01-08"
     assert "bulls" not in out and "description" not in out
 
@@ -579,3 +581,81 @@ def test_sample_warning_grammar():
     )
     assert sample_warning(1, "up/down calls").startswith("Only 1 up/down call:")
     assert sample_warning(40) is None
+
+
+# ── demo fixes (2026-12-09) ─────────────────────────────────────────────────
+
+
+async def test_ticker_best_list_needs_ten_calls_and_asks_api_for_it():
+    body = fx("consensus")
+    body["top_accurate_forecasters"] = [
+        {"id": 1, "name": "Tiny Bank", "ticker_accuracy": 100, "ticker_predictions": 4,
+         "ranking": "shrunk_three_tier"},
+        {"id": 2, "name": "Timothy Arcuri", "firm": "UBS", "ticker_accuracy": 72.5,
+         "ticker_predictions": 40, "ticker_right": 27, "ticker_close": 4,
+         "ticker_wrong": 9, "ranking": "shrunk_three_tier"},
+        {"id": 3, "name": "Joseph Moore", "ticker_accuracy": 61.0,
+         "ticker_predictions": 50, "ticker_right": 28, "ticker_close": 5,
+         "ticker_wrong": 17, "ranking": "shrunk_three_tier"},
+    ]
+    api = FakeAPI({"/api/asset/NVDA/consensus": (200, body)})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": "NVDA", "limit": 1}))
+    best = out["most_accurate_on_this_ticker"]
+    assert [b["name"] for b in best] == ["Timothy Arcuri"]  # limit respected
+    assert best[0]["firm"] == "UBS"
+    assert (best[0]["right"], best[0]["close"], best[0]["wrong"]) == (27, 4, 9)
+    assert "lucky streak" in out["most_accurate_note"]
+    q = api.requests[-1].url.params
+    assert q["top_min_scored"] == "10" and q["top_limit"] == "25"
+
+
+async def test_search_shows_accuracy_only_when_three_tier():
+    rows = [
+        {"id": 1, "name": "UBS", "platform": "institutional", "scored_predictions": 9095,
+         "accuracy": 49.3, "accuracy_basis": "three_tier", "firm": None},
+        {"id": 2, "name": "Old API row", "platform": "institutional",
+         "scored_predictions": 9095, "accuracy": 43.7},
+        {"id": 3, "name": "Timothy Arcuri", "platform": "institutional",
+         "scored_predictions": 146, "accuracy": 65.4, "accuracy_basis": "three_tier",
+         "firm": " UBS "},
+    ]
+    out = data(
+        await call(
+            FakeAPI({"/api/analysts": (200, rows)}),
+            "eidolum_search_forecasters",
+            {"query": "ubs"},
+        )
+    )
+    m = {r["id"]: r for r in out["matches"]}
+    assert m[1]["accuracy_pct"] == 49.3 and "firm" not in m[1]
+    assert "accuracy_pct" not in m[2]  # right-only figure is never shown
+    assert m[3]["firm"] == "UBS"
+
+
+def test_activity_states():
+    today = TODAY
+    assert shape.activity(True, "2026-06-01", today) == {"still_active": False}
+    assert shape.activity(False, "2026-12-01", today) == {"still_active": True}
+    gap = shape.activity(False, "2026-06-20T00:00:00", today)
+    assert gap["still_active"] == "unknown"
+    assert "2026-06-20" in gap["activity_note"]
+    assert shape.activity(None, "2026-06-20", today) == {}
+
+
+async def test_leaderboard_feed_gap_is_not_inactive():
+    out = data(await call(FakeAPI(), "eidolum_leaderboard", {}))
+    rows = {r["id"]: r for r in out["rows"]}
+    assert rows[1106]["still_active"] is False
+    assert rows[10256]["still_active"] == "unknown"
+    assert "activity_note" in rows[10256]
+
+
+async def test_profile_shows_firm_when_present():
+    body = fx("forecaster")
+    body["firm"] = "UBS"
+    body["is_dormant"] = False
+    api = FakeAPI({"/api/forecaster/1106": (200, body)})
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))
+    f = out["forecaster"]
+    assert f["firm"] == "UBS"
+    assert f["still_active"] == "unknown"  # last call 2026-06-18, feed paused

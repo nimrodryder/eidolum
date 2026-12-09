@@ -16,10 +16,10 @@ query those track records directly and link back to the evidence on eidolum.com.
 
 | Tool | What it answers |
 | --- | --- |
-| `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source and number of scored calls. |
+| `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, firm (when Eidolum has it), accuracy and number of scored calls. |
 | `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
 | `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length, with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
-| `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock, open calls. |
+| `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
 | `eidolum_overview` | What Eidolum tracks and how calls are scored, so the assistant can explain the numbers. |
 
 Every result includes `eidolum_url` links so a reader can check the source page.
@@ -52,6 +52,9 @@ claude mcp add eidolum -- uvx --from "git+https://github.com/nimrodryder/eidolum
 ```
 
 **Any other MCP client:** run the `eidolum-mcp` command over stdio.
+
+`uvx` caches the server. To pick up a newer version, run the same command once with
+`--refresh` added before `--from` (or run `uv cache clean`), then restart the app.
 
 No API key or account is needed. The server runs on your machine and calls Eidolum's public
 API (`https://api.eidolum.com`). Set `EIDOLUM_API_BASE` to point it elsewhere, for example at a
@@ -87,6 +90,12 @@ eidolum.com.
 - **Sample warnings**: any number based on fewer than 30 calls carries a
   `sample_warning`, and the server asks the assistant to repeat it. 94% on 17 calls is not
   the same evidence as 94% on 500.
+
+- **Most accurate on a ticker** lists only forecasters with at least 10 scored calls on
+  that stock. A 3-for-3 record is luck, not a ranking.
+- **still_active**: `false` means no new call in 30+ days while Eidolum's feed for that
+  forecaster kept running. `"unknown"` means the feed itself paused, so silence says
+  nothing about the forecaster.
 
 The server's instructions also tell the assistant to reach for these tools, before a web
 search, whenever a question is about whether an analyst, bank or influencer is any good.
