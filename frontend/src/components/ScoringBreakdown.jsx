@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Check, X, Minus } from 'lucide-react';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_TEXT, pw } from '../constants/plainWords';
+import { OUTCOME_TEXT, pw, pctWhole } from '../constants/plainWords';
 
 function formatWindowLabel(d) {
   if (d <= 1) return '1-day';
@@ -57,7 +57,7 @@ export default function ScoringBreakdown({ prediction: p }) {
           <div className="flex items-center gap-1.5 mb-2">
             <Icon className={`w-3.5 h-3.5 ${style.color}`} />
             <span className={`font-bold ${style.color}`}>{style.label}</span>
-            <span className="text-muted font-sans">— Scoring Breakdown</span>
+            <span className="text-muted font-sans">— How we checked</span>
           </div>
 
           {/* Direction */}
@@ -69,19 +69,19 @@ export default function ScoringBreakdown({ prediction: p }) {
 
           {/* Entry price */}
           {entry != null && (
-            <Row label="Entry price" value={`$${entry.toFixed(2)}`} sub={p.prediction_date ? `on ${formatDate(p.prediction_date)}` : null} />
+            <Row label="Price then" value={`$${entry.toFixed(2)}`} sub={p.prediction_date ? `on ${formatDate(p.prediction_date)}` : null} />
           )}
 
           {/* Target price */}
           {target != null && (
-            <Row label="Target price" value={`$${target.toFixed(2)}`} sub={
-              entry ? `${target > entry ? '+' : ''}${((target - entry) / entry * 100).toFixed(1)}% from entry` : null
+            <Row label="Expected price" value={`$${target.toFixed(2)}`} sub={
+              entry ? `${pctWhole((target - entry) / entry * 100, true)} from price then` : null
             } />
           )}
 
           {/* Eval price */}
           {evalPrice != null && (
-            <Row label="Price at evaluation" value={`$${evalPrice.toFixed(2)}`} sub={
+            <Row label="Price at check" value={`$${evalPrice.toFixed(2)}`} sub={
               p.evaluation_date ? `on ${formatDate(p.evaluation_date)}` : null
             } />
           )}
@@ -102,16 +102,16 @@ export default function ScoringBreakdown({ prediction: p }) {
                 const absRet = Math.abs(ret || 0);
                 return (
                   <>
-                    <Row label={`${OUTCOME_TEXT.hit} threshold`} value="Stock moves < 5%" />
-                    <Row label={`${OUTCOME_TEXT.near} threshold`} value="Stock moves 5–10%" />
-                    <Row label="Movement" value={`${absRet.toFixed(1)}%`} className={absRet <= 5 ? 'text-positive' : absRet <= 10 ? 'text-warning' : 'text-negative'} />
+                    <Row label={`${OUTCOME_TEXT.hit} if it moves`} value="less than 5%" />
+                    <Row label={`${OUTCOME_TEXT.near} if it moves`} value="5% to 10%" />
+                    <Row label="It moved" value={pctWhole(absRet)} className={absRet <= 5 ? 'text-positive' : absRet <= 10 ? 'text-warning' : 'text-negative'} />
                     <div className="pt-1">
                       <span className={`text-xs font-sans font-medium ${style.color}`}>
                         {outcome === 'hit' || outcome === 'correct'
-                          ? `Stock moved ${absRet.toFixed(1)}% — under 5% → ${OUTCOME_TEXT.hit}`
+                          ? `It stayed about the same (moved ${pctWhole(absRet)}) → ${OUTCOME_TEXT.hit}`
                           : outcome === 'near'
-                          ? `Stock moved ${absRet.toFixed(1)}% — between 5–10% → ${OUTCOME_TEXT.near}`
-                          : `Stock moved ${absRet.toFixed(1)}% — over 10% → ${OUTCOME_TEXT.miss}`}
+                          ? `It moved a bit (${pctWhole(absRet)}) → ${OUTCOME_TEXT.near}`
+                          : `It moved a lot (${pctWhole(absRet)}) → ${OUTCOME_TEXT.miss}`}
                       </span>
                     </div>
                   </>
@@ -129,21 +129,20 @@ export default function ScoringBreakdown({ prediction: p }) {
 
                 return (
                   <>
-                    <Row label={`${OUTCOME_TEXT.hit} tolerance`} value={`${tol}% (for ${formatWindowLabel(windowDays)} window)`} />
-                    <Row label="Target zone" value={`$${targetLow.toFixed(0)} — $${targetHigh.toFixed(0)}`} />
-                    <Row label={`${OUTCOME_TEXT.near} minimum`} value={`${minMov}% movement in right direction`} />
-                    {evalPrice && <Row label="Actual vs target" value={`$${evalPrice.toFixed(2)} (${targetDist.toFixed(1)}% from $${target.toFixed(0)})`} />}
+                    <Row label={`${OUTCOME_TEXT.hit} if it ends between`} value={`$${targetLow.toFixed(0)} and $${targetHigh.toFixed(0)}`} sub={`${tol}% room around the expected price, for a ${formatWindowLabel(windowDays)} call`} />
+                    <Row label={`${OUTCOME_TEXT.near} if it moves the right way`} value={`at least ${minMov}%`} />
+                    {evalPrice && <Row label="Price at check" value={`$${evalPrice.toFixed(2)} (${pctWhole(targetDist)} away from $${target.toFixed(0)})`} />}
                     <div className="pt-1">
                       <span className={`text-xs font-sans font-medium ${style.color}`}>
                         {reached
-                          ? `Price $${evalPrice?.toFixed(2)} reached the $${target.toFixed(0)} target → ${OUTCOME_TEXT.hit}`
+                          ? `Price $${evalPrice?.toFixed(2)} reached the expected $${target.toFixed(0)} → ${OUTCOME_TEXT.hit}`
                           : withinTol
-                          ? `Price $${evalPrice?.toFixed(2)} within ${tol}% tolerance of $${target.toFixed(0)} (${targetDist?.toFixed(1)}% away) → ${OUTCOME_TEXT.hit}`
+                          ? `Price $${evalPrice?.toFixed(2)} ended between $${targetLow.toFixed(0)} and $${targetHigh.toFixed(0)} → ${OUTCOME_TEXT.hit}`
                           : enoughMove
-                          ? `Stock moved ${Math.abs(ret).toFixed(1)}% in the right direction but missed target (${targetDist?.toFixed(1)}% away) → ${OUTCOME_TEXT.near}`
+                          ? `It moved the right way (${pctWhole(Math.abs(ret))}) but did not get close enough to $${target.toFixed(0)} → ${OUTCOME_TEXT.near}`
                           : !rightDir
-                          ? `Stock moved in the wrong direction (${ret >= 0 ? '+' : ''}${ret?.toFixed(1)}%) → ${OUTCOME_TEXT.miss}`
-                          : `Stock barely moved (${ret >= 0 ? '+' : ''}${ret?.toFixed(1)}%, needs >${minMov}% for ${OUTCOME_TEXT.near}) → ${OUTCOME_TEXT.miss}`}
+                          ? `It moved the wrong way (${pctWhole(ret, true)}) → ${OUTCOME_TEXT.miss}`
+                          : `It moved the right way, but less than ${minMov}% → ${OUTCOME_TEXT.miss}`}
                       </span>
                     </div>
                   </>
@@ -153,13 +152,13 @@ export default function ScoringBreakdown({ prediction: p }) {
               // Direction only
               return (
                 <>
-                  <Row label="Test" value={`Did stock move ${dir === 'bullish' ? 'up' : 'down'}?`} />
-                  {ret != null && <Row label="Movement" value={`${ret >= 0 ? '+' : ''}${ret.toFixed(1)}%`} className={ret >= 0 ? 'text-positive' : 'text-negative'} />}
+                  <Row label="Question" value={`Did the stock go ${dir === 'bullish' ? 'up' : 'down'}?`} />
+                  {ret != null && <Row label="It moved" value={pctWhole(ret, true)} className={ret >= 0 ? 'text-positive' : 'text-negative'} />}
                   <div className="pt-1">
                     <span className={`text-xs font-sans font-medium ${style.color}`}>
                       {outcome === 'hit' || outcome === 'correct'
-                        ? `Stock moved ${ret >= 0 ? 'up' : 'down'} ${Math.abs(ret || 0).toFixed(1)}% — correct direction → ${OUTCOME_TEXT.hit}`
-                        : `Stock moved ${ret >= 0 ? 'up' : 'down'} ${Math.abs(ret || 0).toFixed(1)}% — wrong direction → ${OUTCOME_TEXT.miss}`}
+                        ? `It went ${ret >= 0 ? 'up' : 'down'} ${pctWhole(Math.abs(ret || 0))}, the way they said → ${OUTCOME_TEXT.hit}`
+                        : `It went ${ret >= 0 ? 'up' : 'down'} ${pctWhole(Math.abs(ret || 0))}, the other way → ${OUTCOME_TEXT.miss}`}
                     </span>
                   </div>
                 </>
@@ -170,15 +169,15 @@ export default function ScoringBreakdown({ prediction: p }) {
           {/* Return + Alpha */}
           {ret != null && (
             <div className="border-t border-border/30 pt-1.5 mt-1.5">
-              <Row label="Return" value={`${ret >= 0 ? '+' : ''}${ret.toFixed(1)}%`}
+              <Row label="Gain" value={pctWhole(ret, true)}
                 className={ret >= 0 ? 'text-positive' : 'text-negative'} />
               {spyReturn != null && (
-                <Row label="S&P 500 same period" value={`${spyReturn >= 0 ? '+' : ''}${spyReturn.toFixed(1)}%`} className="text-text-secondary" />
+                <Row label="S&P 500 same period" value={pctWhole(spyReturn, true)} className="text-text-secondary" />
               )}
               {alpha != null && (
-                <Row label="Beat S&P 500 by" value={`${alpha >= 0 ? '+' : ''}${alpha.toFixed(1)}%`}
+                <Row label="Beat S&P 500 by" value={pctWhole(alpha, true)}
                   className={alpha >= 0 ? 'text-positive' : 'text-negative'}
-                  sub={alpha >= 0 ? 'Beat the market' : 'Underperformed market'} />
+                  sub={alpha >= 0 ? 'Did better than the S&P 500' : 'Did worse than the S&P 500'} />
               )}
             </div>
           )}
