@@ -152,6 +152,9 @@ RAW_SECTOR_ALIASES: dict[str, str] = {
     # 2026-12-09: consumer electronics (Morningstar Technology), was
     # caught by the "video" substring as Communication Services.
     "household audio & video equipment": "Technology",
+    # Raw SIC strings still present in ticker_sectors (2026-12-09 audit).
+    "printed circuit boards": "Technology",
+    "telephone & telegraph apparatus": "Technology",
 
     # Non-Morningstar bucket labels the pipeline sometimes emits
     "crypto": UNKNOWN_SECTOR,

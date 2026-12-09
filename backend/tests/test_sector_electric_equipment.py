@@ -51,6 +51,8 @@ class TestElectricalEquipmentIsNotUtilities(unittest.TestCase):
         self.assertEqual(display_sector("AIRCRAFT ENGINES & ENGINE PARTS"), "Industrials")
         self.assertEqual(display_sector("Scientific & Technical Instruments"), "Technology")
         self.assertEqual(display_sector("HOUSEHOLD AUDIO & VIDEO EQUIPMENT"), "Technology")
+        self.assertEqual(display_sector("PRINTED CIRCUIT BOARDS"), "Technology")
+        self.assertEqual(display_sector("TELEPHONE & TELEGRAPH APPARATUS"), "Technology")
 
 
 class TestOverrides(unittest.TestCase):
