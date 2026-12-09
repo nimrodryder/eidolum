@@ -76,7 +76,7 @@ export const SIMPLE_GLOSSARY = {
   },
   alpha: {
     title: 'Beat S&P 500 by',
-    text: 'Did following this expert make more money than simply buying the 500 biggest US companies (the S&P 500) on the same days? Plus means they did better, minus means the simple option was better.',
+    text: 'For each up call in the last 2 years: how much the stock rose in the 3 months after the call, minus how much the S&P 500 (the 500 biggest US companies) rose in the same 3 months. Then we average them. Plus means following the expert did better than the S&P 500. Same number as on the experts list.',
   },
   scored_predictions: {
     title: 'Checked calls',

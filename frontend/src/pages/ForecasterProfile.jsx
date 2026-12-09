@@ -34,6 +34,7 @@ import {
   getReportCards,
   getForecasterDisclosures,
   getForecasterImpliedPortfolio,
+  getForecasterTrackRecord,
 } from '../api';
 import useCommentCounts from '../hooks/useCommentCounts';
 import DisclosureCard from '../components/DisclosureCard';
@@ -123,6 +124,10 @@ export default function ForecasterProfile() {
   const [loading, setLoading] = useState(true);
   const [platformInfo, setPlatformInfo] = useState(null);
   const [reportCard, setReportCard] = useState(null);
+  // Simple mode: the 'Beat S&P 500 by' tile uses the same real-S&P number as
+  // the leaderboard (track-record endpoint), not the stored forecasters.alpha,
+  // which is built on an estimated 10%/yr S&P and could exceed the gain itself.
+  const [track, setTrack] = useState(null);
   const [activeSector, setActiveSector] = useState('All');
   const [sectorCounts, setSectorCounts] = useState([]);
   const [sectorPage, setSectorPage] = useState(0);
@@ -233,6 +238,16 @@ export default function ForecasterProfile() {
         .finally(() => setImpliedLoading(false));
     }
   }, [activeTab, data]);
+
+  useEffect(() => {
+    if (!SIMPLE_MODE || !data?.id) return;
+    let alive = true;
+    setTrack(null);
+    getForecasterTrackRecord(data.id)
+      .then((t) => { if (alive) setTrack(t || { available: false }); })
+      .catch(() => { if (alive) setTrack({ available: false }); });
+    return () => { alive = false; };
+  }, [data?.id]);
 
   // SEO hook MUST be before any early returns (React hooks rule)
   const forecasterJsonLd = data ? (() => {
@@ -424,10 +439,30 @@ export default function ForecasterProfile() {
                 )}
               </div>
               <div className="text-center p-3 sm:p-0">
-                <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(0).replace(/^-0$/, "0")}%
-                </div>
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500'} <InfoTip term="alpha" /></div>
+                {SIMPLE_MODE ? (() => {
+                  const ranked = track?.ranked && track.beat_market_pct != null;
+                  const beat = ranked ? track.beat_market_pct : null;
+                  return (
+                    <>
+                      <div className={`font-mono text-xl sm:text-2xl font-bold ${beat == null ? 'text-muted' : beat >= 0 ? 'text-positive' : 'text-negative'}`}>
+                        {beat == null ? '—' : `${beat >= 0 ? '+' : ''}${wp(beat)}%`}
+                      </div>
+                      <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Beat S&P 500 by <InfoTip term="alpha" /></div>
+                      <div className="text-muted/70 text-[9px] sm:text-[10px] mt-0.5 italic max-w-[180px] mx-auto leading-tight">
+                        {track == null ? '' : ranked
+                          ? 'Each up call vs the S&P 500, 3 months later, last 2 years.'
+                          : 'Not enough checked up calls in the last 2 years yet.'}
+                      </div>
+                    </>
+                  );
+                })() : (
+                  <>
+                    <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
+                      {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(0).replace(/^-0$/, "0")}%
+                    </div>
+                    <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Alpha vs S&P 500 <InfoTip term="alpha" /></div>
+                  </>
+                )}
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className="font-mono text-xl sm:text-2xl font-bold text-accent">{data.total_predictions}</div>
