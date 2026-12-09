@@ -416,7 +416,12 @@ export default function ForecasterProfile() {
                     </div>
                   );
                 })()}
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Average gain' : 'Avg Return'} <InfoTip term="avg_return" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Average gain per call' : 'Avg Return'} <InfoTip term="avg_return" /></div>
+                {SIMPLE_MODE && (
+                  <div className="text-muted/70 text-[9px] sm:text-[10px] mt-0.5 italic max-w-[180px] mx-auto leading-tight">
+                    If you had followed each call, from the day it was made to the day we checked it.
+                  </div>
+                )}
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
