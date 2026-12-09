@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Target, Check } from 'lucide-react';
 import { getWeeklyChallenge } from '../api';
@@ -56,7 +57,7 @@ export default function WeeklyChallengeCard() {
               <span className="text-warning">+{xp_reward} XP</span>
             </div>
             <div className="h-1.5 bg-surface-2 rounded-full overflow-hidden">
-              <div className="h-full bg-warning rounded-full transition-all" style={{ width: `${pct}%` }} />
+              <div className="h-full bg-warning rounded-full transition-all" style={{ width: `${wp(pct)}%` }} />
             </div>
           </div>
         )}

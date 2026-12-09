@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useState, useEffect, useRef } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useNavigate } from 'react-router-dom';
@@ -416,7 +417,7 @@ export default function SubmitCall() {
                 <span className="text-muted">Target: </span>
                 <span className="font-mono font-medium text-text-secondary">${parsedTarget.toFixed(2)}</span>
                 <span className={`font-mono font-bold ml-1 ${parseFloat(impliedReturn) >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  ({parseFloat(impliedReturn) >= 0 ? '+' : ''}{impliedReturn}% from ${currentPrice.toFixed(2)})
+                  ({parseFloat(impliedReturn) >= 0 ? '+' : ''}{wp(impliedReturn)}% from ${currentPrice.toFixed(2)})
                 </span>
               </p>
             ) : (
@@ -438,7 +439,7 @@ export default function SubmitCall() {
                 <span className="font-mono font-bold text-text-primary">${parsedTarget.toFixed(2)}</span>
                 {impliedReturn !== null && (
                   <span className={`font-mono font-bold ${parseFloat(impliedReturn) >= 0 ? 'text-positive' : 'text-negative'}`}>
-                    {' '}({parseFloat(impliedReturn) >= 0 ? '+' : ''}{impliedReturn}%)
+                    {' '}({parseFloat(impliedReturn) >= 0 ? '+' : ''}{wp(impliedReturn)}%)
                   </span>
                 )}
                 {' '}within <span className="font-bold text-text-primary">

@@ -75,7 +75,7 @@ export default function DisclosureCard({ disclosure, compact = false, showForeca
         <div className="flex items-center gap-1 text-[10px]">
           <span className="text-muted">follow-through {ftDisplay.window}:</span>
           <span className={ftDisplay.value >= 0 ? 'text-positive font-mono font-semibold' : 'text-negative font-mono font-semibold'}>
-            {ftDisplay.value >= 0 ? '+' : ''}{(ftDisplay.value * 100).toFixed(1)}%
+            {ftDisplay.value >= 0 ? '+' : ''}{(ftDisplay.value * 100).toFixed(0).replace(/^-0$/, "0")}%
           </span>
         </div>
       )}
@@ -110,7 +110,7 @@ function _formatSize(shares, pct, qual) {
     return `${shares.toFixed(0)} sh`;
   }
   if (pct !== null && pct !== undefined) {
-    return `${(pct * 100).toFixed(1)}%`;
+    return `${(pct * 100).toFixed(0).replace(/^-0$/, "0")}%`;
   }
   if (qual) {
     return qual;

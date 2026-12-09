@@ -1,4 +1,4 @@
-import { pw } from '../constants/plainWords';
+import { pw, wp } from '../constants/plainWords';
 import { useState, useEffect, useRef } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useSearchParams, Link } from 'react-router-dom';
@@ -7,13 +7,13 @@ import Footer from '../components/Footer';
 import { compareForecasters, searchForecasters } from '../api';
 
 const METRICS = [
-  { key: 'accuracy', label: pw('Right', 'Accuracy'), fmt: v => `${v}%`, higher: true },
+  { key: 'accuracy', label: pw('Right', 'Accuracy'), fmt: v => `${wp(v)}%`, higher: true },
   { key: 'total_scored', label: pw('Calls checked', 'Predictions Scored'), fmt: v => v, higher: true },
   { key: 'hit_count', label: 'Hits', fmt: v => v, higher: true },
   { key: 'near_count', label: 'Nears', fmt: v => v, higher: true },
   { key: 'miss_count', label: 'Misses', fmt: v => v, higher: false },
-  { key: 'avg_return', label: pw('Average gain', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
-  { key: 'alpha', label: pw('Beat S&P 500 by', 'Alpha vs S&P'), fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
+  { key: 'avg_return', label: pw('Average gain', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
+  { key: 'alpha', label: pw('Beat S&P 500 by', 'Alpha vs S&P'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
   { key: 'simulated_10k', label: '$10K Simulated', fmt: v => `$${Number(v).toLocaleString()}`, higher: true },
 ];
 
@@ -48,7 +48,7 @@ function ForecasterSearch({ label, onSelect, selected }) {
       <div className="card py-3 text-center">
         <Link to={`/forecaster/${selected.id}`} className="font-semibold text-accent hover:underline">{selected.name}</Link>
         {selected.firm && <div className="text-muted text-xs">{selected.firm}</div>}
-        <div className="text-xs font-mono text-text-secondary mt-0.5">{selected.accuracy}%</div>
+        <div className="text-xs font-mono text-text-secondary mt-0.5">{wp(selected.accuracy)}%</div>
         <button onClick={() => onSelect(null)} className="text-[10px] text-muted hover:text-negative mt-1">Change</button>
       </div>
     );
@@ -67,7 +67,7 @@ function ForecasterSearch({ label, onSelect, selected }) {
             <button key={f.id} onClick={() => { onSelect(f); setQuery(''); setOpen(false); }}
               className="w-full text-left px-3 py-2.5 hover:bg-surface-2 transition-colors">
               <div className="text-sm font-medium">{f.name}</div>
-              <div className="text-[10px] text-muted">{f.firm || f.platform} {f.accuracy_score ? `${f.accuracy_score.toFixed(1)}%` : ''}</div>
+              <div className="text-[10px] text-muted">{f.firm || f.platform} {f.accuracy_score ? `${f.accuracy_score.toFixed(0).replace(/^-0$/, "0")}%` : ''}</div>
             </button>
           ))}
         </div>
@@ -197,9 +197,9 @@ export default function CompareForecasters() {
                     const vb = data.b.sector_accuracy?.[s] ?? 0;
                     return (
                       <div key={s} className="flex items-center gap-2 text-xs">
-                        <span className={`font-mono min-w-[40px] text-right ${va > vb ? 'text-accent font-bold' : 'text-muted'}`}>{va}%</span>
+                        <span className={`font-mono min-w-[40px] text-right ${va > vb ? 'text-accent font-bold' : 'text-muted'}`}>{wp(va)}%</span>
                         <div className="flex-1 text-center text-text-secondary truncate">{s}</div>
-                        <span className={`font-mono min-w-[40px] ${vb > va ? 'text-accent font-bold' : 'text-muted'}`}>{vb}%</span>
+                        <span className={`font-mono min-w-[40px] ${vb > va ? 'text-accent font-bold' : 'text-muted'}`}>{wp(vb)}%</span>
                       </div>
                     );
                   })}
@@ -215,11 +215,11 @@ export default function CompareForecasters() {
                   {data.head_to_head.map((h, i) => (
                     <div key={i} className="flex items-center justify-between text-xs">
                       <span className={`font-mono ${h.a_outcome === 'hit' || h.a_outcome === 'correct' ? 'text-positive' : 'text-negative'}`}>
-                        {h.a_direction} {h.a_return != null ? `${h.a_return >= 0 ? '+' : ''}${h.a_return}%` : ''}
+                        {h.a_direction} {h.a_return != null ? `${h.a_return >= 0 ? '+' : ''}${wp(h.a_return)}%` : ''}
                       </span>
                       <Link to={`/asset/${h.ticker}`} className="font-mono text-accent font-bold hover:underline">{h.ticker}</Link>
                       <span className={`font-mono ${h.b_outcome === 'hit' || h.b_outcome === 'correct' ? 'text-positive' : 'text-negative'}`}>
-                        {h.b_return != null ? `${h.b_return >= 0 ? '+' : ''}${h.b_return}%` : ''} {h.b_direction}
+                        {h.b_return != null ? `${h.b_return >= 0 ? '+' : ''}${wp(h.b_return)}%` : ''} {h.b_direction}
                       </span>
                     </div>
                   ))}

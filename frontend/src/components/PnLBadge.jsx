@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 /**
  * Shows a small colored P&L badge for a pending prediction.
  * Props: direction, priceAtCall, currentPrice (both numbers)
@@ -16,7 +17,7 @@ export default function PnLBadge({ direction, priceAtCall, currentPrice }) {
         isWinning ? 'text-positive bg-positive/10' : 'text-negative bg-negative/10'
       }`}
     >
-      {pct >= 0 ? '+' : ''}{pct}%
+      {pct >= 0 ? '+' : ''}{wp(pct)}%
     </span>
   );
 }

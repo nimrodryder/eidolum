@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useParams, Link } from 'react-router-dom';
@@ -26,12 +27,12 @@ export default function Compare() {
   const w = data.category_wins;
 
   const METRICS = [
-    { key: 'accuracy', label: 'Right', format: v => `${v}%`, max: 100 },
+    { key: 'accuracy', label: 'Right', format: v => `${wp(v)}%`, max: 100 },
     { key: 'scored', label: 'Checked', format: v => v },
     { key: 'streak_best', label: 'Most right in a row', format: v => v },
     { key: 'badges_earned', label: 'Badges', format: v => v },
-    { key: 'bull_accuracy', label: 'Right on up calls', format: v => `${v}%`, max: 100 },
-    { key: 'bear_accuracy', label: 'Right on down calls', format: v => `${v}%`, max: 100 },
+    { key: 'bull_accuracy', label: 'Right on up calls', format: v => `${wp(v)}%`, max: 100 },
+    { key: 'bear_accuracy', label: 'Right on down calls', format: v => `${wp(v)}%`, max: 100 },
   ];
 
   return (
@@ -106,9 +107,9 @@ export default function Compare() {
                 const a2 = u2.sector_accuracy?.[s] || 0;
                 return (
                   <div key={s} className="flex items-center gap-2 text-xs">
-                    <span className={`font-mono min-w-[36px] text-right ${a1 > a2 ? 'text-accent' : 'text-muted'}`}>{a1}%</span>
+                    <span className={`font-mono min-w-[36px] text-right ${a1 > a2 ? 'text-accent' : 'text-muted'}`}>{wp(a1)}%</span>
                     <span className="flex-1 text-center text-text-secondary">{s}</span>
-                    <span className={`font-mono min-w-[36px] ${a2 > a1 ? 'text-accent' : 'text-muted'}`}>{a2}%</span>
+                    <span className={`font-mono min-w-[36px] ${a2 > a1 ? 'text-accent' : 'text-muted'}`}>{wp(a2)}%</span>
                   </div>
                 );
               })}

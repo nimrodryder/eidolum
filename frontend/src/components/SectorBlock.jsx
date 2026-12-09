@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 /**
  * A single sector block for the heatmap.
  * Color gradient: red (bearish) → gray (neutral) → green (bullish)
@@ -17,7 +18,7 @@ export default function SectorBlock({ sector, onClick, compact = false }) {
         className="rounded-lg p-3 text-center transition-colors hover:opacity-80"
         style={{ background: bg, border: `1px solid ${border}` }}>
         <div className="font-semibold text-xs">{sector.sector}</div>
-        <div className="font-mono text-sm font-bold" style={{ color: textColor }}>{bull}%</div>
+        <div className="font-mono text-sm font-bold" style={{ color: textColor }}>{wp(bull)}%</div>
         <div className="text-[9px] text-muted">{sector.total_active_predictions}</div>
       </button>
     );
@@ -35,11 +36,11 @@ export default function SectorBlock({ sector, onClick, compact = false }) {
           </span>
         )}
       </div>
-      <div className="font-mono text-2xl font-bold mb-1" style={{ color: textColor }}>{bull}%</div>
+      <div className="font-mono text-2xl font-bold mb-1" style={{ color: textColor }}>{wp(bull)}%</div>
       <div className="text-[10px] text-muted">bullish &middot; {sector.total_active_predictions} predictions</div>
       {sector.hot_ticker && (
         <div className="text-[10px] text-text-secondary mt-2">
-          Hot: <span className="font-mono text-accent">{sector.hot_ticker.ticker}</span> ({sector.hot_ticker.bullish_pct}% bull)
+          Hot: <span className="font-mono text-accent">{sector.hot_ticker.ticker}</span> ({wp(sector.hot_ticker.bullish_pct)}% bull)
         </div>
       )}
     </button>

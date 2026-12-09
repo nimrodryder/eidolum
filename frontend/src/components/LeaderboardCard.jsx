@@ -14,14 +14,14 @@ import { SIMPLE_MODE } from '../config/uiSwitches';
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
     const v = f.avg_return ?? 0;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label: SIMPLE_MODE ? 'average gain' : 'avg return' };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label: SIMPLE_MODE ? 'average gain' : 'avg return' };
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
     // alpha_calls is only present on alpha-ranked rows (13-week alpha).
     const base = SIMPLE_MODE ? 'beat the S&P 500 by' : 'alpha vs S&P 500';
     const label = f.alpha_calls ? `${base} · ${f.alpha_calls} calls` : base;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label };
   }
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true, label: SIMPLE_MODE ? 'right' : 'hit rate' };
 }
@@ -114,7 +114,7 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
           })() : (
           <div>
             <div className={`font-mono text-[20px] font-bold leading-tight ${f.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
-              {f.accuracy_rate.toFixed(1)}%
+              {f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
             </div>
             <div className="text-muted text-[10px]">accuracy</div>
           </div>

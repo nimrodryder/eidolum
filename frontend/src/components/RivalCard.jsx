@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Swords } from 'lucide-react';
@@ -41,13 +42,13 @@ export default function RivalCard() {
               <Link to={`/profile/${rival.rival_user_id}`} className="font-medium text-sm hover:text-accent transition-colors">
                 {rival.rival_display_name || rival.rival_username}
               </Link>
-              <div className="text-xs text-muted font-mono">@{rival.rival_username} · {rival.rival_accuracy}%</div>
+              <div className="text-xs text-muted font-mono">@{rival.rival_username} · {wp(rival.rival_accuracy)}%</div>
             </div>
           </div>
 
           <div className="text-right">
             <div className={`font-mono text-sm font-bold ${userAhead ? 'text-positive' : 'text-negative'}`}>
-              {userAhead ? `You're ${Math.abs(gap).toFixed(1)}% ahead` : `${Math.abs(gap).toFixed(1)}% ahead of you`}
+              {userAhead ? `You're ${Math.abs(gap).toFixed(0).replace(/^-0$/, "0")}% ahead` : `${Math.abs(gap).toFixed(0).replace(/^-0$/, "0")}% ahead of you`}
             </div>
             {shared_tickers > 0 && (
               <div className="text-[10px] text-muted">{shared_tickers} shared tickers</div>

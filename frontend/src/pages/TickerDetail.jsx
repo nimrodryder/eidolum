@@ -19,7 +19,7 @@ import { getTickerDetail, getSimpleTicker } from '../api';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Verdict } from './StockSimple';
 import EtfTip from '../components/EtfTip';
-import { OUTCOME_TEXT, pw } from '../constants/plainWords';
+import { OUTCOME_TEXT, pw, wp } from '../constants/plainWords';
 
 // ── Accuracy badge color helper ────────────────────────────────────────────
 
@@ -164,7 +164,7 @@ export default function TickerDetail() {
           </div>
           <div className="card py-3 text-center">
             <div className={`text-lg font-mono font-bold ${(hist.accuracy || 0) >= 50 ? 'text-positive' : 'text-negative'}`}>
-              {hist.total_evaluated > 0 ? `${hist.accuracy}%` : '\u2014'}
+              {hist.total_evaluated > 0 ? `${wp(hist.accuracy)}%` : '\u2014'}
             </div>
             <div className="text-[10px] text-muted uppercase tracking-wider">{SIMPLE_MODE ? 'How often right' : 'Hist. Accuracy'}</div>
           </div>
@@ -195,7 +195,7 @@ export default function TickerDetail() {
                 {stats.top_forecaster.name}
               </Link>
               {(stats.top_forecaster.accuracy || stats.top_forecaster.ticker_accuracy) > 0 && (
-                <span className="font-mono text-positive">({(stats.top_forecaster.accuracy || stats.top_forecaster.ticker_accuracy).toFixed(1)}%)</span>
+                <span className="font-mono text-positive">({(stats.top_forecaster.accuracy || stats.top_forecaster.ticker_accuracy).toFixed(0).replace(/^-0$/, "0")}%)</span>
               )}
               <span className="text-muted">{pluralize(evaluated, 'call')}</span>
             </div>
@@ -217,7 +217,7 @@ export default function TickerDetail() {
               {/* Overall accuracy */}
               <div className="flex items-center gap-3 mb-4">
                 <div className={`text-2xl font-mono font-bold ${hist.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>
-                  {hist.accuracy}%
+                  {wp(hist.accuracy)}%
                 </div>
                 <div className="text-xs text-muted">
                   historical accuracy ({hist.correct}/{hist.total_evaluated} correct)
@@ -239,7 +239,7 @@ export default function TickerDetail() {
                       <span className="text-positive font-semibold">{hist.bullish_total} bullish</span>
                       <span className="text-muted">: </span>
                       <span className={`font-mono font-bold ${hist.bullish_accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>
-                        {hist.bullish_accuracy}%
+                        {wp(hist.bullish_accuracy)}%
                       </span>
                       <span className="text-muted"> correct</span>
                     </div>
@@ -252,7 +252,7 @@ export default function TickerDetail() {
                       <span className="text-negative font-semibold">{hist.bearish_total} bearish</span>
                       <span className="text-muted">: </span>
                       <span className={`font-mono font-bold ${hist.bearish_accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>
-                        {hist.bearish_accuracy}%
+                        {wp(hist.bearish_accuracy)}%
                       </span>
                       <span className="text-muted"> correct</span>
                     </div>
@@ -339,7 +339,7 @@ function TimelineBar({ predictionDate, evaluationDate }) {
       <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-500 ${isComplete ? 'bg-accent' : 'bg-accent/60'}`}
-          style={{ width: `${pct}%` }}
+          style={{ width: `${wp(pct)}%` }}
         />
       </div>
     </div>
@@ -383,7 +383,7 @@ function PredictionItem({ p, showOutcome = false }) {
           {isScored && <OutcomeBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />}
           {isScored && p.actual_return != null && (
             <span className={`text-xs font-mono font-bold ${p.actual_return >= 0 ? 'text-positive' : 'text-negative'}`}>
-              {p.actual_return >= 0 ? '+' : ''}{p.actual_return.toFixed(1)}%
+              {p.actual_return >= 0 ? '+' : ''}{p.actual_return.toFixed(0).replace(/^-0$/, "0")}%
             </span>
           )}
           <ChevronDown className={`w-3.5 h-3.5 text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} />
@@ -431,7 +431,7 @@ function PredictionItem({ p, showOutcome = false }) {
                 <div className="font-mono text-sm font-bold" style={{ color: '#D4A843' }}>${p.target_price.toFixed(2)}</div>
                 {p.entry_price != null && p.entry_price > 0 && (
                   <div className={`text-[10px] font-mono ${p.target_price >= p.entry_price ? 'text-positive' : 'text-negative'}`}>
-                    {p.target_price >= p.entry_price ? '+' : ''}{((p.target_price - p.entry_price) / p.entry_price * 100).toFixed(1)}%
+                    {p.target_price >= p.entry_price ? '+' : ''}{((p.target_price - p.entry_price) / p.entry_price * 100).toFixed(0).replace(/^-0$/, "0")}%
                   </div>
                 )}
               </div>
@@ -440,7 +440,7 @@ function PredictionItem({ p, showOutcome = false }) {
               <div className="bg-surface-2 rounded-lg p-2.5">
                 <div className="text-[10px] text-muted uppercase tracking-wider mb-0.5">Actual Return</div>
                 <div className={`font-mono text-sm font-bold ${p.actual_return >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {p.actual_return >= 0 ? '+' : ''}{p.actual_return.toFixed(1)}%
+                  {p.actual_return >= 0 ? '+' : ''}{p.actual_return.toFixed(0).replace(/^-0$/, "0")}%
                 </div>
                 {isScored && <OutcomeBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />}
               </div>

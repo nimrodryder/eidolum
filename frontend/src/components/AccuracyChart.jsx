@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { pw } from '../constants/plainWords';
+import { pw, wp } from '../constants/plainWords';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 /**
@@ -56,13 +56,13 @@ export default function AccuracyChart({ data = [], onMonthClick }) {
                 if (t[t.length - 1] !== last) t.push(last);
                 return t;
               })()} />
-            <YAxis domain={[0, 100]} tick={{ fill: '#6b7280', fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={v => `${v}%`} />
+            <YAxis domain={[0, 100]} tick={{ fill: '#6b7280', fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={v => `${wp(v)}%`} />
             <Tooltip content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const d = payload[0].payload;
               return (
                 <div className="bg-surface border border-border rounded-lg px-3 py-2 text-xs shadow-lg">
-                  <div className="font-mono text-accent">After {d.total} predictions: {d.cumulative_accuracy}%</div>
+                  <div className="font-mono text-accent">After {d.total} predictions: {wp(d.cumulative_accuracy)}%</div>
                   <div className="text-muted">{d.correct}/{d.total} correct</div>
                 </div>
               );
@@ -104,7 +104,7 @@ export default function AccuracyChart({ data = [], onMonthClick }) {
             tick={{ fill: '#6b7280', fontSize: 10 }}
             axisLine={false}
             tickLine={false}
-            tickFormatter={v => `${v}%`}
+            tickFormatter={v => `${wp(v)}%`}
           />
           <Tooltip content={<MonthlyTooltip />} cursor={{ stroke: 'rgba(255,255,255,0.1)' }} />
           <Line type="monotone" dataKey="rolling_accuracy" stroke="#D4A843" strokeWidth={2} dot={false} connectNulls name="Cumulative" />
@@ -126,8 +126,8 @@ function MonthlyTooltip({ active, payload }) {
     <div className="bg-surface border border-border rounded-lg px-3 py-2 text-xs shadow-lg">
       <div className="font-mono text-text-primary mb-1">{data.month}</div>
       <div className="text-muted">{data.scored} {pw('checked', 'scored')}, {data.correct} {pw('right', 'correct')}</div>
-      {data.accuracy != null && <div className="text-blue font-mono">Monthly: {data.accuracy}%</div>}
-      {data.rolling_accuracy != null && <div className="text-accent font-mono">Cumulative: {data.rolling_accuracy}%</div>}
+      {data.accuracy != null && <div className="text-blue font-mono">Monthly: {wp(data.accuracy)}%</div>}
+      {data.rolling_accuracy != null && <div className="text-accent font-mono">Cumulative: {wp(data.rolling_accuracy)}%</div>}
     </div>
   );
 }

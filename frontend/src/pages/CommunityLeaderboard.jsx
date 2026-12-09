@@ -91,7 +91,7 @@ export default function CommunityLeaderboard() {
               </div>
               <div className="flex gap-4 text-xs mt-2">
                 <div>
-                  <span className={`font-mono font-bold ${u.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>{u.accuracy.toFixed(1)}%</span>
+                  <span className={`font-mono font-bold ${u.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>{u.accuracy.toFixed(0).replace(/^-0$/, "0")}%</span>
                   <span className="text-muted ml-1">accuracy</span>
                 </div>
                 <div>
@@ -148,7 +148,7 @@ export default function CommunityLeaderboard() {
                         <span className="text-[10px] text-muted capitalize">{u.user_type || 'player'}</span>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <span className={`font-mono font-semibold ${u.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>{u.accuracy.toFixed(1)}%</span>
+                        <span className={`font-mono font-semibold ${u.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>{u.accuracy.toFixed(0).replace(/^-0$/, "0")}%</span>
                       </td>
                       <td className="px-6 py-4 text-right">
                         <span className="font-mono text-text-secondary">{u.scored_count}</span>

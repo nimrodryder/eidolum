@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useState, useEffect } from 'react';
 import { X, Copy, Check, ExternalLink, TrendingUp, TrendingDown } from 'lucide-react';
 import EidolumLogo from './EidolumLogo';
@@ -137,7 +138,7 @@ function PredictionPreview({ data }) {
           </div>
           <div>
             <span className="text-xs font-medium">@{data.username}</span>
-            <span className="text-[10px] text-muted ml-1">{data.accuracy}% accuracy</span>
+            <span className="text-[10px] text-muted ml-1">{wp(data.accuracy)}% accuracy</span>
           </div>
         </div>
         <span className="text-[10px] text-muted">{data.rank}</span>
@@ -164,7 +165,7 @@ function ProfilePreview({ data }) {
       </div>
       <div className="grid grid-cols-3 gap-3 text-center">
         <div>
-          <div className="font-mono text-lg font-bold text-accent">{data.accuracy}%</div>
+          <div className="font-mono text-lg font-bold text-accent">{wp(data.accuracy)}%</div>
           <div className="text-[10px] text-muted">Right</div>
         </div>
         <div>

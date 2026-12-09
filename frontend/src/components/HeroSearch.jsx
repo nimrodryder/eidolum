@@ -285,7 +285,7 @@ export default function HeroSearch({ compact = false }) {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className={`font-mono text-xs font-semibold ${(f.accuracy_rate || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>
-                      {(f.accuracy_rate || 0).toFixed(1)}%
+                      {(f.accuracy_rate || 0).toFixed(0).replace(/^-0$/, "0")}%
                     </span>
                     <span className="text-[10px] text-muted font-mono">{pluralize(f.total_predictions || 0, 'call')}</span>
                   </div>

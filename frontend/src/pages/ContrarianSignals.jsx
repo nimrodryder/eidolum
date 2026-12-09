@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -80,7 +81,7 @@ function SignalCard({ signal: s }) {
             </Link>
           </div>
           <span className={`font-mono text-lg font-bold ${gaugeColor}`}>
-            {s.consensus_pct}% CONSENSUS
+            {wp(s.consensus_pct)}% CONSENSUS
           </span>
         </div>
 
@@ -91,7 +92,7 @@ function SignalCard({ signal: s }) {
               {s.bull_count} investors say BULLISH
             </span>
             <div className="flex-1 h-4 bg-surface-2 rounded-full overflow-hidden">
-              <div className="h-full bg-positive rounded-full" style={{ width: `${bullPct}%` }} />
+              <div className="h-full bg-positive rounded-full" style={{ width: `${wp(bullPct)}%` }} />
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -99,7 +100,7 @@ function SignalCard({ signal: s }) {
               {s.bear_count} investors say BEARISH
             </span>
             <div className="flex-1 h-4 bg-surface-2 rounded-full overflow-hidden">
-              <div className="h-full bg-negative rounded-full" style={{ width: `${bearPct}%` }} />
+              <div className="h-full bg-negative rounded-full" style={{ width: `${wp(bearPct)}%` }} />
             </div>
           </div>
         </div>
@@ -119,21 +120,21 @@ function SignalCard({ signal: s }) {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <div className="text-positive text-xs font-semibold mb-2">
-              The Bulls ({bullPct}%):
+              The Bulls ({wp(bullPct)}%):
             </div>
             {s.top_bulls.map((f) => (
               <Link key={f.id} to={`/forecaster/${f.id}`} className="block text-xs text-text-secondary hover:text-accent mb-1">
-                {f.name} <span className="font-mono text-positive">{f.accuracy.toFixed(1)}%</span>
+                {f.name} <span className="font-mono text-positive">{f.accuracy.toFixed(0).replace(/^-0$/, "0")}%</span>
               </Link>
             ))}
           </div>
           <div>
             <div className="text-negative text-xs font-semibold mb-2">
-              The Bears ({bearPct}%):
+              The Bears ({wp(bearPct)}%):
             </div>
             {s.top_bears.map((f) => (
               <Link key={f.id} to={`/forecaster/${f.id}`} className="block text-xs text-text-secondary hover:text-accent mb-1">
-                {f.name} <span className="font-mono text-negative">{f.accuracy.toFixed(1)}%</span>
+                {f.name} <span className="font-mono text-negative">{f.accuracy.toFixed(0).replace(/^-0$/, "0")}%</span>
               </Link>
             ))}
           </div>

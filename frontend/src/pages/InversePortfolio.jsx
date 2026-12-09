@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -66,7 +67,7 @@ export default function InversePortfolio() {
                 >
                   {[...forecasters].sort((a, b) => a.accuracy_rate - b.accuracy_rate).map(f => (
                     <option key={f.id} value={f.id}>
-                      {f.name} ({f.accuracy_rate.toFixed(1)}% accuracy)
+                      {f.name} ({f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}% accuracy)
                     </option>
                   ))}
                 </select>
@@ -118,7 +119,7 @@ export default function InversePortfolio() {
                     ${data.following_portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </div>
                   <div className="font-mono text-sm text-negative">
-                    ({data.following_return_pct >= 0 ? '+' : ''}{data.following_return_pct}%)
+                    ({data.following_return_pct >= 0 ? '+' : ''}{wp(data.following_return_pct)}%)
                   </div>
                 </div>
                 <div className={`${data.inverse_return_pct >= 0 ? 'bg-positive/5 border-positive/20' : 'bg-negative/5 border-negative/20'} border rounded-lg p-4 text-center`}>
@@ -127,7 +128,7 @@ export default function InversePortfolio() {
                     ${data.inverse_portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </div>
                   <div className={`font-mono text-sm ${data.inverse_return_pct >= 0 ? 'text-positive' : 'text-negative'}`}>
-                    ({data.inverse_return_pct >= 0 ? '+' : ''}{data.inverse_return_pct}%)
+                    ({data.inverse_return_pct >= 0 ? '+' : ''}{wp(data.inverse_return_pct)}%)
                   </div>
                 </div>
                 <div className="bg-surface-2 border border-border rounded-lg p-4 text-center">
@@ -136,7 +137,7 @@ export default function InversePortfolio() {
                     ${data.sp500_portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </div>
                   <div className="font-mono text-sm text-text-secondary">
-                    ({data.sp500_return_pct >= 0 ? '+' : ''}{data.sp500_return_pct}%)
+                    ({data.sp500_return_pct >= 0 ? '+' : ''}{wp(data.sp500_return_pct)}%)
                   </div>
                 </div>
               </div>
@@ -152,7 +153,7 @@ export default function InversePortfolio() {
 
               {/* Stats row */}
               <div className="flex flex-wrap gap-4 justify-center text-xs text-muted mb-6">
-                <span>Inverse accuracy: <span className="font-mono text-text-secondary">{data.inverse_accuracy}%</span> (vs {data.original_accuracy}%)</span>
+                <span>Inverse accuracy: <span className="font-mono text-text-secondary">{wp(data.inverse_accuracy)}%</span> (vs {wp(data.original_accuracy)}%)</span>
                 <span>Based on <span className="font-mono text-text-secondary">{data.total_trades}</span> evaluated predictions</span>
               </div>
 
@@ -162,7 +163,7 @@ export default function InversePortfolio() {
                   <div className="bg-positive/5 border border-positive/20 rounded-lg p-3">
                     <div className="text-xs text-muted mb-1">{'\uD83D\uDCC8'} Best inverse trade</div>
                     <div className="font-mono text-sm text-positive font-bold">
-                      {data.best_inverse_trade.ticker} +{data.best_inverse_trade.return_pct}%
+                      {data.best_inverse_trade.ticker} +{wp(data.best_inverse_trade.return_pct)}%
                     </div>
                     <div className="text-xs text-text-secondary mt-0.5">{data.best_inverse_trade.note}</div>
                   </div>
@@ -171,7 +172,7 @@ export default function InversePortfolio() {
                   <div className="bg-negative/5 border border-negative/20 rounded-lg p-3">
                     <div className="text-xs text-muted mb-1">{'\uD83D\uDCC9'} Worst inverse trade</div>
                     <div className="font-mono text-sm text-negative font-bold">
-                      {data.worst_inverse_trade.ticker} {data.worst_inverse_trade.return_pct}%
+                      {data.worst_inverse_trade.ticker} {wp(data.worst_inverse_trade.return_pct)}%
                     </div>
                     <div className="text-xs text-text-secondary mt-0.5">{data.worst_inverse_trade.note}</div>
                   </div>

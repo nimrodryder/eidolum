@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart3 } from 'lucide-react';
@@ -64,11 +65,11 @@ export default function AllSectors() {
                   )}
                   <div className="text-[10px] text-muted font-mono">{count.toLocaleString()} predictions</div>
                   {s.accuracy > 0 && (
-                    <div className="text-[10px] text-accent font-mono">{s.accuracy}% accuracy</div>
+                    <div className="text-[10px] text-accent font-mono">{wp(s.accuracy)}% accuracy</div>
                   )}
                   {top && (
                     <div className="text-[10px] text-text-secondary mt-0.5 truncate">
-                      Top: {top.name} — {top.accuracy}% · {pluralize(top.count, 'call')}
+                      Top: {top.name} — {wp(top.accuracy)}% · {pluralize(top.count, 'call')}
                     </div>
                   )}
                 </Link>

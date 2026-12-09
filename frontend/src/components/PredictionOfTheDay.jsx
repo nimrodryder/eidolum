@@ -16,7 +16,7 @@ export default function PredictionOfTheDay() {
   if (!data) return null;
 
   const isCorrect = data.outcome === 'correct';
-  const returnStr = data.actual_return >= 0 ? `+${data.actual_return.toFixed(1)}%` : `${data.actual_return.toFixed(1)}%`;
+  const returnStr = data.actual_return >= 0 ? `+${data.actual_return.toFixed(0).replace(/^-0$/, "0")}%` : `${data.actual_return.toFixed(0).replace(/^-0$/, "0")}%`;
   const directionLabel = data.direction === 'bullish' ? DIRECTION_LONG.bullish : DIRECTION_LONG.bearish;
   const dateStr = formatDate(data.prediction_date);
 
@@ -80,7 +80,7 @@ export default function PredictionOfTheDay() {
 
       <div className="flex items-center justify-between">
         <span className="text-muted text-xs">
-          {data.forecaster.name}&apos;s accuracy: <span className="font-mono text-text-secondary">{data.forecaster.accuracy_rate.toFixed(1)}%</span> overall
+          {data.forecaster.name}&apos;s accuracy: <span className="font-mono text-text-secondary">{data.forecaster.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%</span> overall
         </span>
         <Link
           to={`/forecaster/${data.forecaster.id}`}

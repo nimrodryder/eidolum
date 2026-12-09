@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { TrendingUp, TrendingDown } from 'lucide-react';
 
 /**
@@ -73,10 +74,10 @@ function DirectionRow({ label, icon, data, color }) {
       <div className="flex-1">
         <div className="flex items-center justify-between mb-1">
           <span className="text-xs">{label}</span>
-          <span className="font-mono text-xs">{data.accuracy}% ({data.correct}/{data.scored})</span>
+          <span className="font-mono text-xs">{wp(data.accuracy)}% ({data.correct}/{data.scored})</span>
         </div>
         <div className="h-1.5 bg-surface-2 rounded-full overflow-hidden">
-          <div className={`h-full rounded-full ${color}`} style={{ width: `${data.accuracy}%` }} />
+          <div className={`h-full rounded-full ${color}`} style={{ width: `${wp(data.accuracy)}%` }} />
         </div>
       </div>
     </div>
@@ -88,9 +89,9 @@ function BarRow({ label, accuracy, scored }) {
     <div className="flex items-center gap-3">
       <span className="text-xs w-24 truncate text-text-secondary">{label}</span>
       <div className="flex-1 h-1.5 bg-surface-2 rounded-full overflow-hidden">
-        <div className={`h-full rounded-full ${accuracy >= 50 ? 'bg-positive' : 'bg-negative'}`} style={{ width: `${accuracy}%` }} />
+        <div className={`h-full rounded-full ${accuracy >= 50 ? 'bg-positive' : 'bg-negative'}`} style={{ width: `${wp(accuracy)}%` }} />
       </div>
-      <span className={`font-mono text-[10px] min-w-[32px] text-right ${accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{accuracy}%</span>
+      <span className={`font-mono text-[10px] min-w-[32px] text-right ${accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{wp(accuracy)}%</span>
       <span className="text-[10px] text-muted">{scored}</span>
     </div>
   );

@@ -259,7 +259,7 @@ export default function EvidenceCard({ prediction: p, forecaster = null, expanda
         <div className="mt-3 bg-surface-2 rounded-lg px-3 py-2 text-xs text-text-secondary">
           Resolution: {p.ticker} was{' '}
           <span className={`font-mono font-semibold ${p.actual_return >= 0 ? 'text-positive' : 'text-negative'}`}>
-            {p.actual_return >= 0 ? '+' : ''}{p.actual_return?.toFixed(1)}%
+            {p.actual_return >= 0 ? '+' : ''}{p.actual_return?.toFixed(0).replace(/^-0$/, "0")}%
           </span>
           {' '}at {p.window_days}-day mark{' '}
           <span className={p.outcome === 'correct' ? 'text-positive' : 'text-negative'}>

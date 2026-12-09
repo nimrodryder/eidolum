@@ -5,7 +5,7 @@ import { X as XIcon } from 'lucide-react';
 import { getTickerChart } from '../api';
 import downsample from '../utils/downsample';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_WORD, directionWord, pw } from '../constants/plainWords';
+import { OUTCOME_WORD, directionWord, pw, wp } from '../constants/plainWords';
 import { OUTCOME_TEXT } from '../constants/plainWords';
 
 const PERIODS = [
@@ -161,7 +161,7 @@ export default function StockChart({ ticker }) {
         {currentPrice && <span className="font-mono text-2xl font-bold text-accent">${currentPrice.toFixed(2)}</span>}
         {changePct && (
           <span className={`text-sm font-mono font-semibold ${isUp ? 'text-positive' : 'text-negative'}`}>
-            {isUp ? '+' : ''}{changePct}%
+            {isUp ? '+' : ''}{wp(changePct)}%
           </span>
         )}
       </div>
@@ -330,7 +330,7 @@ export default function StockChart({ ticker }) {
                       <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
                         style={{ backgroundColor: outcomeColor + '1a', color: outcomeColor }}>
                         {outcomeLabel}
-                        {p.return_pct != null && <span className="ml-0.5 font-mono">({p.return_pct >= 0 ? '+' : ''}{p.return_pct}%)</span>}
+                        {p.return_pct != null && <span className="ml-0.5 font-mono">({p.return_pct >= 0 ? '+' : ''}{wp(p.return_pct)}%)</span>}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-[10px] text-muted font-mono">

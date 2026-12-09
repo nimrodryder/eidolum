@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState, useCallback } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -83,7 +84,7 @@ export default function SavedPredictions() {
             id: alertId,
             type: isCorrect ? 'positive' : 'negative',
             icon: isCorrect ? 'correct' : 'incorrect',
-            message: `${p.forecaster.name}'s ${p.ticker} call was checked: ${p.outcome === 'correct' || p.outcome === 'hit' ? 'right' : p.outcome === 'near' ? 'close' : 'wrong'}${p.actual_return !== null ? ` \u2014 ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(1)}%` : ''}!`,
+            message: `${p.forecaster.name}'s ${p.ticker} call was checked: ${p.outcome === 'correct' || p.outcome === 'hit' ? 'right' : p.outcome === 'near' ? 'close' : 'wrong'}${p.actual_return !== null ? ` \u2014 ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(0).replace(/^-0$/, "0")}%` : ''}!`,
           });
         }
       });
@@ -299,12 +300,12 @@ function SavedCard({ prediction: p, onUpdate }) {
       {/* Resolution banner */}
       {isCorrect && (
         <div className="bg-positive/10 px-4 py-2 text-positive text-sm font-semibold flex items-center gap-1.5">
-          <span>&#10003;</span> CORRECT{p.actual_return !== null ? ` \u2014 resolved ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(1)}%` : ''}
+          <span>&#10003;</span> CORRECT{p.actual_return !== null ? ` \u2014 resolved ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(0).replace(/^-0$/, "0")}%` : ''}
         </div>
       )}
       {isIncorrect && (
         <div className="bg-negative/10 px-4 py-2 text-negative text-sm font-semibold flex items-center gap-1.5">
-          <span>&#10007;</span> WRONG{p.actual_return !== null ? ` \u2014 resolved ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(1)}%` : ''}
+          <span>&#10007;</span> WRONG{p.actual_return !== null ? ` \u2014 resolved ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(0).replace(/^-0$/, "0")}%` : ''}
         </div>
       )}
 
@@ -450,7 +451,7 @@ function TrackingSection({ p, currentReturn, returnSign, isTracking, targetProgr
           <div className="flex justify-between items-center">
             <span className="text-muted text-xs">Current movement</span>
             <span className={`font-mono text-sm font-bold ${isTracking ? 'text-positive' : 'text-negative'}`}>
-              {returnSign}{currentReturn.toFixed(1)}%
+              {returnSign}{currentReturn.toFixed(0).replace(/^-0$/, "0")}%
             </span>
           </div>
         )}
@@ -471,7 +472,7 @@ function TrackingSection({ p, currentReturn, returnSign, isTracking, targetProgr
             <div className="w-full h-2 bg-surface rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-500 ${isTracking ? 'bg-positive' : 'bg-negative'}`}
-                style={{ width: `${targetProgress}%` }}
+                style={{ width: `${wp(targetProgress)}%` }}
               />
             </div>
           </div>
@@ -510,8 +511,8 @@ function TrackingSection({ p, currentReturn, returnSign, isTracking, targetProgr
       {currentReturn !== null && (
         <div className={`text-xs mt-2 ${isTracking ? 'text-positive' : 'text-negative'}`}>
           {isTracking
-            ? `Currently ${returnSign}${currentReturn.toFixed(1)}% \u2014 tracking toward target`
-            : `Currently ${returnSign}${currentReturn.toFixed(1)}% \u2014 moving against the call`
+            ? `Currently ${returnSign}${currentReturn.toFixed(0).replace(/^-0$/, "0")}% \u2014 tracking toward target`
+            : `Currently ${returnSign}${currentReturn.toFixed(0).replace(/^-0$/, "0")}% \u2014 moving against the call`
           }
         </div>
       )}

@@ -5,7 +5,7 @@ import { getSourceLabel } from '../SourceBadge';
 
 export function signedPct(v) {
   const n = Number(v) || 0;
-  return `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}%`;
+  return `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(0).replace(/^-0$/, "0")}%`;
 }
 
 export function money(v) {
