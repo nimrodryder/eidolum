@@ -26,3 +26,14 @@ export const SHOW_COMMUNITY = true;
 
 // True when community features should be hidden.
 export const HIDE_COMMUNITY = SIMPLE_MODE && !SHOW_COMMUNITY;
+
+// Restore (2026-12, Nimrod): the pages rebuilt from scratch in simple mode
+// (HomeSimple, ExpertsSimple, ExpertSimple, StockSimple, ConsensusSimple,
+// ActivitySimple, DiscoverSimple, SmartMoneySimple) dropped links, logos and
+// source tags. Every route now shows the ORIGINAL page again; the simple look
+// is applied to those originals page by page. The rebuilt pages stay in the
+// code: flip to true to show them again.
+export const REBUILT_PAGES = false;
+
+// True when a route should show its rebuilt simple page.
+export const USE_REBUILT_PAGES = SIMPLE_MODE && REBUILT_PAGES;

@@ -26,10 +26,11 @@ import {
 import formatRoundNumber from '../utils/formatNumber';
 import timeLeft from '../utils/timeLeft';
 import { formatDate } from '../utils/formatDate';
-import { SIMPLE_MODE } from '../config/uiSwitches';
+import { SIMPLE_MODE, HIDE_COMMUNITY } from '../config/uiSwitches';
 
 // Simple mode: the home page drops the user's own calls, stats and game cards.
-const SIMPLE_MODE_HIDDEN_BLOCKS = new Set(['personalStats', 'challenges', 'yourOpenCalls']);
+// Game blocks stay hidden; the user's own open calls come back with community.
+const SIMPLE_MODE_HIDDEN_BLOCKS = new Set(['personalStats', 'challenges', ...(HIDE_COMMUNITY ? ['yourOpenCalls'] : [])]);
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -468,7 +469,7 @@ export default function Dashboard() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
         {showMarathonHero && <EditorialHero />}
         {search}
-        {!SIMPLE_MODE && firstCallCta}
+        {!HIDE_COMMUNITY && firstCallCta}
 
         {/* Keyed fragments so the isNewcomer flip (profile loads ~100ms after
             mount) REORDERS sections instead of remounting them. The old
