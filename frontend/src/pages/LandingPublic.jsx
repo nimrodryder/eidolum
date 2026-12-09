@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Link, useNavigate } from 'react-router-dom';
 import useSEO from '../hooks/useSEO';
 import RankNumber from '../components/RankNumber';
@@ -95,7 +96,7 @@ export default function LandingPublic() {
           <div>
             <div className="font-mono text-2xl font-bold mb-2 text-accent">3</div>
             <div className="text-text-primary text-sm font-medium mb-1">Reality scores them</div>
-            <div className="text-muted text-xs">HIT, NEAR, or MISS when the window expires</div>
+            <div className="text-muted text-xs">{SIMPLE_MODE ? 'Right, close, or wrong when the time is up' : 'HIT, NEAR, or MISS when the window expires'}</div>
           </div>
         </div>
       </section>
@@ -106,7 +107,7 @@ export default function LandingPublic() {
           className="headline-serif text-accent text-center mb-10"
           style={{ fontSize: 'clamp(1.6rem, 4vw, 2.4rem)' }}
         >
-          Top Forecasters
+          {SIMPLE_MODE ? 'Top experts' : 'Top Forecasters'}
         </h2>
 
         {loading ? (
@@ -238,17 +239,17 @@ export default function LandingPublic() {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-8 sm:gap-0 text-center">
             <div className="flex-1">
               <div className="font-mono text-[28px] sm:text-[32px] font-bold text-accent">{formatPlus(stats?.total_predictions)}</div>
-              <div className="text-[13px] mt-1 text-muted">Predictions Tracked</div>
+              <div className="text-[13px] mt-1 text-muted">{SIMPLE_MODE ? 'Calls tracked' : 'Predictions Tracked'}</div>
             </div>
             <div className="hidden sm:block w-px h-10 self-center bg-border" />
             <div className="flex-1">
               <div className="font-mono text-[28px] sm:text-[32px] font-bold text-accent">{formatPlus(stats?.total_forecasters)}</div>
-              <div className="text-[13px] mt-1 text-muted">Analysts Monitored</div>
+              <div className="text-[13px] mt-1 text-muted">{SIMPLE_MODE ? 'Experts followed' : 'Analysts Monitored'}</div>
             </div>
             <div className="hidden sm:block w-px h-10 self-center bg-border" />
             <div className="flex-1">
               <div className="font-mono text-[28px] sm:text-[32px] font-bold text-accent">{formatPlus(stats?.total_scored)}</div>
-              <div className="text-[13px] mt-1 text-muted">Predictions Scored</div>
+              <div className="text-[13px] mt-1 text-muted">{SIMPLE_MODE ? 'Calls checked' : 'Predictions Scored'}</div>
             </div>
           </div>
         </div>

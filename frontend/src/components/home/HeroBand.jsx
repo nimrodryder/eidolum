@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SIMPLE_MODE } from '../../config/uiSwitches';
 import { getGlobalStats } from '../../api';
 import { formatPlus } from '../../utils/formatNumber';
 
@@ -66,7 +67,7 @@ export default function HeroBand() {
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-12 mt-6 mb-6 sm:mb-8">
-          <StatTile value={formatPlus(predictions)} label="Predictions Tracked" />
+          <StatTile value={formatPlus(predictions)} label={SIMPLE_MODE ? 'Calls tracked' : 'Predictions Tracked'} />
           <StatTile value={formatPlus(forecasters)} label="Forecasters Watched" />
           <StatTile value={formatPlus(scored)} label="Calls Graded" />
         </div>
