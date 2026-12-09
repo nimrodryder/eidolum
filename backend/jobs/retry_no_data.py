@@ -287,6 +287,19 @@ def _fetch_fmp(ticker: str) -> dict:
 # FMP doesn't update — all terminal states for our purposes.
 FMP_STALE_THRESHOLD_DAYS = 60
 
+# A ticker with a local bar this recent is still listed (price_bars is
+# refreshed nightly for every US ticker from Massive grouped-daily).
+LIVE_TICKER_LOOKBACK_DAYS = 30
+
+# SQL guard (alias-free, runs inside UPDATE predictions ... WHERE): true
+# only when price_bars shows NO sign that the ticker still trades.
+_STILL_TRADING_GUARD_SQL = f"""NOT EXISTS (
+            SELECT 1 FROM price_bars b
+            WHERE b.ticker = UPPER(predictions.ticker)
+              AND b.bar_date >= LEAST(predictions.evaluation_date::date,
+                                      CURRENT_DATE - {LIVE_TICKER_LOOKBACK_DAYS})
+          )"""
+
 
 def _purge_stale_fmp(preds: list, prices: dict, db, now) -> tuple[list, int]:
     """Split a ticker's predictions into (scorable, stale) based on FMP
@@ -582,14 +595,23 @@ def retry_no_data_batch(db, max_tickers: int | None = None):
     # Crypto is EXCLUDED: a coin can't be delisted by equity-staleness
     # logic, and a transient Tiingo failure + stale retry_count made
     # this rule terminally kill priceable coins (PEPE, 2026-06-10).
+    #
+    # 2026-12-09: a failed fetch is NOT evidence of delisting. During the
+    # Jun-Dec 2026 price outage (FMP 429 "Limit Reach", Tiingo backoff)
+    # every retry failed, so live names (STX, WDC, SNDK, ONTO, ...) hit
+    # retry_count 5 and were killed for good. A ticker that still has a
+    # bar in price_bars on/after the call's evaluation date, or in the
+    # last LIVE_TICKER_LOOKBACK_DAYS, is still trading: leave it no_data
+    # so the evaluator scores it once prices arrive.
     from services.price_fetch import CRYPTO_TICKERS as _CT
-    res_c = db.execute(sql_text("""
+    res_c = db.execute(sql_text(f"""
         UPDATE predictions
         SET outcome='delisted',
             evaluation_summary='Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts'
         WHERE outcome='no_data' AND retry_count >= 5
           AND COALESCE(evaluation_deferred, FALSE) = FALSE
           AND ticker NOT IN :crypto
+          AND {_STILL_TRADING_GUARD_SQL}
     """), {"crypto": tuple(_CT)})
     retry_zombies = res_c.rowcount or 0
 
