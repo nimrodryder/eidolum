@@ -369,7 +369,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
             disabled={tradesLoading}
             className="flex items-center gap-1.5 text-xs text-muted hover:text-text-secondary transition-colors w-full disabled:opacity-60">
             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showTrades ? 'rotate-180' : ''}`} />
-            {tradesLoading ? 'Loading…' : pw(`${showTrades ? 'Hide' : 'Show'} every call (${total_predictions})`, `${showTrades ? 'Hide' : 'Show'} trade log (${total_predictions} trades)`)}
+            {tradesLoading ? 'Loading…' : pw(`${showTrades ? 'Hide' : 'See'} all ${total_predictions} calls`, `${showTrades ? 'Hide' : 'Show'} trade log (${total_predictions} trades)`)}
           </button>
 
           {showTrades && trades && (
@@ -411,7 +411,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
 
       {/* Disclaimer */}
       <p className="text-[10px] text-muted italic mt-3 pt-2 border-t border-border/20">
-        Your starting amount spread equally across {forecasterName}'s scored long/short calls. Equal-weighted, no leverage, fees, or slippage. Not investment advice.
+        {pw(`As if you split your money equally across all of ${forecasterName}'s checked calls: buying on "up" calls, betting against the stock on "down" calls. No borrowed money and no trading fees. Not investment advice.`, `Your starting amount spread equally across ${forecasterName}'s scored long/short calls. Equal-weighted, no leverage, fees, or slippage. Not investment advice.`)}
       </p>
     </div>
   );

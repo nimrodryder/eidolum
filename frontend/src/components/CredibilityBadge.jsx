@@ -1,4 +1,5 @@
 import { pw } from '../constants/plainWords';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -50,8 +51,10 @@ export default function CredibilityBadge({
   const accColor = hasAccuracy
     ? accuracy >= 60 ? 'text-positive' : accuracy >= 40 ? 'text-warning' : 'text-negative'
     : 'text-muted';
-  const accLabel = hasAccuracy ? `${accuracy.toFixed(0)}%` : 'New';
-  const accIcon = hasAccuracy ? (accuracy >= 60 ? ' ✓' : accuracy < 40 ? ' ✗' : ' ~') : '';
+  // Simple mode spells it out ("50% right") instead of a bare number with a
+  // check / tilde / x symbol, which people read as a mystery score.
+  const accLabel = hasAccuracy ? pw(`${accuracy.toFixed(0)}% right`, `${accuracy.toFixed(0)}%`) : pw('New', 'New');
+  const accIcon = hasAccuracy ? pw('', (accuracy >= 60 ? ' ✓' : accuracy < 40 ? ' ✗' : ' ~')) : '';
 
   // Community/player cards have no PlatformBadge above, so the XP level
   // inside the pill is the only place it appears. Explicit platform
@@ -96,19 +99,19 @@ export default function CredibilityBadge({
           <div className="space-y-1">
             <div className="flex justify-between">
               <span className="text-muted">{pw('Right', 'Accuracy')}</span>
-              <span className={`font-mono ${accColor}`}>{hasAccuracy ? `${accuracy.toFixed(1)}%` : 'No scored calls'}</span>
+              <span className={`font-mono ${accColor}`}>{hasAccuracy ? `${accuracy.toFixed(1)}%` : pw('No checked calls yet', 'No scored calls')}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted">{pw('Checked', 'Scored')}</span>
-              <span className="text-text-secondary font-mono">{scored} predictions</span>
+              <span className="text-text-secondary font-mono">{scored} {pw('calls', 'predictions')}</span>
             </div>
             {streak > 0 && (
               <div className="flex justify-between">
-                <span className="text-muted">Streak</span>
+                <span className="text-muted">{pw('In a row', 'Streak')}</span>
                 <span className="text-positive font-mono">{streak}W</span>
               </div>
             )}
-            {duelRecord && (duelRecord.wins > 0 || duelRecord.losses > 0) && (
+            {!SIMPLE_MODE && duelRecord && (duelRecord.wins > 0 || duelRecord.losses > 0) && (
               <div className="flex justify-between">
                 <span className="text-muted">Duels</span>
                 <span className="text-text-secondary font-mono">{duelRecord.wins}W-{duelRecord.losses}L</span>
@@ -116,7 +119,7 @@ export default function CredibilityBadge({
             )}
             {topSector && (
               <div className="flex justify-between">
-                <span className="text-muted">Top sector</span>
+                <span className="text-muted">{pw('Best at', 'Top sector')}</span>
                 <span className="text-text-secondary">{topSector}</span>
               </div>
             )}
