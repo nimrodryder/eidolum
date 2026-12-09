@@ -139,7 +139,7 @@ async def test_search():
         "name": "Mark Miller",
         "source": "Wall St",
         "scored_calls": 89,
-        "accuracy_pct": 46.1,
+        "right_pct": 46.1,
         "last_call_date": "2026-01-15",
         "eidolum_url": "https://www.eidolum.com/forecaster/1142",
     }
@@ -346,3 +346,13 @@ def test_guard_blocks(bad):
 
 def test_guard_allows_eidolum_links():
     shape.assert_safe({"eidolum_url": "https://www.eidolum.com/forecaster/1"})
+
+
+async def test_leaderboard_hides_split_that_does_not_add_up():
+    rows = fx("leaderboard")
+    rows[0]["evaluated_predictions"] = 24  # sector-filtered count, split still all-time
+    api = FakeAPI({"/api/leaderboard": (200, rows)})
+    out = data(await call(api, "eidolum_leaderboard", {"sector": "Technology"}))
+    first, second = out["rows"][0], out["rows"][1]
+    assert first["scored_calls"] == 24 and "right" not in first and "wrong" not in first
+    assert (second["right"], second["close"], second["wrong"]) == (43, 6, 8)

@@ -122,7 +122,9 @@ def build_server(client_factory: Any = None) -> MCPServer[AppState]:
     ) -> dict[str, Any]:
         """Find forecasters (analysts, banks, YouTubers, X accounts) by name.
 
-        Returns each match's id, source, number of scored calls and accuracy.
+        Returns each match's id, source, number of scored calls and the share of
+        them that were right (close calls count as not right here; the full
+        accuracy with close = 1/2 comes from eidolum_get_forecaster).
         Pass the id to eidolum_get_forecaster for the full track record.
         Matches are ordered by how many calls Eidolum has scored for them.
         """
