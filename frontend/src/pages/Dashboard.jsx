@@ -18,6 +18,7 @@ import HeroSearch from '../components/HeroSearch';
 import MiniPieChart from '../components/MiniPieChart';
 import HeroBand from '../components/home/HeroBand';
 import HowItWorks from '../components/home/HowItWorks';
+import WhatYouGet from '../components/home/WhatYouGet';
 import SectionHeader from '../components/SectionHeader';
 import { usePublicFlag } from '../hooks/usePublicFlag';
 import {
@@ -464,11 +465,13 @@ export default function Dashboard() {
   return (
     <div>
       {/* Ship #13: HeroBand + HowItWorks render at the top when flag is on. */}
-      {heroEnabled && <HeroBand />}
+      {heroEnabled && !SIMPLE_MODE && <HeroBand />}
       {heroEnabled && <HowItWorks />}
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-        {showMarathonHero && <EditorialHero />}
+        {/* Simple mode: one "what you get" headline on top for everyone. */}
+        {SIMPLE_MODE && <WhatYouGet />}
+        {showMarathonHero && !SIMPLE_MODE && <EditorialHero />}
         {search}
         {!HIDE_COMMUNITY && firstCallCta}
 

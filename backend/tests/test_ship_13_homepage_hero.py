@@ -189,7 +189,9 @@ class HeroComponentRendersTests(unittest.TestCase):
         self.assertIn("usePublicFlag('homepage_hero')", src)
         # HeroBand and HowItWorks must be conditionally rendered —
         # never unconditional.
-        self.assertIn("{heroEnabled && <HeroBand />}", src)
+        # Simple mode swaps HeroBand for the WhatYouGet headline (2026-12-09).
+        self.assertIn("{heroEnabled && !SIMPLE_MODE && <HeroBand />}", src)
+        self.assertIn("{SIMPLE_MODE && <WhatYouGet />}", src)
         self.assertIn("{heroEnabled && <HowItWorks />}", src)
         # First-call CTA exists and is flag-gated.
         self.assertIn("Make your first call", src)
