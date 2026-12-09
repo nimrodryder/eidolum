@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useParams, Link } from 'react-router-dom';
 import { ExternalLink, ArrowLeft, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Lock, TrendingUp, TrendingDown, ArrowRight, Play } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -396,7 +397,7 @@ export default function ForecasterProfile() {
                     {data.accuracy_rate.toFixed(1)}%
                   </div>
                 </div>
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" /></div>
                 {/* Mobile-only inline disclaimer. Desktop reads the
                     same line once in the card footer below — keeps
                     the per-tile chrome to a minimum on the wider
@@ -414,17 +415,17 @@ export default function ForecasterProfile() {
                     </div>
                   );
                 })()}
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Avg Return <InfoTip term="avg_return" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Average gain' : 'Avg Return'} <InfoTip term="avg_return" /></div>
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
                   {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(2)}%
                 </div>
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Alpha vs S&amp;P 500 <InfoTip term="alpha" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500'} <InfoTip term="alpha" /></div>
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className="font-mono text-xl sm:text-2xl font-bold text-accent">{data.total_predictions}</div>
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Scored Predictions <InfoTip term="scored_predictions" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Checked calls' : 'Scored Predictions'} <InfoTip term="scored_predictions" /></div>
               </div>
             </div>
 
@@ -434,7 +435,7 @@ export default function ForecasterProfile() {
             <div className="hidden sm:flex items-center gap-4 sm:gap-6 shrink-0">
               {(data.prediction_counts?.evaluated > 0 || data.prediction_counts?.correct > 0) && (
                 <div className="flex flex-col items-center gap-2">
-                  <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">Accuracy Breakdown</div>
+                  <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">{SIMPLE_MODE ? 'Right vs wrong' : 'Accuracy Breakdown'}</div>
                   <MiniPieChart
                     hits={data.prediction_counts?.hits || 0}
                     nears={data.prediction_counts?.nears || 0}
@@ -659,7 +660,7 @@ export default function ForecasterProfile() {
         {/* Chart + Sector — items-stretch so both panels match height */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-6 sm:mb-8 lg:items-stretch">
           <div className="card lg:col-span-2 w-full max-w-full overflow-hidden">
-            <h2 className="text-xs text-muted uppercase tracking-wider font-semibold mb-3 sm:mb-4">Accuracy Trend</h2>
+            <h2 className="text-xs text-muted uppercase tracking-wider font-semibold mb-3 sm:mb-4">{SIMPLE_MODE ? 'Right over time' : 'Accuracy Trend'}</h2>
             {chartData.length > 0 ? (
               <>
                 <ResponsiveContainer width="100%" height={220}>
@@ -766,7 +767,7 @@ export default function ForecasterProfile() {
             const visible = allSectors.slice(page * perPage, (page + 1) * perPage);
             return (
               <div className="card flex flex-col">
-                <h2 className="text-base sm:text-lg font-semibold mb-3 sm:mb-4">Sector Accuracy</h2>
+                <h2 className="text-base sm:text-lg font-semibold mb-3 sm:mb-4">{SIMPLE_MODE ? 'Where they are right' : 'Sector Accuracy'}</h2>
                 <div className="flex-1 space-y-3">
                   {visible.map((s) => (
                     <div key={s.sector}>
@@ -820,7 +821,7 @@ export default function ForecasterProfile() {
           const bearPct = 100 - bullPct - neutPct;
           return (
             <div className="card mb-6 sm:mb-8">
-              <h2 className="text-base sm:text-lg font-semibold mb-3">Direction Breakdown</h2>
+              <h2 className="text-base sm:text-lg font-semibold mb-3">{SIMPLE_MODE ? 'Up vs down calls' : 'Direction Breakdown'}</h2>
               <div className="flex items-center justify-between text-xs font-mono mb-1.5">
                 <span className="text-positive">{bullPct}% Bullish ({bull})</span>
                 {neut > 0 && <span className="text-warning">{neutPct}% Hold ({neut})</span>}
@@ -909,13 +910,13 @@ export default function ForecasterProfile() {
             preserves the original layout. */}
         <div className="mb-4 flex items-center gap-2 flex-wrap">
           <TabButton active={activeTab === 'predictions'} onClick={() => setActiveTab('predictions')}>
-            Predictions ({data.total_predictions ?? 0})
+            {SIMPLE_MODE ? 'Calls' : 'Predictions'} ({data.total_predictions ?? 0})
           </TabButton>
           <TabButton active={activeTab === 'holdings'} onClick={() => setActiveTab('holdings')}>
             Holdings{data.disclosure_count ? ` (${data.disclosure_count})` : ''}
           </TabButton>
           <TabButton active={activeTab === 'portfolio'} onClick={() => setActiveTab('portfolio')}>
-            Implied Portfolio
+            {SIMPLE_MODE ? 'Says they own' : 'Implied Portfolio'}
           </TabButton>
         </div>
 
@@ -934,7 +935,7 @@ export default function ForecasterProfile() {
             was applied to the old asset consensus page in commit c903c6a. */}
         {activeTab === 'predictions' && <>
         <div className="lg:hidden space-y-3 mb-6 mx-0">
-          <h2 className="text-base font-semibold mb-2">Prediction History</h2>
+          <h2 className="text-base font-semibold mb-2">{SIMPLE_MODE ? 'Every call' : 'Prediction History'}</h2>
           {displayedPredictions.map((p) => (
             <div key={p.id} className="bg-surface border border-border rounded-xl overflow-hidden p-4" style={{ wordBreak: 'break-word' }}>
               <PredictionCard
@@ -948,7 +949,7 @@ export default function ForecasterProfile() {
 
         <div className="hidden lg:block card overflow-hidden p-0">
           <div className="px-6 py-4 border-b border-border">
-            <h2 className="text-lg font-semibold">Prediction History</h2>
+            <h2 className="text-lg font-semibold">{SIMPLE_MODE ? 'Every call' : 'Prediction History'}</h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -1080,7 +1081,7 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
   return (
     <div className="card p-0 overflow-hidden">
       <div className="px-6 py-4 border-b border-border">
-        <h2 className="text-lg font-semibold">Implied Portfolio</h2>
+        <h2 className="text-lg font-semibold">{SIMPLE_MODE ? 'What they say they own' : 'Implied Portfolio'}</h2>
         <p className="text-xs text-muted mt-1">
           Aggregated from {snapshot.total_disclosures} disclosure{snapshot.total_disclosures === 1 ? '' : 's'}. Net direction = buys/adds/starters minus sells/trims/exits. Conviction = share of this forecaster's disclosure activity concentrated on this ticker.
         </p>
