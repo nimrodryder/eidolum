@@ -10,7 +10,8 @@ Classes:
   no_entry   both bars exist but the call has no stored entry_price (identity unproven)
   mismatch   both bars exist but entry_price is >15% off (reused symbol, split, bad data)
   no_bars    a bar is missing (real delisting / no data) -> stays delisted
-Only 'verified' rows are re-opened (outcome -> pending, retry_count 0) with --apply.
+With --apply, 'verified' rows and 'no_entry' rows for calls made since 2025-01-01 are
+re-opened (outcome -> pending, retry_count 0).
 
 Usage: python3 recheck_delisted_calls_2026_12_09.py <out_dir>           # dry run, read-only
        python3 recheck_delisted_calls_2026_12_09.py <out_dir> --apply   # backup, then re-open 'verified'
@@ -80,7 +81,11 @@ print("wrote", path)
 if not APPLY:
     print("DRY RUN - nothing written to the database. Re-run with --apply to re-open the 'verified' rows."); sys.exit(0)
 
-ids = [r[0] for r in out if r[8] == "verified"]
+# Re-open: verified, plus no_entry calls made since 2025-01-01 (recent calls:
+# the symbol is the same company the analyst covered; reuse risk is for old calls).
+RECENT = __import__("datetime").date(2025, 1, 1)
+ids = [r[0] for r in out if r[8] == "verified" or (r[8] == "no_entry" and r[3] >= RECENT)]
+print("to re-open (verified + recent no_entry):", len(ids))
 stamp = time.strftime("%Y%m%d_%H%M%S")
 bpath = os.path.join(OUT, f"delisted_recheck_backup_{stamp}.csv.gz")
 cur.execute("""SELECT id, ticker, outcome, evaluation_summary, evaluated_at, retry_count, last_retry_at
