@@ -83,12 +83,12 @@ class TestStockScores(unittest.TestCase):
 
 
 class TestBuildPicks(unittest.TestCase):
-    def _select(self, calls, momentum, sectors):
-        return ip.select(AS_OF, SKILL_ROWS, calls, momentum, sectors)
+    def _select(self, calls, momentum, sectors, params=ip.DEFAULT_PARAMS):
+        return ip.select(AS_OF, SKILL_ROWS, calls, momentum, sectors, params)
 
     def test_one_per_sector_and_weights_sum_to_one(self):
         calls = [_call(10, "TECH1"), _call(9, "TECH1"), _call(10, "TECH2"),
-                 _call(9, "HLTH1"), _call(8, "ENER1"), _call(1, "JUNK")]
+                 _call(9, "HLTH1"), _call(9, "ENER1"), _call(8, "ENER1"), _call(1, "JUNK")]
         mom = {"TECH1": 0.5, "TECH2": 0.1, "HLTH1": 0.2, "ENER1": 0.3, "JUNK": 0.9}
         sec = {"TECH1": "Technology", "TECH2": "Technology", "HLTH1": "Healthcare",
                "ENER1": "Energy", "JUNK": "Energy"}
@@ -108,7 +108,8 @@ class TestBuildPicks(unittest.TestCase):
         calls = [_call(10, "A"), _call(9, "A"), _call(10, "B"), _call(9, "B"),
                  _call(8, "C"), _call(7, "C"), _call(6, "D")]
         mom = {"A": 0.9, "B": 0.8, "C": 0.1, "D": 0.05}
-        r = self._select(calls, mom, {t: "Technology" for t in mom})
+        # this test is about shared coverage only, so the top-analyst gate is off
+        r = self._select(calls, mom, {t: "Technology" for t in mom}, ip.PickParams(min_top_bulls=0))
         sat = [p["ticker"] for p in r["satellite"]]
         self.assertEqual(sat[0], "A")
         self.assertNotIn("B", sat)
@@ -226,6 +227,48 @@ class TestSafetyGates(unittest.TestCase):
         src = inspect.getsource(pj) + inspect.getsource(investor_email)
         for verb in ("UPDATE predictions", "DELETE FROM predictions", "INSERT INTO predictions"):
             self.assertNotIn(verb, src)
+
+
+class TestListQuality(unittest.TestCase):
+    def _scores(self, **rows):
+        return {tk: {"score": sc, "bulls": bulls, "bears": 0, "backers": {}} for tk, (sc, bulls) in rows.items()}
+
+    def test_stock_without_a_top_analyst_behind_it_is_not_listed(self):
+        scores = self._scores(GOOD=(2.0, 3), FILL=(0.4, 0))
+        r = ip.build_picks(scores, {"GOOD": 0.2, "FILL": 0.3},
+                           {"GOOD": "Technology", "FILL": "Real Estate"}, {})
+        self.assertEqual({p["ticker"] for p in r["picks"]}, {"GOOD"})
+        loose = ip.build_picks(scores, {"GOOD": 0.2, "FILL": 0.3},
+                               {"GOOD": "Technology", "FILL": "Real Estate"}, {},
+                               ip.PickParams(min_top_bulls=0))
+        self.assertIn("FILL", {p["ticker"] for p in loose["picks"]})
+
+    def test_no_overlap_option_lists_each_stock_once(self):
+        scores = self._scores(A=(5.0, 4), B=(3.0, 2))
+        args = (scores, {"A": 0.3, "B": 0.1}, {"A": "Technology", "B": "Technology"}, {})
+        both = ip.build_picks(*args, ip.PickParams(n_satellite=1))
+        self.assertEqual([p["ticker"] for p in both["core"]], ["A"])
+        self.assertEqual([p["ticker"] for p in both["satellite"]], ["A"])
+        once = ip.build_picks(*args, ip.PickParams(n_satellite=1, allow_overlap=False))
+        self.assertEqual([p["ticker"] for p in once["core"]], ["B"])
+        tickers = [p["ticker"] for p in once["picks"]]
+        self.assertEqual(len(tickers), len(set(tickers)))
+
+    def test_email_shows_a_double_listed_stock_once_with_combined_weight(self):
+        pick = lambda bucket, w: {"ticker": "PYPL", "bucket": bucket, "sector": "Financial Services",
+                                  "weight": w, "backers": [{"name": "Jane", "platform": "youtube"}]}
+        other = {"ticker": "VLO", "bucket": "core", "sector": "Energy", "weight": 0.35,
+                 "backers": [{"name": "Ryan", "platform": "institutional"}]}
+        run = {"id": 1, "as_of_date": "2026-12-09", "effective_date": "2026-12-09", "status": "draft",
+               "picks": [pick("satellite", 0.30), pick("core", 0.35), other]}
+        h = investor_email.render_html({"issue_date": AS_OF, "run": run, "scorecard": {}, "fresh": [],
+                                        "ignore": [], "data_problems": []})
+        self.assertEqual(h.count("/asset/PYPL"), 1)
+        self.assertIn("65.0%", h)
+        self.assertIn("Financial Services: PYPL", h)
+        self.assertIn("Jane (YouTube)", h)
+        self.assertIn("Ryan (Wall Street)", h)
+        self.assertAlmostEqual(run["picks"][0]["weight"], 0.30)   # the stored run is not changed
 
 
 class TestEmailFirst(unittest.TestCase):

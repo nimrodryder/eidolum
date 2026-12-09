@@ -82,6 +82,15 @@ class PickParams:
     core_weight: float = 0.70
     n_satellite: int = 3
     satellite_pool: int = 40          # how far down the list to look for 3 diverse names
+    # A stock is listed only if at least this many top-ranked analysts are
+    # bullish on it. Without it a sector slot could be filled by a stock that
+    # no top analyst backs (seen on live data, 2026-12-09).
+    min_top_bulls: int = 1
+    # True (the replayed rule): one of the three strongest can also be the best
+    # stock of its sector, and then carries both weights. The email and the
+    # page show such a stock ONCE with the combined weight. Replay 2012-2026:
+    # forbidding the overlap cost about 4 points a year, so it stays allowed.
+    allow_overlap: bool = True
     max_shared_coverage: float = 0.30
     coverage_days: int = 364          # "who covers this stock" look-back
     # --- extra email sections ---
@@ -234,30 +243,21 @@ def build_picks(scores: Mapping, momentum: Mapping, sectors: Mapping, coverage: 
 
     Returns {"picks": [...], "core": [...], "satellite": [...], "skipped": {...}}.
     Each pick: ticker, bucket, sector, weight, score, momentum, combined,
-    top_bulls, top_bears. A stock can appear in both buckets; "picks" then holds
-    one row per bucket and the weights add up to 1.0 overall.
+    top_bulls, top_bears. Weights add up to 1.0 overall. With
+    ``allow_overlap`` a stock can be in both buckets ("picks" then holds one
+    row per bucket); without it the three strongest are taken first and each
+    sector lists its best stock that is not one of them.
     """
     base = []
     for tk, row in scores.items():
         m = momentum.get(tk)
-        if m is None or row["score"] <= 0:
+        if m is None or row["score"] <= 0 or row["bulls"] < params.min_top_bulls:
             continue
         base.append({
             "ticker": tk, "score": row["score"], "momentum": float(m),
             "sector": sectors.get(tk) or "Other",
             "top_bulls": row["bulls"], "top_bears": row["bears"],
         })
-
-    # core: best stock per sector, ranked inside the sector
-    core = []
-    by_sector = defaultdict(list)
-    for c in base:
-        if c["sector"] in MORNINGSTAR_SECTORS:
-            by_sector[c["sector"]].append(dict(c))
-    for sector in MORNINGSTAR_SECTORS:
-        ranked = _ranked(by_sector.get(sector, []))
-        if ranked:
-            core.append(ranked[0])
 
     # satellite: best overall, forced to come from different analyst "circles"
     ranked_all = _ranked([dict(c) for c in base])
@@ -276,6 +276,18 @@ def build_picks(scores: Mapping, momentum: Mapping, sectors: Mapping, coverage: 
         satellite.append(cand)
         if len(satellite) >= params.n_satellite:
             break
+    taken = set() if params.allow_overlap else {c["ticker"] for c in satellite}
+
+    # core: best stock per sector, ranked inside the sector
+    core = []
+    by_sector = defaultdict(list)
+    for c in base:
+        if c["sector"] in MORNINGSTAR_SECTORS:
+            by_sector[c["sector"]].append(dict(c))
+    for sector in MORNINGSTAR_SECTORS:
+        ranked = [r for r in _ranked(by_sector.get(sector, [])) if r["ticker"] not in taken]
+        if ranked:
+            core.append(ranked[0])
 
     # weights: if one bucket is empty the other takes the whole portfolio
     cw = params.core_weight if satellite else 1.0
