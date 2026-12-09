@@ -1274,6 +1274,11 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
     caller should fall back to the accuracy ranking: the alpha table is not
     available, the query failed, or the slice is too thin to rank by alpha."""
     global _alpha_unavailable_until
+    # Build at least ALPHA_MIN_BOARD rows even when the caller wants fewer:
+    # the "too thin" check below counts the built rows, so a small limit
+    # (e.g. ?limit=5) used to fail it and always fell back to accuracy.
+    # Callers slice the board to their own limit.
+    limit = min(max(int(limit or 100), ALPHA_MIN_BOARD), 100)
     cache_key = f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}"
     cached = _filtered_cache.get(cache_key)
     if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
