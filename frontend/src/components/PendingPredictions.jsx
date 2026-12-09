@@ -6,7 +6,7 @@ import PlatformBadge from './PlatformBadge';
 import { formatTimeRemaining } from '../utils/timeRemaining';
 import { getPendingPredictions } from '../api';
 import EtfTip from './EtfTip';
-import { DIRECTION_WORD } from '../constants/plainWords';
+import { DIRECTION_WORD, wp } from '../constants/plainWords';
 
 export default function PendingPredictions() {
   const [predictions, setPredictions] = useState([]);
@@ -92,7 +92,7 @@ function PendingCard({ prediction: p }) {
         <div className="text-xs text-muted mb-1">Current movement</div>
         <div className={`font-mono text-2xl font-bold ${returnColor}`}>
           {p.current_return !== null
-            ? `${p.current_return >= 0 ? '+' : ''}${p.current_return.toFixed(1)}%`
+            ? `${p.current_return >= 0 ? '+' : ''}${p.current_return.toFixed(0).replace(/^-0$/, "0")}%`
             : '—'
           }
         </div>
@@ -119,7 +119,7 @@ function PendingCard({ prediction: p }) {
             className={`h-full rounded-full transition-all duration-500 ${
               p.days_remaining <= 3 ? 'bg-warning' : 'bg-accent'
             }`}
-            style={{ width: `${p.progress_pct}%` }}
+            style={{ width: `${wp(p.progress_pct)}%` }}
           />
         </div>
       </div>

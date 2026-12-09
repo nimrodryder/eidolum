@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -70,9 +71,9 @@ export default function Heatmap() {
                   <Link to={`/ticker/${t.ticker}`} key={t.ticker}
                     className="rounded-lg p-2.5 text-center transition-all hover:scale-105"
                     style={{ background: bg, border: `1px solid ${color}30` }}
-                    title={`${t.name}: ${bull}% say up, ${t.total_predictions} calls`}>
+                    title={`${t.name}: ${wp(bull)}% say up, ${t.total_predictions} calls`}>
                     <div className="font-mono text-sm font-bold tracking-wider">{t.ticker}</div>
-                    <div className="font-mono text-xs font-bold" style={{ color }}>{bull}%</div>
+                    <div className="font-mono text-xs font-bold" style={{ color }}>{wp(bull)}%</div>
                     <div className="text-[9px] text-muted">{t.total_predictions}</div>
                   </Link>
                 );
@@ -95,10 +96,10 @@ export default function Heatmap() {
                     <span className="text-text-secondary text-xs">{t.name}</span>
                   </div>
                   <div className="text-xs text-right">
-                    <div>Community: <span className={`font-mono ${t.bullish_pct >= 60 ? 'text-positive' : 'text-negative'}`}>{t.bullish_pct}% bull</span></div>
+                    <div>Community: <span className={`font-mono ${t.bullish_pct >= 60 ? 'text-positive' : 'text-negative'}`}>{wp(t.bullish_pct)}% bull</span></div>
                     {t.price_change_7d != null && (
                       <div>Price: <span className={`font-mono ${t.price_change_7d >= 0 ? 'text-positive' : 'text-negative'}`}>
-                        {t.price_change_7d >= 0 ? '+' : ''}{t.price_change_7d}%
+                        {t.price_change_7d >= 0 ? '+' : ''}{wp(t.price_change_7d)}%
                       </span></div>
                     )}
                   </div>

@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -65,12 +66,12 @@ export default function Controversial() {
                   {/* Agree vs Disagree split bar */}
                   <div className="mb-2">
                     <div className="flex items-center justify-between text-[10px] font-mono mb-1">
-                      <span className="text-positive">👍 Agree {p.agree_pct}%</span>
-                      <span className="text-negative">👎 Disagree {p.disagree_pct}%</span>
+                      <span className="text-positive">👍 Agree {wp(p.agree_pct)}%</span>
+                      <span className="text-negative">👎 Disagree {wp(p.disagree_pct)}%</span>
                     </div>
                     <div className="h-2 rounded-full overflow-hidden flex bg-surface-2">
-                      <div className="bg-positive rounded-l-full" style={{ width: `${p.agree_pct}%` }} />
-                      <div className="bg-negative rounded-r-full" style={{ width: `${p.disagree_pct}%` }} />
+                      <div className="bg-positive rounded-l-full" style={{ width: `${wp(p.agree_pct)}%` }} />
+                      <div className="bg-negative rounded-r-full" style={{ width: `${wp(p.disagree_pct)}%` }} />
                     </div>
                   </div>
 

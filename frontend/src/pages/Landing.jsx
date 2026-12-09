@@ -114,10 +114,10 @@ export default function Landing() {
                       </Link>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <span className={`font-mono font-semibold ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>{f.accuracy_rate.toFixed(1)}%</span>
+                      <span className={`font-mono font-semibold ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>{f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%</span>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <span className={`font-mono ${f.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>{f.alpha >= 0 ? '+' : ''}{f.alpha.toFixed(2)}%</span>
+                      <span className={`font-mono ${f.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>{f.alpha >= 0 ? '+' : ''}{f.alpha.toFixed(0).replace(/^-0$/, "0")}%</span>
                     </td>
                     <td className="px-6 py-4 text-right hidden lg:table-cell"><StreakBadge streak={f.streak} /></td>
                   </tr>
@@ -148,7 +148,7 @@ export default function Landing() {
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-accent font-bold">{s.streak_count} in a row</span>
                 </div>
-                <div className="text-muted text-xs mt-1 font-mono">{s.accuracy_rate.toFixed(1)}% overall</div>
+                <div className="text-muted text-xs mt-1 font-mono">{s.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}% overall</div>
               </Link>
             ))}
           </div>

@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 /**
  * Translates analyst jargon into plain English and adds glossary tooltips.
  * Used by PredictionCard, EvidenceCard, and PredictionRow.
@@ -188,7 +189,7 @@ export function simpleExplainer(prediction, currentPrice = null) {
     if (target && entry && entry > 0) {
       const pctChange = ((target - entry) / entry * 100).toFixed(1);
       const sign = target >= entry ? '+' : '';
-      return `In simple terms: Says hold on ${ticker}. Expected price $${target.toFixed(0)} (${sign}${pctChange}% from $${entry.toFixed(0)}). Expects little change.`;
+      return `In simple terms: Says hold on ${ticker}. Expected price $${target.toFixed(0)} (${sign}${wp(pctChange)}% from $${entry.toFixed(0)}). Expects little change.`;
     }
     if (isInitiate) {
       return `In simple terms: First opinion on ${ticker}: hold${ratingCap ? ` (${ratingCap})` : ''}. Not sure it will go up or down.`;

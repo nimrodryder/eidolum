@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal, X } from 'lucide-react';
@@ -25,7 +26,7 @@ const MIN_CALLS = 10;
 
 function signed(v) {
   const n = Number(v) || 0;
-  return `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}%`;
+  return `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(0).replace(/^-0$/, "0")}%`;
 }
 
 function initials(name) {
@@ -72,7 +73,7 @@ export function headline(f, metric = 'alpha') {
     return { big: signed(f.alpha), good: up };
   }
   const acc = Math.round(Number(f.accuracy_rate) || 0);
-  return { big: `${acc}%`, good: acc >= 50 };
+  return { big: `${wp(acc)}%`, good: acc >= 50 };
 }
 
 function Avatar({ f }) {

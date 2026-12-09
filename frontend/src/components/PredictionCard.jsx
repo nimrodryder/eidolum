@@ -362,7 +362,7 @@ function PairCallCard({ prediction: p, forecaster: fc, showForecaster, compact, 
       <div className="flex items-center gap-2 text-xs font-mono mb-1.5 flex-wrap">
         {!isPending && spread != null ? (
           <span className={`font-semibold ${spread >= 0 ? 'text-positive' : 'text-negative'}`}>
-            {pw('Difference', 'Spread')}: {spread >= 0 ? '+' : ''}{spread.toFixed(2)}% {longT} vs {shortT}
+            {pw('Difference', 'Spread')}: {spread >= 0 ? '+' : ''}{spread.toFixed(0).replace(/^-0$/, "0")}% {longT} vs {shortT}
           </span>
         ) : (
           <span className="text-text-secondary">{pw(`Says ${longT} will beat ${shortT}`, `Bullish on ${longT} / ${shortT} spread`)}</span>
@@ -568,7 +568,7 @@ function formatMetricValue(metricType, value) {
     return `$${n.toFixed(0)}`;
   }
   if (_METRIC_PP_SET.has(mt) || _METRIC_RATE_SET.has(mt)) {
-    return `${(n * 100).toFixed(1)}%`;
+    return `${(n * 100).toFixed(0).replace(/^-0$/, "0")}%`;
   }
   if (_METRIC_COUNT_SET.has(mt)) {
     if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
@@ -590,7 +590,7 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
   const metricLabel = metricType.replace(/_/g, ' ');
   const targetStr = formatMetricValue(metricType, p.metric_target);
   const actualStr = p.metric_actual != null ? formatMetricValue(metricType, p.metric_actual) : null;
-  const errorStr = p.metric_error_pct != null ? `${Number(p.metric_error_pct).toFixed(2)}%` : null;
+  const errorStr = p.metric_error_pct != null ? `${Number(p.metric_error_pct).toFixed(0).replace(/^-0$/, "0")}%` : null;
   const tickerIsSentinel = !p.ticker || /^(macro|__metric__|metric)/i.test(p.ticker);
   return (
     <div className={`relative bg-surface border rounded-xl p-4 overflow-hidden ${
@@ -852,7 +852,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
           <span className={`font-mono font-semibold ${
             parseFloat(p.current_price) >= p.entry_price ? 'text-positive' : 'text-negative'
           }`}>
-            {((parseFloat(p.current_price) - p.entry_price) / p.entry_price * 100).toFixed(1)}% so far
+            {((parseFloat(p.current_price) - p.entry_price) / p.entry_price * 100).toFixed(0).replace(/^-0$/, "0")}% so far
           </span>
         )}
         {windowDays && (

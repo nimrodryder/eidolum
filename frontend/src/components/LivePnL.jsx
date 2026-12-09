@@ -37,7 +37,7 @@ export default function LivePnL({ direction, priceAtCall, currentPrice, compact 
           isWinning ? 'text-positive bg-positive/10' : 'text-negative bg-negative/10'
         }`}
       >
-        {pnl >= 0 ? '+' : ''}{pnl.toFixed(1)}%
+        {pnl >= 0 ? '+' : ''}{pnl.toFixed(0).replace(/^-0$/, "0")}%
       </span>
     );
   }
@@ -53,7 +53,7 @@ export default function LivePnL({ direction, priceAtCall, currentPrice, compact 
         </div>
       </div>
       <span className={`font-mono text-xs font-bold ${isWinning ? 'text-positive' : 'text-negative'}`}>
-        {arrow} {pnl >= 0 ? '+' : ''}{pnl.toFixed(1)}%
+        {arrow} {pnl >= 0 ? '+' : ''}{pnl.toFixed(0).replace(/^-0$/, "0")}%
       </span>
     </div>
   );

@@ -1,4 +1,4 @@
-import { pw } from '../constants/plainWords';
+import { pw, wp } from '../constants/plainWords';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Flame, Crosshair, TrendingUp, TrendingDown, ArrowRight, Clock, Trophy, Zap, X as XIcon } from 'lucide-react';
@@ -147,7 +147,7 @@ export default function Dashboard() {
             <div className="text-[9px] text-muted uppercase tracking-wider mt-1">{pw('Right', 'Accuracy')}</div>
           </div>
         ) : (
-          <StatusItem label="Right" value={`${acc}%`} color={acc >= 50 ? 'text-accent' : acc > 0 ? 'text-negative' : 'text-muted'} />
+          <StatusItem label="Right" value={`${wp(acc)}%`} color={acc >= 50 ? 'text-accent' : acc > 0 ? 'text-negative' : 'text-muted'} />
         )}
         <Divider />
         <div className="flex flex-col items-center gap-0.5 shrink-0">
@@ -202,7 +202,7 @@ export default function Dashboard() {
                 <span className="text-[10px] text-muted italic normal-case tracking-normal">Not checked yet</span>
               ) : overallPnl !== null && (
                 <span className={`font-mono tnum text-xs font-bold ${overallPnl >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {overallPnl >= 0 ? '+' : ''}{overallPnl.toFixed(1)}% avg
+                  {overallPnl >= 0 ? '+' : ''}{overallPnl.toFixed(0).replace(/^-0$/, "0")}% avg
                 </span>
               )}
             </span>
@@ -278,13 +278,13 @@ export default function Dashboard() {
                           </div>
                         )}
                         <span className={`font-mono tnum text-sm font-semibold ${(f.accuracy_rate || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>
-                          {(f.accuracy_rate || 0).toFixed(1)}%
+                          {(f.accuracy_rate || 0).toFixed(0).replace(/^-0$/, "0")}%
                         </span>
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right hidden sm:table-cell">
                       <span className={`font-mono tnum text-sm ${(f.avg_return || 0) >= 0 ? 'text-positive' : 'text-negative'}`}>
-                        {(f.avg_return || 0) >= 0 ? '+' : ''}{(f.avg_return || 0).toFixed(1)}%
+                        {(f.avg_return || 0) >= 0 ? '+' : ''}{(f.avg_return || 0).toFixed(0).replace(/^-0$/, "0")}%
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right hidden sm:table-cell">
@@ -407,7 +407,7 @@ export default function Dashboard() {
             <div className="flex items-center gap-2">
               {p.pnl_percentage != null && (
                 <span className={`font-mono tnum text-xs font-bold ${p.direction_winning ? 'text-positive' : 'text-negative'}`}>
-                  {p.pnl_percentage >= 0 ? '+' : ''}{p.pnl_percentage.toFixed(1)}%
+                  {p.pnl_percentage >= 0 ? '+' : ''}{p.pnl_percentage.toFixed(0).replace(/^-0$/, "0")}%
                 </span>
               )}
               {(() => {

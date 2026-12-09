@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -264,7 +265,7 @@ export default function Consensus() {
                 {c.top_caller && (
                   <div className="mt-2 text-[10px] text-muted truncate">
                     Most often right: <span className="text-accent">{c.top_caller}</span>
-                    <span className="font-mono ml-1">({c.top_caller_accuracy}%)</span>
+                    <span className="font-mono ml-1">({wp(c.top_caller_accuracy)}%)</span>
                   </div>
                 )}
               </Link>

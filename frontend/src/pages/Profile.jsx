@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useNavigate, useParams, Link } from 'react-router-dom';
@@ -208,7 +209,7 @@ export default function Profile() {
         {/* Stats grid */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
           <StatCard label="Total" value={profile.total_predictions} />
-          <StatCard label="Right" value={`${profile.accuracy_percentage}%`} accent={profile.accuracy_percentage >= 50} />
+          <StatCard label="Right" value={`${wp(profile.accuracy_percentage)}%`} accent={profile.accuracy_percentage >= 50} />
           <StatCard label="In a row" value={profile.streak_current} icon={profile.streak_current >= 3 ? <Flame className="w-4 h-4 text-orange-400" /> : null} />
           <StatCard label="Most in a row" value={profile.streak_best} />
           {profile.fastest_correct_days !== null && <StatCard label="Fastest Win" value={`${profile.fastest_correct_days}d`} />}
@@ -272,7 +273,7 @@ export default function Profile() {
                   <div key={s.sector} className="flex items-center justify-between">
                     <span className="text-sm">{s.sector}</span>
                     <div className="flex items-center gap-2">
-                      <span className={`font-mono text-sm ${s.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{s.accuracy}%</span>
+                      <span className={`font-mono text-sm ${s.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{wp(s.accuracy)}%</span>
                       <span className="text-muted text-xs font-mono">{s.total_scored}</span>
                     </div>
                   </div>
@@ -310,11 +311,11 @@ export default function Profile() {
                 </div>
                 <div>
                   <span className="font-medium text-sm">{profile.rival.rival_display_name || profile.rival.rival_username}</span>
-                  <span className="text-xs text-muted font-mono ml-2">{profile.rival.rival_accuracy}%</span>
+                  <span className="text-xs text-muted font-mono ml-2">{wp(profile.rival.rival_accuracy)}%</span>
                 </div>
               </Link>
               <span className={`font-mono text-xs font-bold ${profile.rival.accuracy_gap < 0 ? 'text-positive' : 'text-negative'}`}>
-                {profile.rival.accuracy_gap < 0 ? `You're ${Math.abs(profile.rival.accuracy_gap).toFixed(1)}% ahead` : `${Math.abs(profile.rival.accuracy_gap).toFixed(1)}% ahead of you`}
+                {profile.rival.accuracy_gap < 0 ? `You're ${Math.abs(profile.rival.accuracy_gap).toFixed(0).replace(/^-0$/, "0")}% ahead` : `${Math.abs(profile.rival.accuracy_gap).toFixed(0).replace(/^-0$/, "0")}% ahead of you`}
               </span>
             </div>
           </div>

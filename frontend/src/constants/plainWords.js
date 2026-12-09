@@ -51,3 +51,12 @@ export function plainDays(days) {
 
 // A percent "right" is good from 50% up in simple mode (was 60%).
 export const GOOD_PCT = SIMPLE_MODE ? 50 : 60;
+
+// Percent shown as an exact whole number (Nimrod, 2026-12-09): 53.6 -> 54,
+// -0.3 -> 0. Leaves non-numbers (null, '—') as they are.
+export function wp(v) {
+  const n = Number(v);
+  if (v == null || v === '' || !Number.isFinite(n)) return v;
+  const r = Math.round(n);
+  return Object.is(r, -0) ? 0 : r;
+}

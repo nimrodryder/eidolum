@@ -88,12 +88,12 @@ export default function ReportCards() {
 
                   <div className="flex items-center gap-3 text-xs">
                     <span className={`font-mono ${rc.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
-                      {rc.accuracy.toFixed(1)}%
+                      {rc.accuracy.toFixed(0).replace(/^-0$/, "0")}%
                     </span>
                     {rc.accuracy_change !== null && (
                       <span className={`flex items-center gap-0.5 ${rc.accuracy_change > 0 ? 'text-positive' : rc.accuracy_change < 0 ? 'text-negative' : 'text-muted'}`}>
                         {rc.accuracy_change > 0 ? <ArrowUp className="w-3 h-3" /> : rc.accuracy_change < 0 ? <ArrowDown className="w-3 h-3" /> : <Minus className="w-3 h-3" />}
-                        {rc.accuracy_change > 0 ? '+' : ''}{rc.accuracy_change.toFixed(1)}%
+                        {rc.accuracy_change > 0 ? '+' : ''}{rc.accuracy_change.toFixed(0).replace(/^-0$/, "0")}%
                       </span>
                     )}
                     <span className="text-muted">{pluralize(rc.predictions_count, 'call')}</span>
@@ -104,19 +104,19 @@ export default function ReportCards() {
                       {rc.best_call && (
                         <div className="flex justify-between">
                           <span className="text-muted">Best call</span>
-                          <span className="text-positive font-mono">{rc.best_call.ticker} {rc.best_call.return >= 0 ? '+' : ''}{rc.best_call.return.toFixed(1)}%</span>
+                          <span className="text-positive font-mono">{rc.best_call.ticker} {rc.best_call.return >= 0 ? '+' : ''}{rc.best_call.return.toFixed(0).replace(/^-0$/, "0")}%</span>
                         </div>
                       )}
                       {rc.worst_call && (
                         <div className="flex justify-between">
                           <span className="text-muted">Worst call</span>
-                          <span className="text-negative font-mono">{rc.worst_call.ticker} {rc.worst_call.return >= 0 ? '+' : ''}{rc.worst_call.return.toFixed(1)}%</span>
+                          <span className="text-negative font-mono">{rc.worst_call.ticker} {rc.worst_call.return >= 0 ? '+' : ''}{rc.worst_call.return.toFixed(0).replace(/^-0$/, "0")}%</span>
                         </div>
                       )}
                       {rc.alpha !== 0 && (
                         <div className="flex justify-between">
                           <span className="text-muted">{pw('Beat S&P by', 'Alpha')}</span>
-                          <span className={`font-mono ${rc.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>{rc.alpha >= 0 ? '+' : ''}{rc.alpha.toFixed(2)}%</span>
+                          <span className={`font-mono ${rc.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>{rc.alpha >= 0 ? '+' : ''}{rc.alpha.toFixed(0).replace(/^-0$/, "0")}%</span>
                         </div>
                       )}
                       {rc.better_sectors.length > 0 && (
@@ -167,7 +167,7 @@ export default function ReportCards() {
                         </td>
                         <td className="px-6 py-4 text-right">
                           <span className={`font-mono font-semibold ${rc.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
-                            {rc.accuracy.toFixed(1)}%
+                            {rc.accuracy.toFixed(0).replace(/^-0$/, "0")}%
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right">
@@ -176,23 +176,23 @@ export default function ReportCards() {
                               rc.accuracy_change > 0 ? 'text-positive' : rc.accuracy_change < 0 ? 'text-negative' : 'text-muted'
                             }`}>
                               {rc.accuracy_change > 0 ? <ArrowUp className="w-3 h-3" /> : rc.accuracy_change < 0 ? <ArrowDown className="w-3 h-3" /> : <Minus className="w-3 h-3" />}
-                              {rc.accuracy_change > 0 ? '+' : ''}{rc.accuracy_change.toFixed(1)}%
+                              {rc.accuracy_change > 0 ? '+' : ''}{rc.accuracy_change.toFixed(0).replace(/^-0$/, "0")}%
                             </span>
                           ) : <span className="text-muted text-xs">&mdash;</span>}
                         </td>
                         <td className="px-6 py-4 text-right">
                           <span className={`font-mono text-sm ${rc.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                            {rc.alpha >= 0 ? '+' : ''}{rc.alpha.toFixed(2)}%
+                            {rc.alpha >= 0 ? '+' : ''}{rc.alpha.toFixed(0).replace(/^-0$/, "0")}%
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right hidden lg:table-cell">
                           {rc.best_call ? (
-                            <span className="text-positive text-xs font-mono">{rc.best_call.ticker} +{rc.best_call.return.toFixed(1)}%</span>
+                            <span className="text-positive text-xs font-mono">{rc.best_call.ticker} +{rc.best_call.return.toFixed(0).replace(/^-0$/, "0")}%</span>
                           ) : <span className="text-muted text-xs">&mdash;</span>}
                         </td>
                         <td className="px-6 py-4 text-right hidden lg:table-cell">
                           {rc.worst_call ? (
-                            <span className="text-negative text-xs font-mono">{rc.worst_call.ticker} {rc.worst_call.return.toFixed(1)}%</span>
+                            <span className="text-negative text-xs font-mono">{rc.worst_call.ticker} {rc.worst_call.return.toFixed(0).replace(/^-0$/, "0")}%</span>
                           ) : <span className="text-muted text-xs">&mdash;</span>}
                         </td>
                       </tr>

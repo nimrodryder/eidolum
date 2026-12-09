@@ -1,4 +1,4 @@
-import { pw } from '../constants/plainWords';
+import { pw, wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -107,7 +107,7 @@ export default function Analysts() {
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center text-xs">
                   <div>
-                    <div className={`font-mono font-bold ${a.accuracy >= 60 ? 'text-positive' : a.accuracy > 0 ? 'text-negative' : 'text-muted'}`}>{a.accuracy}%</div>
+                    <div className={`font-mono font-bold ${a.accuracy >= 60 ? 'text-positive' : a.accuracy > 0 ? 'text-negative' : 'text-muted'}`}>{wp(a.accuracy)}%</div>
                     <div className="text-muted">{pw('Right', 'Accuracy')}</div>
                   </div>
                   <div>

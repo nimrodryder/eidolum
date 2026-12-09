@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getTrendingTickers, getSectors, getThemes, getExpiringPredictions, getLeaderboard, getHomepageData } from '../api';
@@ -87,7 +88,7 @@ export default function DiscoverSimple() {
                         <div className="flex-1 min-w-0 text-[15px] truncate"><span className="font-semibold text-text-primary">{t.ticker}</span>{t.name ? <span className="text-text-secondary"> · {t.name}</span> : null}</div>
                         <div className="text-right text-[13px] shrink-0">
                           <div className="text-text-secondary">{(t.total || total).toLocaleString()} calls</div>
-                          {pct != null && <div className={pct >= 50 ? 'text-positive' : 'text-negative'}>{pct >= 50 ? `↑ ${pct}% say up` : `↓ ${100 - pct}% say down`}</div>}
+                          {pct != null && <div className={pct >= 50 ? 'text-positive' : 'text-negative'}>{pct >= 50 ? `↑ ${wp(pct)}% say up` : `↓ ${100 - pct}% say down`}</div>}
                         </div>
                       </Link>
                     );
@@ -102,7 +103,7 @@ export default function DiscoverSimple() {
                       return (
                         <Link key={t.ticker} to={`/asset/${t.ticker}`} className="flex items-center justify-between gap-3 py-3 border-b border-border last:border-b-0 hover:bg-surface-2/60 min-h-[52px]">
                           <span className="text-[15px] truncate"><span className="font-semibold text-text-primary">{t.ticker}</span>{t.company_name ? <span className="text-text-secondary"> · {t.company_name}</span> : null}</span>
-                          <span className="text-[13px] shrink-0"><span className="text-positive">{up}% up</span> <span className="text-muted">/</span> <span className="text-negative">{100 - up}% down</span></span>
+                          <span className="text-[13px] shrink-0"><span className="text-positive">{wp(up)}% up</span> <span className="text-muted">/</span> <span className="text-negative">{100 - up}% down</span></span>
                         </Link>
                       );
                     })}

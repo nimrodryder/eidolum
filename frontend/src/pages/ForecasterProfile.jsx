@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { pw, GOOD_PCT } from '../constants/plainWords';
+import { pw, GOOD_PCT, wp } from '../constants/plainWords';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useParams, Link } from 'react-router-dom';
 import { ExternalLink, ArrowLeft, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Lock, TrendingUp, TrendingDown, ArrowRight, Play } from 'lucide-react';
@@ -241,7 +241,7 @@ export default function ForecasterProfile() {
       '@type': 'Person',
       name: data.name,
       jobTitle: 'Financial Analyst',
-      description: `${data.name} prediction accuracy: ${data.accuracy_rate?.toFixed(1)}% on ${data.total_predictions || 0} predictions scored against real market data`,
+      description: `${data.name} prediction accuracy: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% on ${data.total_predictions || 0} predictions scored against real market data`,
       url: `https://eidolum.com/forecaster/${id}`,
       knowsAbout: ['Stock Market', 'Financial Analysis', 'Investment Research'],
     };
@@ -252,8 +252,8 @@ export default function ForecasterProfile() {
   })() : undefined;
 
   useSEO({
-    title: data ? `${data.name}'s Vault — ${data.accuracy_rate?.toFixed(1)}% on ${data.total_predictions || 0} predictions | Eidolum` : 'The Vault | Eidolum',
-    description: data ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(1)}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.` : undefined,
+    title: data ? `${data.name}'s Vault — ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% on ${data.total_predictions || 0} predictions | Eidolum` : 'The Vault | Eidolum',
+    description: data ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.` : undefined,
     url: `https://www.eidolum.com/forecaster/${id}`,
     image: data ? `${import.meta.env.VITE_API_BASE}/api/og-image/forecaster/${id}` : undefined,
     jsonLd: forecasterJsonLd,
@@ -395,7 +395,7 @@ export default function ForecasterProfile() {
                     </div>
                   )}
                   <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
-                    {data.accuracy_rate.toFixed(1)}%
+                    {data.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
                   </div>
                 </div>
                 <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" /></div>
@@ -420,7 +420,7 @@ export default function ForecasterProfile() {
               </div>
               <div className="text-center p-3 sm:p-0">
                 <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(2)}%
+                  {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(0).replace(/^-0$/, "0")}%
                 </div>
                 <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500'} <InfoTip term="alpha" /></div>
               </div>
@@ -522,7 +522,7 @@ export default function ForecasterProfile() {
                     <div className={`font-mono text-xl font-bold ${
                       data.ranking_stats.ranking_accuracy >= GOOD_PCT ? 'text-positive' : 'text-negative'
                     }`}>
-                      {data.ranking_stats.ranking_accuracy.toFixed(1)}%
+                      {data.ranking_stats.ranking_accuracy.toFixed(0).replace(/^-0$/, "0")}%
                     </div>
                     <div className="text-muted text-[10px] uppercase tracking-wider">{pw('Top-pick lists right', 'Ranking Accuracy')}</div>
                   </div>
@@ -634,7 +634,7 @@ export default function ForecasterProfile() {
                       ? 'text-positive' : 'text-negative'
                   }`}>
                     {data.category_stats.sector_call_accuracy != null
-                      ? `${data.category_stats.sector_call_accuracy.toFixed(1)}%`
+                      ? `${data.category_stats.sector_call_accuracy.toFixed(0).replace(/^-0$/, "0")}%`
                       : '—'}
                   </div>
                   <div className="text-muted text-[10px] uppercase tracking-wider">{pw('Right by sector', 'Sector Accuracy')}</div>
@@ -712,7 +712,7 @@ export default function ForecasterProfile() {
                       tick={{ fill: '#6b7280', fontSize: 10 }}
                       axisLine={false}
                       tickLine={false}
-                      tickFormatter={v => `${v}%`}
+                      tickFormatter={v => `${wp(v)}%`}
                       width={45}
                     />
                     <Tooltip
@@ -721,7 +721,7 @@ export default function ForecasterProfile() {
                         const d = payload[0].payload;
                         return (
                           <div className="bg-surface border border-border rounded-lg px-3 py-2 text-xs shadow-lg">
-                            <div className="font-mono text-accent font-bold">{pw(`After ${d.total} calls: ${d.cumulative_accuracy}% right`, `After ${d.total} predictions: ${d.cumulative_accuracy}%`)}</div>
+                            <div className="font-mono text-accent font-bold">{pw(`After ${d.total} calls: ${wp(d.cumulative_accuracy)}% right`, `After ${d.total} predictions: ${wp(d.cumulative_accuracy)}%`)}</div>
                             <div className="text-muted">{pw(`${d.correct} right out of ${d.total} checked`, `${d.correct} hits / ${d.total} scored`)}</div>
                           </div>
                         );
@@ -824,14 +824,14 @@ export default function ForecasterProfile() {
             <div className="card mb-6 sm:mb-8">
               <h2 className="text-base sm:text-lg font-semibold mb-3">{SIMPLE_MODE ? 'Up vs down calls' : 'Direction Breakdown'}</h2>
               <div className="flex items-center justify-between text-xs font-mono mb-1.5">
-                <span className="text-positive">{bullPct}% {pw('Up', 'Bullish')} ({bull})</span>
-                {neut > 0 && <span className="text-warning">{neutPct}% Hold ({neut})</span>}
-                <span className="text-negative">{bearPct}% {pw('Down', 'Bearish')} ({bear})</span>
+                <span className="text-positive">{wp(bullPct)}% {pw('Up', 'Bullish')} ({bull})</span>
+                {neut > 0 && <span className="text-warning">{wp(neutPct)}% Hold ({neut})</span>}
+                <span className="text-negative">{wp(bearPct)}% {pw('Down', 'Bearish')} ({bear})</span>
               </div>
               <div className="h-3 rounded-full overflow-hidden flex bg-surface-2">
-                {bullPct > 0 && <div className="bg-positive" style={{ width: `${bullPct}%` }} />}
-                {neutPct > 0 && <div className="bg-warning" style={{ width: `${neutPct}%` }} />}
-                {bearPct > 0 && <div className="bg-negative" style={{ width: `${bearPct}%` }} />}
+                {bullPct > 0 && <div className="bg-positive" style={{ width: `${wp(bullPct)}%` }} />}
+                {neutPct > 0 && <div className="bg-warning" style={{ width: `${wp(neutPct)}%` }} />}
+                {bearPct > 0 && <div className="bg-negative" style={{ width: `${wp(bearPct)}%` }} />}
               </div>
               <p className="text-[10px] text-muted mt-1.5">{pw(`${total} calls in total`, `${total} total predictions across all directions`)}</p>
             </div>
@@ -867,27 +867,27 @@ export default function ForecasterProfile() {
                   <div>
                     <span className="text-muted">{pw('Right: ', 'Accuracy: ')}</span>
                     <span className={`font-mono font-semibold ${reportCard.accuracy >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
-                      {reportCard.accuracy.toFixed(1)}%
+                      {reportCard.accuracy.toFixed(0).replace(/^-0$/, "0")}%
                     </span>
                     {reportCard.accuracy_change !== null && (
                       <span className={`ml-1 text-xs ${reportCard.accuracy_change > 0 ? 'text-positive' : reportCard.accuracy_change < 0 ? 'text-negative' : 'text-muted'}`}>
-                        {reportCard.accuracy_change > 0 ? '+' : ''}{reportCard.accuracy_change.toFixed(1)}%
+                        {reportCard.accuracy_change > 0 ? '+' : ''}{reportCard.accuracy_change.toFixed(0).replace(/^-0$/, "0")}%
                       </span>
                     )}
                   </div>
                   <div>
                     <span className="text-muted">{pw('Beat S&P by: ', 'Alpha: ')}</span>
                     <span className={`font-mono font-semibold ${reportCard.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                      {reportCard.alpha >= 0 ? '+' : ''}{reportCard.alpha.toFixed(2)}%
+                      {reportCard.alpha >= 0 ? '+' : ''}{reportCard.alpha.toFixed(0).replace(/^-0$/, "0")}%
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-4 flex-wrap text-xs">
                   {reportCard.best_call && (
-                    <span>Best: <span className="text-positive font-mono">{reportCard.best_call.ticker} +{reportCard.best_call.return.toFixed(1)}%</span></span>
+                    <span>Best: <span className="text-positive font-mono">{reportCard.best_call.ticker} +{reportCard.best_call.return.toFixed(0).replace(/^-0$/, "0")}%</span></span>
                   )}
                   {reportCard.worst_call && (
-                    <span>Worst: <span className="text-negative font-mono">{reportCard.worst_call.ticker} {reportCard.worst_call.return.toFixed(1)}%</span></span>
+                    <span>Worst: <span className="text-negative font-mono">{reportCard.worst_call.ticker} {reportCard.worst_call.return.toFixed(0).replace(/^-0$/, "0")}%</span></span>
                   )}
                 </div>
                 {(reportCard.better_sectors.length > 0 || reportCard.worse_sectors.length > 0) && (
@@ -1110,7 +1110,7 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
                   {p.net_direction > 0 ? `+${p.net_direction}` : p.net_direction}
                 </td>
                 <td className="px-6 py-3 text-right font-mono text-text-secondary">{p.disclosure_count}</td>
-                <td className="px-6 py-3 text-right font-mono text-text-secondary">{(p.conviction_score * 100).toFixed(1)}%</td>
+                <td className="px-6 py-3 text-right font-mono text-text-secondary">{(p.conviction_score * 100).toFixed(0).replace(/^-0$/, "0")}%</td>
                 <td className="px-6 py-3 text-xs uppercase text-text-secondary">{p.last_action}</td>
                 <td className="px-6 py-3 text-xs text-muted">{formatDate(p.last_disclosed_at) || '—'}</td>
                 <td className="px-6 py-3 text-center">
@@ -1379,8 +1379,8 @@ function RegimeMetricsLine({ p }) {
   return (
     <div className="flex flex-col gap-1 text-[11px]">
       <div className="flex items-center gap-3 text-text-secondary font-mono">
-        <span>Biggest drop: <span className="text-negative">-{dd}%</span></span>
-        {ru !== null && <span>Max Run-up: <span className="text-positive">+{ru}%</span></span>}
+        <span>Biggest drop: <span className="text-negative">-{wp(dd)}%</span></span>
+        {ru !== null && <span>Max Run-up: <span className="text-positive">+{wp(ru)}%</span></span>}
         <span>New Highs: <span className="text-positive">{nh}</span></span>
         <span>New Lows: <span className="text-negative">{nl}</span></span>
       </div>

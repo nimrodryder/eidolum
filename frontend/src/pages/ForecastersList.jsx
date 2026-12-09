@@ -97,7 +97,7 @@ export default function ForecastersList() {
                     <span className="text-muted font-mono">{f.total_predictions} predictions</span>
                     {f.accuracy !== null && f.accuracy !== undefined && (
                       <span className={`font-mono font-semibold ${f.accuracy >= 55 ? 'text-positive' : 'text-negative'}`}>
-                        {f.accuracy.toFixed(1)}%
+                        {f.accuracy.toFixed(0).replace(/^-0$/, "0")}%
                       </span>
                     )}
                   </div>

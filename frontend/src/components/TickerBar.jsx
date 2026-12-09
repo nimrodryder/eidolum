@@ -14,7 +14,7 @@ export default function TickerBar({ forecasters }) {
                 f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'
               }`}
             >
-              {f.accuracy_rate.toFixed(1)}%
+              {f.accuracy_rate.toFixed(0)}%
             </span>
             <span className="text-border">|</span>
           </div>

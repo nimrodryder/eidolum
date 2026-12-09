@@ -12,7 +12,7 @@ import TickerLogo from '../components/TickerLogo';
 import { searchTickers, getTrendingTickers, getSectors, getThemes, getExpiringPredictions, getLeaderboard, getHomepageData } from '../api';
 import { pluralize } from '../utils/pluralize';
 import { formatSectorName } from '../utils/formatSectorName';
-import { DIRECTION_WORD } from '../constants/plainWords';
+import { DIRECTION_WORD, wp } from '../constants/plainWords';
 
 function formatBullBear(bull, bear) {
   const total = bull + bear;
@@ -151,7 +151,7 @@ export default function Discover() {
                     </div>
                     <div className="text-right">
                       <div className="text-xs font-mono text-text-secondary">{pluralize(t.total, 'call')}</div>
-                      {bb && <div className={`text-[10px] font-mono ${bb.pct >= 50 ? 'text-positive' : 'text-negative'}`}>{bb.pct}% bull</div>}
+                      {bb && <div className={`text-[10px] font-mono ${bb.pct >= 50 ? 'text-positive' : 'text-negative'}`}>{wp(bb.pct)}% bull</div>}
                     </div>
                   </Link>
                 );
@@ -178,7 +178,7 @@ export default function Discover() {
                       <span className="text-text-secondary text-sm">{t.name || t.company_name}</span>
                     </div>
                     <div className="flex items-center gap-2 text-xs font-mono">
-                      <span className="text-positive">{bullPct}% Bull</span>
+                      <span className="text-positive">{wp(bullPct)}% Bull</span>
                       <span className="text-muted">vs</span>
                       <span className="text-negative">{100 - bullPct}% Bear</span>
                     </div>
@@ -237,8 +237,8 @@ export default function Discover() {
                     className="card py-3 text-center hover:bg-surface-2 transition-colors">
                     <div className="text-sm font-medium text-text-primary">{formatSectorName(name)}</div>
                     <div className="text-[10px] text-muted font-mono">{count.toLocaleString()} predictions</div>
-                    {s.accuracy > 0 && <div className="text-[10px] text-accent font-mono">{s.accuracy}% accuracy</div>}
-                    {top && <div className="text-[10px] text-text-secondary mt-0.5 truncate">Top: {top.name} — {top.accuracy}% · {pluralize(top.count, 'call')}</div>}
+                    {s.accuracy > 0 && <div className="text-[10px] text-accent font-mono">{wp(s.accuracy)}% accuracy</div>}
+                    {top && <div className="text-[10px] text-text-secondary mt-0.5 truncate">Top: {top.name} — {wp(top.accuracy)}% · {pluralize(top.count, 'call')}</div>}
                   </Link>
                 );
               })}
@@ -293,7 +293,7 @@ export default function Discover() {
                   </div>
                   <div className="text-right">
                     <div className={`font-mono font-bold ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
-                      {f.accuracy_rate.toFixed(1)}%
+                      {f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
                     </div>
                     <div className="text-[10px] text-muted">{pluralize(f.total_predictions, 'call')}</div>
                   </div>

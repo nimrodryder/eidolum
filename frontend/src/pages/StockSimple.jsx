@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getSimpleTicker, getTickerDetail } from '../api';
@@ -92,10 +93,10 @@ function EveryoneLine({ cc }) {
         <span className="text-text-secondary">All analysts with an open call: <span className="font-semibold text-text-primary">{up + down}</span></span>
       </div>
       <div className="mt-1.5 flex h-1.5 rounded-full overflow-hidden bg-negative/70" aria-hidden="true">
-        <div className="bg-positive" style={{ width: `${pct}%` }} />
+        <div className="bg-positive" style={{ width: `${wp(pct)}%` }} />
       </div>
       <div className="mt-1 flex justify-between text-[12px]">
-        <span className="text-positive">↑ {pct}% say up</span>
+        <span className="text-positive">↑ {wp(pct)}% say up</span>
         <span className="text-negative">↓ {100 - pct}% say down</span>
       </div>
     </div>

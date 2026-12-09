@@ -32,7 +32,7 @@ function Dir({ dir }) {
 function Outcome({ p }) {
   const o = p.outcome;
   const ret = p.actual_return != null && o !== 'pending'
-    ? <span className="text-text-secondary"> · {p.actual_return >= 0 ? '+' : '−'}{Math.abs(Number(p.actual_return)).toFixed(1)}%</span>
+    ? <span className="text-text-secondary"> · {p.actual_return >= 0 ? '+' : '−'}{Math.abs(Number(p.actual_return)).toFixed(0).replace(/^-0$/, "0")}%</span>
     : null;
   if (o === 'hit' || o === 'correct') return <span className="text-positive font-semibold whitespace-nowrap">✓ Right{ret}</span>;
   if (o === 'miss' || o === 'incorrect') return <span className="text-negative font-semibold whitespace-nowrap">✗ Wrong{ret}</span>;

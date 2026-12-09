@@ -10,7 +10,7 @@ import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
 import InfoTip from '../components/InfoTip';
 import EtfTip from '../components/EtfTip';
-import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD, pw } from '../constants/plainWords';
+import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD, pw, wp } from '../constants/plainWords';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
@@ -62,7 +62,7 @@ export default function FirmProfile() {
   useSEO({
     title: data
       ? (data.firm_accuracy
-        ? `${data.firm_name} Analyst Accuracy — ${data.firm_accuracy}% on ${data.total_scored} Predictions | Eidolum`
+        ? `${data.firm_name} Analyst Accuracy — ${wp(data.firm_accuracy)}% on ${data.total_scored} Predictions | Eidolum`
         : `${data.firm_name} Analysts — ${data.total_predictions} Predictions Tracked | Eidolum`)
       : 'Firm Profile | Eidolum',
     description: data
@@ -98,7 +98,7 @@ export default function FirmProfile() {
         {data.total_scored > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
             <div className="card text-center py-4">
-              <div className="text-2xl font-mono font-bold text-accent">{data.firm_accuracy}%</div>
+              <div className="text-2xl font-mono font-bold text-accent">{wp(data.firm_accuracy)}%</div>
               <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">{pw('How often the firm is right', 'Firm Accuracy')} <InfoTip term="accuracy" /></div>
             </div>
             <div className="card text-center py-4">
@@ -114,7 +114,7 @@ export default function FirmProfile() {
             {data.firm_alpha != null && (
               <div className="card text-center py-4">
                 <div className={`text-2xl font-mono font-bold ${data.firm_alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {data.firm_alpha >= 0 ? '+' : ''}{data.firm_alpha}%
+                  {data.firm_alpha >= 0 ? '+' : ''}{wp(data.firm_alpha)}%
                 </div>
                 <div className="text-xs text-muted mt-1 inline-flex items-center gap-1">{pw('Beat S&P by', 'Alpha vs S&P')} <InfoTip term="alpha" /></div>
               </div>
@@ -153,7 +153,7 @@ export default function FirmProfile() {
                     <td className="px-5 py-3.5 text-right">
                       {a.accuracy != null ? (
                         <span className={`font-mono font-semibold ${a.accuracy >= 60 ? 'text-positive' : a.accuracy >= 40 ? 'text-warning' : 'text-negative'}`}>
-                          {a.accuracy}%
+                          {wp(a.accuracy)}%
                         </span>
                       ) : <span className="text-muted text-xs">--</span>}
                     </td>
@@ -181,7 +181,7 @@ export default function FirmProfile() {
                   {a.scored > 0 && <MiniPieChart hits={a.hits} nears={a.nears} misses={a.misses} size={20} />}
                   {a.accuracy != null ? (
                     <span className={`font-mono text-sm font-semibold ${a.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
-                      {a.accuracy}%
+                      {wp(a.accuracy)}%
                     </span>
                   ) : <span className="text-muted text-xs font-mono">{pluralize(a.total_predictions, 'call')}</span>}
                 </div>
@@ -199,7 +199,7 @@ export default function FirmProfile() {
                 <div key={s.sector} className="card py-3 text-center">
                   <div className="text-xs font-semibold text-text-primary mb-1">{s.sector}</div>
                   <div className={`font-mono text-sm font-bold ${s.accuracy >= 60 ? 'text-positive' : s.accuracy >= 40 ? 'text-warning' : 'text-negative'}`}>
-                    {s.accuracy}%
+                    {wp(s.accuracy)}%
                   </div>
                   <div className="text-[10px] text-muted">{s.total} predictions</div>
                 </div>
@@ -236,7 +236,7 @@ export default function FirmProfile() {
                   </div>
                   {p.actual_return != null && (
                     <span className={`font-mono text-sm font-semibold shrink-0 ${p.actual_return >= 0 ? 'text-positive' : 'text-negative'}`}>
-                      {p.actual_return >= 0 ? '+' : ''}{p.actual_return}%
+                      {p.actual_return >= 0 ? '+' : ''}{wp(p.actual_return)}%
                     </span>
                   )}
                 </div>

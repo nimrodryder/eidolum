@@ -114,7 +114,7 @@ export default function WatchlistPage() {
                   <div className="font-mono text-xs text-muted mb-2">{f.handle}</div>
                   <div className="flex items-center gap-3">
                     <span className={`font-mono text-lg font-bold ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
-                      {f.accuracy_rate.toFixed(1)}%
+                      {f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
                     </span>
                     <span className="text-muted text-xs">{f.total_predictions} predictions</span>
                   </div>

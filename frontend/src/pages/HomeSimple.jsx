@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getLeaderboard, getSimpleTopPicks, getActivityRecentCalls, getHomepageData, getGlobalStats } from '../api';
@@ -78,10 +79,10 @@ function DividedRow({ d }) {
         <div className="text-[13px] text-text-secondary shrink-0">{d.total} analysts</div>
       </div>
       <div className="mt-2 flex h-1.5 rounded-full overflow-hidden bg-negative/70" aria-hidden="true">
-        <div className="bg-positive" style={{ width: `${up}%` }} />
+        <div className="bg-positive" style={{ width: `${wp(up)}%` }} />
       </div>
       <div className="mt-1 flex justify-between text-[12px]">
-        <span className="text-positive">{up}% say up</span>
+        <span className="text-positive">{wp(up)}% say up</span>
         <span className="text-negative">{100 - up}% say down</span>
       </div>
     </Link>

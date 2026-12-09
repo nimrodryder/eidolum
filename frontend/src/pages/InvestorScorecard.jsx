@@ -10,7 +10,7 @@ import { getInvestorScorecard, investorSubscribe, investorUnsubscribe } from '..
 // Real numbers only: until the first portfolio is published it says so
 // instead of showing simulated results as if they were live.
 
-const fmtPct = v => (v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+const fmtPct = v => (v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`);
 const tone = v => (v == null ? 'text-muted' : v >= 0 ? 'text-positive' : 'text-negative');
 const fmtDate = iso => {
   if (!iso) return '–';
@@ -76,7 +76,7 @@ function PickRow({ pick }) {
           {pick.ticker}
         </Link>
         <div className="text-xs text-muted truncate">
-          {(pick.weight * 100).toFixed(1)}% · {pick.sector || 'Other'}
+          {(pick.weight * 100).toFixed(0).replace(/^-0$/, "0")}% · {pick.sector || 'Other'}
         </div>
       </div>
       <div className="text-right shrink-0">

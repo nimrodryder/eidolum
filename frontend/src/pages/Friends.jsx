@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
@@ -201,7 +202,7 @@ export default function Friends() {
                         <span className="font-mono text-sm text-accent font-bold">{(s.username || '?')[0].toUpperCase()}</span>
                       </div>
                       <div className="text-sm font-medium truncate">{s.display_name || s.username}</div>
-                      <div className="text-[10px] text-muted font-mono">{s.accuracy}% &middot; {s.rank}</div>
+                      <div className="text-[10px] text-muted font-mono">{wp(s.accuracy)}% &middot; {s.rank}</div>
                       <button onClick={() => handleAddFriend(s.user_id)}
                         className="mt-2 text-xs text-accent font-medium flex items-center gap-1 mx-auto">
                         <UserPlus className="w-3 h-3" /> Add Friend
@@ -242,7 +243,7 @@ export default function Friends() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <Link to={`/profile/${f.user_id}`} className="font-medium text-sm hover:text-accent transition-colors">{f.display_name || f.username}</Link>
-                      <div className="text-xs text-muted font-mono">@{f.username} &middot; {f.accuracy}%</div>
+                      <div className="text-xs text-muted font-mono">@{f.username} &middot; {wp(f.accuracy)}%</div>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button onClick={() => setDuelTarget(f)}
@@ -280,7 +281,7 @@ export default function Friends() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <Link to={`/profile/${r.user_id}`} className="font-medium text-sm hover:text-accent transition-colors">{r.display_name || r.username}</Link>
-                          <div className="text-xs text-muted font-mono">@{r.username}{r.accuracy != null && <> &middot; {r.accuracy}%</>}</div>
+                          <div className="text-xs text-muted font-mono">@{r.username}{r.accuracy != null && <> &middot; {wp(r.accuracy)}%</>}</div>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <button onClick={() => handleAccept(r.user_id)}
@@ -352,7 +353,7 @@ export default function Friends() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <Link to={`/profile/${u.user_id}`} className="font-medium text-sm hover:text-accent transition-colors">{u.display_name || u.username}</Link>
-                      <div className="text-xs text-muted font-mono">@{u.username}{u.accuracy != null && <> &middot; {u.accuracy}%</>}</div>
+                      <div className="text-xs text-muted font-mono">@{u.username}{u.accuracy != null && <> &middot; {wp(u.accuracy)}%</>}</div>
                     </div>
                     <div className="flex-shrink-0">
                       <FriendButton

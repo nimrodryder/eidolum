@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { getNudges } from '../api';
@@ -44,7 +45,7 @@ export default function NudgeCards() {
                   <div className="mt-1.5 mb-2">
                     <div className="flex items-center justify-between text-[10px] text-muted mb-0.5">
                       <span>{n.progress}/{n.target}</span>
-                      <span>{n.pct}%</span>
+                      <span>{wp(n.pct)}%</span>
                     </div>
                     <div className="h-1.5 bg-surface-2 rounded-full overflow-hidden">
                       <div className="h-full bg-accent rounded-full transition-all" style={{ width: `${Math.min(n.pct, 100)}%` }} />

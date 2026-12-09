@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useParams, Link, useNavigate } from 'react-router-dom';
@@ -95,13 +96,13 @@ export default function PlatformDetail() {
             <div className="grid grid-cols-3 sm:flex gap-3 sm:gap-6 shrink-0">
               <div className="text-center bg-surface-2 sm:bg-transparent rounded-lg p-3 sm:p-0">
                 <div className={`font-mono text-xl sm:text-3xl font-bold ${data.avg_accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
-                  {data.avg_accuracy.toFixed(1)}%
+                  {data.avg_accuracy.toFixed(0).replace(/^-0$/, "0")}%
                 </div>
                 <div className="text-muted text-[11px] sm:text-xs">Avg Accuracy</div>
               </div>
               <div className="text-center bg-surface-2 sm:bg-transparent rounded-lg p-3 sm:p-0">
                 <div className={`font-mono text-xl sm:text-3xl font-bold ${data.avg_alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {data.avg_alpha >= 0 ? '+' : ''}{data.avg_alpha.toFixed(1)}%
+                  {data.avg_alpha >= 0 ? '+' : ''}{data.avg_alpha.toFixed(0).replace(/^-0$/, "0")}%
                 </div>
                 <div className="text-muted text-[11px] sm:text-xs">Avg Alpha</div>
               </div>
@@ -129,7 +130,7 @@ export default function PlatformDetail() {
         {/* Platform stats strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <div className="bg-surface border border-border rounded-lg p-3 text-center">
-            <div className="font-mono text-lg font-bold text-positive">{data.best_accuracy.toFixed(1)}%</div>
+            <div className="font-mono text-lg font-bold text-positive">{data.best_accuracy.toFixed(0).replace(/^-0$/, "0")}%</div>
             <div className="text-muted text-[11px]">Best Accuracy</div>
           </div>
           <div className="bg-surface border border-border rounded-lg p-3 text-center">
@@ -138,7 +139,7 @@ export default function PlatformDetail() {
           </div>
           <div className="bg-surface border border-border rounded-lg p-3 text-center">
             <div className={`font-mono text-lg font-bold ${data.highest_alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-              {data.highest_alpha >= 0 ? '+' : ''}{data.highest_alpha.toFixed(1)}%
+              {data.highest_alpha >= 0 ? '+' : ''}{data.highest_alpha.toFixed(0).replace(/^-0$/, "0")}%
             </div>
             <div className="text-muted text-[11px]">Highest Alpha</div>
           </div>
@@ -302,13 +303,13 @@ export default function PlatformDetail() {
                               />
                             </div>
                             <span className={`font-mono font-semibold ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
-                              {f.accuracy_rate.toFixed(1)}%
+                              {f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
                             </span>
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right">
                           <span className={`font-mono ${f.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                            {f.alpha >= 0 ? '+' : ''}{f.alpha.toFixed(2)}%
+                            {f.alpha >= 0 ? '+' : ''}{f.alpha.toFixed(0).replace(/^-0$/, "0")}%
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right font-mono text-text-secondary">
@@ -366,11 +367,11 @@ export default function PlatformDetail() {
                         className={`h-full rounded transition-all duration-500 ${
                           c.is_current ? 'bg-accent' : 'bg-muted/30 group-hover:bg-muted/50'
                         }`}
-                        style={{ width: `${barWidth}%` }}
+                        style={{ width: `${wp(barWidth)}%` }}
                       />
                     </div>
                     <span className={`font-mono text-sm font-semibold w-16 text-right ${c.is_current ? 'text-accent' : 'text-text-secondary'}`}>
-                      {c.avg_accuracy > 0 ? `${c.avg_accuracy.toFixed(1)}%` : '\u2014'}
+                      {c.avg_accuracy > 0 ? `${c.avg_accuracy.toFixed(0).replace(/^-0$/, "0")}%` : '\u2014'}
                     </span>
                     {c.is_current && (
                       <span className="text-accent text-[10px] font-medium shrink-0 hidden sm:inline">&larr; YOU ARE HERE</span>

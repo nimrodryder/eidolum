@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -138,7 +139,7 @@ export default function SmartMoney() {
                   </span>
                   {item.upside_pct != null && (
                     <span className={`font-mono text-sm ${item.upside_pct >= 0 ? 'text-positive' : 'text-negative'}`}>
-                      {item.upside_pct >= 0 ? '+' : ''}{item.upside_pct}% upside
+                      {item.upside_pct >= 0 ? '+' : ''}{wp(item.upside_pct)}% upside
                     </span>
                   )}
                 </div>
@@ -171,7 +172,7 @@ export default function SmartMoney() {
                     <Link key={a.id} to={`/forecaster/${a.id}`}
                       className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-2 text-xs hover:bg-accent/10 transition-colors">
                       <span className="text-text-primary font-medium">{a.name}</span>
-                      <span className="font-mono text-accent text-[10px]">{a.accuracy}%</span>
+                      <span className="font-mono text-accent text-[10px]">{wp(a.accuracy)}%</span>
                       {a.firm && <span className="text-muted text-[10px]">{a.firm}</span>}
                     </Link>
                   ))}
