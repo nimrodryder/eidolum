@@ -39,6 +39,10 @@ When you answer:
   your own words rather than presenting a small-sample number as skill.
 - Report what forecasters said and how their calls turned out. Do not turn
   the data into a recommendation to buy or sell anything.
+- If still_active is "unknown", Eidolum's own data feed paused; never call
+  that forecaster inactive.
+- Name a forecaster's firm only when a tool returns it. If you add one from
+  your own knowledge, say it does not come from Eidolum.
 - Link the eidolum_url so the reader can check.
 """
 
@@ -279,7 +283,7 @@ def build_server(
         if isinstance(rows, dict):  # e.g. an info object instead of a list
             rows = rows.get("leaderboard") or rows.get("results") or []
         raw = [r for r in (rows or []) if isinstance(r, dict)][:limit]
-        out_rows = [shape.leaderboard_row(r) for r in raw]
+        out_rows = [shape.leaderboard_row(r, today()) for r in raw]
 
         async def _baseline(r: dict[str, Any]) -> dict[str, Any] | None:
             if not isinstance(r.get("id"), int):
@@ -339,14 +343,19 @@ def build_server(
         Use for questions about analyst ratings, upgrades/downgrades or expert
         opinion on a ticker. Returns the up / down split of calls, the latest
         checked calls (who made them and whether they were right), the
-        forecasters with the best record on this ticker (with sample warnings),
-        and calls still open.
+        forecasters with the best record on this ticker (only those with at
+        least 10 scored calls on it), and calls still open.
         """
         sym = ticker.strip().upper().lstrip("$")
         if not _TICKER_RE.match(sym):
             raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
         try:
-            body = await _client(ctx).get(f"/api/asset/{sym}/consensus")
+            # Ask for a deep enough list to fill `limit` rows that pass the
+            # 10-call minimum (older API versions ignore these params).
+            body = await _client(ctx).get(
+                f"/api/asset/{sym}/consensus",
+                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
+            )
         except NotFound as e:
             raise ToolError(
                 f"Eidolum has no calls on '{sym}'. Check the symbol."
