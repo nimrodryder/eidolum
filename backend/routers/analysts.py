@@ -21,8 +21,10 @@ _optional_bearer = HTTPBearer(auto_error=False)
 router = APIRouter()
 
 
-def _accuracy(correct: int, total: int) -> float:
-    return round(correct / total * 100, 1) if total > 0 else 0
+def _accuracy(correct: int, total: int, near: int = 0) -> float:
+    """Three-tier accuracy: right = 1, close = 1/2, wrong = 0 (same as the
+    profile, leaderboard and forecasters.accuracy_score)."""
+    return round((correct + 0.5 * near) / total * 100, 1) if total > 0 else 0
 
 
 # ── GET /api/analysts ─────────────────────────────────────────────────────────
@@ -35,10 +37,12 @@ def _accuracy(correct: int, total: int) -> float:
 # Deterministic id tiebreak so paginated/edge-cached pages never shuffle.
 _ANALYST_SORTS = {
     "volume": "f.total_predictions DESC NULLS LAST, f.id ASC",
+    # Three-tier accuracy (right = 1, close = 1/2), the site-wide definition.
     "accuracy": (
         "(CASE WHEN COALESCE(f.total_predictions, 0) > 0 "
-        "      THEN COALESCE(f.correct_predictions, 0)::float / NULLIF(f.total_predictions, 0) "
-        "      ELSE COALESCE(agg.correct, 0)::float / NULLIF(agg.scored, 0) END) "
+        "      THEN COALESCE(f.accuracy_score, 0)::float / 100 "
+        "      ELSE (COALESCE(agg.correct, 0) + 0.5 * COALESCE(agg.near, 0))::float "
+        "           / NULLIF(agg.scored, 0) END) "
         "DESC NULLS LAST, f.id ASC"
     ),
     "recent": "agg.last_pred DESC NULLS LAST, f.id ASC",
@@ -97,7 +101,8 @@ def list_analysts(
         rows = db.execute(sql_text(f"""
             WITH page AS (
                 SELECT f.id, f.name, f.handle, f.platform,
-                       f.total_predictions, f.correct_predictions
+                       f.total_predictions, f.correct_predictions,
+                       f.accuracy_score, f.firm
                 FROM forecasters f
                 {where}
                 ORDER BY f.total_predictions DESC NULLS LAST, f.id ASC
@@ -108,7 +113,9 @@ def list_analysts(
                    COALESCE(ag.total_all, 0) AS total_all,
                    COALESCE(ag.scored, 0) AS scored,
                    COALESCE(ag.correct, 0) AS correct,
-                   lp.last_pred
+                   lp.last_pred,
+                   COALESCE(ag.near, 0) AS near,
+                   page.accuracy_score, page.firm
             FROM page
             LEFT JOIN LATERAL (
                 SELECT MAX(p.prediction_date) AS last_pred
@@ -120,7 +127,8 @@ def list_analysts(
                 -- predicate makes this a no-op index probe for cached rows.
                 SELECT COUNT(*) AS total_all,
                        COUNT(*) FILTER (WHERE p.outcome IN ('hit','near','miss','correct','incorrect')) AS scored,
-                       COUNT(*) FILTER (WHERE p.outcome IN ('hit','correct')) AS correct
+                       COUNT(*) FILTER (WHERE p.outcome IN ('hit','correct')) AS correct,
+                       COUNT(*) FILTER (WHERE p.outcome = 'near') AS near
                 FROM predictions p
                 WHERE p.forecaster_id = page.id
                   AND COALESCE(page.total_predictions, 0) = 0
@@ -139,13 +147,16 @@ def list_analysts(
                    COALESCE(agg.total_all, 0) AS total_all,
                    COALESCE(agg.scored, 0) AS scored,
                    COALESCE(agg.correct, 0) AS correct,
-                   agg.last_pred
+                   agg.last_pred,
+                   COALESCE(agg.near, 0) AS near,
+                   f.accuracy_score, f.firm
             FROM forecasters f
             LEFT JOIN (
                 SELECT forecaster_id,
                        COUNT(*) AS total_all,
                        COUNT(*) FILTER (WHERE outcome IN ('hit','near','miss','correct','incorrect')) AS scored,
                        COUNT(*) FILTER (WHERE outcome IN ('hit','correct')) AS correct,
+                       COUNT(*) FILTER (WHERE outcome = 'near') AS near,
                        MAX(prediction_date) AS last_pred
                 FROM predictions
                 GROUP BY forecaster_id
@@ -164,10 +175,16 @@ def list_analysts(
             row_total = cached_total
             scored = cached_total  # cached stats are for scored predictions
             correct = r[5] or 0
+            # accuracy_score is the cached three-tier figure the profile shows.
+            accuracy = (
+                round(float(r[11]), 1) if r[11] is not None
+                else _accuracy(correct, scored)
+            )
         else:
             row_total = int(r[6])
             scored = int(r[7])
             correct = int(r[8])
+            accuracy = _accuracy(correct, scored, int(r[10] or 0))
 
         results.append({
             "id": r[0],
@@ -177,7 +194,10 @@ def list_analysts(
             "total_predictions": row_total,
             "scored_predictions": scored,
             "correct_predictions": correct,
-            "accuracy": _accuracy(correct, scored),
+            # Three-tier (close calls count 1/2), same as the profile page.
+            "accuracy": accuracy,
+            "accuracy_basis": "three_tier",
+            "firm": r[12] or None,
             "most_recent": r[9].isoformat() if r[9] else None,
         })
 
@@ -244,30 +264,35 @@ def analyst_profile(request: Request, name: str, db: Session = Depends(get_db)):
     all_preds = db.query(Prediction).filter(Prediction.forecaster_id == f.id).all()
     scored = [p for p in all_preds if p.outcome in ("hit", "near", "miss", "correct", "incorrect")]
     correct = [p for p in scored if p.outcome in ("hit", "correct")]
+    near = [p for p in scored if p.outcome == "near"]
     pending = [p for p in all_preds if p.outcome == "pending"]
 
     # Sector breakdown
-    sector_stats = defaultdict(lambda: {"correct": 0, "total": 0})
+    sector_stats = defaultdict(lambda: {"correct": 0, "near": 0, "total": 0})
     for p in scored:
         s = p.sector or "Other"
         sector_stats[s]["total"] += 1
         if p.outcome in ("hit", "correct"):
             sector_stats[s]["correct"] += 1
+        elif p.outcome == "near":
+            sector_stats[s]["near"] += 1
 
     sector_breakdown = sorted([
-        {"sector": s, "accuracy": _accuracy(v["correct"], v["total"]), "total": v["total"]}
+        {"sector": s, "accuracy": _accuracy(v["correct"], v["total"], v["near"]), "total": v["total"]}
         for s, v in sector_stats.items() if v["total"] >= 1
     ], key=lambda x: x["total"], reverse=True)
 
     # Ticker breakdown
-    ticker_stats = defaultdict(lambda: {"correct": 0, "total": 0})
+    ticker_stats = defaultdict(lambda: {"correct": 0, "near": 0, "total": 0})
     for p in scored:
         ticker_stats[p.ticker]["total"] += 1
         if p.outcome in ("hit", "correct"):
             ticker_stats[p.ticker]["correct"] += 1
+        elif p.outcome == "near":
+            ticker_stats[p.ticker]["near"] += 1
 
     ticker_breakdown = sorted([
-        {"ticker": t, "accuracy": _accuracy(v["correct"], v["total"]), "total": v["total"]}
+        {"ticker": t, "accuracy": _accuracy(v["correct"], v["total"], v["near"]), "total": v["total"]}
         for t, v in ticker_stats.items() if v["total"] >= 1
     ], key=lambda x: x["total"], reverse=True)
 
@@ -295,7 +320,7 @@ def analyst_profile(request: Request, name: str, db: Session = Depends(get_db)):
         "total_predictions": len(all_preds),
         "scored_predictions": len(scored),
         "correct_predictions": len(correct),
-        "accuracy": _accuracy(len(correct), len(scored)),
+        "accuracy": _accuracy(len(correct), len(scored), len(near)),
         "active_predictions": len(pending),
         "streak": f.streak or 0,
         "sector_breakdown": sector_breakdown,
@@ -346,29 +371,33 @@ def analyst_accuracy_history(request: Request, name: str, db: Session = Depends(
         .all()
     )
 
-    months = defaultdict(lambda: {"scored": 0, "correct": 0})
+    months = defaultdict(lambda: {"scored": 0, "correct": 0, "near": 0})
     for p in scored:
         key = p.evaluation_date.strftime("%Y-%m")
         months[key]["scored"] += 1
         if p.outcome in ("hit", "correct"):
             months[key]["correct"] += 1
+        elif p.outcome == "near":
+            months[key]["near"] += 1
 
     import datetime as _dt
     now = _dt.datetime.utcnow()
     result = []
     cum_s = cum_c = 0
+    cum_n = 0
     for i in range(11, -1, -1):
         d = now - _dt.timedelta(days=i * 30)
         key = d.strftime("%Y-%m")
-        data = months.get(key, {"scored": 0, "correct": 0})
+        data = months.get(key, {"scored": 0, "correct": 0, "near": 0})
         cum_s += data["scored"]
         cum_c += data["correct"]
+        cum_n += data["near"]
         result.append({
             "month": key,
             "scored": data["scored"],
             "correct": data["correct"],
-            "accuracy": round(data["correct"] / data["scored"] * 100, 1) if data["scored"] > 0 else None,
-            "rolling_accuracy": round(cum_c / cum_s * 100, 1) if cum_s > 0 else None,
+            "accuracy": _accuracy(data["correct"], data["scored"], data["near"]) if data["scored"] > 0 else None,
+            "rolling_accuracy": _accuracy(cum_c, cum_s, cum_n) if cum_s > 0 else None,
         })
 
     return result

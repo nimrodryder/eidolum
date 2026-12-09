@@ -520,10 +520,14 @@ def get_forecaster(
         except Exception:
             days_since_last = None
     # Dormancy threshold mirrors refresh_all_forecaster_stats: 30 days.
+    # The live check catches a NEW call right away (not dormant any more);
+    # the cached flag is feed-aware (services/dormancy.py): it stays False
+    # for forecasters whose only feeds went dark, so our own ingestion gap
+    # is not shown as "inactive". Dormant only when both agree.
     is_dormant = (
         last_pred_at is None
         or (days_since_last is not None and days_since_last >= 30)
-    )
+    ) and bool(getattr(f, "is_dormant", True))
 
     result = {
         "id": f.id, "name": f.name, "handle": f.handle,

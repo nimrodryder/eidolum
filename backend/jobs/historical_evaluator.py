@@ -1272,7 +1272,8 @@ def refresh_all_forecaster_stats():
 
         # ── Dormancy recompute ───────────────────────────────────────────
         # A forecaster is dormant if they have not made a NEW prediction
-        # (any outcome) in the last 30 days. Recompute last_prediction_at
+        # (any outcome) in the 30 days before their feeds last delivered
+        # (services/dormancy.py). Recompute last_prediction_at
         # from predictions, then flip is_dormant accordingly.
         try:
             db.execute(sql_text(f"""
@@ -1284,18 +1285,16 @@ def refresh_all_forecaster_stats():
                       {_hedged_na}
                 )
             """))
-            db.execute(sql_text("""
-                UPDATE forecasters
-                SET is_dormant = (
-                    last_prediction_at IS NULL
-                    OR last_prediction_at < NOW() - INTERVAL '30 days'
-                )
-            """))
+            # Feed-aware: 30 days counted back from the last day a feed that
+            # covers the forecaster delivered anything, so a dead data feed
+            # does not mark everyone it covered as inactive.
+            from services.dormancy import FEED_AWARE_DORMANCY_UPDATE_SQL
+            db.execute(sql_text(FEED_AWARE_DORMANCY_UPDATE_SQL))
             db.commit()
             dormant_count = db.execute(sql_text(
                 "SELECT COUNT(*) FROM forecasters WHERE is_dormant = TRUE"
             )).scalar() or 0
-            print(f"[StatsRefresh] {dormant_count} forecasters marked dormant (no new predictions in 30+ days)")
+            print(f"[StatsRefresh] {dormant_count} forecasters marked dormant (no new predictions in 30+ days of live feed coverage)")
         except Exception as e:
             db.rollback()
             print(f"[StatsRefresh] Dormancy recompute failed: {e}")
