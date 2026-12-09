@@ -161,7 +161,9 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
             "name": r.get("name"),
             "source": source_label(r.get("platform")),
             "scored_calls": num(r.get("scored_predictions")),
-            "accuracy_pct": num(r.get("accuracy")),
+            # /api/analysts "accuracy" = right / scored (close counts 0), not the
+            # profile formula, so it gets its own name.
+            "right_pct": num(r.get("accuracy")),
             "last_call_date": day(r.get("most_recent")),
             "eidolum_url": forecaster_url(r.get("id")),
         }
@@ -181,6 +183,12 @@ def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
         for s in (r.get("sector_strengths") or [])[:3]
         if isinstance(s, dict)
     ]
+    scored = num(r.get("evaluated_predictions", r.get("scored_count")))
+    right, close, wrong = num(r.get("hits")), num(r.get("nears")), num(r.get("misses"))
+    # On filtered views (sector, timeframe) the API returns filtered scored
+    # counts but all-time right/close/wrong. Only show the split when it adds up.
+    if None in (scored, right, close, wrong) or right + close + wrong != scored:
+        right = close = wrong = None
     return _drop_none(
         {
             "rank": r.get("rank"),
@@ -188,10 +196,10 @@ def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
             "name": r.get("name"),
             "source": source_label(r.get("platform")),
             "accuracy_pct": num(r.get("accuracy_rate")),
-            "scored_calls": num(r.get("evaluated_predictions", r.get("scored_count"))),
-            "right": num(r.get("hits")),
-            "close": num(r.get("nears")),
-            "wrong": num(r.get("misses")),
+            "scored_calls": scored,
+            "right": right,
+            "close": close,
+            "wrong": wrong,
             "open_calls": num(r.get("pending_count")),
             "avg_return_above_sp500_pct": num(r.get("alpha")),
             "still_active": (not r["is_dormant"])
