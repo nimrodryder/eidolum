@@ -14,7 +14,7 @@ import { SIMPLE_MODE } from '../config/uiSwitches';
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
     const v = f.avg_return ?? 0;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label: SIMPLE_MODE ? 'average gain' : 'avg return' };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label: SIMPLE_MODE ? 'average gain per call' : 'avg return' };
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;

@@ -78,7 +78,7 @@ const METRICS = [
   // Order = dropdown order. Alpha is first because it is the default ranking.
   { key: 'alpha', label: SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500', shortLabel: SIMPLE_MODE ? 'beat S&P 500 by' : 'alpha vs S&P 500', pillLabel: SIMPLE_MODE ? 'Beat S&P' : 'Alpha' },
   { key: 'hit_rate', label: SIMPLE_MODE ? 'How often right' : 'Hit Rate', shortLabel: SIMPLE_MODE ? 'how often right' : 'hit rate', pillLabel: SIMPLE_MODE ? 'Right' : 'Hit Rate' },
-  { key: 'avg_return', label: SIMPLE_MODE ? 'Average gain' : 'Avg Return', shortLabel: SIMPLE_MODE ? 'average gain' : 'avg return', pillLabel: SIMPLE_MODE ? 'Gain' : 'Avg Return' },
+  { key: 'avg_return', label: SIMPLE_MODE ? 'Average gain per call' : 'Avg Return', shortLabel: SIMPLE_MODE ? 'average gain per call' : 'avg return', pillLabel: SIMPLE_MODE ? 'Gain per call' : 'Avg Return' },
 ];
 
 // What each ranking means, in plain words. Shown above the list so nobody has

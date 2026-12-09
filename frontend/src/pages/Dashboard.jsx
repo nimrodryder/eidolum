@@ -240,7 +240,7 @@ export default function Dashboard() {
               <th className="px-4 py-2.5 w-10">#</th>
               <th className="px-4 py-2.5">Name</th>
               <th className="px-4 py-2.5 text-right">{pw('Right', 'Accuracy')}</th>
-              <th className="px-4 py-2.5 text-right hidden sm:table-cell">{pw('Average gain', 'Avg Return')}</th>
+              <th className="px-4 py-2.5 text-right hidden sm:table-cell">{pw('Avg. gain per call', 'Avg Return')}</th>
               <th className="px-4 py-2.5 text-right hidden sm:table-cell">{pw('Checked', 'Scored')}</th>
             </tr>
           </thead>

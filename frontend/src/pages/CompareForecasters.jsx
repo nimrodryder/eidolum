@@ -12,7 +12,7 @@ const METRICS = [
   { key: 'hit_count', label: 'Hits', fmt: v => v, higher: true },
   { key: 'near_count', label: 'Nears', fmt: v => v, higher: true },
   { key: 'miss_count', label: 'Misses', fmt: v => v, higher: false },
-  { key: 'avg_return', label: pw('Average gain', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
+  { key: 'avg_return', label: pw('Average gain per call', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
   { key: 'alpha', label: pw('Beat S&P 500 by', 'Alpha vs S&P'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
   { key: 'simulated_10k', label: '$10K Simulated', fmt: v => `$${Number(v).toLocaleString()}`, higher: true },
 ];
