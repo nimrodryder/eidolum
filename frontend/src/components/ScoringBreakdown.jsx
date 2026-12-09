@@ -62,9 +62,9 @@ export default function ScoringBreakdown({ prediction: p }) {
 
           {/* Direction */}
           <Row label="Direction" value={
-            dir === 'bullish' ? 'Bullish (expects price to rise)' :
-            dir === 'bearish' ? 'Bearish (expects price to fall)' :
-            'Neutral (expects price to stay flat)'
+            dir === 'bullish' ? 'Up (expects the price to rise)' :
+            dir === 'bearish' ? 'Down (expects the price to fall)' :
+            'Hold (expects the price to stay about the same)'
           } />
 
           {/* Entry price */}
@@ -87,7 +87,7 @@ export default function ScoringBreakdown({ prediction: p }) {
           )}
 
           {/* Window */}
-          <Row label="Timeframe" value={`${windowDays} days`} />
+          <Row label="Checked after" value={`${windowDays} days`} />
 
           {/* Tolerance + scoring logic */}
           <div className="border-t border-border/30 pt-1.5 mt-1.5">
@@ -176,7 +176,7 @@ export default function ScoringBreakdown({ prediction: p }) {
                 <Row label="S&P 500 same period" value={`${spyReturn >= 0 ? '+' : ''}${spyReturn.toFixed(1)}%`} className="text-text-secondary" />
               )}
               {alpha != null && (
-                <Row label="Alpha" value={`${alpha >= 0 ? '+' : ''}${alpha.toFixed(1)}%`}
+                <Row label="Beat S&P 500 by" value={`${alpha >= 0 ? '+' : ''}${alpha.toFixed(1)}%`}
                   className={alpha >= 0 ? 'text-positive' : 'text-negative'}
                   sub={alpha >= 0 ? 'Beat the market' : 'Underperformed market'} />
               )}

@@ -29,11 +29,11 @@ export default function ContrarianSignals() {
           <div className="flex items-center gap-2 mb-1">
             <Zap className="w-6 h-6 text-warning" />
             <h1 className="font-bold" style={{ fontSize: 'clamp(24px, 5vw, 36px)' }}>
-              The Contrarian Signal
+              When everyone agrees
             </h1>
           </div>
           <p className="text-text-secondary text-sm sm:text-base">
-            Markets punish consensus. When everyone agrees, be careful.
+            When almost everyone says the same thing, the market often does the opposite. Be careful.
           </p>
         </div>
 

@@ -38,11 +38,11 @@ export default function RareSignalBanner({ ticker = null }) {
             </button>
 
             <div className="mb-2">
-              <span className="text-warning text-xs font-semibold uppercase" style={{ letterSpacing: '0.1em' }}>Rare Signal</span>
+              <span className="text-warning text-xs font-semibold uppercase" style={{ letterSpacing: '0.1em' }}>Rare: top experts agree</span>
             </div>
 
             <p className="text-text-primary text-sm sm:text-base mb-2">
-              <span className="font-bold">{signal.forecaster_count}</span> of the top {signal.total_top10} most accurate investors are all{' '}
+              <span className="font-bold">{signal.forecaster_count}</span> of the top {signal.total_top10} most often right experts are all{' '}
               <span className={`font-bold ${isBull ? 'text-positive' : 'text-negative'}`}>
                 {isBull ? DIRECTION_LONG.bullish : DIRECTION_LONG.bearish}
               </span>{' '}
@@ -57,7 +57,7 @@ export default function RareSignalBanner({ ticker = null }) {
               to={`/asset/${signal.ticker}`}
               className="text-accent text-sm font-medium active:underline inline-flex items-center gap-1 min-h-[44px] sm:min-h-0"
             >
-              See who&apos;s {isBull ? 'bullish' : 'bearish'} &rarr;
+              See who says {isBull ? 'up' : 'down'} &rarr;
             </Link>
           </div>
         );

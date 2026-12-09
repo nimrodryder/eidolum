@@ -34,7 +34,7 @@ export default function AllSectors() {
     <div>
       <PageHeader
         title="All Sectors"
-        subtitle="Every sector we track, sorted by prediction volume. Tap a card to see its consensus and forecasters."
+        subtitle="Every industry we follow, the busiest first. Tap one to see what analysts say and who is right."
       />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
         {loading ? (

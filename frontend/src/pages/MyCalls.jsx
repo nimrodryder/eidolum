@@ -17,7 +17,7 @@ import { formatDate } from '../utils/formatDate';
 
 const OUTCOME_FILTERS = [
   { key: null, label: 'All' },
-  { key: 'pending', label: 'Pending' },
+  { key: 'pending', label: 'Waiting' },
   { key: 'correct', label: 'Hit' },
   { key: 'near', label: 'Near' },
   { key: 'incorrect', label: 'Miss' },
@@ -129,7 +129,7 @@ export default function MyCalls() {
               <table className="w-full">
                 <thead>
                   <tr className="text-left text-muted text-xs uppercase tracking-wider border-b border-border">
-                    <th className="px-6 py-3">Ticker</th>
+                    <th className="px-6 py-3">Stock</th>
                     <th className="px-6 py-3">Direction</th>
                     <th className="px-6 py-3">Target</th>
                     <th className="px-6 py-3 text-right">Entry</th>
@@ -161,7 +161,7 @@ function OutcomeBadge({ outcome }) {
   if (outcome === 'correct' || outcome === 'hit') return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-semibold bg-positive/10 text-positive border border-positive/20"><Check className="w-3 h-3" /> HIT</span>;
   if (outcome === 'near') return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-semibold bg-yellow-400/10 text-yellow-400 border border-yellow-400/20"><Minus className="w-3 h-3" /> NEAR</span>;
   if (outcome === 'incorrect' || outcome === 'miss') return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-semibold bg-negative/10 text-negative border border-negative/20"><X className="w-3 h-3" /> MISS</span>;
-  return <span className="badge-pending"><Clock className="w-3 h-3 mr-1" /> Pending</span>;
+  return <span className="badge-pending"><Clock className="w-3 h-3 mr-1" /> Waiting</span>;
 }
 
 function daysRemaining(createdAt, windowDays) {

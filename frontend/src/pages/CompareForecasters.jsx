@@ -8,12 +8,12 @@ import { compareForecasters, searchForecasters } from '../api';
 
 const METRICS = [
   { key: 'accuracy', label: pw('Right', 'Accuracy'), fmt: v => `${v}%`, higher: true },
-  { key: 'total_scored', label: 'Predictions Scored', fmt: v => v, higher: true },
+  { key: 'total_scored', label: pw('Calls checked', 'Predictions Scored'), fmt: v => v, higher: true },
   { key: 'hit_count', label: 'Hits', fmt: v => v, higher: true },
   { key: 'near_count', label: 'Nears', fmt: v => v, higher: true },
   { key: 'miss_count', label: 'Misses', fmt: v => v, higher: false },
   { key: 'avg_return', label: pw('Average gain', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
-  { key: 'alpha', label: 'Alpha vs S&P', fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
+  { key: 'alpha', label: pw('Beat S&P 500 by', 'Alpha vs S&P'), fmt: v => `${v >= 0 ? '+' : ''}${v}%`, higher: true },
   { key: 'simulated_10k', label: '$10K Simulated', fmt: v => `$${Number(v).toLocaleString()}`, higher: true },
 ];
 
@@ -210,7 +210,7 @@ export default function CompareForecasters() {
             {/* Head to head */}
             {data.head_to_head?.length > 0 && (
               <div className="card mb-6">
-                <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Head to Head (same ticker, same day)</h3>
+                <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Same stock, same day</h3>
                 <div className="space-y-2">
                   {data.head_to_head.map((h, i) => (
                     <div key={i} className="flex items-center justify-between text-xs">

@@ -26,12 +26,12 @@ export default function Compare() {
   const w = data.category_wins;
 
   const METRICS = [
-    { key: 'accuracy', label: 'Accuracy', format: v => `${v}%`, max: 100 },
-    { key: 'scored', label: 'Scored', format: v => v },
-    { key: 'streak_best', label: 'Best Streak', format: v => v },
+    { key: 'accuracy', label: 'Right', format: v => `${v}%`, max: 100 },
+    { key: 'scored', label: 'Checked', format: v => v },
+    { key: 'streak_best', label: 'Most right in a row', format: v => v },
     { key: 'badges_earned', label: 'Badges', format: v => v },
-    { key: 'bull_accuracy', label: 'Bull Accuracy', format: v => `${v}%`, max: 100 },
-    { key: 'bear_accuracy', label: 'Bear Accuracy', format: v => `${v}%`, max: 100 },
+    { key: 'bull_accuracy', label: 'Right on up calls', format: v => `${v}%`, max: 100 },
+    { key: 'bear_accuracy', label: 'Right on down calls', format: v => `${v}%`, max: 100 },
   ];
 
   return (
@@ -99,7 +99,7 @@ export default function Compare() {
         {/* Sector Breakdown */}
         {(Object.keys(u1.sector_accuracy || {}).length > 0 || Object.keys(u2.sector_accuracy || {}).length > 0) && (
           <div className="card mb-4">
-            <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Sector Accuracy</h3>
+            <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Right by industry</h3>
             <div className="space-y-2">
               {Array.from(new Set([...Object.keys(u1.sector_accuracy || {}), ...Object.keys(u2.sector_accuracy || {})])).map(s => {
                 const a1 = u1.sector_accuracy?.[s] || 0;

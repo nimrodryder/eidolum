@@ -20,7 +20,7 @@ def build_html(predictions, top_forecasters):
         f = p.forecaster
         name = f.name if f else "Unknown"
         badge_color = "#00c896" if p.direction == "bullish" else "#e74c3c"
-        label = "BULL" if p.direction == "bullish" else "BEAR"
+        label = "UP" if p.direction == "bullish" else "DOWN"
         ticker = p.ticker or "?"
         context = (p.context or "")[:80]
         if len(p.context or "") > 80:
@@ -61,7 +61,7 @@ def build_html(predictions, top_forecasters):
     <table style="width:100%;border-collapse:collapse;font-size:14px">
       <thead>
         <tr style="color:#888;font-size:12px">
-          <th style="padding:8px;text-align:left">Forecaster</th>
+          <th style="padding:8px;text-align:left">Expert</th>
           <th style="padding:8px;text-align:left">Prediction</th>
           <th style="padding:8px;text-align:center">Direction</th>
         </tr>
@@ -70,13 +70,13 @@ def build_html(predictions, top_forecasters):
     </table>
   </div>
   <div style="padding:0 32px 24px">
-    <h2 style="color:#fff;font-size:16px;margin:0 0 16px">Leaderboard</h2>
+    <h2 style="color:#fff;font-size:16px;margin:0 0 16px">Top experts</h2>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
       <tbody>{lb_rows}</tbody>
     </table>
   </div>
   <div style="padding:16px 32px;border-top:1px solid #1e2a1e;text-align:center">
-    <a href="https://www.eidolum.com/leaderboard" style="color:#00c896;font-size:13px;text-decoration:none">View full leaderboard &rarr;</a>
+    <a href="https://www.eidolum.com/leaderboard" style="color:#00c896;font-size:13px;text-decoration:none">See all experts &rarr;</a>
     <p style="color:#555;font-size:11px;margin:8px 0 0">You subscribed at eidolum.com &middot;
     <a href="https://www.eidolum.com/unsubscribe" style="color:#555">Unsubscribe</a></p>
   </div>

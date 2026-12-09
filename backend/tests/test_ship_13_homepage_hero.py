@@ -180,7 +180,7 @@ class HeroComponentRendersTests(unittest.TestCase):
     def test_how_it_works_has_three_steps(self):
         src = self._read("components/home/HowItWorks.jsx")
         self.assertIn("A forecaster makes a public call", src)
-        self.assertIn("Eidolum locks it", src)
+        self.assertIn("Eidolum saves it", src)
         self.assertIn("The market grades it", src)
 
     def test_dashboard_gates_hero_on_flag(self):

@@ -15,7 +15,7 @@ const MIN_OPTIONS = [2, 3, 5];
 const SORTS = [
   { key: 'analysts_count', label: SIMPLE_MODE ? 'Most analysts' : 'Most Analysts' },
   { key: 'upside', label: SIMPLE_MODE ? 'Biggest expected move' : 'Highest Upside' },
-  { key: 'sector', label: SIMPLE_MODE ? 'By sector' : 'By Sector' },
+  { key: 'sector', label: SIMPLE_MODE ? 'By industry' : 'By Sector' },
 ];
 const PAGE_SIZE = 25;
 
@@ -78,7 +78,7 @@ export default function SmartMoney() {
           <div className="relative">
             <select value={sector} onChange={e => setSector(e.target.value)}
               className="appearance-none bg-surface border border-border rounded-lg px-3 py-2 pr-8 text-sm text-text-primary cursor-pointer">
-              {SECTORS.map(s => <option key={s} value={s}>{s}</option>)}
+              {SECTORS.map(s => <option key={s} value={s}>{s === 'All Sectors' ? 'All industries' : s}</option>)}
             </select>
             <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted pointer-events-none" />
           </div>
@@ -108,7 +108,7 @@ export default function SmartMoney() {
         {!loading && items.length === 0 && (
           <div className="text-center py-16">
             <p className="text-text-secondary">No {tab} picks match your filters.</p>
-            <p className="text-muted text-sm mt-1">Try lowering the minimum analysts or changing the sector.</p>
+            <p className="text-muted text-sm mt-1">Try fewer analysts or another industry.</p>
           </div>
         )}
 
@@ -161,7 +161,7 @@ export default function SmartMoney() {
                 {(item.avg_target || item.current_price) && (
                   <div className="flex items-center gap-4 text-xs text-muted mb-3">
                     {item.current_price && <span>Current: <span className="font-mono text-text-secondary">${item.current_price.toFixed(2)}</span></span>}
-                    {item.avg_target && <span>Avg target: <span className="font-mono text-accent">${item.avg_target.toFixed(2)}</span></span>}
+                    {item.avg_target && <span>Average expected price: <span className="font-mono text-accent">${item.avg_target.toFixed(2)}</span></span>}
                   </div>
                 )}
 

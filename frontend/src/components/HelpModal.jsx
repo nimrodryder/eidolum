@@ -6,25 +6,26 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import useLockBodyScroll from '../hooks/useLockBodyScroll';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 
 // ── How It Works carousel cards ──────────────────────────────────────────────
 
 const HOW_CARDS = [
-  { icon: <Crosshair className="w-10 h-10 text-accent" />, title: 'Make a Call', desc: 'Pick a stock, choose bullish or bearish, set your price target and timeframe.' },
-  { icon: <Check className="w-10 h-10 text-positive" />, title: 'Get Scored', desc: 'When your timeframe expires, we compare your prediction to real market data. No faking it.' },
-  { icon: <Trophy className="w-10 h-10 text-warning" />, title: 'Climb the Ranks', desc: 'Earn badges, build streaks, compete on the leaderboard. Your accuracy is your reputation.' },
+  { icon: <Crosshair className="w-10 h-10 text-accent" />, title: 'Make a Call', desc: 'Pick a stock, say up or down, and choose the price you expect and when to check.' },
+  { icon: <Check className="w-10 h-10 text-positive" />, title: 'Get checked', desc: 'When the time is up, we compare your call with the real price. No faking it.' },
+  { icon: <Trophy className="w-10 h-10 text-warning" />, title: 'Climb the list', desc: 'The more often you are right, the higher you rank.' },
 ];
 
 // ── Feature sections ────────────────────────────────────────────────────────
 
 const SECTIONS = [
   {
-    title: 'Core Features',
+    title: 'Main features',
     items: [
-      { icon: TrendingUp, label: 'Analyst Tracker', desc: 'See which Wall Street analysts are actually right, with verified accuracy scores.', link: '/analysts' },
-      { icon: BarChart3, label: 'Leaderboard', desc: 'Top 100 forecasters ranked by how much their calls beat the S&P 500, with accuracy alongside. Minimum 10 calls.', link: '/leaderboard' },
-      { icon: Users, label: 'Consensus Meter', desc: 'See what the crowd thinks about any stock. Bull/bear split across all active predictions.', link: '/consensus' },
-      { icon: Crosshair, label: 'Submit a Call', desc: 'Make your own prediction and prove yourself. Locked and timestamped.', link: '/submit' },
+      { icon: TrendingUp, label: 'Analysts', desc: 'See which Wall Street analysts are actually right, and how often.', link: '/analysts' },
+      { icon: BarChart3, label: 'Experts', desc: 'The top 100 experts, ranked by how much their calls beat the S&P 500. Only experts with 10 or more calls.', link: '/leaderboard' },
+      { icon: Users, label: 'What analysts say', desc: 'For any stock: how many say up and how many say down.', link: '/consensus' },
+      { icon: Crosshair, label: 'Submit a Call', desc: 'Make your own call. It is saved with the date and can\'t be changed.', link: '/submit' },
     ],
   },
   {
@@ -47,18 +48,21 @@ const SECTIONS = [
   {
     title: 'Tools',
     items: [
-      { icon: Eye, label: 'Watchlist', desc: 'Track your favorite tickers. See all predictions on watched stocks in one feed.', link: '/watchlist' },
-      { icon: ThumbsUp, label: 'Prediction Reactions', desc: 'React to predictions: Agree, Disagree, Bold Call, or No Way.', link: null },
-      { icon: LayoutGrid, label: 'Heatmap', desc: 'Sector sentiment at a glance. See where the crowd is bullish or bearish.', link: '/heatmap' },
+      { icon: Eye, label: 'Following', desc: 'Follow your favorite stocks. See all calls on them in one place.', link: '/watchlist' },
+      { icon: ThumbsUp, label: 'Reactions', desc: 'React to predictions: Agree, Disagree, Bold Call, or No Way.', link: null },
+      { icon: LayoutGrid, label: 'Heat map', desc: 'Each industry at a glance: where most people say up or down.', link: '/heatmap' },
     ],
   },
 ];
 
+// Game pages are hidden in simple mode, so their help sections are too.
+const GAME_SECTIONS = new Set(['Competition', 'Progression']);
+
 const SCORING_RULES = [
-  'Bullish predictions are correct if the price is higher than your entry when the timeframe expires.',
-  'Bearish predictions are correct if the price is lower than your entry when the timeframe expires.',
-  'Predictions are scored automatically. No manual judging.',
-  'You cannot edit or delete predictions after 5 minutes.',
+  'An "up" call is right if the price is higher than when you made it, once the time is up.',
+  'A "down" call is right if the price is lower than when you made it, once the time is up.',
+  'Calls are checked automatically. No person decides.',
+  'You cannot edit or delete a call after 5 minutes.',
 ];
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -132,7 +136,7 @@ export default function HelpModal({ onClose }) {
           </div>
 
           {/* ── Sections 2-5: Feature cards ─────────────────────────────── */}
-          {SECTIONS.map((section) => (
+          {SECTIONS.filter(section => !(SIMPLE_MODE && GAME_SECTIONS.has(section.title))).map((section) => (
             <div key={section.title}>
               <h3 className="text-xs text-muted uppercase tracking-wider font-bold mb-3">{section.title}</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

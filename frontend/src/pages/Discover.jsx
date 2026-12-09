@@ -106,7 +106,7 @@ export default function Discover() {
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
             <input type="text" value={query} onChange={e => setQuery(e.target.value)}
-              placeholder="Search any ticker or company..."
+              placeholder="Search a stock or company..."
               className="w-full pl-11 pr-4 py-3 bg-surface border border-border rounded-xl text-text-primary placeholder:text-muted focus:outline-none focus:border-accent/50 text-base" />
           </div>
           <button type="submit" disabled={searching || !query.trim()} className="btn-primary px-5 py-3 disabled:opacity-50">
@@ -225,7 +225,7 @@ export default function Discover() {
         {sectors.length > 0 && (
           <div className="mb-8">
             <SectionHeader>
-              <span className="inline-flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-accent" /> Top by Sector</span>
+              <span className="inline-flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-accent" /> Top by industry</span>
             </SectionHeader>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {sectors.filter(s => (s.sector || s.name) !== 'Other').slice(0, 9).map(s => {
@@ -263,7 +263,7 @@ export default function Discover() {
                   className="card py-3 text-center hover:bg-surface-2 transition-colors">
                   <div className="text-sm font-medium text-text-primary">{t.name}</div>
                   <div className="text-[10px] text-muted font-mono">{t.prediction_count.toLocaleString()} predictions</div>
-                  <div className="text-[10px] text-text-secondary mt-0.5">{pluralize(t.ticker_count, 'ticker')}</div>
+                  <div className="text-[10px] text-text-secondary mt-0.5">{pluralize(t.ticker_count, 'stock')}</div>
                 </Link>
               ))}
             </div>

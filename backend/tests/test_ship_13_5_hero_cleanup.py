@@ -159,7 +159,7 @@ class DashboardWiringTests(unittest.TestCase):
         # The CTA copy and its Instrument Serif headline.
         self.assertIn("Make your first call", self.src)
         self.assertIn(
-            "Pick a ticker, set a target, lock it. The market will grade you.",
+            "Pick a stock, say the price you expect, and save it. We'll check if you were right.",
             self.src,
         )
         self.assertRegex(

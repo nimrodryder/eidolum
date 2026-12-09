@@ -150,7 +150,7 @@ function ConvictionBadge({ level }) {
   return (
     <span
       className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider ${cls}`}
-      title={`Conviction: ${label}`}
+      title={`How sure they are: ${label}`}
     >
       {label}
     </span>
@@ -338,13 +338,13 @@ function PairCallCard({ prediction: p, forecaster: fc, showForecaster, compact, 
       {/* Pair header: Long X / Short Y */}
       <div className="flex items-center justify-between mb-2 flex-wrap gap-2 pr-12 md:pr-10">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
-          <span className="text-[10px] uppercase tracking-wider text-positive font-semibold">Long</span>
+          <span className="text-[10px] uppercase tracking-wider text-positive font-semibold">Up</span>
           <TickerLogo ticker={longT} logoUrl={p.logo_url} size={20} />
           <Link to={`/asset/${longT}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
             {longT}
           </Link>
           <span className="text-muted font-mono">vs</span>
-          <span className="text-[10px] uppercase tracking-wider text-negative font-semibold">Short</span>
+          <span className="text-[10px] uppercase tracking-wider text-negative font-semibold">Down</span>
           <TickerLogo ticker={shortT} size={20} />
           <Link to={`/asset/${shortT}`} className="font-mono text-accent text-base font-bold hover:underline shrink-0">
             {shortT}
@@ -400,7 +400,7 @@ function PairCallCard({ prediction: p, forecaster: fc, showForecaster, compact, 
       )}
       {!compact && (
         <p className="text-muted/50 text-[9px] italic mt-2 pt-1.5 border-t border-border/20 leading-relaxed">
-          Pair call — scored on spread between long and short legs. Not investment advice.
+          Pair call: right if the first stock does better than the second. Not investment advice.
         </p>
       )}
     </div>
@@ -528,7 +528,7 @@ function BinaryEventCard({ prediction: p, forecaster: fc, showForecaster, compac
       )}
       {!compact && (
         <p className="text-muted/50 text-[9px] italic mt-2 pt-1.5 border-t border-border/20 leading-relaxed">
-          Binary event — scored on yes/no outcome at deadline. Not investment advice.
+          Yes/no call: checked on the deadline. Not investment advice.
         </p>
       )}
     </div>
@@ -701,7 +701,7 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
       )}
       {!compact && (
         <p className="text-muted/50 text-[9px] italic mt-2 pt-1.5 border-t border-border/20 leading-relaxed">
-          Metric forecast — scored on target vs actual at release. Not investment advice.
+          Number call (like sales or profit): checked against the real number when it comes out. Not investment advice.
         </p>
       )}
     </div>

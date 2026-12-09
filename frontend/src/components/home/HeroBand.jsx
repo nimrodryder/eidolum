@@ -62,8 +62,8 @@ export default function HeroBand() {
         </h1>
 
         <p className="text-text-secondary text-base sm:text-lg leading-relaxed max-w-xl mx-auto mb-6">
-          Every Wall Street analyst and fintwit forecaster on one leaderboard,
-          scored against reality.
+          Wall Street analysts, YouTubers and people on X, all on one list,
+          checked against real prices.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-12 mt-6 mb-6 sm:mb-8">
