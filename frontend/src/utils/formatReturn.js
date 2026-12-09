@@ -1,3 +1,4 @@
+import { SIMPLE_MODE } from '../config/uiSwitches';
 // Single source of truth for rendering a prediction's % return in the UI.
 //
 // The backend now sends a prediction's actual_return as its TRUE, price_bars-
@@ -25,5 +26,8 @@ export function formatReturn(value, opts = {}) {
   if (!Number.isFinite(n)) return null;
   if (n < RETURN_MAX_LOSS || n > RETURN_EXTREME) return null; // impossible/corrupt — guard → "—"
   const positive = n >= 0;
-  return { text: `${positive ? '+' : ''}${n.toFixed(decimals)}%`, positive };
+  // Simple mode (Nimrod, 2026-12-09): percents are exact whole numbers.
+  const d = SIMPLE_MODE ? 0 : decimals;
+  const t = n.toFixed(d).replace(/^-0$/, '0');
+  return { text: `${positive && t !== '0' ? '+' : ''}${t}%`, positive };
 }

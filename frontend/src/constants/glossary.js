@@ -71,12 +71,12 @@ export const SIMPLE_GLOSSARY = {
     text: 'Calls that were right, out of all calls we checked. For example 12/20 means 12 right out of 20.',
   },
   avg_return: {
-    title: 'Average gain',
-    text: 'On average, how much money you would have made or lost by following each call, from the day it was made to the day we checked it. A "down" call makes money when the stock falls.',
+    title: 'Average gain per call',
+    text: 'Take every checked call, see how much you would have made or lost by following it (from the day it was made to the day we checked it), then average them. A "down" call makes money when the stock falls. One huge winner can pull this number up a lot.',
   },
   alpha: {
     title: 'Beat S&P 500 by',
-    text: 'Did following this expert make more money than simply buying the 500 biggest US companies (the S&P 500) on the same days? Plus means they did better, minus means the simple option was better.',
+    text: 'For each up call in the last 2 years: how much the stock rose in the 3 months after the call, minus how much the S&P 500 (the 500 biggest US companies) rose in the same 3 months. Then we average them. Plus means following the expert did better than the S&P 500. Same number as on the experts list.',
   },
   scored_predictions: {
     title: 'Checked calls',
