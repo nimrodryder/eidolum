@@ -1,3 +1,4 @@
+import { pctWhole } from '../constants/plainWords';
 import { useState, useEffect } from 'react';
 import { getTickerPrice } from '../api';
 
@@ -59,7 +60,7 @@ export default function StockPrice({ ticker, size = 'medium', showChange = true,
       <span className={`font-mono leading-none text-accent ${cls.price}`}>${price.toFixed(2)}</span>
       {showChange && changePct !== 0 && (
         <span className={`font-mono leading-none ${cls.change} ${isUp ? 'text-positive' : 'text-negative'}`}>
-          {isUp ? '+' : ''}{changePct.toFixed(2)}%
+          {pctWhole(changePct, true)}
         </span>
       )}
     </Tag>

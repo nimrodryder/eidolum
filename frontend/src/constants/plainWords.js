@@ -60,3 +60,14 @@ export function wp(v) {
   const r = Math.round(n);
   return Object.is(r, -0) ? 0 : r;
 }
+
+// Percent text as a whole number with "%": 4.6 -> "5%", -0.3 -> "<1%" (a tiny
+// move never reads as "0%"). sign=true adds "+" for gains.
+export function pctWhole(v, sign = false) {
+  const n = Number(v);
+  if (v == null || v === '' || !Number.isFinite(n)) return '\u2014';
+  const a = Math.abs(n);
+  const s = n < 0 ? '-' : (sign && n > 0 ? '+' : '');
+  if (a > 0 && a < 0.5) return `${s}<1%`;
+  return `${s}${Math.round(a)}%`;
+}
