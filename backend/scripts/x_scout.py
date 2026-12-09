@@ -44,6 +44,27 @@ BATCH = 5
 WORKERS = 6
 APIFY = "https://api.apify.com/v2"
 
+
+# ── free-tier budget mode (2026-12-08) — env-gated, unset => unchanged ───────
+def _envf(name, default):
+    try:
+        return float(os.environ[name])
+    except (KeyError, ValueError):
+        return default
+
+
+DAILY_APIFY_CAP = _envf("X_SCOUT_DAILY_CAP", DAILY_APIFY_CAP)
+INGEST_DEPTH = int(_envf("X_SCOUT_INGEST_DEPTH", INGEST_DEPTH))
+MAX_INGEST_ACCOUNTS = int(_envf("X_SCOUT_MAX_ACCOUNTS", 0))   # 0 = all promoted
+INGEST_ONLY = os.environ.get("X_SCOUT_INGEST_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
+# The local ledger (usageTotalUsd) undercounts real Apify spend, so optionally
+# enforce against Apify's own account meter (/users/me/limits): stop starting
+# actor runs once THIS run's real spend reaches REAL_RUN_CAP, or once the
+# month's real usage reaches REAL_MONTHLY_STOP. 0 = off.
+REAL_RUN_CAP = _envf("X_SCOUT_REAL_RUN_CAP_USD", 0.0)
+REAL_MONTHLY_STOP = _envf("X_SCOUT_REAL_MONTHLY_STOP_USD", 0.0)
+_REAL = {"start": None, "last": None, "stopped": False}
+
 STATE_PATH = os.path.expanduser("~/quantanalytics/.x_scout_state.json")
 FLAG_PATH = os.path.expanduser("~/quantanalytics/.x_scout_enabled")
 CSV_OUT = os.path.expanduser("~/quantanalytics/x_scout_dryrun.csv")
@@ -128,10 +149,46 @@ def budget_left(s):
     return max(0.0, DAILY_APIFY_CAP - spent_today(s))
 
 
+def real_usage():
+    """Apify's own monthly usage meter in USD, or None if unreadable."""
+    try:
+        r = httpx.get(f"{APIFY}/users/me/limits", headers=_APIFY_HEADERS, timeout=15)
+        return float(r.json()["data"]["current"]["monthlyUsageUsd"])
+    except Exception:
+        return None
+
+
+def real_guard_ok():
+    """True if the REAL (account-meter) budget allows another actor run."""
+    if not (REAL_RUN_CAP or REAL_MONTHLY_STOP):
+        return True
+    if _REAL["stopped"]:
+        return False
+    cur = real_usage()
+    if cur is None:
+        print("[scout] REAL GUARD: cannot read Apify usage meter — stopping spend", flush=True)
+        _REAL["stopped"] = True
+        return False
+    if _REAL["start"] is None:
+        _REAL["start"] = cur
+    _REAL["last"] = cur
+    if REAL_MONTHLY_STOP and cur >= REAL_MONTHLY_STOP:
+        print(f"[scout] REAL GUARD: month usage ${cur:.3f} >= ${REAL_MONTHLY_STOP} — stopping spend", flush=True)
+        _REAL["stopped"] = True
+        return False
+    if REAL_RUN_CAP and cur - _REAL["start"] >= REAL_RUN_CAP:
+        print(f"[scout] REAL GUARD: this run ${cur - _REAL['start']:.3f} >= ${REAL_RUN_CAP} — stopping spend", flush=True)
+        _REAL["stopped"] = True
+        return False
+    return True
+
+
 # ── cost-aware Apify ─────────────────────────────────────────────────────────
 def apify_run(payload, est_tweets, state):
     """Run the actor, return (items, usd). Returns ([],0) if the budget cap
     would be exceeded. Tracks cumulative daily spend in state."""
+    if not real_guard_ok():
+        return [], 0.0
     est = est_tweets * APIFY_PER_TWEET
     if spent_today(state) + est > DAILY_APIFY_CAP:
         print(f"[scout] BUDGET CAP — skip run (spent ${spent_today(state):.3f} + est ${est:.3f} > ${DAILY_APIFY_CAP})", flush=True)
@@ -388,10 +445,23 @@ def main(live):
 
     # ---- PRIORITY 1: ingest fresh calls from promoted accounts ----
     print("\n[1] INGEST promoted accounts (depth %d)..." % INGEST_DEPTH, flush=True)
-    for h, rec in promoted.items():
-        if budget_left(state) <= 0:
+    ingest_items = list(promoted.items())
+    if MAX_INGEST_ACCOUNTS > 0:
+        # rotate: least-recently-ingested first, only N per run
+        ingest_items.sort(key=lambda kv: kv[1].get("last_ingested") or "")
+        ingest_items = ingest_items[:MAX_INGEST_ACCOUNTS]
+        print(f"  budget mode: {len(ingest_items)}/{len(promoted)} accounts this run "
+              f"(least-recently-ingested first) | real-guard run cap ${REAL_RUN_CAP}, "
+              f"month stop ${REAL_MONTHLY_STOP}", flush=True)
+    if REAL_RUN_CAP or REAL_MONTHLY_STOP:
+        real_guard_ok()
+        print(f"  Apify real usage at start: ${_REAL['start']}", flush=True)
+    for h, rec in ingest_items:
+        if budget_left(state) <= 0 or _REAL["stopped"]:
             print("  budget cap — stopping ingest", flush=True); break
         items, _ = apify_run({"twitterHandles": [h], "maxItems": INGEST_DEPTH, "sort": "Latest"}, INGEST_DEPTH, state)
+        if live and items:
+            rec["last_ingested"] = datetime.now(timezone.utc).isoformat()
         tweets = [trim(t) for t in items]
         surv = [(t["id"], t["body"]) for t in tweets if t["id"] and prefilter(t["body"] or "", t["is_rt"])[0]]
         cc = classify_survivors(surv)
@@ -461,6 +531,8 @@ def main(live):
     # CLASS_CKPT-cached — only Apify cost).
     carried = [h for h, rec in state["handles"].items()
                if rec.get("status") == "probed" and rec.get("would_promote")]
+    if INGEST_ONLY:
+        carried = []
     carried_pairs = []
     for h in carried:
         if budget_left(state) <= PROBE_DEPTH * APIFY_PER_TWEET:
@@ -482,8 +554,12 @@ def main(live):
     promote_and_ingest(carried_pairs, "1b")
 
     # ---- PRIORITY 3 (bounded): discovery ----
-    print("\n[3] DISCOVERY (sub-cap $%.2f)..." % DISCOVERY_SUBCAP, flush=True)
-    used_q, candidates = discover(state, tracked | set(promoted))
+    if INGEST_ONLY:
+        print("\n[3] DISCOVERY + [2] PROBE skipped (X_SCOUT_INGEST_ONLY=1, free-tier budget)", flush=True)
+        used_q, candidates = [], []
+    else:
+        print("\n[3] DISCOVERY (sub-cap $%.2f)..." % DISCOVERY_SUBCAP, flush=True)
+        used_q, candidates = discover(state, tracked | set(promoted))
     print(f"  queries: {len(used_q)} | new/known candidates in backlog: {len(candidates)}", flush=True)
 
     # ---- PRIORITY 2: probe candidates (bounded) ----
@@ -532,6 +608,11 @@ def main(live):
     print("\n===== SUMMARY =====", flush=True)
     print(f"  mode: {mode}")
     print(f"  Apify spent today: ${spent_today(state):.3f} / ${DAILY_APIFY_CAP}")
+    if REAL_RUN_CAP or REAL_MONTHLY_STOP:
+        end = real_usage()
+        if end is not None and _REAL["start"] is not None:
+            print(f"  Apify REAL usage: start ${_REAL['start']:.4f} -> end ${end:.4f} "
+                  f"(this run ${end - _REAL['start']:.4f}; meter may lag a few minutes)")
     print(f"  promoted accounts: {len(promoted)} | probed this run: {probed} | would-promote: {len(would_promote)}")
     print(f"  would-ingest predictions: {would_ingest_total}")
     print(f"  candidates in backlog: {sum(1 for r in state['handles'].values() if r.get('status')=='candidate')}")
