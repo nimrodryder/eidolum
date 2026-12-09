@@ -137,7 +137,9 @@ export function simpleExplainer(prediction, currentPrice = null) {
     // price is already shown at the top of the ticker page. Removing it
     // to keep explainer copy shorter and more scannable.
     let priceInfo = `Target $${target.toFixed(0)}`;
-    const targetAbove = livePrice ? target > livePrice : (entry && entry > 0 ? target > entry : true);
+    // No price to compare with: fall back to the call's own direction (a down
+    // call used to read "Sees upside").
+    const targetAbove = livePrice ? target > livePrice : (entry && entry > 0 ? target > entry : p.direction !== 'bearish');
 
     // CASE 1: Downgrade but target ABOVE current (less optimistic, still sees upside)
     if (isDowngrade && targetAbove) {
