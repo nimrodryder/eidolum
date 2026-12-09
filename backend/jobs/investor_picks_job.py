@@ -163,8 +163,8 @@ def forecaster_names(db, ids) -> dict:
     if not ids:
         return {}
     rows = db.execute(sql_text(
-        "SELECT id, name, firm FROM forecasters WHERE id = ANY(:ids)"), {"ids": ids}).fetchall()
-    return {r[0]: {"name": r[1], "firm": r[2]} for r in rows}
+        "SELECT id, name, firm, platform FROM forecasters WHERE id = ANY(:ids)"), {"ids": ids}).fetchall()
+    return {r[0]: {"name": r[1], "firm": r[2], "platform": r[3]} for r in rows}
 
 
 def data_freshness(db, as_of: date) -> dict:

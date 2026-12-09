@@ -46,13 +46,14 @@ UNSUB_PLACEHOLDER = "{{UNSUBSCRIBE_URL}}"
 
 # The simulation figures quoted in the risk note. They come from replaying
 # services/investor_picks.py over 2012-07..2026-11 on four different starting
-# weeks (2026-12-08). Update them here if the rule or the replay changes.
+# weeks (2026-12-09, after adding min_top_bulls=1). Update them here if the
+# rule or the replay changes.
 BACKTEST = {
     "period": "July 2012 to November 2026",
-    "rule_per_year": "27% to 33%",
+    "rule_per_year": "26% to 33%",
     "sp500_per_year": "12%",
-    "worst_drop": "45%",
-    "live_first_months": "6% to 19%",
+    "worst_drop": "33%",
+    "live_first_months": "9% to 20%",
     "live_sp500": "2% to 7%",
 }
 
@@ -87,10 +88,16 @@ def _color(pct) -> str:
     return "#0a7f5a" if pct >= 0 else "#c0392b"
 
 
+# Where an analyst publishes. Most analysts have no firm on record, so the
+# reader is told at least what kind of source the name is.
+_SOURCE_LABEL = {"institutional": "Wall Street", "youtube": "YouTube", "x": "X"}
+
+
 def _analyst(row) -> str:
     name = row.get("name") or "Analyst"
     firm = row.get("firm")
-    return f"{_e(name)} ({_e(firm)})" if firm and firm != name else _e(name)
+    label = firm if firm and firm != name else _SOURCE_LABEL.get(str(row.get("platform") or "").lower())
+    return f"{_e(name)} ({_e(label)})" if label else _e(name)
 
 
 _TD = "padding:9px 8px;border-bottom:1px solid #e5e7eb;font-size:14px;vertical-align:top"
@@ -185,8 +192,15 @@ def render_html(ctx: dict) -> str:
         for period in sc.get("periods") or []:
             if period.get("run_id") == run["id"]:
                 returns = {(k["ticker"], k["bucket"]): k["return_pct"] for k in period["picks"]}
-        sat = [p for p in run["picks"] if p["bucket"] == "satellite"]
+        sat = [dict(p) for p in run["picks"] if p["bucket"] == "satellite"]
         core = [p for p in run["picks"] if p["bucket"] == "core"]
+        # a stock that is both one of the three strongest and the best of its
+        # sector is shown once, in the first table, with its combined weight
+        strongest = {p["ticker"]: p for p in sat}
+        both = [p for p in core if p["ticker"] in strongest]
+        for p in both:
+            strongest[p["ticker"]]["weight"] += p["weight"]
+        core = [p for p in core if p["ticker"] not in strongest]
         eff = run.get("effective_date") or run.get("as_of_date")
         nxt = (date.fromisoformat(run["as_of_date"]) + timedelta(days=picks_job.REBUILD_EVERY_DAYS)).isoformat()
         parts.append(f'<h2 style="{_H2}">Stocks the top-ranked analysts back most</h2>')
@@ -197,13 +211,17 @@ def render_html(ctx: dict) -> str:
         if sat:
             parts.append(
                 '<p style="margin:14px 0 4px;font-size:14px;font-weight:700;color:#111827">'
-                'Three stocks with the strongest analyst backing '
-                '<span style="font-weight:400;color:#6b7280">(30% of the list)</span></p>')
+                'Three stocks with the strongest analyst backing</p>')
             parts.append(_picks_table(sat, returns))
         if core:
             parts.append(
                 '<p style="margin:18px 0 4px;font-size:14px;font-weight:700;color:#111827">'
-                'Most-backed stock in each sector <span style="font-weight:400;color:#6b7280">(70% of the list)</span></p>')
+                'Most-backed stock in each sector</p>')
+            if both:
+                parts.append(
+                    f'<p style="{_NOTE}">'
+                    + "; ".join(f'{_e(p.get("sector"))}: {_e(p["ticker"])}' for p in both)
+                    + ' (already listed above, weight includes its sector share).</p>')
             parts.append(_picks_table(core, returns))
     else:
         parts.append(f'<h2 style="{_H2}">Stocks the top-ranked analysts back most</h2>')

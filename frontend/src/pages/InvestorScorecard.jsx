@@ -91,8 +91,14 @@ function PickRow({ pick }) {
 }
 
 function Period({ period, open }) {
-  const strong = period.picks.filter(p => p.bucket === 'satellite');
-  const sectors = period.picks.filter(p => p.bucket === 'core');
+  // A stock that is both one of the three strongest and the best of its
+  // sector is shown once, in the first group, with its combined weight.
+  const core = period.picks.filter(p => p.bucket === 'core');
+  const coreWeight = Object.fromEntries(core.map(p => [p.ticker, p.weight]));
+  const strong = period.picks.filter(p => p.bucket === 'satellite')
+    .map(p => ({ ...p, weight: p.weight + (coreWeight[p.ticker] || 0) }));
+  const strongTickers = new Set(strong.map(p => p.ticker));
+  const sectors = core.filter(p => !strongTickers.has(p.ticker));
   return (
     <details open={open} className="card py-4 mb-3">
       <summary className="cursor-pointer list-none">
@@ -122,13 +128,13 @@ function Period({ period, open }) {
         )}
         {strong.length > 0 && (
           <>
-            <div className="text-xs uppercase tracking-wider text-muted mb-1">Strongest analyst backing (30%)</div>
+            <div className="text-xs uppercase tracking-wider text-muted mb-1">Strongest analyst backing</div>
             {strong.map(p => <PickRow key={`s-${p.ticker}`} pick={p} />)}
           </>
         )}
         {sectors.length > 0 && (
           <>
-            <div className="text-xs uppercase tracking-wider text-muted mt-4 mb-1">Most-backed stock in each industry (70%)</div>
+            <div className="text-xs uppercase tracking-wider text-muted mt-4 mb-1">Most-backed stock in each industry</div>
             {sectors.map(p => <PickRow key={`c-${p.ticker}`} pick={p} />)}
           </>
         )}
