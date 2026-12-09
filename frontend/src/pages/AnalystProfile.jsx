@@ -11,7 +11,7 @@ import Footer from '../components/Footer';
 import { getAnalystProfile, getAnalystAccuracyHistory, getAnalystSubscriptionStatus, subscribeAnalyst, unsubscribeAnalyst } from '../api';
 import { useLimitReached, getLimitReachedMessage } from '../context/LimitReachedContext';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_TEXT } from '../constants/plainWords';
+import { OUTCOME_TEXT, pw } from '../constants/plainWords';
 
 export default function AnalystProfile() {
   const { name } = useParams();
@@ -158,7 +158,7 @@ export default function AnalystProfile() {
         {/* Accuracy Trend */}
         {history.length > 0 && (
           <div className="card mb-6">
-            <h2 className="text-xs text-muted uppercase tracking-wider mb-3">Accuracy Trend</h2>
+            <h2 className="text-xs text-muted uppercase tracking-wider mb-3">{pw('Right over time', 'Accuracy Trend')}</h2>
             <AccuracyChart data={history} />
           </div>
         )}
@@ -166,7 +166,7 @@ export default function AnalystProfile() {
         {/* Sector Breakdown */}
         {profile.sector_breakdown?.length > 0 && (
           <div className="card mb-6">
-            <h2 className="text-xs text-muted uppercase tracking-wider mb-3">Sector Accuracy</h2>
+            <h2 className="text-xs text-muted uppercase tracking-wider mb-3">{pw('Right by sector', 'Sector Accuracy')}</h2>
             <div className="space-y-2">
               {profile.sector_breakdown.map(s => (
                 <div key={s.sector} className="flex items-center gap-3">

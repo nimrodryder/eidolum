@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { pw } from '../constants/plainWords';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 /**
@@ -27,7 +28,7 @@ export default function AccuracyChart({ data = [], onMonthClick }) {
     const scored = isPredictionBased ? (data[data.length - 1]?.total || data.length) : data.reduce((s, d) => s + (d.scored || 0), 0);
     return (
       <div className="text-center py-8">
-        <p className="text-muted text-sm mb-2">Chart appears after {minRequired} scored predictions</p>
+        <p className="text-muted text-sm mb-2">{pw(`The chart shows up after ${minRequired} checked calls`, `Chart appears after ${minRequired} scored predictions`)}</p>
         <div className="flex items-center justify-center gap-2">
           <div className="w-24 h-1.5 bg-surface-2 rounded-full overflow-hidden">
             <div className="h-full bg-accent rounded-full" style={{ width: `${Math.min(100, scored / minRequired * 100)}%` }} />
@@ -71,7 +72,7 @@ export default function AccuracyChart({ data = [], onMonthClick }) {
           </LineChart>
         </ResponsiveContainer>
         <p className="text-[10px] italic text-muted/70 text-center mt-1 px-2">
-          Hit rate (vertical) as predictions accumulate (horizontal).
+          {pw('How often they were right, as more of their calls got checked.', 'Hit rate (vertical) as predictions accumulate (horizontal).')}
         </p>
       </div>
     );
@@ -124,7 +125,7 @@ function MonthlyTooltip({ active, payload }) {
   return (
     <div className="bg-surface border border-border rounded-lg px-3 py-2 text-xs shadow-lg">
       <div className="font-mono text-text-primary mb-1">{data.month}</div>
-      <div className="text-muted">{data.scored} scored, {data.correct} correct</div>
+      <div className="text-muted">{data.scored} {pw('checked', 'scored')}, {data.correct} {pw('right', 'correct')}</div>
       {data.accuracy != null && <div className="text-blue font-mono">Monthly: {data.accuracy}%</div>}
       {data.rolling_accuracy != null && <div className="text-accent font-mono">Cumulative: {data.rolling_accuracy}%</div>}
     </div>

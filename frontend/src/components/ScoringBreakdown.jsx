@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Check, X, Minus } from 'lucide-react';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_TEXT } from '../constants/plainWords';
+import { OUTCOME_TEXT, pw } from '../constants/plainWords';
 
 function formatWindowLabel(d) {
   if (d <= 1) return '1-day';
@@ -48,7 +48,7 @@ export default function ScoringBreakdown({ prediction: p }) {
         onClick={() => setOpen(!open)}
         className="flex items-center gap-1 text-[10px] text-muted hover:text-text-secondary transition-colors"
       >
-        <span>How was this scored?</span>
+        <span>{pw('How did we check this?', 'How was this scored?')}</span>
         <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -184,7 +184,7 @@ export default function ScoringBreakdown({ prediction: p }) {
           )}
 
           <p className="text-[9px] text-muted font-sans italic pt-1">
-            Scored automatically. Entry and evaluation prices from market data.
+            {pw('Checked automatically with real market prices.', 'Scored automatically. Entry and evaluation prices from market data.')}
           </p>
         </div>
       )}

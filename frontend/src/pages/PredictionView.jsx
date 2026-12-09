@@ -12,7 +12,7 @@ import ShareButton from '../components/ShareButton';
 import Footer from '../components/Footer';
 import { getPredictionDetail } from '../api';
 import { formatDate } from '../utils/formatDate';
-import { DIRECTION_PLAIN } from '../constants/plainWords';
+import { DIRECTION_PLAIN, pw } from '../constants/plainWords';
 
 export default function PredictionView() {
   const { predictionId } = useParams();
@@ -75,7 +75,7 @@ export default function PredictionView() {
           <div className="flex items-center justify-between">
             {data.price_at_call != null && (
               <div className="text-center">
-                <div className="text-[10px] text-muted uppercase">Entry</div>
+                <div className="text-[10px] text-muted uppercase">{pw('Price then', 'Entry')}</div>
                 <div className="font-mono text-lg font-bold">${data.price_at_call}</div>
               </div>
             )}
@@ -117,7 +117,7 @@ export default function PredictionView() {
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-positive/10 text-positive border border-positive/20 font-mono font-bold text-lg mb-2">
                 <Check className="w-5 h-5" /> CORRECT
               </div>
-              {data.evaluated_at && <div className="text-xs text-muted">Scored {formatDate(data.evaluated_at)}</div>}
+              {data.evaluated_at && <div className="text-xs text-muted">{pw('Checked', 'Scored')} {formatDate(data.evaluated_at)}</div>}
             </div>
           )}
           {data.outcome === 'incorrect' && (
@@ -125,7 +125,7 @@ export default function PredictionView() {
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-negative/10 text-negative border border-negative/20 font-mono font-bold text-lg mb-2">
                 <X className="w-5 h-5" /> INCORRECT
               </div>
-              {data.evaluated_at && <div className="text-xs text-muted">Scored {formatDate(data.evaluated_at)}</div>}
+              {data.evaluated_at && <div className="text-xs text-muted">{pw('Checked', 'Scored')} {formatDate(data.evaluated_at)}</div>}
             </div>
           )}
         </div>
