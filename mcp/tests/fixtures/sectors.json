@@ -1,0 +1,23 @@
+{
+ "sector_strengths": [
+  {
+   "sector": "Financial Services",
+   "accuracy": 81.4,
+   "count": 95,
+   "scored": 51
+  }
+ ],
+ "prediction_counts": {
+  "all": 85,
+  "evaluated": 51,
+  "pending": 34,
+  "hits": 40,
+  "nears": 3,
+  "misses": 8,
+  "correct": 40,
+  "incorrect": 8,
+  "bullish": 64,
+  "bearish": 8,
+  "neutral": 13
+ }
+}

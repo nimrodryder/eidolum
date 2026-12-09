@@ -1,0 +1,388 @@
+"""Writes tests/fixtures/*.json.
+
+Shapes and Eidolum-computed numbers mirror real api.eidolum.com responses
+(captured 2026-12-09). Every third-party field (prices, targets, quotes,
+article links, provider names) is replaced by an obvious placeholder, so the
+repo never stores licensed data and the tests can prove those fields are
+stripped.
+"""
+
+import json
+import pathlib
+
+V_URL = "https://vendor.example/article"
+V_TXT = "VENDOR TEXT - must never be shown"
+V_SRC = "vendor_feed"
+
+lb_row = (
+    lambda i, name, slug, plat, acc, n, h, ne, m, alpha, pend, dormant, last, sectors: {
+        "id": i,
+        "name": name,
+        "handle": name.replace(" ", ""),
+        "slug": slug,
+        "platform": plat,
+        "channel_url": V_URL if plat == "youtube" else "",
+        "subscriber_count": 0,
+        "profile_image_url": None,
+        "streak": {"type": "winning", "count": 2},
+        "accuracy_rate": acc,
+        "total_predictions": n,
+        "evaluated_predictions": n,
+        "correct_predictions": h,
+        "scored_count": n,
+        "alpha": alpha,
+        "avg_return": 18.23,
+        "rank": None,
+        "rank_movement": {"direction": "none", "change": 0},
+        "sector_strengths": sectors,
+        "hits": h,
+        "nears": ne,
+        "misses": m,
+        "pending_count": pend,
+        "bullish_count": 10,
+        "bearish_count": 2,
+        "neutral_count": 1,
+        "primary_source": "article",
+        "primary_verified_by": V_SRC,
+        "is_dormant": dormant,
+        "last_prediction_at": last,
+    }
+)
+leaderboard = [
+    lb_row(
+        1106,
+        "Nathan Race",
+        "nathan-race",
+        "institutional",
+        81.4,
+        51,
+        40,
+        3,
+        8,
+        6.45,
+        34,
+        True,
+        "2026-06-18T00:00:00",
+        [{"sector": "Financial Services", "accuracy": 81.4, "count": 51}],
+    ),
+    lb_row(
+        8188,
+        "Michael Nemeroff",
+        "michael-nemeroff",
+        "institutional",
+        80.7,
+        57,
+        43,
+        6,
+        8,
+        20.06,
+        0,
+        True,
+        "2019-11-27T00:00:00",
+        [{"sector": "Technology", "accuracy": 81.2, "count": 40}],
+    ),
+    lb_row(
+        10256,
+        "Adam Khoo",
+        "adam-khoo",
+        "youtube",
+        91.7,
+        12,
+        11,
+        0,
+        1,
+        7.49,
+        27,
+        False,
+        "2026-06-23T04:27:43.951818",
+        [{"sector": "Technology", "accuracy": 100, "count": 4}],
+    ),
+]
+for i, r in enumerate(leaderboard):
+    r["rank"] = i + 1
+
+search = [
+    {
+        "id": 9270,
+        "name": "Miller Tabak",
+        "handle": "MillerTabak",
+        "platform": "institutional",
+        "total_predictions": 310,
+        "scored_predictions": 310,
+        "correct_predictions": 170,
+        "accuracy": 54.8,
+        "most_recent": "2020-11-25T00:00:00",
+    },
+    {
+        "id": 1142,
+        "name": "Mark Miller",
+        "handle": "MarkMiller",
+        "platform": "institutional",
+        "total_predictions": 89,
+        "scored_predictions": 89,
+        "correct_predictions": 41,
+        "accuracy": 46.1,
+        "most_recent": "2026-01-15T00:00:00",
+    },
+]
+
+
+def call(pid, t, company, d, outcome, date, evald):
+    return {
+        "id": pid,
+        "ticker": t,
+        "direction": d,
+        "target_price": 111.0,
+        "entry_price": 99.0,
+        "prediction_date": date,
+        "evaluation_date": evald,
+        "window_days": 365,
+        "time_horizon": "long",
+        "outcome": outcome,
+        "actual_return": 28.85,
+        "evaluation_summary": V_TXT,
+        "sector": "Financial Services",
+        "context": V_TXT,
+        "exact_quote": V_TXT,
+        "source_url": V_URL,
+        "archive_url": None,
+        "source_type": "article",
+        "source_platform_id": "vendor_id_1",
+        "verified_by": V_SRC,
+        "timestamp_url": V_URL,
+        "logo_url": V_URL,
+        "company_name": company,
+        "previous_target": 100.0,
+        "prediction_category": "ticker_call",
+    }
+
+
+forecaster = {
+    "id": 1106,
+    "name": "Nathan Race",
+    "handle": "NathanRace",
+    "slug": "nathan-race",
+    "platform": "institutional",
+    "primary_source": "article",
+    "primary_verified_by": V_SRC,
+    "channel_url": "",
+    "bio": None,
+    "firm": None,
+    "firm_url": None,
+    "accuracy_rate": 81.4,
+    "total_predictions": 51,
+    "evaluated_predictions": 51,
+    "correct_predictions": 40,
+    "alpha": 6.45,
+    "avg_return": 18.23,
+    "first_prediction_date": "2016-10-06T00:00:00",
+    "total_all_predictions": 98,
+    "scorable_predictions": 85,
+    "sector_strengths": [],
+    "prediction_counts": {
+        "all": 85,
+        "evaluated": 51,
+        "pending": 34,
+        "hits": 40,
+        "nears": 3,
+        "misses": 8,
+        "correct": 40,
+        "incorrect": 8,
+        "bullish": 64,
+        "bearish": 8,
+        "neutral": 13,
+    },
+    "is_dormant": True,
+    "last_prediction_at": "2026-06-18T00:00:00",
+    "days_since_last_prediction": 174,
+    "predictions": [
+        call(
+            146690,
+            "BUSE",
+            "First Busey Corp",
+            "bullish",
+            "hit",
+            "2025-10-31T00:00:00",
+            "2026-10-31T00:00:00",
+        ),
+        call(
+            143317,
+            "EQBK",
+            "Equity Bancshares Inc",
+            "bullish",
+            "near",
+            "2025-10-08T00:00:00",
+            "2026-10-08T00:00:00",
+        ),
+        call(
+            137413,
+            "UMBF",
+            "UMB Financial Corp",
+            "bullish",
+            "hit",
+            "2025-07-31T00:00:00",
+            "2026-07-31T00:00:00",
+        ),
+    ],
+}
+track = {
+    "forecaster_id": 1106,
+    "available": True,
+    "min_calls": 10,
+    "recent_calls": 50,
+    "ranked": True,
+    "beat_market_pct": 0.64,
+    "total_picks": 76,
+    "profit_expert": 390.87,
+    "profit_market": 353.61,
+    "series": [{"date": "2017-01-06", "expert": 34.01, "market": 5.66}],
+    "direction_calls": 52,
+    "direction_right_pct": 65.4,
+    "always_up_pct": 69.2,
+}
+sectors = {
+    "sector_strengths": [
+        {"sector": "Financial Services", "accuracy": 81.4, "count": 95, "scored": 51}
+    ],
+    "prediction_counts": forecaster["prediction_counts"],
+}
+
+fc = lambda i, n, a: {
+    "id": i,
+    "name": n,
+    "handle": n.replace(" ", ""),
+    "channel_url": V_URL,
+    "accuracy_rate": a,
+}
+consensus = {
+    "ticker": "AAPL",
+    "company_name": "Apple Inc.",
+    "logo_url": V_URL,
+    "logo_domain": "apple.com",
+    "description": V_TXT,
+    "sector": "Technology",
+    "total_predictions": 1698,
+    "total_all_predictions": 1698,
+    "bullish_count": 1012,
+    "bearish_count": 489,
+    "neutral_count": 197,
+    "bullish_pct": 59.6,
+    "bearish_pct": 28.8,
+    "neutral_pct": 11.6,
+    "pending_count": 187,
+    "recent_predictions": [
+        {
+            "prediction_id": 781045,
+            "ticker": "AAPL",
+            "direction": "bullish",
+            "target_price": None,
+            "entry_price": 305.59,
+            "prediction_date": "2026-08-17T16:03:00",
+            "outcome": "hit",
+            "actual_return": 16.58,
+            "context": V_TXT,
+            "exact_quote": V_TXT,
+            "source_url": V_URL,
+            "source_type": "article",
+            "verified_by": V_SRC,
+            "forecaster": fc(1378, "Roth Capital", 39.4),
+        },
+        {
+            "prediction_id": 781023,
+            "ticker": "AAPL",
+            "direction": "bearish",
+            "target_price": 200.0,
+            "entry_price": 304.91,
+            "prediction_date": "2026-08-11T19:24:59",
+            "outcome": "miss",
+            "actual_return": -15.25,
+            "context": V_TXT,
+            "exact_quote": V_TXT,
+            "source_url": V_URL,
+            "source_type": "article",
+            "verified_by": V_SRC,
+            "forecaster": fc(599, "Jefferies", 48.7),
+        },
+        {
+            "prediction_id": 781001,
+            "ticker": "AAPL",
+            "direction": "bullish",
+            "prediction_date": "2026-08-01T00:00:00",
+            "outcome": "pending",
+            "source_url": V_URL,
+            "forecaster": fc(10, "HSBC", 46.3),
+        },
+    ],
+    "top_accurate_forecasters": [
+        {
+            "id": 4275,
+            "name": "Daiwa Capital",
+            "handle": "DaiwaCapital",
+            "ticker_accuracy": 100,
+            "ticker_predictions": 5,
+        },
+        {
+            "id": 9313,
+            "name": "Credit Agricole",
+            "handle": "CreditAgricole",
+            "ticker_accuracy": 100,
+            "ticker_predictions": 6,
+        },
+    ],
+    "pending_predictions": [
+        {
+            "id": 781256,
+            "direction": "bullish",
+            "target_price": 380.0,
+            "entry_price": None,
+            "prediction_date": "2026-12-09T10:33:08.987805",
+            "evaluation_date": "2027-01-08T10:33:08.987805",
+            "window_days": 30,
+            "context": V_TXT,
+            "exact_quote": V_TXT,
+            "source_url": V_URL,
+            "outcome": "pending",
+            "ticker": "AAPL",
+            "source_type": "youtube",
+            "verified_by": V_SRC,
+            "forecaster": {
+                "id": 9908,
+                "name": "The Investor Channel",
+                "handle": "theinvestorchannel",
+                "accuracy_rate": 57.5,
+                "firm": None,
+            },
+        },
+    ],
+    "bulls": [
+        {
+            "forecaster_id": 10058,
+            "name": "The Swedish Investor",
+            "firm": None,
+            "accuracy": 100,
+            "target": 400.0,
+        }
+    ],
+    "bears": [],
+}
+stats = {
+    "forecasters_tracked": 5867,
+    "verified_predictions": 467769,
+    "total_predictions": 577216,
+    "avg_accuracy": 48.5,
+    "months_of_data": 24,
+}
+
+out = pathlib.Path(__file__).parent / "fixtures"
+out.mkdir(exist_ok=True)
+for name, body in {
+    "leaderboard": leaderboard,
+    "search": search,
+    "forecaster": forecaster,
+    "track_record": track,
+    "sectors": sectors,
+    "consensus": consensus,
+    "homepage_stats": stats,
+}.items():
+    (out / f"{name}.json").write_text(json.dumps(body, indent=1) + "\n")
+print("ok")
