@@ -106,6 +106,47 @@ class TestSqlOnPostgres(unittest.TestCase):
         self.assertTrue(got[6])
         self.assertFalse(got[7])
 
+    def test_trickle_after_outage_does_not_count_as_coverage(self):
+        """The June 2026 shape: 60 analysts a week until the feed stopped
+        naming analysts (~211 days ago), then a trickle of a few rows until
+        ~170 days ago. An analyst whose last call came days before the stop
+        is not inactive; one silent for a year before it is."""
+        t = self.text
+        with self.engine.begin() as c:
+            c.execute(t("""
+                INSERT INTO forecasters (id)
+                SELECT g FROM generate_series(100, 159) g
+            """))
+            # weekly calls from 60 analysts for 2 years, ending 211 days ago
+            c.execute(t("""
+                INSERT INTO predictions (forecaster_id, verified_by, prediction_date)
+                SELECT a, 'massive_benzinga',
+                       NOW() - make_interval(days => 211 + 7 * w)
+                FROM generate_series(100, 159) a, generate_series(0, 104) w
+                WHERE a < 158 OR w > 52   -- 158, 159 went quiet a year earlier
+            """))
+            # trickle: 3 analysts at 190 days, 8 at 174 days, 1 at 170 days
+            c.execute(t("""
+                INSERT INTO predictions (forecaster_id, verified_by, prediction_date)
+                SELECT a, 'massive_benzinga', NOW() - make_interval(days => d)
+                FROM (VALUES (100,190),(101,190),(102,190),
+                             (103,174),(104,174),(105,174),(106,174),
+                             (107,174),(108,174),(109,174),(110,174),
+                             (111,170)) v(a, d)
+            """))
+            c.execute(t(
+                "UPDATE forecasters f SET last_prediction_at = "
+                "(SELECT MAX(prediction_date) FROM predictions p WHERE p.forecaster_id = f.id)"
+            ))
+            c.execute(t(FEED_AWARE_DORMANCY_UPDATE_SQL))
+            got = dict(c.execute(t("SELECT id, is_dormant FROM forecasters")).fetchall())
+        # last call 211 days ago, feed's last row 170 days ago: the old
+        # last-row rule (211 > 170 + 30) would call this analyst inactive
+        self.assertFalse(got[150], "stopped with the feed, not inactive")
+        self.assertFalse(got[111])
+        self.assertTrue(got[158], "silent a year before the feed stopped")
+        self.assertTrue(got[159])
+
 
 if __name__ == "__main__":
     unittest.main()
