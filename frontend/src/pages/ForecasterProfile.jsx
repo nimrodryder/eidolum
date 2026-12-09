@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { pw, GOOD_PCT } from '../constants/plainWords';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useParams, Link } from 'react-router-dom';
 import { ExternalLink, ArrowLeft, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Lock, TrendingUp, TrendingDown, ArrowRight, Play } from 'lucide-react';
@@ -318,7 +319,7 @@ export default function ForecasterProfile() {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-6">
             <div>
               <div className="mb-1">
-                <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">The Vault</div>
+                <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">{pw('Expert', 'The Vault')}</div>
                 <h1 className="headline-serif" style={{ fontSize: 'clamp(24px, 5vw, 36px)' }}>{data.name}</h1>
                 {/* Identity label: the platform badge sits alone directly
                     under the name so it reads as part of the forecaster's
@@ -393,7 +394,7 @@ export default function ForecasterProfile() {
                       />
                     </div>
                   )}
-                  <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
+                  <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
                     {data.accuracy_rate.toFixed(1)}%
                   </div>
                 </div>
@@ -519,11 +520,11 @@ export default function ForecasterProfile() {
                 <div className="flex gap-4 shrink-0">
                   <div className="text-center">
                     <div className={`font-mono text-xl font-bold ${
-                      data.ranking_stats.ranking_accuracy >= 60 ? 'text-positive' : 'text-negative'
+                      data.ranking_stats.ranking_accuracy >= GOOD_PCT ? 'text-positive' : 'text-negative'
                     }`}>
                       {data.ranking_stats.ranking_accuracy.toFixed(1)}%
                     </div>
-                    <div className="text-muted text-[10px] uppercase tracking-wider">Ranking Accuracy</div>
+                    <div className="text-muted text-[10px] uppercase tracking-wider">{pw('Top-pick lists right', 'Ranking Accuracy')}</div>
                   </div>
                   <div className="text-center">
                     <div className="font-mono text-xl font-bold text-accent">
@@ -548,7 +549,7 @@ export default function ForecasterProfile() {
                     </div>
                     <div className="text-[11px] font-mono">
                       {l.pairs_total > 0 ? (
-                        <span className={l.ranking_accuracy >= 60 ? 'text-positive' : 'text-negative'}>
+                        <span className={l.ranking_accuracy >= GOOD_PCT ? 'text-positive' : 'text-negative'}>
                           {l.pairs_correct}/{l.pairs_total} pairs correct
                         </span>
                       ) : (
@@ -636,7 +637,7 @@ export default function ForecasterProfile() {
                       ? `${data.category_stats.sector_call_accuracy.toFixed(1)}%`
                       : '—'}
                   </div>
-                  <div className="text-muted text-[10px] uppercase tracking-wider">Sector Accuracy</div>
+                  <div className="text-muted text-[10px] uppercase tracking-wider">{pw('Right by sector', 'Sector Accuracy')}</div>
                 </div>
                 <div className="text-center">
                   <div className="font-mono text-xl font-bold text-accent">
@@ -720,8 +721,8 @@ export default function ForecasterProfile() {
                         const d = payload[0].payload;
                         return (
                           <div className="bg-surface border border-border rounded-lg px-3 py-2 text-xs shadow-lg">
-                            <div className="font-mono text-accent font-bold">After {d.total} predictions: {d.cumulative_accuracy}%</div>
-                            <div className="text-muted">{d.correct} hits / {d.total} scored</div>
+                            <div className="font-mono text-accent font-bold">{pw(`After ${d.total} calls: ${d.cumulative_accuracy}% right`, `After ${d.total} predictions: ${d.cumulative_accuracy}%`)}</div>
+                            <div className="text-muted">{pw(`${d.correct} right out of ${d.total} checked`, `${d.correct} hits / ${d.total} scored`)}</div>
                           </div>
                         );
                       }}
@@ -773,18 +774,18 @@ export default function ForecasterProfile() {
                     <div key={s.sector}>
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-sm text-text-secondary">{s.sector}</span>
-                        <span className={`font-mono text-sm font-semibold ${s.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
+                        <span className={`font-mono text-sm font-semibold ${s.accuracy >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
                           {s.accuracy.toFixed(0)}%
                         </span>
                       </div>
                       <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full ${s.accuracy >= 60 ? 'bg-positive' : 'bg-negative'}`} style={{ width: `${Math.min(s.accuracy, 100)}%` }} />
+                        <div className={`h-full rounded-full ${s.accuracy >= GOOD_PCT ? 'bg-positive' : 'bg-negative'}`} style={{ width: `${Math.min(s.accuracy, 100)}%` }} />
                       </div>
                       {/* Show the SCORED count (the accuracy % denominator),
                           matching the filter tab so a sector reads one number
                           everywhere on the page — not the raw total that
                           includes pending/unscored rows. */}
-                      <div className="text-muted text-xs mt-0.5">{s.scored ?? s.count} scored</div>
+                      <div className="text-muted text-xs mt-0.5">{s.scored ?? s.count} {pw('calls checked', 'scored')}</div>
                     </div>
                   ))}
                   {allSectors.length === 0 && (
@@ -823,16 +824,16 @@ export default function ForecasterProfile() {
             <div className="card mb-6 sm:mb-8">
               <h2 className="text-base sm:text-lg font-semibold mb-3">{SIMPLE_MODE ? 'Up vs down calls' : 'Direction Breakdown'}</h2>
               <div className="flex items-center justify-between text-xs font-mono mb-1.5">
-                <span className="text-positive">{bullPct}% Bullish ({bull})</span>
+                <span className="text-positive">{bullPct}% {pw('Up', 'Bullish')} ({bull})</span>
                 {neut > 0 && <span className="text-warning">{neutPct}% Hold ({neut})</span>}
-                <span className="text-negative">{bearPct}% Bearish ({bear})</span>
+                <span className="text-negative">{bearPct}% {pw('Down', 'Bearish')} ({bear})</span>
               </div>
               <div className="h-3 rounded-full overflow-hidden flex bg-surface-2">
                 {bullPct > 0 && <div className="bg-positive" style={{ width: `${bullPct}%` }} />}
                 {neutPct > 0 && <div className="bg-warning" style={{ width: `${neutPct}%` }} />}
                 {bearPct > 0 && <div className="bg-negative" style={{ width: `${bearPct}%` }} />}
               </div>
-              <p className="text-[10px] text-muted mt-1.5">{total} total predictions across all directions</p>
+              <p className="text-[10px] text-muted mt-1.5">{pw(`${total} calls in total`, `${total} total predictions across all directions`)}</p>
             </div>
           );
         })()}
@@ -864,8 +865,8 @@ export default function ForecasterProfile() {
                 <div className="text-muted">Based on {reportCard.predictions_count} predictions this month</div>
                 <div className="flex items-center gap-4 flex-wrap">
                   <div>
-                    <span className="text-muted">Accuracy: </span>
-                    <span className={`font-mono font-semibold ${reportCard.accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
+                    <span className="text-muted">{pw('Right: ', 'Accuracy: ')}</span>
+                    <span className={`font-mono font-semibold ${reportCard.accuracy >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
                       {reportCard.accuracy.toFixed(1)}%
                     </span>
                     {reportCard.accuracy_change !== null && (
@@ -875,7 +876,7 @@ export default function ForecasterProfile() {
                     )}
                   </div>
                   <div>
-                    <span className="text-muted">Alpha: </span>
+                    <span className="text-muted">{pw('Beat S&P by: ', 'Alpha: ')}</span>
                     <span className={`font-mono font-semibold ${reportCard.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
                       {reportCard.alpha >= 0 ? '+' : ''}{reportCard.alpha.toFixed(2)}%
                     </span>
@@ -913,10 +914,10 @@ export default function ForecasterProfile() {
             {SIMPLE_MODE ? 'Calls' : 'Predictions'} ({data.total_predictions ?? 0})
           </TabButton>
           <TabButton active={activeTab === 'holdings'} onClick={() => setActiveTab('holdings')}>
-            Holdings{data.disclosure_count ? ` (${data.disclosure_count})` : ''}
+            {pw('Reported trades', 'Holdings')}{data.disclosure_count ? ` (${data.disclosure_count})` : ''}
           </TabButton>
           <TabButton active={activeTab === 'portfolio'} onClick={() => setActiveTab('portfolio')}>
-            {SIMPLE_MODE ? 'Says they own' : 'Implied Portfolio'}
+            {SIMPLE_MODE ? 'Current picks' : 'Implied Portfolio'}
           </TabButton>
         </div>
 
@@ -960,7 +961,7 @@ export default function ForecasterProfile() {
                   <th className="px-3 py-3">Ticker</th>
                   <th className="px-3 py-3">Call</th>
                   <th className="px-3 py-3">Source</th>
-                  <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">Entry <InfoTip term="entry" size={11} /></span></th>
+                  <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">{pw('Price then', 'Entry')} <InfoTip term="entry" size={11} /></span></th>
                   <th className="px-3 py-3 text-center"><span className="inline-flex items-center gap-1">Outcome <InfoTip term="outcome" size={11} /></span></th>
                   <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">Return <InfoTip term="return" size={11} /></span></th>
                   <th className="px-3 py-3 text-center hidden md:table-cell"><span className="inline-flex items-center gap-1">Eval Date <InfoTip term="eval_date" size={11} /></span></th>
@@ -1048,9 +1049,9 @@ function HoldingsPanel({ disclosures, loading }) {
   return (
     <div className="card p-0 overflow-hidden">
       <div className="px-6 py-4 border-b border-border">
-        <h2 className="text-lg font-semibold">Holdings</h2>
+        <h2 className="text-lg font-semibold">{pw('Reported trades', 'Holdings')}</h2>
         <p className="text-xs text-muted mt-1">
-          Past-tense position disclosures — not predictions. Scored by follow-through (stock move in the months after the disclosure), with sell/trim/exit returns sign-flipped so positive = good call.
+          {pw('Stocks they said they bought or sold (not predictions). We check how the stock moved in the months after. Green means the trade worked out.', 'Past-tense position disclosures — not predictions. Scored by follow-through (stock move in the months after the disclosure), with sell/trim/exit returns sign-flipped so positive = good call.')}
         </p>
       </div>
       <div className="p-4 space-y-2">
@@ -1081,9 +1082,9 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
   return (
     <div className="card p-0 overflow-hidden">
       <div className="px-6 py-4 border-b border-border">
-        <h2 className="text-lg font-semibold">{SIMPLE_MODE ? 'What they say they own' : 'Implied Portfolio'}</h2>
+        <h2 className="text-lg font-semibold">{SIMPLE_MODE ? 'Their current picks' : 'Implied Portfolio'}</h2>
         <p className="text-xs text-muted mt-1">
-          Aggregated from {snapshot.total_disclosures} disclosure{snapshot.total_disclosures === 1 ? '' : 's'}. Net direction = buys/adds/starters minus sells/trims/exits. Conviction = share of this forecaster's disclosure activity concentrated on this ticker.
+          {pw(`Built from ${snapshot.total_disclosures} reported trade${snapshot.total_disclosures === 1 ? '' : 's'}: what they bought minus what they sold, per stock.`, `Aggregated from ${snapshot.total_disclosures} disclosure${snapshot.total_disclosures === 1 ? '' : 's'}. Net direction = buys/adds/starters minus sells/trims/exits. Conviction = share of this forecaster's disclosure activity concentrated on this ticker.`)}
         </p>
       </div>
       <div className="overflow-x-auto">
@@ -1092,8 +1093,8 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
             <tr className="text-left text-muted text-xs uppercase tracking-wider border-b border-border">
               <th className="px-6 py-3">Ticker</th>
               <th className="px-6 py-3 text-right">Net Direction</th>
-              <th className="px-6 py-3 text-right">Disclosures</th>
-              <th className="px-6 py-3 text-right">Conviction</th>
+              <th className="px-6 py-3 text-right">{pw('Trades', 'Disclosures')}</th>
+              <th className="px-6 py-3 text-right">{pw('Share of their trades', 'Conviction')}</th>
               <th className="px-6 py-3">Last Action</th>
               <th className="px-6 py-3">Last Disclosed</th>
               <th className="px-6 py-3 text-center">Status</th>

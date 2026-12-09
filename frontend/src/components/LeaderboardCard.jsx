@@ -1,3 +1,4 @@
+import { pw, GOOD_PCT } from '../constants/plainWords';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -89,14 +90,14 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
                 ? <MiniPieChart hits={hits} nears={nears} misses={misses} pending={pending} size={32} />
                 : <MiniPieChart correct={fallbackCorrect} incorrect={fallbackMiss} size={32} />
               }
-              <span className="text-[8px] text-muted mt-0.5">Score</span>
+              <span className="text-[8px] text-muted mt-0.5">{pw('Results', 'Score')}</span>
             </div>
           )}
           {hasDir && (
             <div className="flex flex-col items-center shrink-0 cursor-pointer hover:opacity-80"
               onClick={e => { e.preventDefault(); e.stopPropagation(); setExpanded(!expanded); }}>
               <MiniPieChart bullish={bullish} bearish={bearish} neutral={neutral} size={32} />
-              <span className="text-[8px] text-accent/60 mt-0.5">Dir</span>
+              <span className="text-[8px] text-accent/60 mt-0.5">{pw('Up/down', 'Dir')}</span>
             </div>
           )}
           {SIMPLE_MODE ? (() => {
@@ -112,7 +113,7 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
             );
           })() : (
           <div>
-            <div className={`font-mono text-[20px] font-bold leading-tight ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
+            <div className={`font-mono text-[20px] font-bold leading-tight ${f.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
               {f.accuracy_rate.toFixed(1)}%
             </div>
             <div className="text-muted text-[10px]">accuracy</div>
@@ -167,13 +168,13 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
               }
               <div className="space-y-1 text-[10px]">
                 {(hasOutcome ? hits : fallbackCorrect) > 0 && (
-                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#34d399]" />{hasOutcome ? hits : fallbackCorrect} Hits ({p(hasOutcome ? hits : fallbackCorrect, outcomeTotal)}%)</div>
+                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#34d399]" />{hasOutcome ? hits : fallbackCorrect} {pw('right', 'Hits')} ({p(hasOutcome ? hits : fallbackCorrect, outcomeTotal)}%)</div>
                 )}
                 {nears > 0 && (
-                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#fbbf24]" />{nears} Nears ({p(nears, outcomeTotal)}%)</div>
+                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#fbbf24]" />{nears} {pw('close', 'Nears')} ({p(nears, outcomeTotal)}%)</div>
                 )}
                 {(hasOutcome ? misses : fallbackMiss) > 0 && (
-                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f87171]" />{hasOutcome ? misses : fallbackMiss} Misses ({p(hasOutcome ? misses : fallbackMiss, outcomeTotal)}%)</div>
+                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f87171]" />{hasOutcome ? misses : fallbackMiss} {pw('wrong', 'Misses')} ({p(hasOutcome ? misses : fallbackMiss, outcomeTotal)}%)</div>
                 )}
                 {pending > 0 && (
                   <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#4b5563]" />{pending} Pending ({p(pending, outcomeTotal)}%)</div>

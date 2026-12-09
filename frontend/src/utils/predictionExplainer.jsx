@@ -2,6 +2,7 @@
  * Translates analyst jargon into plain English and adds glossary tooltips.
  * Used by PredictionCard, EvidenceCard, and PredictionRow.
  */
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getTickerPrice } from '../api';
@@ -217,19 +218,19 @@ export function ratingChangeLabel(prediction) {
 
   if (callType === 'upgrade' || /upgrade/i.test(ctx)) {
     const m = ctx.match(/upgrade[sd]?\s+(?:to\s+)?(\w[\w\s-]*?)(?:\s+on\s|\s*,|\s*\.|\s+rating)/i);
-    return m ? `Upgraded to ${m[1].trim()}` : 'Upgraded';
+    return m ? (SIMPLE_MODE ? `Raised rating to ${m[1].trim()}` : `Upgraded to ${m[1].trim()}`) : (SIMPLE_MODE ? 'Raised rating' : 'Upgraded');
   }
   if (callType === 'downgrade' || /downgrade/i.test(ctx)) {
     const m = ctx.match(/downgrade[sd]?\s+(?:to\s+)?(\w[\w\s-]*?)(?:\s+on\s|\s*,|\s*\.|\s+rating)/i);
-    return m ? `Downgraded to ${m[1].trim()}` : 'Downgraded';
+    return m ? (SIMPLE_MODE ? `Lowered rating to ${m[1].trim()}` : `Downgraded to ${m[1].trim()}`) : (SIMPLE_MODE ? 'Lowered rating' : 'Downgraded');
   }
   if (callType === 'new_coverage' || /initiat|started coverage/i.test(ctx)) {
     const m = ctx.match(/(?:with|at)\s+(?:a\s+)?(\w[\w\s-]*?)\s+rating/i);
-    return m ? `Initiated: ${m[1].trim()}` : 'New coverage';
+    return m ? (SIMPLE_MODE ? `First rating: ${m[1].trim()}` : `Initiated: ${m[1].trim()}`) : (SIMPLE_MODE ? 'First rating on this stock' : 'New coverage');
   }
   if (/maintain|reiterat|reaffirm/i.test(ctx)) {
     const m = ctx.match(/(?:maintains?|reiterates?|reaffirms?)\s+(\w[\w\s-]*?)(?:\s+on\s|\s*,|\s*\.|\s+rating)/i);
-    return m ? `Maintains ${m[1].trim()}` : 'Maintains rating';
+    return m ? (SIMPLE_MODE ? `Still says ${m[1].trim()}` : `Maintains ${m[1].trim()}`) : (SIMPLE_MODE ? 'Same rating as before' : 'Maintains rating');
   }
   return null;
 }

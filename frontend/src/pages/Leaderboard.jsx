@@ -1,3 +1,4 @@
+import { pw, GOOD_PCT } from '../constants/plainWords';
 import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Filter, Trophy, Flame, Clock } from 'lucide-react';
@@ -599,7 +600,7 @@ export default function Leaderboard() {
                                     />
                                   </div>
                                 )}
-                                <span className={`font-mono tnum font-medium ${f.total_predictions === 0 ? 'text-muted' : f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`} style={{ letterSpacing: '-0.01em' }}>
+                                <span className={`font-mono tnum font-medium ${f.total_predictions === 0 ? 'text-muted' : f.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`} style={{ letterSpacing: '-0.01em' }}>
                                   {f.total_predictions === 0 ? '—' : `${f.accuracy_rate.toFixed(1)}%`}
                                 </span>
                               </div>
@@ -659,7 +660,7 @@ export default function Leaderboard() {
                                 <td colSpan={10} className="bg-surface-2/30 border-t border-accent/10 py-6 px-6">
                                   <div className="grid grid-cols-2 gap-8 max-w-lg mx-auto">
                                     <div>
-                                      <div className="text-[10px] text-muted uppercase tracking-wider mb-3">Scoring Breakdown</div>
+                                      <div className="text-[10px] text-muted uppercase tracking-wider mb-3">{pw('Right vs wrong', 'Scoring Breakdown')}</div>
                                       <div className="flex items-start gap-4">
                                         <div
                                           onMouseEnter={() => expandOnHover(f.id)}
@@ -668,16 +669,16 @@ export default function Leaderboard() {
                                             correct={f.correct_predictions || 0} incorrect={misses} size={80} showCenter />
                                         </div>
                                         <div className="space-y-1.5 text-[11px]">
-                                          {hits > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#34d399'}} />{hits} Hits ({pct(hits, oTotal)}%)</div>}
-                                          {nears > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#fbbf24'}} />{nears} Nears ({pct(nears, oTotal)}%)</div>}
-                                          {misses > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#f87171'}} />{misses} Misses ({pct(misses, oTotal)}%)</div>}
+                                          {hits > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#34d399'}} />{hits} {pw('right', 'Hits')} ({pct(hits, oTotal)}%)</div>}
+                                          {nears > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#fbbf24'}} />{nears} {pw('close', 'Nears')} ({pct(nears, oTotal)}%)</div>}
+                                          {misses > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#f87171'}} />{misses} {pw('wrong', 'Misses')} ({pct(misses, oTotal)}%)</div>}
                                           {pending > 0 && <div className="flex items-center gap-1.5 text-muted"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#6b7280'}} />{pending} Pending</div>}
                                         </div>
                                       </div>
                                     </div>
                                     {dTotal > 0 && (
                                       <div>
-                                        <div className="text-[10px] text-muted uppercase tracking-wider mb-3">Direction Breakdown</div>
+                                        <div className="text-[10px] text-muted uppercase tracking-wider mb-3">{pw('Up vs down calls', 'Direction Breakdown')}</div>
                                         <div className="flex items-start gap-4">
                                           <div
                                             onMouseEnter={() => expandOnHover(f.id)}
@@ -685,9 +686,9 @@ export default function Leaderboard() {
                                             <MiniPieChart bullish={bull} bearish={bear} neutral={neut} size={80} showCenter />
                                           </div>
                                           <div className="space-y-1.5 text-[11px]">
-                                            {bull > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#22c55e'}} />{bull} Bullish ({pct(bull, dTotal)}%)</div>}
-                                            {neut > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#F59E0B'}} />{neut} Neutral ({pct(neut, dTotal)}%)</div>}
-                                            {bear > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#ef4444'}} />{bear} Bearish ({pct(bear, dTotal)}%)</div>}
+                                            {bull > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#22c55e'}} />{bull} {pw('up', 'Bullish')} ({pct(bull, dTotal)}%)</div>}
+                                            {neut > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#F59E0B'}} />{neut} {pw('hold', 'Neutral')} ({pct(neut, dTotal)}%)</div>}
+                                            {bear > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#ef4444'}} />{bear} {pw('down', 'Bearish')} ({pct(bear, dTotal)}%)</div>}
                                           </div>
                                         </div>
                                       </div>
@@ -755,7 +756,7 @@ function WeekView({ weekData, data }) {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <span className={`font-mono tnum font-semibold ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
+                      <span className={`font-mono tnum font-semibold ${f.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
                         {f.accuracy_rate.toFixed(0)}%
                       </span>
                       <span className="text-muted text-xs ml-1">({f.correct_predictions}/{f.total_predictions})</span>

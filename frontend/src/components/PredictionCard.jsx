@@ -15,7 +15,7 @@ import ScoringBreakdown from './ScoringBreakdown';
 import TickerLogo from './TickerLogo';
 import { InlinePlayer, extractYouTubeVideoId } from './EvidenceCard';
 import EtfTip from './EtfTip';
-import { DIRECTION_PLAIN } from '../constants/plainWords';
+import { DIRECTION_PLAIN, pw, plainDays } from '../constants/plainWords';
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
@@ -76,7 +76,7 @@ function LockedDate({ dateStr }) {
       display: 'inline-flex', alignItems: 'center', gap: 3,
       fontSize: 11, color: 'var(--color-text-tertiary)',
     }}>
-      <Lock size={11} /> Locked {formatted}
+      <Lock size={11} /> {pw('Recorded', 'Locked')} {formatted}
     </span>
   );
 }
@@ -352,7 +352,7 @@ function PairCallCard({ prediction: p, forecaster: fc, showForecaster, compact, 
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {p.outcome && p.outcome !== 'pending' && p.outcome !== 'no_data' && (
-            <span className="text-[9px] text-muted italic">The verdict:</span>
+            <span className="text-[9px] text-muted italic">{pw('Result:', 'The verdict:')}</span>
           )}
           <PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />
         </div>
@@ -362,22 +362,22 @@ function PairCallCard({ prediction: p, forecaster: fc, showForecaster, compact, 
       <div className="flex items-center gap-2 text-xs font-mono mb-1.5 flex-wrap">
         {!isPending && spread != null ? (
           <span className={`font-semibold ${spread >= 0 ? 'text-positive' : 'text-negative'}`}>
-            Spread: {spread >= 0 ? '+' : ''}{spread.toFixed(2)}% {longT} vs {shortT}
+            {pw('Difference', 'Spread')}: {spread >= 0 ? '+' : ''}{spread.toFixed(2)}% {longT} vs {shortT}
           </span>
         ) : (
-          <span className="text-text-secondary">Bullish on {longT} / {shortT} spread</span>
+          <span className="text-text-secondary">{pw(`Says ${longT} will beat ${shortT}`, `Bullish on ${longT} / ${shortT} spread`)}</span>
         )}
         {windowDays && (
           <>
             <span className="text-muted">|</span>
-            <span className="text-muted">{windowDays}d window</span>
+            <span className="text-muted">{pw(`Checked after ${plainDays(windowDays)}`, `${windowDays}d window`)}</span>
           </>
         )}
         {evalDate && (
           <>
             <span className="text-muted">|</span>
             <span className="text-muted">
-              {isPending ? `Evaluates ${formatDate(evalDate)}` : `Scored ${formatDate(evalDate)}`}
+              {isPending ? pw(`Will be checked ${formatDate(evalDate)}`, `Evaluates ${formatDate(evalDate)}`) : pw(`Checked ${formatDate(evalDate)}`, `Scored ${formatDate(evalDate)}`)}
             </span>
           </>
         )}
@@ -478,7 +478,7 @@ function BinaryEventCard({ prediction: p, forecaster: fc, showForecaster, compac
           ) : (
             <>
               {p.outcome !== 'no_data' && (
-                <span className="text-[9px] text-muted italic">The verdict:</span>
+                <span className="text-[9px] text-muted italic">{pw('Result:', 'The verdict:')}</span>
               )}
               <PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />
             </>
@@ -641,7 +641,7 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {p.outcome && p.outcome !== 'pending' && p.outcome !== 'no_data' && (
-            <span className="text-[9px] text-muted italic">The verdict:</span>
+            <span className="text-[9px] text-muted italic">{pw('Result:', 'The verdict:')}</span>
           )}
           <PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />
         </div>
@@ -798,7 +798,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {p.outcome && p.outcome !== 'pending' && p.outcome !== 'no_data' && (
-            <span className="text-[9px] text-muted italic">The verdict:</span>
+            <span className="text-[9px] text-muted italic">{pw('Result:', 'The verdict:')}</span>
           )}
           <PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} />
         </div>
@@ -807,13 +807,13 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
       {/* Line 3: Entry → Target → Reached/Current */}
       <div className="flex items-center gap-2 text-xs font-mono mb-1.5 flex-wrap">
         <span className="text-text-secondary">
-          Entry: {p.entry_price != null ? `$${p.entry_price.toFixed(2)}` : '--'}
+          {pw('Price then', 'Entry')}: {p.entry_price != null ? `$${p.entry_price.toFixed(2)}` : '--'}
         </span>
         <span className="text-muted">|</span>
         {p.target_price != null ? (
-          <span className="text-text-secondary">Target: ${p.target_price.toFixed(0)}</span>
+          <span className="text-text-secondary">{pw('Expected', 'Target')}: ${p.target_price.toFixed(0)}</span>
         ) : (
-          <span className="text-muted">Direction: {DIRECTION_PLAIN[p.direction] || DIRECTION_PLAIN.neutral} (no target)</span>
+          <span className="text-muted">{pw('Says', 'Direction')}: {DIRECTION_PLAIN[p.direction] || DIRECTION_PLAIN.neutral} {pw('(no price given)', '(no target)')}</span>
         )}
         {!isPending && p.actual_return != null && p.entry_price != null && (
           <>
@@ -826,14 +826,14 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
                   (entry × (1 + actual_return/100)) put a winning bear call
                   ABOVE entry on screen and confused readers across AAPL, MSFT,
                   and 5+ others. Scoring is unchanged. */}
-              Reached: ${(p.entry_price * (1 + (p.direction === 'bearish' ? -p.actual_return : p.actual_return) / 100)).toFixed(0)}
+              {pw('Price at check', 'Reached')}: ${(p.entry_price * (1 + (p.direction === 'bearish' ? -p.actual_return : p.actual_return) / 100)).toFixed(0)}
             </span>
           </>
         )}
         {isPending && p.current_price != null && (
           <>
             <span className="text-muted">|</span>
-            <span className="text-text-secondary">Current: ${parseFloat(p.current_price).toFixed(2)}</span>
+            <span className="text-text-secondary">{pw('Now', 'Current')}: ${parseFloat(p.current_price).toFixed(2)}</span>
           </>
         )}
       </div>
@@ -844,7 +844,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
           const r = formatReturn(p.actual_return, { decimals: 1 });
           return r && (
             <span className={`font-mono font-semibold ${r.positive ? 'text-positive' : 'text-negative'}`}>
-              {r.text} return
+              {r.text} {pw('for this call', 'return')}
             </span>
           );
         })()}
@@ -858,14 +858,14 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
         {windowDays && (
           <>
             <span className="text-muted">|</span>
-            <span className="text-muted font-mono">{windowDays}d window</span>
+            <span className="text-muted font-mono">{pw(`Checked after ${plainDays(windowDays)}`, `${windowDays}d window`)}</span>
           </>
         )}
         {evalDate && (
           <>
             <span className="text-muted">|</span>
             <span className="text-muted">
-              {isPending ? `Evaluates ${formatDate(evalDate, { relative: true })}` : `Scored ${formatDate(evalDate, { relative: true })}`}
+              {isPending ? pw(`Will be checked ${formatDate(evalDate, { relative: true })}`, `Evaluates ${formatDate(evalDate, { relative: true })}`) : pw(`Checked ${formatDate(evalDate, { relative: true })}`, `Scored ${formatDate(evalDate, { relative: true })}`)}
             </span>
           </>
         )}

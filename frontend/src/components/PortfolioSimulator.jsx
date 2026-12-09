@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { getForecasterSimulator } from '../api';
 import { formatDate } from '../utils/formatDate';
-import { DIRECTION_WORD } from '../constants/plainWords';
+import { DIRECTION_WORD, pw } from '../constants/plainWords';
 
 // "YYYY-MM-DD" → UTC midnight epoch ms. Used to feed Recharts a numeric
 // X-axis so ticks can land at evenly-spaced calendar positions rather
@@ -226,10 +226,10 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
       <div className="mb-4">
         <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
           <p className="text-xs text-muted uppercase tracking-wider font-semibold">
-            Portfolio Simulator
+            {pw('What if you followed them?', 'Portfolio Simulator')}
           </p>
           <div className="flex items-center gap-1.5">
-            <span className="text-xs text-muted">Starting:</span>
+            <span className="text-xs text-muted">{pw('Start with:', 'Starting:')}</span>
             <div className="relative">
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-accent text-xs font-mono">$</span>
               <input
@@ -331,14 +331,14 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
           <div className={`font-mono text-base font-bold ${isPositive ? 'text-positive' : 'text-negative'}`}>
             {isPositive ? '+' : ''}{total_return_pct}%
           </div>
-          <div className="text-[10px] text-muted">Total Return</div>
+          <div className="text-[10px] text-muted">{pw('Total gain', 'Total Return')}</div>
         </div>
         {alpha !== 0 && (
           <div className="bg-surface-2 rounded-lg p-2.5 text-center">
             <div className={`font-mono text-base font-bold ${alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
               {alpha >= 0 ? '+' : ''}{alpha}%
             </div>
-            <div className="text-[10px] text-muted">Alpha</div>
+            <div className="text-[10px] text-muted">{pw('Beat the S&P 500 by', 'Alpha')}</div>
           </div>
         )}
         {best_call && (
@@ -346,7 +346,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
             <div className="font-mono text-base font-bold text-positive">
               <Link to={`/asset/${best_call.ticker}`} className="hover:underline">{best_call.ticker}</Link> +{best_call.return_pct}%
             </div>
-            <div className="text-[10px] text-muted">Best Call</div>
+            <div className="text-[10px] text-muted">{pw('Best call', 'Best Call')}</div>
           </div>
         )}
         {worst_call && (
@@ -354,7 +354,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
             <div className="font-mono text-base font-bold text-negative">
               <Link to={`/asset/${worst_call.ticker}`} className="hover:underline">{worst_call.ticker}</Link> {worst_call.return_pct}%
             </div>
-            <div className="text-[10px] text-muted">Worst Call</div>
+            <div className="text-[10px] text-muted">{pw('Worst call', 'Worst Call')}</div>
           </div>
         )}
       </div>
@@ -369,7 +369,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
             disabled={tradesLoading}
             className="flex items-center gap-1.5 text-xs text-muted hover:text-text-secondary transition-colors w-full disabled:opacity-60">
             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showTrades ? 'rotate-180' : ''}`} />
-            {tradesLoading ? 'Loading…' : `${showTrades ? 'Hide' : 'Show'} trade log (${total_predictions} trades)`}
+            {tradesLoading ? 'Loading…' : pw(`${showTrades ? 'Hide' : 'Show'} every call (${total_predictions})`, `${showTrades ? 'Hide' : 'Show'} trade log (${total_predictions} trades)`)}
           </button>
 
           {showTrades && trades && (
@@ -379,7 +379,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
                   <tr className="text-muted text-left border-b border-border">
                     <th className="py-1.5 pr-3">Date</th>
                     <th className="py-1.5 pr-3">Ticker</th>
-                    <th className="py-1.5 pr-3">Dir</th>
+                    <th className="py-1.5 pr-3">{pw('Up/down', 'Dir')}</th>
                     <th className="py-1.5 pr-3 text-right">Return</th>
                     <th className="py-1.5 text-right">Portfolio</th>
                   </tr>

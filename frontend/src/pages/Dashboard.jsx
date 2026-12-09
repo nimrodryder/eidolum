@@ -1,3 +1,4 @@
+import { pw } from '../constants/plainWords';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Flame, Crosshair, TrendingUp, TrendingDown, ArrowRight, Clock, Trophy, Zap, X as XIcon } from 'lucide-react';
@@ -143,7 +144,7 @@ export default function Dashboard() {
         {isFirstCall ? (
           <div className="flex-shrink-0 text-center">
             <span className="badge-pending">Unscored</span>
-            <div className="text-[9px] text-muted uppercase tracking-wider mt-1">Accuracy</div>
+            <div className="text-[9px] text-muted uppercase tracking-wider mt-1">{pw('Right', 'Accuracy')}</div>
           </div>
         ) : (
           <StatusItem label="Accuracy" value={`${acc}%`} color={acc >= 50 ? 'text-accent' : acc > 0 ? 'text-negative' : 'text-muted'} />
@@ -238,9 +239,9 @@ export default function Dashboard() {
             <tr className="text-left text-muted text-[10px] uppercase tracking-wider border-b border-border">
               <th className="px-4 py-2.5 w-10">#</th>
               <th className="px-4 py-2.5">Name</th>
-              <th className="px-4 py-2.5 text-right">Accuracy</th>
-              <th className="px-4 py-2.5 text-right hidden sm:table-cell">Avg Return</th>
-              <th className="px-4 py-2.5 text-right hidden sm:table-cell">Scored</th>
+              <th className="px-4 py-2.5 text-right">{pw('Right', 'Accuracy')}</th>
+              <th className="px-4 py-2.5 text-right hidden sm:table-cell">{pw('Average gain', 'Avg Return')}</th>
+              <th className="px-4 py-2.5 text-right hidden sm:table-cell">{pw('Checked', 'Scored')}</th>
             </tr>
           </thead>
           <tbody>
@@ -299,9 +300,9 @@ export default function Dashboard() {
                             <div className="flex items-start gap-3">
                               <MiniPieChart hits={hits} nears={nears} misses={misses} pending={fpending} size={56} showCenter />
                               <div className="space-y-1 text-[10px]">
-                                {hits > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#34d399'}} />{hits} Hits ({pct(hits,oTotal)}%)</div>}
-                                {nears > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#fbbf24'}} />{nears} Nears ({pct(nears,oTotal)}%)</div>}
-                                {misses > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#f87171'}} />{misses} Misses ({pct(misses,oTotal)}%)</div>}
+                                {hits > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#34d399'}} />{hits} {pw('right', 'Hits')} ({pct(hits,oTotal)}%)</div>}
+                                {nears > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#fbbf24'}} />{nears} {pw('close', 'Nears')} ({pct(nears,oTotal)}%)</div>}
+                                {misses > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#f87171'}} />{misses} {pw('wrong', 'Misses')} ({pct(misses,oTotal)}%)</div>}
                                 {fpending > 0 && <div className="flex items-center gap-1 text-muted"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#6b7280'}} />{fpending} Pending</div>}
                               </div>
                             </div>
@@ -539,7 +540,7 @@ function EditorialHero() {
         </div>
         <div>
           <div className="font-mono text-lg sm:text-2xl font-bold text-accent">31,000+</div>
-          <div className="text-[10px] text-muted mt-1">Predictions Scored</div>
+          <div className="text-[10px] text-muted mt-1">{pw('Calls checked', 'Predictions Scored')}</div>
         </div>
       </div>
     </section>
