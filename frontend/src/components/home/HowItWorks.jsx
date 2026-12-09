@@ -1,10 +1,11 @@
+import { SIMPLE_MODE } from '../../config/uiSwitches';
 // Ship #13. Thin three-step strip that sits below HeroBand on `/`.
 // Stays above the fold on a 1080p screen; stacks vertically on mobile.
 
 const STEPS = [
   { n: 1, text: 'A forecaster makes a public call' },
   { n: 2, text: 'Eidolum locks it — timestamp, ticker, target' },
-  { n: 3, text: 'The market grades it — HIT, NEAR, or MISS' },
+  { n: 3, text: SIMPLE_MODE ? 'The market grades it: right, close, or wrong' : 'The market grades it — HIT, NEAR, or MISS' },
 ];
 
 export default function HowItWorks() {
