@@ -291,11 +291,7 @@ def forecaster_profile(
         int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses")
     )
     career_acc = ev.accuracy_block(right, close, wrong)
-    site_acc = num(p.get("accuracy_rate"))
-    if site_acc is not None:
-        career_acc["accuracy_pct"] = (
-            site_acc  # identical formula; keep the site's rounding
-        )
+    # Same formula as the site, rounded half up so it matches the leaderboard.
     accuracy = {
         "career": career_acc,
         **ev.accuracy_by_period(scored_calls, today, calls_complete),

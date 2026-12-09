@@ -206,6 +206,7 @@ async def test_get_forecaster_by_id_and_slug():
     assert (
         "last_12_months" not in ret
     )  # series is thinned out in the fixture, so no exact 12-month figure
+    assert "120" in ret["last_12_months_note"]
 
     up = by_id["vs_always_saying_up"]
     assert (

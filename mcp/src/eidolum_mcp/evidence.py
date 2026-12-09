@@ -168,6 +168,11 @@ def returns_by_period(track: dict[str, Any], today: date) -> dict[str, Any] | No
             out["last_12_months"] = return_block(
                 sum(diffs) / len(diffs) if diffs else None, len(diffs)
             )
+    if "last_12_months" not in out and out:
+        out["last_12_months_note"] = (
+            "Not available for forecasters with more than 120 measured up calls: "
+            "the site only publishes a thinned-out series for them."
+        )
 
     return {k: v for k, v in out.items() if v is not None} or None
 
