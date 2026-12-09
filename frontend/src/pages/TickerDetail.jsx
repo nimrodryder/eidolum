@@ -15,7 +15,9 @@ import { annotateContext } from '../utils/predictionExplainer';
 import { formatTimeRemaining } from '../utils/timeRemaining';
 import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
-import { getTickerDetail } from '../api';
+import { getTickerDetail, getSimpleTicker } from '../api';
+import { SIMPLE_MODE } from '../config/uiSwitches';
+import { Verdict } from './StockSimple';
 import EtfTip from '../components/EtfTip';
 import { OUTCOME_TEXT } from '../constants/plainWords';
 
@@ -31,6 +33,15 @@ export default function TickerDetail() {
   const { ticker: tickerParam } = useParams();
   const ticker = (tickerParam || '').toUpperCase();
   const [data, setData] = useState(null);
+  // Simple mode: one-line answer from the experts who beat the market, on top.
+  const [verdict, setVerdict] = useState(null);
+  useEffect(() => {
+    if (!SIMPLE_MODE) return;
+    let live = true;
+    setVerdict(null);
+    getSimpleTicker(ticker).then(v => { if (live) setVerdict(v); }).catch(() => {});
+    return () => { live = false; };
+  }, [ticker]);
   const [loading, setLoading] = useState(!!ticker);
   const [error, setError] = useState(false);
 
@@ -134,25 +145,28 @@ export default function TickerDetail() {
         </div>
 
         {/* ── STATS BAR ─────────────────────────────────────────────────── */}
+        {SIMPLE_MODE && verdict?.available && (
+          <div className="mb-6"><Verdict data={verdict} /></div>
+        )}
         {data && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <div className="card py-3 text-center">
             <div className="text-lg font-mono font-bold text-text-primary">{data.total_predictions}</div>
-            <div className="text-[10px] text-muted uppercase tracking-wider">Total Tracked</div>
+            <div className="text-[10px] text-muted uppercase tracking-wider">{SIMPLE_MODE ? 'Calls tracked' : 'Total Tracked'}</div>
           </div>
           <div className="card py-3 text-center">
             <div className="text-lg font-mono font-bold text-warning">{cc.total || 0}</div>
-            <div className="text-[10px] text-muted uppercase tracking-wider">Active</div>
+            <div className="text-[10px] text-muted uppercase tracking-wider">{SIMPLE_MODE ? 'Open now' : 'Active'}</div>
           </div>
           <div className="card py-3 text-center">
             <div className="text-lg font-mono font-bold text-text-secondary">{hist.total_evaluated || 0}</div>
-            <div className="text-[10px] text-muted uppercase tracking-wider">Evaluated</div>
+            <div className="text-[10px] text-muted uppercase tracking-wider">{SIMPLE_MODE ? 'Checked' : 'Evaluated'}</div>
           </div>
           <div className="card py-3 text-center">
             <div className={`text-lg font-mono font-bold ${(hist.accuracy || 0) >= 50 ? 'text-positive' : 'text-negative'}`}>
               {hist.total_evaluated > 0 ? `${hist.accuracy}%` : '\u2014'}
             </div>
-            <div className="text-[10px] text-muted uppercase tracking-wider">Hist. Accuracy</div>
+            <div className="text-[10px] text-muted uppercase tracking-wider">{SIMPLE_MODE ? 'How often right' : 'Hist. Accuracy'}</div>
           </div>
         </div>
         )}
@@ -176,7 +190,7 @@ export default function TickerDetail() {
           return (
             <div className="card py-2.5 px-4 mb-6 flex items-center gap-2 text-xs flex-wrap">
               <Trophy className="w-3.5 h-3.5 text-accent flex-shrink-0" />
-              <span className="text-muted">Top analyst on {ticker}:</span>
+              <span className="text-muted">{SIMPLE_MODE ? 'Most right on' : 'Top analyst on'} {ticker}:</span>
               <Link to={`/forecaster/${stats.top_forecaster.id}`} className="text-accent font-medium hover:underline">
                 {stats.top_forecaster.name}
               </Link>
@@ -192,7 +206,7 @@ export default function TickerDetail() {
         {hist.total_evaluated > 0 && (
           <div className="mb-8">
             <h2 className="text-sm font-semibold text-muted uppercase tracking-wider mb-3 flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-accent" /> Historical Track Record
+              <BarChart3 className="w-4 h-4 text-accent" /> {SIMPLE_MODE ? 'How right analysts have been' : 'Historical Track Record'}
             </h2>
 
             <div className="card mb-4">
@@ -251,7 +265,7 @@ export default function TickerDetail() {
             {scored.length > 0 && (
               <>
                 <h3 className="text-xs font-semibold text-muted uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Trophy className="w-3.5 h-3.5 text-accent" /> Recently Evaluated
+                  <Trophy className="w-3.5 h-3.5 text-accent" /> {SIMPLE_MODE ? 'Just checked' : 'Recently Evaluated'}
                 </h3>
                 <div className="space-y-2">
                   {scored.map(p => (
