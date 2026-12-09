@@ -15,7 +15,7 @@ API passes through untouched. The rules:
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -151,20 +151,65 @@ def _drop_none(d: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in d.items() if v is not None}
 
 
+def _text(raw: Any) -> str | None:
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
+
+
+INACTIVE_AFTER_DAYS = 30
+
+# Fewest scored calls on one ticker before a record is listed as "most accurate".
+MIN_TICKER_CALLS = 10
+
+FEED_GAP_NOTE = (
+    "No new calls recorded since {d}, but Eidolum's feed for this forecaster "
+    "stopped delivering around then, so this does not show whether they "
+    "stopped publishing. Do not call them inactive."
+)
+
+
+def activity(
+    is_dormant: Any, last_call: Any, today: date | None
+) -> dict[str, Any]:
+    """still_active + an explanation when the answer is "we can't tell".
+
+    The API marks a forecaster dormant only when the feed that covers them
+    kept running for 30+ days after their last call. If it says "not
+    dormant" although the last call is older than 30 days, the gap is ours
+    (a data feed stopped), so the honest answer is unknown, not active.
+    """
+    if not isinstance(is_dormant, bool):
+        return {}
+    if is_dormant:
+        return {"still_active": False}
+    last = ev._parse_day(last_call)
+    if today and last and last < today - timedelta(days=INACTIVE_AFTER_DAYS):
+        return {
+            "still_active": "unknown",
+            "activity_note": FEED_GAP_NOTE.format(d=last.isoformat()),
+        }
+    return {"still_active": True}
+
+
 # ── per-endpoint shapers ─────────────────────────────────────────────────────
 
 
 def search_row(r: dict[str, Any]) -> dict[str, Any]:
     """One row of GET /api/analysts?q=."""
     # On this endpoint total_predictions is the scored count, same as scored_predictions.
+    # Older API versions computed "accuracy" with close calls as wrong (unlike
+    # the profile). Show it only when the API says it uses the site-wide
+    # three-tier definition, so search and profile can never disagree.
+    acc = (
+        num(r.get("accuracy")) if r.get("accuracy_basis") == "three_tier" else None
+    )
     return _drop_none(
         {
             "id": r.get("id"),
             "name": r.get("name"),
             "source": source_label(r.get("platform")),
+            "firm": _text(r.get("firm")),
+            "accuracy_pct": acc,
             "scored_calls": num(r.get("scored_predictions")),
-            # /api/analysts "accuracy" counts close calls as wrong, unlike the
-            # profile, so it is not shown here; get_forecaster has the real figure.
             "sample_warning": ev.sample_warning(
                 num(r.get("scored_predictions")), "scored calls"
             ),
@@ -174,7 +219,7 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
+def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """One row of GET /api/leaderboard."""
     sectors = [
         _drop_none(
@@ -228,9 +273,7 @@ def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
             "wrong": wrong,
             "return_vs_sp500": vs_sp500,
             "open_calls": num(r.get("pending_count")),
-            "still_active": (not r["is_dormant"])
-            if isinstance(r.get("is_dormant"), bool)
-            else None,
+            **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
             "last_call_date": day(r.get("last_prediction_at")),
             "best_sectors": sectors or None,
             "sample_warnings": warnings or None,
@@ -328,11 +371,12 @@ def forecaster_profile(
                     "id": fid,
                     "name": p.get("name"),
                     "source": source_label(p.get("platform")),
+                    "firm": _text(p.get("firm")),
                     "first_call_date": day(p.get("first_prediction_date")),
                     "last_call_date": day(p.get("last_prediction_at")),
-                    "still_active": (not p["is_dormant"])
-                    if isinstance(p.get("is_dormant"), bool)
-                    else None,
+                    **activity(
+                        p.get("is_dormant"), p.get("last_prediction_at"), today
+                    ),
                     "open_calls": num(counts.get("pending")),
                     "all_calls_tracked": num(
                         p.get("total_all_predictions", counts.get("all"))
@@ -367,6 +411,10 @@ HOW_TO_READ = {
     "sample_warning": (
         f"Shown when a number rests on fewer than {ev.SMALL_SAMPLE} calls. Mention it when "
         "you quote that number."
+    ),
+    "still_active": (
+        "false = no new call in 30+ days while Eidolum's feed for them kept running. "
+        "'unknown' = the feed itself paused, so there is no way to tell."
     ),
 }
 
@@ -451,6 +499,7 @@ def _who(f: dict[str, Any] | None) -> dict[str, Any] | None:
         {
             "id": f.get("id"),
             "name": f.get("name"),
+            "firm": _text(f.get("firm")),
             "overall_accuracy_pct": num(f.get("accuracy_rate")),
             "eidolum_url": forecaster_url(f.get("id")),
         }
@@ -482,22 +531,60 @@ def ticker_calls(
         if len(checked) >= limit:
             break
 
-    best = [
-        _drop_none(
-            {
-                "id": f.get("id"),
-                "name": f.get("name"),
-                "accuracy_on_this_ticker_pct": num(f.get("ticker_accuracy")),
-                "scored_calls_on_this_ticker": num(f.get("ticker_predictions")),
-                "sample_warning": ev.sample_warning(
-                    num(f.get("ticker_predictions")), "scored calls on this ticker"
-                ),
-                "eidolum_url": forecaster_url(f.get("id")),
-            }
-        )
-        for f in (body.get("top_accurate_forecasters") or [])[:limit]
-        if isinstance(f, dict)
+    # Only records with a real sample on this ticker. A forecaster who is
+    # 3/3 on a stock tells you nothing; presenting them as "most accurate"
+    # did (the NVDA answer led with five 100%-on-3-4-calls records).
+    candidates = [
+        f for f in (body.get("top_accurate_forecasters") or []) if isinstance(f, dict)
     ]
+    best = []
+    left_out = 0
+    for f in candidates:
+        n = num(f.get("ticker_predictions"))
+        if n is None or n < MIN_TICKER_CALLS:
+            left_out += 1
+            continue
+        if len(best) >= limit:
+            continue
+        right, close, wrong = (
+            num(f.get(k)) for k in ("ticker_right", "ticker_close", "ticker_wrong")
+        )
+        split_ok = None not in (right, close, wrong) and right + close + wrong == n
+        best.append(
+            _drop_none(
+                {
+                    "id": f.get("id"),
+                    "name": f.get("name"),
+                    "firm": _text(f.get("firm")),
+                    "accuracy_on_this_ticker_pct": num(f.get("ticker_accuracy")),
+                    "scored_calls_on_this_ticker": n,
+                    "right": right if split_ok else None,
+                    "close": close if split_ok else None,
+                    "wrong": wrong if split_ok else None,
+                    "sample_warning": ev.sample_warning(n, "scored calls on this ticker"),
+                    "eidolum_url": forecaster_url(f.get("id")),
+                }
+            )
+        )
+    shrunk = bool(candidates) and all(
+        f.get("ranking") == "shrunk_three_tier" for f in candidates
+    )
+    if best:
+        best_note = (
+            f"Only forecasters with at least {MIN_TICKER_CALLS} scored calls on this ticker. "
+            + (
+                "Ordered so that a short lucky streak cannot outrank a long record; "
+                "the accuracy shown is the plain figure."
+                if shrunk
+                else "Ordered by accuracy on this ticker."
+            )
+        )
+    else:
+        best_note = (
+            f"No forecaster in Eidolum's list has {MIN_TICKER_CALLS} or more scored calls "
+            "on this ticker, so nobody can be called most accurate on it. Do not present "
+            "smaller records as a ranking; use eidolum_leaderboard (e.g. by sector) instead."
+        )
 
     open_calls = None
     if include_open:
@@ -537,6 +624,7 @@ def ticker_calls(
             ),
             "recent_checked_calls": checked,
             "most_accurate_on_this_ticker": best,
+            "most_accurate_note": best_note,
             "open_calls": open_calls,
             "note": DISCLAIMER,
         }
