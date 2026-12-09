@@ -7,6 +7,11 @@ YouTube and X, then checks each one against what the stock actually did. This
 [MCP](https://modelcontextprotocol.io) server lets Claude Desktop, Claude Code, Cursor or any other MCP client
 query those track records directly and link back to the evidence on eidolum.com.
 
+![Eidolum MCP server demo: asking who has been right about NVDA, then checking UBS's overall record](docs/eidolum-mcp-demo.gif)
+
+[Watch the demo in full quality (MP4, 38 s)](docs/eidolum-mcp-demo.mp4). The numbers are real
+tool output from 9 Dec 2026; the chat window is a recreation ([source](demo-video/)).
+
 > "Is Mark Miller usually right?"
 > "Who has the best record on Tesla?"
 > "Show me the top YouTube forecasters for tech stocks."
