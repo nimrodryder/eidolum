@@ -5,15 +5,19 @@ from __future__ import annotations
 
 import json
 import pathlib
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
 import pytest
 from mcp import Client
 
+from eidolum_mcp import server as server_mod
 from eidolum_mcp import shape
 from eidolum_mcp.client import EidolumClient
 from eidolum_mcp.server import build_server
+
+TODAY = date(2026, 12, 9)
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -41,7 +45,8 @@ class FakeAPI:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        status, body = self.routes.get(request.url.path, (404, {"detail": "Not found"}))
+        route = self.routes.get(request.url.path, (404, {"detail": "Not found"}))
+        status, body = route(request) if callable(route) else route
         return httpx.Response(status, json=body)
 
     def client(self) -> EidolumClient:
@@ -51,7 +56,7 @@ class FakeAPI:
 
 
 async def call(api: FakeAPI, tool: str, args: dict[str, Any] | None = None):
-    server = build_server(client_factory=api.client)
+    server = build_server(client_factory=api.client, today=lambda: TODAY)
     async with Client(server) as c:
         return await c.call_tool(tool, args or {})
 
@@ -139,7 +144,6 @@ async def test_search():
         "name": "Mark Miller",
         "source": "Wall St",
         "scored_calls": 89,
-        "right_pct": 46.1,
         "last_call_date": "2026-01-15",
         "eidolum_url": "https://www.eidolum.com/forecaster/1142",
     }
@@ -169,26 +173,65 @@ async def test_get_forecaster_by_id_and_slug():
     assert by_id == by_slug
     assert_no_leaks(by_id)
 
-    rec = by_id["track_record"]
-    # scored count comes from prediction_counts.evaluated, not the misnamed total_predictions
-    assert (rec["scored_calls"], rec["right"], rec["close"], rec["wrong"]) == (
-        51,
-        40,
-        3,
-        8,
-    )
-    assert rec["accuracy_pct"] == 81.4
+    acc = by_id["accuracy"]
+    # career comes from prediction_counts, not the misnamed total_predictions
+    career = acc["career"]
     assert (
-        round((40 + 3 / 2) / 51 * 100, 1) == rec["accuracy_pct"]
-    )  # documented formula holds
-    assert by_id["vs_sp500"]["avg_13_week_return_above_sp500_pct"] == 0.64
-    assert by_id["vs_sp500"]["always_up_baseline_pct"] == 69.2
+        career["scored_calls"],
+        career["right"],
+        career["close"],
+        career["wrong"],
+    ) == (51, 40, 3, 8)
+    assert career["accuracy_pct"] == 81.4 == round((40 + 3 / 2) / 51 * 100, 1)
+    assert "sample_warning" not in career
+    # periods group by check date: BUSE 2026-10-31 hit, EQBK 2026-10-08 close, UMBF 2026-07-31 hit
+    last12 = acc["last_12_months"]
+    assert (
+        last12["scored_calls"],
+        last12["right"],
+        last12["close"],
+        last12["accuracy_pct"],
+    ) == (3, 2, 1, 83.3)
+    assert "far too few" in last12["sample_warning"]
+
+    ret = by_id["return_vs_sp500"]
+    assert ret["last_2_years"] == {
+        "up_calls_measured": 50,
+        "avg_13_week_return_above_sp500_pct": 0.64,
+    }
+    assert ret["career"]["avg_13_week_return_above_sp500_pct"] == round(
+        (390.87 - 353.61) / 76, 2
+    )
+    assert ret["career"]["up_calls_measured"] == 76
+    assert (
+        "last_12_months" not in ret
+    )  # series is thinned out in the fixture, so no exact 12-month figure
+    assert "120" in ret["last_12_months_note"]
+
+    up = by_id["vs_always_saying_up"]
+    assert (
+        up["calls"],
+        up["direction_right_pct"],
+        up["always_up_pct"],
+        up["edge_pts"],
+    ) == (52, 65.4, 69.2, -3.8)
+    assert up["verdict"] == "did no better than always saying up"
+
+    s = by_id["summary"]
+    assert (
+        "51 scored calls" in s and "81.4% accuracy" in s and "+0.6% vs the S&P 500" in s
+    )
+    assert "65.4%" in s and "69.2%" in s
+
     assert by_id["sectors"] == [
         {"sector": "Financial Services", "accuracy_pct": 81.4, "scored_calls": 51}
     ]
-    assert by_id["forecaster"]["still_active"] is False
+    assert (
+        by_id["forecaster"]["still_active"] is False
+        and by_id["forecaster"]["open_calls"] == 34
+    )
 
-    calls = by_id["recent_calls"]
+    calls = by_id["recent_scored_calls"]
     assert len(calls) == 2
     assert calls[1] == {
         "ticker": "EQBK",
@@ -204,6 +247,114 @@ async def test_get_forecaster_by_id_and_slug():
     assert "not investment advice" in by_id["note"]
 
 
+async def test_small_sample_is_flagged_in_summary():
+    track = fx("track_record") | {
+        "recent_calls": 17,
+        "beat_market_pct": 53.01,
+        "direction_calls": 19,
+        "direction_right_pct": 94.7,
+        "always_up_pct": 84.2,
+    }
+    api = FakeAPI({"/api/forecaster/1106/track-record": (200, track)})
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))
+    assert "small sample" in out["return_vs_sp500"]["last_2_years"]["sample_warning"]
+    assert out["vs_always_saying_up"]["edge_pts"] == 10.5
+    assert "17 calls" in out["summary"] and "Caution" in out["summary"]
+
+
+async def test_twelve_month_return_when_series_has_every_call():
+    series = []
+    e = m = 0.0
+    for d, stock, spy in [
+        ("2024-03-01", 10, 2),
+        ("2026-02-01", 5, 1),
+        ("2026-11-01", -3, 2),
+    ]:
+        e, m = e + stock, m + spy
+        series.append({"date": d, "expert": e, "market": m})
+    track = fx("track_record") | {
+        "total_picks": 3,
+        "profit_expert": e,
+        "profit_market": m,
+        "series": series,
+    }
+    api = FakeAPI({"/api/forecaster/1106/track-record": (200, track)})
+    ret = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))[
+        "return_vs_sp500"
+    ]
+    # last 12 months = the 2026-02 and 2026-11 calls: (4 + -5) / 2
+    assert ret["last_12_months"]["avg_13_week_return_above_sp500_pct"] == -0.5
+    assert ret["last_12_months"]["up_calls_measured"] == 2
+    assert ret["career"]["avg_13_week_return_above_sp500_pct"] == round((12 - 5) / 3, 2)
+
+
+def _page(n: int, newest: date, step_days: int) -> list[dict]:
+    out = []
+    for i in range(n):
+        d = newest - timedelta(days=i * step_days)
+        out.append(
+            {
+                "id": 900000 + i,
+                "ticker": "TST",
+                "direction": "bullish",
+                "outcome": "hit",
+                "prediction_date": (d - timedelta(days=90)).isoformat() + "T00:00:00",
+                "evaluation_date": d.isoformat() + "T00:00:00",
+                "window_days": 90,
+            }
+        )
+    return out
+
+
+async def test_pages_back_far_enough_and_reports_coverage():
+    pages_seen = []
+
+    def profile(request):
+        page = int(request.url.params.get("page", "1"))
+        pages_seen.append(page)
+        assert (
+            "filter" not in request.url.params
+        )  # filter=evaluated returns nothing on the live API
+        body = dict(fx("forecaster"))
+        start = TODAY - timedelta(days=(page - 1) * 100 * 5)
+        body["predictions"] = _page(100, start, 5)  # 100 calls ~ 500 days per page
+        return 200, body
+
+    out = data(
+        await call(
+            FakeAPI({"/api/forecaster/1106": profile}),
+            "eidolum_get_forecaster",
+            {"forecaster": "1106"},
+        )
+    )
+    assert pages_seen == [
+        1,
+        2,
+        3,
+    ]  # page 3 reaches back past 2 years + 1 year of call length
+    acc = out["accuracy"]
+    assert (
+        acc["last_12_months"]["scored_calls"] == 73
+    )  # checks at 0,5,...,360 days ago (365 is outside)
+    assert "coverage_note" not in acc["last_2_years"]
+
+    pages_seen.clear()
+    monkey_cap = server_mod.MAX_CALL_PAGES
+    server_mod.MAX_CALL_PAGES = 2
+    try:
+        out = data(
+            await call(
+                FakeAPI({"/api/forecaster/1106": profile}),
+                "eidolum_get_forecaster",
+                {"forecaster": "1106"},
+            )
+        )
+    finally:
+        server_mod.MAX_CALL_PAGES = monkey_cap
+    assert pages_seen == [1, 2]
+    assert "coverage_note" in out["accuracy"]["last_2_years"]
+
+
 async def test_get_forecaster_survives_missing_extras():
     api = FakeAPI(
         {
@@ -212,8 +363,12 @@ async def test_get_forecaster_survives_missing_extras():
         }
     )
     out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))
-    assert "vs_sp500" not in out and "sectors" not in out
-    assert out["track_record"]["scored_calls"] == 51
+    assert (
+        "return_vs_sp500" not in out
+        and "sectors" not in out
+        and "vs_always_saying_up" not in out
+    )
+    assert out["accuracy"]["career"]["scored_calls"] == 51
 
 
 async def test_get_forecaster_not_found_is_actionable():
@@ -261,14 +416,46 @@ async def test_leaderboard_filters_and_shape():
         and first["name"] == "Nathan Race"
         and first["source"] == "Wall St"
     )
-    assert first["avg_return_above_sp500_pct"] == 6.45
-    assert "avg_return" not in first  # vendor-price-derived mixed metric is dropped
+    # no alpha_calls -> the board fell back to accuracy; the old per-window alpha is
+    # dropped and the 2-year 13-week figure is filled in from the track record
+    assert "avg_return" not in first
+    assert first["return_vs_sp500"] == {
+        "up_calls_measured": 50,
+        "avg_13_week_return_above_sp500_pct": 0.64,
+        "period": "last_2_years",
+    }
+    assert out["ranked_by"].startswith("accuracy")
+    assert first["vs_always_saying_up"]["edge_pts"] == -3.8
+    assert (
+        "return_vs_sp500" not in out["rows"][1]
+    )  # no track record for 8188 in the fake API
+    assert "vs_always_saying_up" not in out["rows"][1]
 
 
 async def test_leaderboard_default_sends_no_filters():
     api = FakeAPI()
     data(await call(api, "eidolum_leaderboard", {}))
     assert dict(api.requests[0].url.params) == {"limit": "10"}
+
+
+async def test_leaderboard_market_board_rows():
+    rows = fx("leaderboard")
+    for r, (a, n) in zip(rows, [(53.01, 17), (9.1, 64), (7.49, 36)]):
+        r["alpha"], r["alpha_calls"] = a, n
+    out = data(
+        await call(
+            FakeAPI({"/api/leaderboard": (200, rows)}), "eidolum_leaderboard", {}
+        )
+    )
+    first = out["rows"][0]
+    assert first["return_vs_sp500"] == {
+        "up_calls_measured": 17,
+        "avg_13_week_return_above_sp500_pct": 53.01,
+        "period": "last_2_years",
+    }
+    assert any("17 up calls" in w for w in first["sample_warnings"])
+    assert "sample_warnings" not in out["rows"][1]
+    assert out["ranked_by"].startswith("13-week return")
 
 
 async def test_leaderboard_rejects_unknown_source():
@@ -356,3 +543,39 @@ async def test_leaderboard_hides_split_that_does_not_add_up():
     first, second = out["rows"][0], out["rows"][1]
     assert first["scored_calls"] == 24 and "right" not in first and "wrong" not in first
     assert (second["right"], second["close"], second["wrong"]) == (43, 6, 8)
+
+
+async def test_paging_stops_at_first_open_call():
+    pages_seen = []
+
+    def profile(request):
+        page = int(request.url.params.get("page", "1"))
+        pages_seen.append(page)
+        body = dict(fx("forecaster"))
+        rows = _page(100, TODAY, 1)
+        if page == 1:
+            for r in rows[60:]:
+                r["outcome"] = "pending"
+        body["predictions"] = rows
+        return 200, body
+
+    out = data(
+        await call(
+            FakeAPI({"/api/forecaster/1106": profile}),
+            "eidolum_get_forecaster",
+            {"forecaster": "1106"},
+        )
+    )
+    assert pages_seen == [1]
+    assert out["accuracy"]["last_12_months"]["scored_calls"] == 60
+
+
+def test_sample_warning_grammar():
+    from eidolum_mcp.evidence import sample_warning
+
+    assert (
+        sample_warning(1, "scored calls")
+        == "Only 1 scored call: far too few to judge skill. Treat this as anecdote."
+    )
+    assert sample_warning(1, "up/down calls").startswith("Only 1 up/down call:")
+    assert sample_warning(40) is None
