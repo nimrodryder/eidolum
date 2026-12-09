@@ -11,7 +11,7 @@ import Footer from '../components/Footer';
 import { getAnalystProfile, getAnalystAccuracyHistory, getAnalystSubscriptionStatus, subscribeAnalyst, unsubscribeAnalyst } from '../api';
 import { useLimitReached, getLimitReachedMessage } from '../context/LimitReachedContext';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_TEXT, pw } from '../constants/plainWords';
+import { OUTCOME_TEXT, pw, wp } from '../constants/plainWords';
 
 export default function AnalystProfile() {
   const { name } = useParams();
@@ -148,7 +148,7 @@ export default function AnalystProfile() {
 
         {/* Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
-          <Stat label="Right" value={`${profile.accuracy}%`} accent={profile.accuracy >= 50} />
+          <Stat label="Right" value={`${wp(profile.accuracy)}%`} accent={profile.accuracy >= 50} />
           <Stat label="Total" value={profile.total_predictions} />
           <Stat label="Checked" value={profile.scored_predictions} />
           <Stat label="Correct" value={profile.correct_predictions} />
@@ -172,9 +172,9 @@ export default function AnalystProfile() {
                 <div key={s.sector} className="flex items-center gap-3">
                   <span className="text-sm w-24 truncate">{s.sector}</span>
                   <div className="flex-1 h-2 bg-surface-2 rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${s.accuracy >= 50 ? 'bg-positive' : 'bg-negative'}`} style={{ width: `${s.accuracy}%` }} />
+                    <div className={`h-full rounded-full ${s.accuracy >= 50 ? 'bg-positive' : 'bg-negative'}`} style={{ width: `${wp(s.accuracy)}%` }} />
                   </div>
-                  <span className={`font-mono text-xs min-w-[40px] text-right ${s.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{s.accuracy}%</span>
+                  <span className={`font-mono text-xs min-w-[40px] text-right ${s.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{wp(s.accuracy)}%</span>
                   <span className="text-[10px] text-muted">{s.total}</span>
                 </div>
               ))}
@@ -191,7 +191,7 @@ export default function AnalystProfile() {
                 <div key={t.ticker} className="flex items-center justify-between p-2 bg-surface-2 rounded-lg">
                   <TickerLink ticker={t.ticker} className="text-sm" />
                   <div className="text-right">
-                    <span className={`font-mono text-xs ${t.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{t.accuracy}%</span>
+                    <span className={`font-mono text-xs ${t.accuracy >= 50 ? 'text-positive' : 'text-negative'}`}>{wp(t.accuracy)}%</span>
                     <span className="text-[10px] text-muted ml-1">({t.total})</span>
                   </div>
                 </div>
@@ -255,7 +255,7 @@ export default function AnalystProfile() {
                       <td className="px-4 py-3 text-right font-mono text-xs">
                         {p.actual_return != null ? (
                           <span className={p.actual_return >= 0 ? 'text-positive' : 'text-negative'}>
-                            {p.actual_return >= 0 ? '+' : ''}{p.actual_return.toFixed(1)}%
+                            {p.actual_return >= 0 ? '+' : ''}{p.actual_return.toFixed(0).replace(/^-0$/, "0")}%
                           </span>
                         ) : '-'}
                       </td>

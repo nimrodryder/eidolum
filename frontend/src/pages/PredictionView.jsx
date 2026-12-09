@@ -12,7 +12,7 @@ import ShareButton from '../components/ShareButton';
 import Footer from '../components/Footer';
 import { getPredictionDetail } from '../api';
 import { formatDate } from '../utils/formatDate';
-import { DIRECTION_PLAIN, pw } from '../constants/plainWords';
+import { DIRECTION_PLAIN, pw, wp } from '../constants/plainWords';
 
 export default function PredictionView() {
   const { predictionId } = useParams();
@@ -65,7 +65,7 @@ export default function PredictionView() {
                 {data.display_name || data.username}
                 <TypeBadge type={data.user_type} size={12} />
               </div>
-              <div className="text-[10px] text-muted font-mono">{data.accuracy}% accuracy &middot; {data.scored_count} scored &middot; {data.rank}</div>
+              <div className="text-[10px] text-muted font-mono">{wp(data.accuracy)}% accuracy &middot; {data.scored_count} scored &middot; {data.rank}</div>
             </div>
           </Link>
         </div>
@@ -84,7 +84,7 @@ export default function PredictionView() {
                 <ArrowRight className={`w-5 h-5 ${movingInFavor ? 'text-positive' : 'text-negative'}`} />
                 {data.pct_change != null && (
                   <div className={`font-mono text-sm font-bold ${data.pct_change >= 0 ? 'text-positive' : 'text-negative'}`}>
-                    {data.pct_change >= 0 ? '+' : ''}{data.pct_change}%
+                    {data.pct_change >= 0 ? '+' : ''}{wp(data.pct_change)}%
                   </div>
                 )}
               </div>

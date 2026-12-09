@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
@@ -66,7 +67,7 @@ export default function PowerRankings() {
               icon={<TrendingUp className="w-4 h-4 text-positive" />}
               name={biggest_riser.name}
               stat={`+${biggest_riser.rank_change} spots`}
-              detail={`${biggest_riser.recent_accuracy}% this period`}
+              detail={`${wp(biggest_riser.recent_accuracy)}% this period`}
               color="positive"
               forecasterId={biggest_riser.forecaster_id}
             />
@@ -77,7 +78,7 @@ export default function PowerRankings() {
               icon={<TrendingDown className="w-4 h-4 text-negative" />}
               name={biggest_faller.name}
               stat={`${biggest_faller.rank_change} spots`}
-              detail={`${biggest_faller.recent_accuracy}% this period`}
+              detail={`${wp(biggest_faller.recent_accuracy)}% this period`}
               color="negative"
               forecasterId={biggest_faller.forecaster_id}
             />
@@ -88,7 +89,7 @@ export default function PowerRankings() {
               icon={<Flame className="w-4 h-4 text-orange-400" />}
               name={on_fire.name}
               stat={`${on_fire.hot_streak} in a row`}
-              detail={`${on_fire.recent_accuracy}% last 30 days`}
+              detail={`${wp(on_fire.recent_accuracy)}% last 30 days`}
               color="warning"
               forecasterId={on_fire.forecaster_id}
             />
@@ -172,13 +173,13 @@ function RankingCard({ r }) {
       <div className="flex gap-4 text-xs">
         <div>
           <span className={`font-mono font-bold ${r.recent_accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
-            {r.recent_accuracy.toFixed(1)}%
+            {r.recent_accuracy.toFixed(0).replace(/^-0$/, "0")}%
           </span>
           <span className="text-muted ml-1">this period</span>
         </div>
         <div>
           <span className={`font-mono font-semibold ${r.momentum >= 0 ? 'text-positive' : 'text-negative'}`}>
-            {r.momentum >= 0 ? '+' : ''}{r.momentum.toFixed(1)}%
+            {r.momentum >= 0 ? '+' : ''}{r.momentum.toFixed(0).replace(/^-0$/, "0")}%
           </span>
           <span className="text-muted ml-1">momentum</span>
         </div>
@@ -218,15 +219,15 @@ function RankingRow({ r }) {
       </td>
       <td className="px-6 py-4 text-right">
         <span className={`font-mono font-semibold ${r.recent_accuracy >= 60 ? 'text-positive' : 'text-negative'}`}>
-          {r.recent_accuracy.toFixed(1)}%
+          {r.recent_accuracy.toFixed(0).replace(/^-0$/, "0")}%
         </span>
       </td>
       <td className="px-6 py-4 text-right">
-        <span className="font-mono text-text-secondary">{r.overall_accuracy.toFixed(1)}%</span>
+        <span className="font-mono text-text-secondary">{r.overall_accuracy.toFixed(0).replace(/^-0$/, "0")}%</span>
       </td>
       <td className="px-6 py-4 text-right">
         <span className={`font-mono font-semibold ${r.momentum >= 0 ? 'text-positive' : 'text-negative'}`}>
-          {r.momentum >= 0 ? '+' : ''}{r.momentum.toFixed(1)}%
+          {r.momentum >= 0 ? '+' : ''}{r.momentum.toFixed(0).replace(/^-0$/, "0")}%
         </span>
       </td>
       <td className="px-6 py-4 text-center hidden md:table-cell">

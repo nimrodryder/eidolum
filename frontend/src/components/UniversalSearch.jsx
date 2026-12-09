@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Swords } from 'lucide-react';
@@ -382,7 +383,7 @@ export default function UniversalSearch({
                       {f.firm && <span className="text-[10px] text-muted truncate">· {f.firm}</span>}
                     </div>
                     <div className="flex items-center gap-2 text-[10px] text-muted">
-                      <span className={`font-mono ${(f.accuracy || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>{f.accuracy}%</span>
+                      <span className={`font-mono ${(f.accuracy || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>{wp(f.accuracy)}%</span>
                       <span>{f.total_predictions} {f.total_predictions === 1 ? 'call' : 'calls'}</span>
                     </div>
                   </div>
@@ -438,7 +439,7 @@ export default function UniversalSearch({
                     <span className="text-[10px] text-muted font-mono">@{u.username}</span>
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-muted">
-                    <span className="font-mono">{u.accuracy}%</span>
+                    <span className="font-mono">{wp(u.accuracy)}%</span>
                     <span>{u.rank}</span>
                   </div>
                 </button>

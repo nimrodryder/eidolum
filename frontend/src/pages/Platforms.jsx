@@ -58,13 +58,13 @@ export default function Platforms() {
                 <div className="flex items-end gap-4 mb-4">
                   <div>
                     <div className={`font-mono text-xl font-bold ${p.avg_accuracy >= 60 ? 'text-positive' : p.avg_accuracy > 0 ? 'text-negative' : 'text-muted'}`}>
-                      {p.avg_accuracy > 0 ? `${p.avg_accuracy.toFixed(1)}%` : '\u2014'}
+                      {p.avg_accuracy > 0 ? `${p.avg_accuracy.toFixed(0).replace(/^-0$/, "0")}%` : '\u2014'}
                     </div>
                     <div className="text-muted text-[11px]">avg accuracy</div>
                   </div>
                   <div>
                     <div className={`font-mono text-sm font-semibold ${p.avg_alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-                      {p.avg_alpha > 0 ? '+' : ''}{p.avg_alpha !== 0 ? `${p.avg_alpha.toFixed(1)}%` : '\u2014'}
+                      {p.avg_alpha > 0 ? '+' : ''}{p.avg_alpha !== 0 ? `${p.avg_alpha.toFixed(0).replace(/^-0$/, "0")}%` : '\u2014'}
                     </div>
                     <div className="text-muted text-[11px]">avg alpha</div>
                   </div>
@@ -84,7 +84,7 @@ export default function Platforms() {
                 <p className="text-muted text-xs mb-4">
                   Top performer:{' '}
                   <span className="text-positive font-medium">
-                    {p.top_performer.name} {p.top_performer.accuracy.toFixed(1)}%
+                    {p.top_performer.name} {p.top_performer.accuracy.toFixed(0).replace(/^-0$/, "0")}%
                   </span>
                 </p>
               )}

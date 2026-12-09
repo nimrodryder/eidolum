@@ -99,7 +99,7 @@ export default function CredibilityBadge({
           <div className="space-y-1">
             <div className="flex justify-between">
               <span className="text-muted">{pw('Right', 'Accuracy')}</span>
-              <span className={`font-mono ${accColor}`}>{hasAccuracy ? `${accuracy.toFixed(1)}%` : pw('No checked calls yet', 'No scored calls')}</span>
+              <span className={`font-mono ${accColor}`}>{hasAccuracy ? `${accuracy.toFixed(0).replace(/^-0$/, "0")}%` : pw('No checked calls yet', 'No scored calls')}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted">{pw('Checked', 'Scored')}</span>

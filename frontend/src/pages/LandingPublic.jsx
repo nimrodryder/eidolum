@@ -161,7 +161,7 @@ export default function LandingPublic() {
                         </td>
                         <td className="px-4 py-3.5 text-right">
                           <span className={`font-mono font-semibold ${(f.accuracy_rate || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>
-                            {(f.accuracy_rate || 0).toFixed(1)}%
+                            {(f.accuracy_rate || 0).toFixed(0).replace(/^-0$/, "0")}%
                           </span>
                         </td>
                         <td className="px-4 py-3.5 text-right">
@@ -213,7 +213,7 @@ export default function LandingPublic() {
                         <MiniPieChart bullish={f.bullish_count || 0} bearish={f.bearish_count || 0} neutral={f.neutral_count || 0} size={20} />
                       )}
                       <span className={`font-mono text-sm font-semibold ${(f.accuracy_rate || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>
-                        {(f.accuracy_rate || 0).toFixed(1)}%
+                        {(f.accuracy_rate || 0).toFixed(0).replace(/^-0$/, "0")}%
                       </span>
                     </div>
                   </Link>

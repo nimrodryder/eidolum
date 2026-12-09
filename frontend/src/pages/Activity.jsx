@@ -20,7 +20,7 @@ import timeLeft from '../utils/timeLeft';
 import PlatformBadge from '../components/PlatformBadge';
 import { getSourceBadgeKey } from '../utils/getSourceBadgeKey';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_TEXT, DIRECTION_WORD } from '../constants/plainWords';
+import { OUTCOME_TEXT, DIRECTION_WORD, wp } from '../constants/plainWords';
 
 const TABS = [
   { key: 'all', label: 'All' },
@@ -74,7 +74,7 @@ function OutcomeBadge({ outcome, actualReturn, evaluationDeferred, evaluationDef
   return (
     <span title={c.tip} className={`inline-flex items-center gap-0.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${c.cls}`}>
       <Icon className="w-3 h-3" /> {c.label}
-      {actualReturn != null && <span className="ml-0.5 font-mono">({actualReturn >= 0 ? '+' : ''}{actualReturn}%)</span>}
+      {actualReturn != null && <span className="ml-0.5 font-mono">({actualReturn >= 0 ? '+' : ''}{wp(actualReturn)}%)</span>}
     </span>
   );
 }
@@ -121,7 +121,7 @@ function PredictionCard({ item }) {
             {item.forecaster_name}
           </Link>
           {item.accuracy != null && item.accuracy > 0 && (
-            <span className="text-[10px] font-mono text-muted">{item.accuracy}%</span>
+            <span className="text-[10px] font-mono text-muted">{wp(item.accuracy)}%</span>
           )}
         </div>
         <span className="text-[10px] text-muted flex-shrink-0">{formatDate(item.prediction_date || item.created_at, { relative: true })}</span>

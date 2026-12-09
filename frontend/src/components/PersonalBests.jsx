@@ -18,11 +18,11 @@ export default function PersonalBests({ userId }) {
       sub: data.streak_dates || '', color: 'text-warning',
     },
     data.best_return != null && {
-      icon: TrendingUp, label: 'Best Call', value: `${data.best_ticker} +${data.best_return.toFixed(1)}%`,
+      icon: TrendingUp, label: 'Best Call', value: `${data.best_ticker} +${data.best_return.toFixed(0).replace(/^-0$/, "0")}%`,
       sub: data.best_date || '', color: 'text-positive',
     },
     data.worst_return != null && {
-      icon: TrendingDown, label: 'Worst Call', value: `${data.worst_ticker} ${data.worst_return.toFixed(1)}%`,
+      icon: TrendingDown, label: 'Worst Call', value: `${data.worst_ticker} ${data.worst_return.toFixed(0).replace(/^-0$/, "0")}%`,
       sub: data.worst_date || '', color: 'text-negative',
     },
     data.total_hits > 0 && {

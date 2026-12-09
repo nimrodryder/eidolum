@@ -31,7 +31,7 @@ export default function AccuracyBadge({ accuracy, scoredCount, className = '' })
     <span
       className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${shimmer ? 'badge-shimmer' : ''} ${className}`}
       style={shimmer ? {} : { color, backgroundColor: bg, border: `1px solid ${border}` }}
-      title={`${accuracy.toFixed(1)}% accuracy over ${scoredCount} predictions`}
+      title={`${accuracy.toFixed(0).replace(/^-0$/, "0")}% accuracy over ${scoredCount} predictions`}
     >
       {label}
     </span>

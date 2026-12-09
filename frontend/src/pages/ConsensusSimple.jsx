@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
@@ -109,10 +110,10 @@ function StockRow({ c, best }) {
       {pct != null && (
         <>
           <div className="mt-2 flex h-1.5 rounded-full overflow-hidden bg-negative/70" aria-hidden="true">
-            <div className="bg-positive" style={{ width: `${pct}%` }} />
+            <div className="bg-positive" style={{ width: `${wp(pct)}%` }} />
           </div>
           <div className="mt-1 flex justify-between text-[12px]">
-            <span className="text-positive">↑ {pct}% say up</span>
+            <span className="text-positive">↑ {wp(pct)}% say up</span>
             <span className="text-negative">↓ {100 - pct}% say down</span>
           </div>
         </>

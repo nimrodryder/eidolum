@@ -1,3 +1,4 @@
+import { wp } from '../constants/plainWords';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -14,7 +15,7 @@ import { EveryCall, WhereGood, SaysTheyOwn } from '../components/simple/ExpertHi
 // where it was said (video, post, report). Charts and tables of the old
 // page stay one tap away (?details=1).
 
-const fmtPct = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`;
+const fmtPct = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(0).replace(/^-0$/, "0")}%`;
 const fmtUsd = (v) => `${v >= 0 ? '+' : '−'}$${Math.abs(Math.round(v)).toLocaleString()}`;
 const firstName = (name) => (name || '').split(/\s+/)[0] || 'this expert';
 
@@ -42,7 +43,7 @@ function AlwaysUpCheck({ track, first }) {
     <div className="mb-4 px-1">
       <div className={`text-[15px] font-semibold ${verdict.cls}`}>{verdict.mark} {verdict.text}</div>
       <p className="text-sm text-text-secondary mt-0.5">
-        {first} called the direction right {mine}% of the time. Someone who always said {'↑'} Up on the same stocks would be right {base}%.
+        {first} called the direction right {wp(mine)}% of the time. Someone who always said {'↑'} Up on the same stocks would be right {wp(base)}%.
       </p>
     </div>
   );

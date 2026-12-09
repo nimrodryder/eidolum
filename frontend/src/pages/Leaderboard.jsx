@@ -104,12 +104,12 @@ function rankingNote(metric, rankedBy, direction) {
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
     const v = f.avg_return ?? 0;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0 };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0 };
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
     // alpha_calls = how many calls the average is built from (alpha-ranked rows only).
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, sub: f.alpha_calls ? `${f.alpha_calls} calls` : null };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: f.alpha_calls ? `${f.alpha_calls} calls` : null };
   }
   // hit_rate
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true };
@@ -601,7 +601,7 @@ export default function Leaderboard() {
                                   </div>
                                 )}
                                 <span className={`font-mono tnum font-medium ${f.total_predictions === 0 ? 'text-muted' : f.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`} style={{ letterSpacing: '-0.01em' }}>
-                                  {f.total_predictions === 0 ? '—' : `${f.accuracy_rate.toFixed(1)}%`}
+                                  {f.total_predictions === 0 ? '—' : `${f.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%`}
                                 </span>
                               </div>
                             </td>

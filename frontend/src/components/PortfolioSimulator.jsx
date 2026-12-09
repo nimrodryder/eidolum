@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { getForecasterSimulator } from '../api';
 import { formatDate } from '../utils/formatDate';
-import { DIRECTION_WORD, pw } from '../constants/plainWords';
+import { DIRECTION_WORD, pw, wp } from '../constants/plainWords';
 
 // "YYYY-MM-DD" → UTC midnight epoch ms. Used to feed Recharts a numeric
 // X-axis so ticks can land at evenly-spaced calendar positions rather
@@ -265,7 +265,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
           </span>
           <span className="font-mono text-2xl font-bold text-accent">${scaledCurrent.toLocaleString()}</span>
           {customCapital > 0 && (
-            <span className={`font-mono text-sm font-bold ${isPositive ? 'text-positive' : 'text-negative'}`}>{isPositive ? '+' : ''}{total_return_pct}%</span>
+            <span className={`font-mono text-sm font-bold ${isPositive ? 'text-positive' : 'text-negative'}`}>{isPositive ? '+' : ''}{wp(total_return_pct)}%</span>
           )}
         </div>
       </div>
@@ -329,14 +329,14 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
         <div className="bg-surface-2 rounded-lg p-2.5 text-center">
           <div className={`font-mono text-base font-bold ${isPositive ? 'text-positive' : 'text-negative'}`}>
-            {isPositive ? '+' : ''}{total_return_pct}%
+            {isPositive ? '+' : ''}{wp(total_return_pct)}%
           </div>
           <div className="text-[10px] text-muted">{pw('Total gain', 'Total Return')}</div>
         </div>
         {alpha !== 0 && (
           <div className="bg-surface-2 rounded-lg p-2.5 text-center">
             <div className={`font-mono text-base font-bold ${alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
-              {alpha >= 0 ? '+' : ''}{alpha}%
+              {alpha >= 0 ? '+' : ''}{wp(alpha)}%
             </div>
             <div className="text-[10px] text-muted">{pw('Beat the S&P 500 by', 'Alpha')}</div>
           </div>
@@ -344,7 +344,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
         {best_call && (
           <div className="bg-surface-2 rounded-lg p-2.5 text-center">
             <div className="font-mono text-base font-bold text-positive">
-              <Link to={`/asset/${best_call.ticker}`} className="hover:underline">{best_call.ticker}</Link> +{best_call.return_pct}%
+              <Link to={`/asset/${best_call.ticker}`} className="hover:underline">{best_call.ticker}</Link> +{wp(best_call.return_pct)}%
             </div>
             <div className="text-[10px] text-muted">{pw('Best call', 'Best Call')}</div>
           </div>
@@ -352,7 +352,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
         {worst_call && (
           <div className="bg-surface-2 rounded-lg p-2.5 text-center">
             <div className="font-mono text-base font-bold text-negative">
-              <Link to={`/asset/${worst_call.ticker}`} className="hover:underline">{worst_call.ticker}</Link> {worst_call.return_pct}%
+              <Link to={`/asset/${worst_call.ticker}`} className="hover:underline">{worst_call.ticker}</Link> {wp(worst_call.return_pct)}%
             </div>
             <div className="text-[10px] text-muted">{pw('Worst call', 'Worst Call')}</div>
           </div>
@@ -397,7 +397,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
                         </span>
                       </td>
                       <td className={`py-1.5 pr-3 text-right font-mono ${t.return_pct >= 0 ? 'text-positive' : 'text-negative'}`}>
-                        {t.return_pct >= 0 ? '+' : ''}{t.return_pct}%
+                        {t.return_pct >= 0 ? '+' : ''}{wp(t.return_pct)}%
                       </td>
                       <td className="py-1.5 text-right font-mono text-text-secondary">${t.portfolio_value.toLocaleString()}</td>
                     </tr>
