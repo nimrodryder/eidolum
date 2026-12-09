@@ -287,6 +287,26 @@ def _fetch_fmp(ticker: str) -> dict:
 # FMP doesn't update — all terminal states for our purposes.
 FMP_STALE_THRESHOLD_DAYS = 60
 
+# A ticker with a local bar this recent is still listed (price_bars is
+# refreshed nightly for every US ticker from Massive grouped-daily).
+LIVE_TICKER_LOOKBACK_DAYS = 30
+# Only RECENT calls are protected: an old call whose fetch keeps failing on
+# a symbol that trades today is often a reused symbol (new company), and
+# must not be retried forever.
+RECENT_EVAL_PROTECT_DAYS = 365
+
+# SQL guard (alias-free, runs inside UPDATE predictions ... WHERE): false
+# (= do NOT purge) for a recent call on a ticker that traded in the last
+# LIVE_TICKER_LOOKBACK_DAYS.
+_STILL_TRADING_GUARD_SQL = f"""NOT (
+            predictions.evaluation_date >= CURRENT_DATE - {RECENT_EVAL_PROTECT_DAYS}
+            AND EXISTS (
+              SELECT 1 FROM price_bars b
+              WHERE b.ticker = UPPER(predictions.ticker)
+                AND b.bar_date >= CURRENT_DATE - {LIVE_TICKER_LOOKBACK_DAYS}
+            )
+          )"""
+
 
 def _purge_stale_fmp(preds: list, prices: dict, db, now) -> tuple[list, int]:
     """Split a ticker's predictions into (scorable, stale) based on FMP
@@ -582,14 +602,22 @@ def retry_no_data_batch(db, max_tickers: int | None = None):
     # Crypto is EXCLUDED: a coin can't be delisted by equity-staleness
     # logic, and a transient Tiingo failure + stale retry_count made
     # this rule terminally kill priceable coins (PEPE, 2026-06-10).
+    #
+    # 2026-12-09: a failed fetch is NOT evidence of delisting. During the
+    # Jun-Dec 2026 price outage (FMP 429 "Limit Reach", Tiingo backoff)
+    # every retry failed, so live names (STX, WDC, SNDK, ONTO, ...) hit
+    # retry_count 5 and were killed for good. A call from the last year on
+    # a ticker that traded in the last LIVE_TICKER_LOOKBACK_DAYS stays
+    # no_data so the evaluator scores it once prices arrive.
     from services.price_fetch import CRYPTO_TICKERS as _CT
-    res_c = db.execute(sql_text("""
+    res_c = db.execute(sql_text(f"""
         UPDATE predictions
         SET outcome='delisted',
             evaluation_summary='Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts'
         WHERE outcome='no_data' AND retry_count >= 5
           AND COALESCE(evaluation_deferred, FALSE) = FALSE
           AND ticker NOT IN :crypto
+          AND {_STILL_TRADING_GUARD_SQL}
     """), {"crypto": tuple(_CT)})
     retry_zombies = res_c.rowcount or 0
 
