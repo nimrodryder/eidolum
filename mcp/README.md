@@ -16,7 +16,7 @@ query those track records directly and link back to the evidence on eidolum.com.
 
 | Tool | What it answers |
 | --- | --- |
-| `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, scored calls, accuracy. |
+| `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, scored calls, share of calls right. |
 | `eidolum_get_forecaster` | One forecaster's record: right / close / wrong, accuracy, 13-week return vs the S&P 500, best sectors, latest calls. |
 | `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock, open calls. |
