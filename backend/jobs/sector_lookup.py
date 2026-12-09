@@ -90,6 +90,13 @@ TICKER_SECTOR_OVERRIDES: dict[str, str] = {
     "KMT": "Industrials",
     "TREX": "Industrials",
     "AWI": "Industrials",
+    # 2026-12-09: semiconductor-equipment / photonics names whose SIC
+    # strings ("ELECTRICAL INDUSTRIAL APPARATUS", "MISC ELECTRICAL
+    # MACHINERY") were mapped to Utilities by the old bare "electric"
+    # substring rule. Covered by semi-equipment analysts; Technology.
+    "AEIS": "Technology",
+    "IPGP": "Technology",
+    "LASR": "Technology",
 }
 
 # Every override must be one of the 13 display buckets — fail loudly at
