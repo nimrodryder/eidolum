@@ -1,0 +1,134 @@
+[
+ {
+  "id": 1106,
+  "name": "Nathan Race",
+  "handle": "NathanRace",
+  "slug": "nathan-race",
+  "platform": "institutional",
+  "channel_url": "",
+  "subscriber_count": 0,
+  "profile_image_url": null,
+  "streak": {
+   "type": "winning",
+   "count": 2
+  },
+  "accuracy_rate": 81.4,
+  "total_predictions": 51,
+  "evaluated_predictions": 51,
+  "correct_predictions": 40,
+  "scored_count": 51,
+  "alpha": 6.45,
+  "avg_return": 18.23,
+  "rank": 1,
+  "rank_movement": {
+   "direction": "none",
+   "change": 0
+  },
+  "sector_strengths": [
+   {
+    "sector": "Financial Services",
+    "accuracy": 81.4,
+    "count": 51
+   }
+  ],
+  "hits": 40,
+  "nears": 3,
+  "misses": 8,
+  "pending_count": 34,
+  "bullish_count": 10,
+  "bearish_count": 2,
+  "neutral_count": 1,
+  "primary_source": "article",
+  "primary_verified_by": "vendor_feed",
+  "is_dormant": true,
+  "last_prediction_at": "2026-06-18T00:00:00"
+ },
+ {
+  "id": 8188,
+  "name": "Michael Nemeroff",
+  "handle": "MichaelNemeroff",
+  "slug": "michael-nemeroff",
+  "platform": "institutional",
+  "channel_url": "",
+  "subscriber_count": 0,
+  "profile_image_url": null,
+  "streak": {
+   "type": "winning",
+   "count": 2
+  },
+  "accuracy_rate": 80.7,
+  "total_predictions": 57,
+  "evaluated_predictions": 57,
+  "correct_predictions": 43,
+  "scored_count": 57,
+  "alpha": 20.06,
+  "avg_return": 18.23,
+  "rank": 2,
+  "rank_movement": {
+   "direction": "none",
+   "change": 0
+  },
+  "sector_strengths": [
+   {
+    "sector": "Technology",
+    "accuracy": 81.2,
+    "count": 40
+   }
+  ],
+  "hits": 43,
+  "nears": 6,
+  "misses": 8,
+  "pending_count": 0,
+  "bullish_count": 10,
+  "bearish_count": 2,
+  "neutral_count": 1,
+  "primary_source": "article",
+  "primary_verified_by": "vendor_feed",
+  "is_dormant": true,
+  "last_prediction_at": "2019-11-27T00:00:00"
+ },
+ {
+  "id": 10256,
+  "name": "Adam Khoo",
+  "handle": "AdamKhoo",
+  "slug": "adam-khoo",
+  "platform": "youtube",
+  "channel_url": "https://vendor.example/article",
+  "subscriber_count": 0,
+  "profile_image_url": null,
+  "streak": {
+   "type": "winning",
+   "count": 2
+  },
+  "accuracy_rate": 91.7,
+  "total_predictions": 12,
+  "evaluated_predictions": 12,
+  "correct_predictions": 11,
+  "scored_count": 12,
+  "alpha": 7.49,
+  "avg_return": 18.23,
+  "rank": 3,
+  "rank_movement": {
+   "direction": "none",
+   "change": 0
+  },
+  "sector_strengths": [
+   {
+    "sector": "Technology",
+    "accuracy": 100,
+    "count": 4
+   }
+  ],
+  "hits": 11,
+  "nears": 0,
+  "misses": 1,
+  "pending_count": 27,
+  "bullish_count": 10,
+  "bearish_count": 2,
+  "neutral_count": 1,
+  "primary_source": "article",
+  "primary_verified_by": "vendor_feed",
+  "is_dormant": false,
+  "last_prediction_at": "2026-06-23T04:27:43.951818"
+ }
+]

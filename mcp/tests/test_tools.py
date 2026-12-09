@@ -1,0 +1,348 @@
+"""End-to-end tests: a real MCP client talks to the server in-process,
+and the server talks to a fake Eidolum API built from tests/fixtures."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import httpx
+import pytest
+from mcp import Client
+
+from eidolum_mcp import shape
+from eidolum_mcp.client import EidolumClient
+from eidolum_mcp.server import build_server
+
+FIX = pathlib.Path(__file__).parent / "fixtures"
+
+
+def fx(name: str) -> Any:
+    return json.loads((FIX / f"{name}.json").read_text())
+
+
+class FakeAPI:
+    """Routes GET paths to fixtures and records every request."""
+
+    def __init__(self, overrides: dict[str, tuple[int, Any]] | None = None):
+        self.requests: list[httpx.Request] = []
+        self.routes: dict[str, tuple[int, Any]] = {
+            "/api/analysts": (200, fx("search")),
+            "/api/leaderboard": (200, fx("leaderboard")),
+            "/api/forecaster/1106": (200, fx("forecaster")),
+            "/api/forecaster/by-slug/nathan-race": (200, fx("forecaster")),
+            "/api/forecaster/1106/track-record": (200, fx("track_record")),
+            "/api/forecaster/1106/sectors": (200, fx("sectors")),
+            "/api/asset/AAPL/consensus": (200, fx("consensus")),
+            "/api/homepage-stats": (200, fx("homepage_stats")),
+        }
+        self.routes.update(overrides or {})
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        status, body = self.routes.get(request.url.path, (404, {"detail": "Not found"}))
+        return httpx.Response(status, json=body)
+
+    def client(self) -> EidolumClient:
+        return EidolumClient(
+            base_url="https://api.test", transport=httpx.MockTransport(self.handler)
+        )
+
+
+async def call(api: FakeAPI, tool: str, args: dict[str, Any] | None = None):
+    server = build_server(client_factory=api.client)
+    async with Client(server) as c:
+        return await c.call_tool(tool, args or {})
+
+
+def data(result) -> dict[str, Any]:
+    assert not result.is_error, result.content
+    return result.structured_content
+
+
+# ── safety: what must never come out ────────────────────────────────────────
+
+LEAK_MARKERS = (
+    "VENDOR TEXT",
+    "vendor.example",
+    "vendor_feed",
+    "vendor_id",
+    "111.0",
+    "380.0",
+)
+
+
+def assert_no_leaks(out: dict[str, Any]) -> None:
+    shape.assert_safe(out)
+    text = json.dumps(out)
+    for marker in LEAK_MARKERS:
+        assert marker not in text, f"leaked {marker!r}"
+    for key in (
+        "target_price",
+        "entry_price",
+        "exact_quote",
+        "source_url",
+        "verified_by",
+        "actual_return",
+    ):
+        assert f'"{key}"' not in text
+
+
+async def test_lists_five_read_only_tools():
+    server = build_server(client_factory=FakeAPI().client)
+    async with Client(server) as c:
+        tools = (await c.list_tools()).tools
+    names = sorted(t.name for t in tools)
+    assert names == [
+        "eidolum_get_forecaster",
+        "eidolum_leaderboard",
+        "eidolum_overview",
+        "eidolum_search_forecasters",
+        "eidolum_ticker_calls",
+    ]
+    for t in tools:
+        assert t.annotations.read_only_hint is True
+        assert t.annotations.destructive_hint is False
+
+
+async def test_only_get_requests_are_sent():
+    api = FakeAPI()
+    for tool, args in [
+        ("eidolum_search_forecasters", {"query": "miller"}),
+        ("eidolum_get_forecaster", {"forecaster": "1106"}),
+        ("eidolum_leaderboard", {}),
+        ("eidolum_ticker_calls", {"ticker": "aapl"}),
+        ("eidolum_overview", {}),
+    ]:
+        data(await call(api, tool, args))
+    assert api.requests and all(r.method == "GET" for r in api.requests)
+    assert all(
+        "authorization" not in r.headers and "cookie" not in r.headers
+        for r in api.requests
+    )
+
+
+# ── each tool ───────────────────────────────────────────────────────────────
+
+
+async def test_search():
+    out = data(
+        await call(
+            FakeAPI(), "eidolum_search_forecasters", {"query": "miller", "limit": 5}
+        )
+    )
+    assert_no_leaks(out)
+    mark = out["matches"][1]
+    assert mark == {
+        "id": 1142,
+        "name": "Mark Miller",
+        "source": "Wall St",
+        "scored_calls": 89,
+        "accuracy_pct": 46.1,
+        "last_call_date": "2026-01-15",
+        "eidolum_url": "https://www.eidolum.com/forecaster/1142",
+    }
+
+
+async def test_search_no_match_gives_hint():
+    api = FakeAPI({"/api/analysts": (200, [])})
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "zzzz"}))
+    assert out["matches"] == [] and "hint" in out
+
+
+async def test_get_forecaster_by_id_and_slug():
+    by_id = data(
+        await call(
+            FakeAPI(),
+            "eidolum_get_forecaster",
+            {"forecaster": "1106", "recent_calls": 2},
+        )
+    )
+    by_slug = data(
+        await call(
+            FakeAPI(),
+            "eidolum_get_forecaster",
+            {"forecaster": "Nathan Race", "recent_calls": 2},
+        )
+    )
+    assert by_id == by_slug
+    assert_no_leaks(by_id)
+
+    rec = by_id["track_record"]
+    # scored count comes from prediction_counts.evaluated, not the misnamed total_predictions
+    assert (rec["scored_calls"], rec["right"], rec["close"], rec["wrong"]) == (
+        51,
+        40,
+        3,
+        8,
+    )
+    assert rec["accuracy_pct"] == 81.4
+    assert (
+        round((40 + 3 / 2) / 51 * 100, 1) == rec["accuracy_pct"]
+    )  # documented formula holds
+    assert by_id["vs_sp500"]["avg_13_week_return_above_sp500_pct"] == 0.64
+    assert by_id["vs_sp500"]["always_up_baseline_pct"] == 69.2
+    assert by_id["sectors"] == [
+        {"sector": "Financial Services", "accuracy_pct": 81.4, "scored_calls": 51}
+    ]
+    assert by_id["forecaster"]["still_active"] is False
+
+    calls = by_id["recent_calls"]
+    assert len(calls) == 2
+    assert calls[1] == {
+        "ticker": "EQBK",
+        "company": "Equity Bancshares Inc",
+        "direction": "up",
+        "call_date": "2025-10-08",
+        "check_date": "2026-10-08",
+        "window_days": 365,
+        "result": "close",
+        "sector": "Financial Services",
+        "eidolum_url": "https://www.eidolum.com/prediction/143317",
+    }
+    assert "not investment advice" in by_id["note"]
+
+
+async def test_get_forecaster_survives_missing_extras():
+    api = FakeAPI(
+        {
+            "/api/forecaster/1106/track-record": (500, {}),
+            "/api/forecaster/1106/sectors": (500, {}),
+        }
+    )
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))
+    assert "vs_sp500" not in out and "sectors" not in out
+    assert out["track_record"]["scored_calls"] == 51
+
+
+async def test_get_forecaster_not_found_is_actionable():
+    res = await call(
+        FakeAPI(), "eidolum_get_forecaster", {"forecaster": "no-such-person"}
+    )
+    assert res.is_error
+    assert "eidolum_search_forecasters" in res.content[0].text
+
+
+async def test_get_forecaster_rejects_path_tricks():
+    api = FakeAPI()
+    res = await call(api, "eidolum_get_forecaster", {"forecaster": "../admin/users"})
+    assert res.is_error and api.requests == []
+
+
+async def test_leaderboard_filters_and_shape():
+    api = FakeAPI()
+    out = data(
+        await call(
+            api,
+            "eidolum_leaderboard",
+            {
+                "source": "youtube",
+                "sector": "Technology",
+                "timeframe": "long",
+                "sort": "accuracy",
+                "limit": 2,
+            },
+        )
+    )
+    assert_no_leaks(out)
+    q = api.requests[0].url.params
+    assert (q["source"], q["sector"], q["timeframe"], q["sort"], q["limit"]) == (
+        "youtube",
+        "Technology",
+        "long",
+        "accuracy",
+        "2",
+    )
+    assert len(out["rows"]) == 2
+    first = out["rows"][0]
+    assert (
+        first["rank"] == 1
+        and first["name"] == "Nathan Race"
+        and first["source"] == "Wall St"
+    )
+    assert first["avg_return_above_sp500_pct"] == 6.45
+    assert "avg_return" not in first  # vendor-price-derived mixed metric is dropped
+
+
+async def test_leaderboard_default_sends_no_filters():
+    api = FakeAPI()
+    data(await call(api, "eidolum_leaderboard", {}))
+    assert dict(api.requests[0].url.params) == {"limit": "10"}
+
+
+async def test_leaderboard_rejects_unknown_source():
+    res = await call(FakeAPI(), "eidolum_leaderboard", {"source": "community"})
+    assert res.is_error
+
+
+async def test_ticker_calls():
+    out = data(
+        await call(FakeAPI(), "eidolum_ticker_calls", {"ticker": "$aapl", "limit": 5})
+    )
+    assert_no_leaks(out)
+    assert (
+        out["ticker"] == "AAPL"
+        and out["eidolum_url"] == "https://www.eidolum.com/asset/AAPL"
+    )
+    assert out["call_counts"]["up"] == 1012 and out["call_counts"]["open"] == 187
+    checked = out["recent_checked_calls"]
+    assert [c["result"] for c in checked] == ["right", "wrong"]  # pending one excluded
+    assert (
+        checked[1]["forecaster"]["name"] == "Jefferies"
+        and checked[1]["direction"] == "down"
+    )
+    assert out["most_accurate_on_this_ticker"][0]["accuracy_on_this_ticker_pct"] == 100
+    assert out["open_calls"][0]["check_date"] == "2027-01-08"
+    assert "bulls" not in out and "description" not in out
+
+
+async def test_ticker_calls_without_open():
+    out = data(
+        await call(
+            FakeAPI(), "eidolum_ticker_calls", {"ticker": "AAPL", "include_open": False}
+        )
+    )
+    assert "open_calls" not in out
+
+
+async def test_ticker_unknown_and_invalid():
+    res = await call(FakeAPI(), "eidolum_ticker_calls", {"ticker": "ZZZZQ"})
+    assert res.is_error and "no calls" in res.content[0].text
+    api = FakeAPI()
+    res = await call(api, "eidolum_ticker_calls", {"ticker": "AA/../x"})
+    assert res.is_error and api.requests == []
+
+
+async def test_overview():
+    out = data(await call(FakeAPI(), "eidolum_overview"))
+    assert_no_leaks(out)
+    assert out["forecasters_tracked"] == 5867 and out["calls_scored"] == 467769
+    assert "months_of_data" not in out
+
+
+async def test_api_errors_become_tool_errors():
+    api = FakeAPI({"/api/leaderboard": (429, {})})
+    res = await call(api, "eidolum_leaderboard", {})
+    assert res.is_error and "rate limit" in res.content[0].text
+
+
+# ── the guard itself ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"target_price": 1},
+        {"rows": [{"exact_quote": "x"}]},
+        {"link": "https://vendor.example/a"},
+        {"link": "https://www.eidolum.com.evil.example/a"},
+    ],
+)
+def test_guard_blocks(bad):
+    with pytest.raises(shape.UnsafeOutput):
+        shape.assert_safe(bad)
+
+
+def test_guard_allows_eidolum_links():
+    shape.assert_safe({"eidolum_url": "https://www.eidolum.com/forecaster/1"})
