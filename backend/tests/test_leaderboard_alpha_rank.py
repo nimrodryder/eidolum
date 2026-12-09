@@ -187,6 +187,21 @@ class TestFallbackToAccuracy(unittest.TestCase):
             self.assertEqual(lb._alpha_leaderboard_cached(MagicMock()), board)
             self.assertEqual(build.call_count, 1)
 
+    def test_small_limit_still_ranks_by_alpha(self):
+        # ?limit=5 used to build only 5 rows, fail the ALPHA_MIN_BOARD check
+        # and fall back to accuracy. The board is now built with at least
+        # ALPHA_MIN_BOARD rows; the endpoint slices it to the caller's limit.
+        board = [{"id": i, "ranked_by": "alpha"} for i in range(lb.ALPHA_MIN_BOARD)]
+        with patch.object(lb, "_build_alpha_leaderboard", return_value=board) as build:
+            self.assertEqual(lb._alpha_leaderboard_cached(MagicMock(), limit=5), board)
+            self.assertEqual(build.call_args.kwargs["limit"], lb.ALPHA_MIN_BOARD)
+
+    def test_limit_is_capped_at_100(self):
+        board = [{"id": i, "ranked_by": "alpha"} for i in range(lb.ALPHA_MIN_BOARD)]
+        with patch.object(lb, "_build_alpha_leaderboard", return_value=board) as build:
+            lb._alpha_leaderboard_cached(MagicMock(), limit=500)
+            self.assertEqual(build.call_args.kwargs["limit"], 100)
+
 
 class TestFillJob(unittest.TestCase):
     def test_sql_only_inserts_into_the_side_table(self):

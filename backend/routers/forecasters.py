@@ -737,16 +737,19 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
     # NON_QWEN_P during the audit phase.
     where = f" AND {_YT_VIS_P}{_HEDGED_P}"
     params = {"fid": fid, "lim": limit, "off": offset}
+    # Filter columns must be p.-qualified: the main query self-joins
+    # predictions (prior) and joins ticker_sectors, so a bare "outcome" or
+    # "sector" is ambiguous and the filtered query errors out.
     if filter_type == "evaluated":
-        where += " AND outcome IN ('hit','near','miss','correct','incorrect')"
+        where += " AND p.outcome IN ('hit','near','miss','correct','incorrect')"
     elif filter_type == "pending":
-        where += " AND outcome = 'pending'"
+        where += " AND p.outcome = 'pending'"
     elif filter_type == "correct" or filter_type == "hit":
-        where += " AND outcome IN ('hit','correct')"
+        where += " AND p.outcome IN ('hit','correct')"
     elif filter_type == "incorrect" or filter_type == "miss":
-        where += " AND outcome IN ('miss','incorrect')"
+        where += " AND p.outcome IN ('miss','incorrect')"
     if sector:
-        where += " AND sector = :sec"
+        where += " AND p.sector = :sec"
         params["sec"] = sector
 
     try:
@@ -787,7 +790,13 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
         """), params).fetchall()
     except Exception:
         # Fallback to the pre-revision query shape for environments where
-        # revision_of or trigger_* columns don't exist yet.
+        # revision_of or trigger_* columns don't exist yet. The failed
+        # statement leaves the transaction aborted, so roll back first or
+        # the fallback fails too and the page silently shows no calls.
+        try:
+            db.rollback()
+        except Exception:
+            pass
         try:
             rows = db.execute(sql_text(f"""
                 SELECT p.id, p.ticker, p.direction, p.target_price, p.entry_price,
