@@ -21,9 +21,10 @@ class TestStillTradingGuard(unittest.TestCase):
         self.assertIn(f"CURRENT_DATE - {r.LIVE_TICKER_LOOKBACK_DAYS}", g)
 
     def test_retry_purge_uses_guard(self):
-        src = open(r.__file__).read()
-        block = src.split("Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts", 1)[1][:600]
-        self.assertIn("{_STILL_TRADING_GUARD_SQL}", block)
+        import inspect
+        src = inspect.getsource(r._purge_retry_exhausted)
+        self.assertIn("{_STILL_TRADING_GUARD_SQL}", src)
+        self.assertIn("Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts", src)
 
 
 if __name__ == "__main__":

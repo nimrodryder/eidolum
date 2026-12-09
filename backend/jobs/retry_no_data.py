@@ -20,6 +20,10 @@ from datetime import datetime, timedelta, date as _date
 from collections import defaultdict
 from sqlalchemy import text as sql_text
 
+from services.data_health import (
+    MARKET_BAR_MAX_AGE_DAYS, MARKET_PROXY_TICKER, MAX_DELISTED_PER_RUN, market_data_fresh,
+)
+
 log = logging.getLogger(__name__)
 
 from jobs.historical_evaluator import _get_tolerance, _TOLERANCE, _MIN_MOVEMENT, _build_summary
@@ -308,9 +312,40 @@ _STILL_TRADING_GUARD_SQL = f"""NOT (
           )"""
 
 
+# ── Outage brake (see services/data_health.py) ─────────────────────────
+# Set once per run by retry_no_data_batch. While our own market data is
+# stale, or once this run has marked MAX_DELISTED_PER_RUN rows, no row is
+# marked delisted: the rows stay no_data and are retried later.
+_brake = {"market_fresh": False, "marked": 0, "blocked": 0}
+
+
+def _reset_brake(db):
+    fresh, last, age = market_data_fresh(db)
+    _brake.update({"market_fresh": fresh, "marked": 0, "blocked": 0})
+    if not fresh:
+        print(f'[RetryNoData] BRAKE: newest {MARKET_PROXY_TICKER} bar is {last} '
+              f'(age {age}d > {MARKET_BAR_MAX_AGE_DAYS}d). Our price feed looks down, '
+              f'so nothing is marked delisted this run.', flush=True)
+
+
+def _may_mark_delisted(n: int = 1) -> bool:
+    if not _brake["market_fresh"] or _brake["marked"] + n > MAX_DELISTED_PER_RUN:
+        _brake["blocked"] += n
+        return False
+    return True
+
+
+# A ticker whose local bars run this long past FMP's last date is still
+# trading: FMP's history is what went stale (e.g. "FMP data ends 2026-06-28"
+# when the FMP plan lapsed), not the stock.
+FMP_BEHIND_LOCAL_DAYS = 7
+
+
 def _purge_stale_fmp(preds: list, prices: dict, db, now) -> tuple[list, int]:
     """Split a ticker's predictions into (scorable, stale) based on FMP
-    max_date. Writes outcome='delisted' rows for the stale ones in place.
+    max_date. Writes outcome='delisted' rows for the stale ones in place,
+    unless the outage brake is on or local price_bars show the ticker kept
+    trading (then the stale rows just stay no_data).
 
     Returns (fresh_preds, stale_count). Called AFTER a successful FMP
     fetch where prices is a populated dict keyed by YYYY-MM-DD. Safe to
@@ -334,15 +369,25 @@ def _purge_stale_fmp(preds: list, prices: dict, db, now) -> tuple[list, int]:
         ed_date = ed.date() if hasattr(ed, "date") else ed
         gap = (ed_date - fmp_max).days
         if gap > FMP_STALE_THRESHOLD_DAYS:
+            # Not scorable from FMP either way. Mark it delisted only when
+            # the brake allows it AND our own bars agree the ticker stopped.
+            if not _may_mark_delisted():
+                continue
             # WHERE clause guards against re-marking a row that was already
             # moved out of no_data by a parallel worker / prior phase.
-            db.execute(sql_text("""
+            res = db.execute(sql_text(f"""
                 UPDATE predictions
                 SET outcome='delisted',
                     evaluation_summary=:s,
                     evaluated_at=:now
                 WHERE id=:id AND outcome='no_data'
                   AND COALESCE(evaluation_deferred, FALSE) = FALSE
+                  AND {_STILL_TRADING_GUARD_SQL}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM price_bars b
+                    WHERE b.ticker = UPPER(predictions.ticker)
+                      AND b.bar_date > :fmp_behind
+                  )
             """), {
                 "id": p["id"],
                 "s": (
@@ -351,8 +396,11 @@ def _purge_stale_fmp(preds: list, prices: dict, db, now) -> tuple[list, int]:
                     f"Ticker stopped trading before the evaluation window."
                 ),
                 "now": now,
+                "fmp_behind": fmp_max + timedelta(days=FMP_BEHIND_LOCAL_DAYS),
             })
-            stale_count += 1
+            n = res.rowcount or 0
+            _brake["marked"] += n
+            stale_count += n
         else:
             fresh.append(p)
     return fresh, stale_count
@@ -534,6 +582,40 @@ def _score_predictions(preds, prices, now, ticker, verbose=False):
     return updates, no_data
 
 
+def _purge_retry_exhausted(db, now) -> int:
+    """Rule 3c (see retry_no_data_batch). Returns rows marked delisted."""
+    # Outage brake: rule 3c runs only while our own market data is fresh,
+    # and only when the batch is small. A flood of "unreachable" tickers
+    # means a provider is down, not that hundreds of stocks vanished.
+    from services.price_fetch import CRYPTO_TICKERS as _CT
+    _3c_where = f"""
+        WHERE outcome='no_data' AND retry_count >= 5
+          AND COALESCE(evaluation_deferred, FALSE) = FALSE
+          AND ticker NOT IN :crypto
+          AND {_STILL_TRADING_GUARD_SQL}
+    """
+    retry_zombies = 0
+    if _brake["market_fresh"]:
+        n_3c = db.execute(sql_text(f"SELECT COUNT(*) FROM predictions {_3c_where}"),
+                          {"crypto": tuple(_CT)}).scalar() or 0
+        if n_3c and _may_mark_delisted(n_3c):
+            res_c = db.execute(sql_text(f"""
+                UPDATE predictions
+                SET outcome='delisted',
+                    evaluation_summary='Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts',
+                    evaluated_at=:now
+                {_3c_where}
+            """), {"crypto": tuple(_CT), "now": now})
+            retry_zombies = res_c.rowcount or 0
+            _brake["marked"] += retry_zombies
+        elif n_3c:
+            print(f'[RetryNoData] BRAKE: {n_3c} retry-exhausted rows would be marked '
+                  f'delisted (cap {MAX_DELISTED_PER_RUN}/run). Marking none; '
+                  f'this many at once usually means a price provider is down.', flush=True)
+
+    return retry_zombies
+
+
 def retry_no_data_batch(db, max_tickers: int | None = None):
     """Re-evaluate no_data predictions.
     Starter mode: Polygon → Tiingo → FMP fallback (max 1000 tickers/run).
@@ -554,6 +636,8 @@ def retry_no_data_batch(db, max_tickers: int | None = None):
         f'{"FMP Ultimate (primary)" if FMP_IS_PRIMARY else "Polygon/Tiingo (standard)"}. '
         f'Max tickers: {max_tickers}. FMP daily cap: {FMP_DAILY_CAP}.'
     )
+
+    _reset_brake(db)
 
     # ── Zombie purge ────────────────────────────────────────────────────
     # Three categories get marked outcome='delisted' so they exit the
@@ -609,17 +693,7 @@ def retry_no_data_batch(db, max_tickers: int | None = None):
     # retry_count 5 and were killed for good. A call from the last year on
     # a ticker that traded in the last LIVE_TICKER_LOOKBACK_DAYS stays
     # no_data so the evaluator scores it once prices arrive.
-    from services.price_fetch import CRYPTO_TICKERS as _CT
-    res_c = db.execute(sql_text(f"""
-        UPDATE predictions
-        SET outcome='delisted',
-            evaluation_summary='Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts'
-        WHERE outcome='no_data' AND retry_count >= 5
-          AND COALESCE(evaluation_deferred, FALSE) = FALSE
-          AND ticker NOT IN :crypto
-          AND {_STILL_TRADING_GUARD_SQL}
-    """), {"crypto": tuple(_CT)})
-    retry_zombies = res_c.rowcount or 0
+    retry_zombies = _purge_retry_exhausted(db, now)
 
     db.commit()
 
@@ -1064,6 +1138,8 @@ def retry_no_data_batch(db, max_tickers: int | None = None):
     print(f"  Sources: Polygon={polygon_scored}, Tiingo={tiingo_scored}, FMP={fmp_scored}")
     print(f"  API calls: Polygon={polygon_calls}, Tiingo={tiingo_calls} ({tiingo_empty} empty), FMP={fmp_calls}")
     print(f"  Delisted (FMP stale >{FMP_STALE_THRESHOLD_DAYS}d): {fmp_delisted_stale}")
+    print(f"  Outage brake: market data {'fresh' if _brake['market_fresh'] else 'STALE'}, "
+          f"{_brake['marked']} marked delisted, {_brake['blocked']} held back")
     print(f"  Cache hits: {cache_hits}")
     print(f"  Remaining no_data: {remaining:,} (was {remaining_total:,})")
     print(f"  Est. days to clear: {est_days}")

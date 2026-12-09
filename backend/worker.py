@@ -347,6 +347,15 @@ def _watchlist_digest():
         send_daily_digest()
     except Exception: pass
 
+def _health_alert():
+    try:
+        from jobs.health_alert import run_health_alert
+        db = BgSessionLocal()
+        try: log.info(f"[health_alert] {run_health_alert(db)}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[health_alert] {e}", exc_info=True)
+
 def _weekly_digest():
     try:
         from jobs.weekly_digest import run_weekly_digest
@@ -2848,6 +2857,9 @@ def main():
     sched.add_job(_watchlist_queue, "interval", hours=4, id="watchlist_queue", next_run_time=t0 + timedelta(minutes=35), executor='default')
     sched.add_job(_watchlist_digest, "cron", day_of_week="mon-fri", hour=13, minute=0, id="watchlist_digest", executor='default')
     sched.add_job(_weekly_digest, "cron", day_of_week="mon", hour=13, minute=0, id="site_weekly_digest", executor='default')
+    # Daily data-health email (read-only). 05:30 UTC, after the 02:00 price job.
+    sched.add_job(_health_alert, "cron", hour=5, minute=30, timezone="UTC", id="health_alert",
+                  misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
     sched.add_job(_watchdog, "interval", minutes=5, id="watchdog", executor='default')
 
     # Benzinga historical backfill — runs as daemon thread (forward + reverse)
