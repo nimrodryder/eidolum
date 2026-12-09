@@ -66,8 +66,9 @@ function InsiderIcon({ size = 16 }) {
 }
 
 const PLATFORM_CONFIG = {
-  twitter:       { Icon: FaXTwitter, iconColor: '#ffffff', label: 'X', bg: '#000000', text: '#ffffff' },
-  x:             { Icon: FaXTwitter, iconColor: '#ffffff', label: 'X', bg: '#000000', text: '#ffffff' },
+  // The X logo is the name, so it shows alone (Nimrod: one X, the logo).
+  twitter:       { Icon: FaXTwitter, iconColor: '#ffffff', label: 'X', bg: '#000000', text: '#ffffff', logoOnly: true },
+  x:             { Icon: FaXTwitter, iconColor: '#ffffff', label: 'X', bg: '#000000', text: '#ffffff', logoOnly: true },
   reddit:        { Icon: FaReddit, iconColor: '#FF4500', label: 'Reddit', bg: '#FF4500', text: '#ffffff' },
   congress:      { Icon: null, label: 'Congress', bg: '#6366f1', text: '#ffffff' },
   insider:       { Icon: null, label: 'Insider', bg: '#7c3aed', text: '#ffffff' },
@@ -115,10 +116,10 @@ export default function PlatformBadge({ platform, size = 16, showLabel = false }
 
   const config = PLATFORM_CONFIG[key];
   if (!config) return null;
-  const { Icon, iconColor, label, bg, text } = config;
+  const { Icon, iconColor, label, bg, text, logoOnly } = config;
 
-  // Icon-only mode (default, small)
-  if (!showLabel && Icon) {
+  // Icon-only mode (default, small). Logo-only platforms (X) always use it.
+  if ((!showLabel || logoOnly) && Icon) {
     return (
       <span style={{
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
