@@ -219,7 +219,7 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
           const correct = s.count > 0 ? Math.round(s.accuracy * s.count / 100) : 0;
           return (
             <div>
-              <div className="text-[9px] text-muted uppercase tracking-wider mb-1">Top Sector</div>
+              <div className="text-[9px] text-muted uppercase tracking-wider mb-1">{SIMPLE_MODE ? 'Best at' : 'Top Sector'}</div>
               <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-mono font-medium whitespace-nowrap ${onSectorClick ? 'cursor-pointer hover:brightness-125 transition-all' : ''}`}
                 style={{ backgroundColor: `${color}15`, color, border: `1px solid ${color}30` }}
                 title={`${s.sector}: ${correct}/${s.count}${onSectorClick ? ' — tap to filter' : ''}`}

@@ -240,7 +240,7 @@ export default function HeroSearch({ compact = false }) {
           aria-autocomplete="list"
           aria-activedescendant={highlightedIdx >= 0 && ranked[highlightedIdx]
             ? `hs-row-${ranked[highlightedIdx].key}` : undefined}
-          placeholder="Search any analyst or ticker..."
+          placeholder="Search an expert or a stock..."
           className={`w-full ${compact ? 'pl-10 pr-4 py-3 text-sm' : 'pl-12 pr-4 py-4 text-lg'} bg-surface border border-border rounded-xl text-text-primary placeholder:text-muted/50 focus:outline-none focus:border-accent/50 transition-colors`}
         />
       </div>
@@ -313,7 +313,7 @@ export default function HeroSearch({ compact = false }) {
           {hasAny && (
             <div className="px-4 py-2 border-t border-border/50">
               <Link to="/leaderboard" className="text-xs text-muted hover:text-accent transition-colors" onClick={() => setOpen(false)}>
-                or browse the full leaderboard &rarr;
+                or see all experts &rarr;
               </Link>
             </div>
           )}

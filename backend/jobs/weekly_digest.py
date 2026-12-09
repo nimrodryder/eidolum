@@ -101,7 +101,7 @@ def _build_html(user: User, stats: dict) -> str:
     if stats["expiring"]:
         items = "".join(
             f"<tr><td style='padding:4px 8px;font-family:monospace;color:#00a878'>{e['ticker']}</td>"
-            f"<td style='padding:4px 8px;color:{'#22c55e' if e['direction']=='bullish' else '#ef4444'}'>{e['direction']}</td>"
+            f"<td style='padding:4px 8px;color:{'#22c55e' if e['direction']=='bullish' else '#ef4444'}'>{'up' if e['direction']=='bullish' else 'down' if e['direction']=='bearish' else 'hold'}</td>"
             f"<td style='padding:4px 8px;font-family:monospace'>{e['days_left']}d</td></tr>"
             for e in stats["expiring"]
         )
@@ -136,11 +136,11 @@ def _build_html(user: User, stats: dict) -> str:
   <div style="display:flex;gap:24px">
     <div style="text-align:center">
       <div style="font-family:monospace;font-size:28px;font-weight:bold;color:#00a878">{stats['accuracy_this_week']}%</div>
-      <div style="font-size:11px;color:#6b7280">Accuracy</div>
+      <div style="font-size:11px;color:#6b7280">Right</div>
     </div>
     <div style="text-align:center">
       <div style="font-family:monospace;font-size:28px;font-weight:bold">{stats['scored_this_week']}</div>
-      <div style="font-size:11px;color:#6b7280">Scored</div>
+      <div style="font-size:11px;color:#6b7280">Checked</div>
     </div>
     <div style="text-align:center">
       <div style="font-family:monospace;font-size:28px;font-weight:bold;color:#22c55e">{stats['correct_this_week']}</div>
@@ -210,7 +210,7 @@ def send_weekly_digest(db: Session):
             resend.Emails.send({
                 "from": FROM_EMAIL,
                 "to": user.email,
-                "subject": f"Your Eidolum Week: {stats['accuracy_this_week']}% accuracy, {stats['scored_this_week']} scored",
+                "subject": f"Your Eidolum Week: {stats['accuracy_this_week']}% right, {stats['scored_this_week']} checked",
                 "html": html,
             })
             sent += 1
@@ -342,7 +342,7 @@ def _build_site_digest_html(digest: dict) -> str:
             <a href="{SITE_URL}/forecaster/{s['id']}" style="color:#D4A843;text-decoration:none;font-weight:600">{s['name']}</a>
             is on a <span style="color:#22c55e;font-family:monospace;font-weight:bold">{s['streak']}-prediction</span> winning streak.
           </p>
-          <p style="font-size:12px;color:#94a3b8;margin:4px 0 0">{s['accuracy']}% accuracy across {s['predictions']} calls.</p>
+          <p style="font-size:12px;color:#94a3b8;margin:4px 0 0">Right {s['accuracy']}% of the time across {s['predictions']} calls.</p>
         </div>"""
 
     # Divided
@@ -393,12 +393,12 @@ def _build_site_digest_html(digest: dict) -> str:
 <div style="background:#0e1212;border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:20px;margin-bottom:20px">
   <h3 style="color:#D4A843;margin:0 0 12px;font-size:14px">Quick Stats</h3>
   <p style="font-size:13px;color:#94a3b8;margin:0">New predictions: <span style="font-family:monospace;color:#e8e8e6">{digest['new_predictions']}</span></p>
-  <p style="font-size:13px;color:#94a3b8;margin:4px 0 0">Scored this week: <span style="font-family:monospace;color:#e8e8e6">{digest['scored_count']}</span></p>
+  <p style="font-size:13px;color:#94a3b8;margin:4px 0 0">Checked this week: <span style="font-family:monospace;color:#e8e8e6">{digest['scored_count']}</span></p>
   {f'<p style="font-size:13px;color:#94a3b8;margin:4px 0 0">{mp_text}</p>' if mp_text else ''}
 </div>
 
 <div style="text-align:center;margin:32px 0">
-  <a href="{SITE_URL}/leaderboard" style="display:inline-block;background:#D4A843;color:#07090a;padding:14px 32px;border-radius:7px;text-decoration:none;font-weight:600;font-size:14px">See the Full Leaderboard</a>
+  <a href="{SITE_URL}/leaderboard" style="display:inline-block;background:#D4A843;color:#07090a;padding:14px 32px;border-radius:7px;text-decoration:none;font-weight:600;font-size:14px">See all experts</a>
 </div>
 
 <div style="border-top:1px solid rgba(255,255,255,0.08);margin-top:32px;padding-top:16px;text-align:center;font-size:11px;color:#6b7280">

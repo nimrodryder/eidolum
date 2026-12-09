@@ -26,9 +26,9 @@ export default function MiniPieChart({
   if (isDirectionMode) {
     const total = bullish + bearish + neutral;
     if (total === 0) return null;
-    if (bullish > 0) { const pct = (bullish / total) * 100; segments.push({ pct, color: '#22c55e', offset, label: `${bullish} bullish` }); offset += pct; }
+    if (bullish > 0) { const pct = (bullish / total) * 100; segments.push({ pct, color: '#22c55e', offset, label: `${bullish} up` }); offset += pct; }
     if (neutral > 0) { const pct = (neutral / total) * 100; segments.push({ pct, color: '#F59E0B', offset, label: `${neutral} neutral` }); offset += pct; }
-    if (bearish > 0) { const pct = (bearish / total) * 100; segments.push({ pct, color: '#ef4444', offset, label: `${bearish} bearish` }); }
+    if (bearish > 0) { const pct = (bearish / total) * 100; segments.push({ pct, color: '#ef4444', offset, label: `${bearish} down` }); }
     centerText = `${total}`;
   } else {
     const h = hits || correct;
@@ -39,7 +39,7 @@ export default function MiniPieChart({
     if (h > 0) { const pct = (h / total) * 100; segments.push({ pct, color: '#34d399', offset, label: `${h} hit${h !== 1 ? 's' : ''}` }); offset += pct; }
     if (n > 0) { const pct = (n / total) * 100; segments.push({ pct, color: '#fbbf24', offset, label: `${n} near${n !== 1 ? 's' : ''}` }); offset += pct; }
     if (m > 0) { const pct = (m / total) * 100; segments.push({ pct, color: '#f87171', offset, label: `${m} miss${m !== 1 ? 'es' : ''}` }); offset += pct; }
-    if (pending > 0) { const pct = (pending / total) * 100; segments.push({ pct, color: '#3a3d4a', offset, label: `${pending} pending` }); }
+    if (pending > 0) { const pct = (pending / total) * 100; segments.push({ pct, color: '#3a3d4a', offset, label: `${pending} waiting` }); }
     const evaluated = h + n + m;
     centerText = evaluated > 0 ? `${((h + n * 0.5) / evaluated * 100).toFixed(0)}%` : '\u2014';
   }

@@ -4,7 +4,7 @@ import { SIMPLE_MODE } from '../../config/uiSwitches';
 
 const STEPS = [
   { n: 1, text: 'A forecaster makes a public call' },
-  { n: 2, text: 'Eidolum locks it — timestamp, ticker, target' },
+  { n: 2, text: 'Eidolum saves it: the date, the stock, the expected price' },
   { n: 3, text: SIMPLE_MODE ? 'The market grades it: right, close, or wrong' : 'The market grades it — HIT, NEAR, or MISS' },
 ];
 

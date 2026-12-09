@@ -1,3 +1,5 @@
+import { SIMPLE_MODE } from '../config/uiSwitches';
+
 // Plain-language explanations for the terms users most often ask about.
 // Shown by <InfoTip term="..." />. Keep each one short (1-2 sentences),
 // no jargon, no em-dashes. If the scoring rules change, update these too.
@@ -57,6 +59,63 @@ export const GLOSSARY = {
   },
 };
 
+// Simple mode (2026-12): the same tips in everyday words, matching the
+// labels the site shows (Right / Close / Wrong, Up / Down, Checked).
+export const SIMPLE_GLOSSARY = {
+  accuracy: {
+    title: 'Right',
+    text: 'How often this expert\'s calls came true. A right call counts fully, a close call counts as half, a wrong call counts as zero. Only calls we already checked are counted.',
+  },
+  hit_rate: {
+    title: 'How often right',
+    text: 'Calls that were right, out of all calls we checked. For example 12/20 means 12 right out of 20.',
+  },
+  avg_return: {
+    title: 'Average gain',
+    text: 'On average, how much money you would have made or lost by following each call, from the day it was made to the day we checked it. A "down" call makes money when the stock falls.',
+  },
+  alpha: {
+    title: 'Beat S&P 500 by',
+    text: 'Did following this expert make more money than simply buying the 500 biggest US companies (the S&P 500) on the same days? Plus means they did better, minus means the simple option was better.',
+  },
+  scored_predictions: {
+    title: 'Checked calls',
+    text: 'Calls whose time is up, so we compared them with the real stock price. Calls still waiting are not counted yet.',
+  },
+  outcome: {
+    title: 'Right / Close / Wrong',
+    text: 'Right: the stock got to the expected price. Close: it moved the right way but not far enough. Wrong: it went the other way or barely moved. Longer calls get more room for error.',
+  },
+  return: {
+    title: 'Gain',
+    text: 'How much the stock moved the way the expert said, from the day of the call until we checked it. Plus means following the call made money.',
+  },
+  entry: {
+    title: 'Price then',
+    text: 'The stock price on the day the call was made. Everything is measured from this price.',
+  },
+  eval_date: {
+    title: 'Check date',
+    text: 'The day the call\'s time is up and we compare it with the real price.',
+  },
+  direction: {
+    title: 'Up / Down',
+    text: 'How many of this expert\'s calls said the price will go up, and how many said it will go down.',
+  },
+  streak: {
+    title: 'In a row',
+    text: 'How many of the latest checked calls were right (or wrong) one after another.',
+  },
+  index_fund: {
+    title: 'S&P 500',
+    text: 'The 500 biggest US companies. You can buy all of them at once in one cheap fund. It is the "do nothing" option we compare every expert against.',
+  },
+  horizon: {
+    title: 'Time frame',
+    text: 'How far ahead the call looks. Short is up to 3 months, Medium is 3 months to a year, Long is a year or more.',
+  },
+};
+
 export function getGlossary(term) {
-  return GLOSSARY[term] || null;
+  return (SIMPLE_MODE && SIMPLE_GLOSSARY[term]) || GLOSSARY[term] || null;
 }

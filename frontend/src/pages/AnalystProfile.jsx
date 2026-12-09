@@ -148,9 +148,9 @@ export default function AnalystProfile() {
 
         {/* Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
-          <Stat label="Accuracy" value={`${profile.accuracy}%`} accent={profile.accuracy >= 50} />
+          <Stat label="Right" value={`${profile.accuracy}%`} accent={profile.accuracy >= 50} />
           <Stat label="Total" value={profile.total_predictions} />
-          <Stat label="Scored" value={profile.scored_predictions} />
+          <Stat label="Checked" value={profile.scored_predictions} />
           <Stat label="Correct" value={profile.correct_predictions} />
           <Stat label="Active" value={profile.active_predictions} />
         </div>
@@ -203,7 +203,7 @@ export default function AnalystProfile() {
         {/* Recent Predictions */}
         {profile.recent_predictions?.length > 0 && (
           <div className="mb-6">
-            <h2 className="text-xs text-muted uppercase tracking-wider mb-3">Recent Predictions</h2>
+            <h2 className="text-xs text-muted uppercase tracking-wider mb-3">Recent calls</h2>
             {/* Mobile cards */}
             <div className="lg:hidden space-y-2">
               {profile.recent_predictions.map(p => (
@@ -229,7 +229,7 @@ export default function AnalystProfile() {
               <table className="w-full">
                 <thead>
                   <tr className="text-left text-muted text-xs uppercase tracking-wider border-b border-border">
-                    <th className="px-4 py-2.5">Ticker</th>
+                    <th className="px-4 py-2.5">Stock</th>
                     <th className="px-4 py-2.5">Direction</th>
                     <th className="px-4 py-2.5">Source</th>
                     <th className="px-4 py-2.5">Target</th>

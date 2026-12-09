@@ -128,7 +128,7 @@ function Period({ period, open }) {
         )}
         {sectors.length > 0 && (
           <>
-            <div className="text-xs uppercase tracking-wider text-muted mt-4 mb-1">Most-backed stock in each sector (70%)</div>
+            <div className="text-xs uppercase tracking-wider text-muted mt-4 mb-1">Most-backed stock in each industry (70%)</div>
             {sectors.map(p => <PickRow key={`c-${p.ticker}`} pick={p} />)}
           </>
         )}
@@ -174,7 +174,7 @@ export default function InvestorScorecard() {
         <h1 className="font-bold text-2xl sm:text-3xl mb-3">Investor scorecard</h1>
         <p className="text-text-secondary text-base leading-relaxed mb-6">
           Every four weeks a fixed rule lists the 14 stocks that the analysts with the best record of beating the
-          market are most bullish on. We report what those analysts said and track every list on this page against
+          market are most positive about. We report what those analysts said and track every list on this page against
           the S&amp;P 500 over the same dates. Nothing is removed afterwards. This is a report, not investment advice.
         </p>
 

@@ -63,7 +63,7 @@ def run_analyst_notifications(db=None):
                 continue
 
             pred_summary = ", ".join(
-                f"{p.ticker} {'bullish' if p.direction == 'bullish' else 'bearish'}"
+                f"{p.ticker} {'up' if p.direction == 'bullish' else 'down'}"
                 for p in preds[:5]
             )
             if len(preds) > 5:

@@ -143,11 +143,11 @@ export default function Dashboard() {
       <div className="flex items-center gap-3 sm:gap-5 overflow-x-auto pills-scroll">
         {isFirstCall ? (
           <div className="flex-shrink-0 text-center">
-            <span className="badge-pending">Unscored</span>
+            <span className="badge-pending">Not checked yet</span>
             <div className="text-[9px] text-muted uppercase tracking-wider mt-1">{pw('Right', 'Accuracy')}</div>
           </div>
         ) : (
-          <StatusItem label="Accuracy" value={`${acc}%`} color={acc >= 50 ? 'text-accent' : acc > 0 ? 'text-negative' : 'text-muted'} />
+          <StatusItem label="Right" value={`${acc}%`} color={acc >= 50 ? 'text-accent' : acc > 0 ? 'text-negative' : 'text-muted'} />
         )}
         <Divider />
         <div className="flex flex-col items-center gap-0.5 shrink-0">
@@ -160,8 +160,8 @@ export default function Dashboard() {
           </div>
         </div>
         <Divider />
-        {streak >= 1 && (<><StatusItem label="Streak" value={<><Flame className="w-3 h-3 text-orange-400 inline" /> {streak}</>} /><Divider /></>)}
-        <StatusItem label="Pred. Streak" value={`${predStreak}d`} />
+        {streak >= 1 && (<><StatusItem label="In a row" value={<><Flame className="w-3 h-3 text-orange-400 inline" /> {streak}</>} /><Divider /></>)}
+        <StatusItem label="Days in a row" value={`${predStreak}d`} />
       </div>
       <Link
         to="/submit"
@@ -199,7 +199,7 @@ export default function Dashboard() {
             <span className="inline-flex items-center gap-3">
               Your Open Calls
               {isFirstCall ? (
-                <span className="text-[10px] text-muted italic normal-case tracking-normal">Pending evaluation</span>
+                <span className="text-[10px] text-muted italic normal-case tracking-normal">Not checked yet</span>
               ) : overallPnl !== null && (
                 <span className={`font-mono tnum text-xs font-bold ${overallPnl >= 0 ? 'text-positive' : 'text-negative'}`}>
                   {overallPnl >= 0 ? '+' : ''}{overallPnl.toFixed(1)}% avg
@@ -357,7 +357,7 @@ export default function Dashboard() {
       </div>
       <div className="text-center mt-3">
         <Link to="/consensus" className="text-accent text-xs font-medium inline-flex items-center gap-1">
-          See all consensus <ArrowRight className="w-3 h-3" />
+          See what analysts say <ArrowRight className="w-3 h-3" />
         </Link>
       </div>
     </div>
@@ -449,7 +449,7 @@ export default function Dashboard() {
           {hasSubmitted ? 'Submit a call' : 'Make your first call'}
         </div>
         <div className="text-sm sm:text-base text-text-secondary mt-1.5">
-          Pick a ticker, set a target, lock it. The market will grade you.
+          Pick a stock, say the price you expect, and save it. We'll check if you were right.
         </div>
       </div>
       <Link
@@ -551,7 +551,7 @@ function EditorialHero() {
 function HowEidolumScores() {
   const steps = [
     'An analyst makes a public call.',
-    'We log the ticker, direction, target, and horizon.',
+    'We save the stock, up or down, the expected price, and when to check.',
     'The market moves.',
     'We score the call against reality. Hit, near, or miss.',
   ];

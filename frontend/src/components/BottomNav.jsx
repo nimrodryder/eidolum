@@ -9,7 +9,7 @@ import UniversalSearch from './UniversalSearch';
 // Simple mode: four tabs plus "More", which lists every other main page so
 // nothing the old site had is out of reach on a phone.
 const MORE_LINKS = [
-  { to: '/consensus', label: 'Consensus', note: 'What all analysts say about each stock' },
+  { to: '/consensus', label: 'What analysts say', note: 'What all analysts say about each stock' },
   { to: '/smart-money', label: 'Top Calls', note: 'Calls from the most accurate experts' },
   { to: '/discover', label: 'Discover', note: 'Sectors, themes and heat map' },
   { to: '/check', label: 'Check a video', note: 'Paste a YouTube link' },
@@ -60,7 +60,7 @@ export default function BottomNav() {
             <form onSubmit={handleSearch} className="flex gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted" />
-                <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search ticker..." autoFocus
+                <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search a stock..." autoFocus
                   className="w-full pl-10 pr-4 py-3 bg-surface-2 border border-border rounded-xl text-base text-text-primary placeholder:text-muted focus:outline-none focus:border-accent/50 font-mono" />
               </div>
               <button type="button" onClick={() => setShowSearch(false)} className="px-4 py-3 text-muted text-sm font-medium">Cancel</button>

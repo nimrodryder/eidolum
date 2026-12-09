@@ -67,7 +67,7 @@ export default function RecentPredictions() {
             value={tickerFilter}
             onChange={e => setTickerFilter(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && applyFilters()}
-            placeholder="Filter by ticker (e.g. AAPL)"
+            placeholder="Filter by stock (e.g. AAPL)"
             className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text-primary placeholder:text-muted w-48"
           />
           <select
@@ -145,7 +145,7 @@ export default function RecentPredictions() {
                             </span>
                           )}
                           {p.window_days && (
-                            <span className="text-muted text-[10px] font-mono" title={`Evaluated after ${p.window_days} days`}>
+                            <span className="text-muted text-[10px] font-mono" title={`Checked after ${p.window_days} days`}>
                               Eval: {p.window_days}d
                             </span>
                           )}

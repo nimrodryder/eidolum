@@ -16,7 +16,7 @@ import { searchTickers } from '../api';
 export default function TickerSearch({
   value = '',
   onChange,
-  placeholder = 'Search ticker or company...',
+  placeholder = 'Search a stock or company...',
   className = '',
   inputClassName = '',
   autoFocus = false,

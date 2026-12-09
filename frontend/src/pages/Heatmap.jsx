@@ -30,14 +30,14 @@ export default function Heatmap() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
         <div className="flex items-center gap-2 mb-1">
           <Grid3x3 className="w-6 h-6 text-accent" />
-          <h1 className="font-bold" style={{ fontSize: 'clamp(24px, 5vw, 36px)' }}>Sentiment Heatmap</h1>
+          <h1 className="font-bold" style={{ fontSize: 'clamp(24px, 5vw, 36px)' }}>Up or down, by industry</h1>
         </div>
         <p className="text-text-secondary text-sm mb-8">What the Eidolum community thinks right now.</p>
 
         {/* Sector Sentiment */}
         {sectors.length > 0 && (
           <div className="mb-10">
-            <h2 className="text-xs text-muted uppercase tracking-wider font-bold mb-4">Sector Sentiment</h2>
+            <h2 className="text-xs text-muted uppercase tracking-wider font-bold mb-4">By industry</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {sectors.map(s => (
                 <SectorBlock
@@ -70,7 +70,7 @@ export default function Heatmap() {
                   <Link to={`/ticker/${t.ticker}`} key={t.ticker}
                     className="rounded-lg p-2.5 text-center transition-all hover:scale-105"
                     style={{ background: bg, border: `1px solid ${color}30` }}
-                    title={`${t.name}: ${bull}% bullish, ${t.total_predictions} predictions`}>
+                    title={`${t.name}: ${bull}% say up, ${t.total_predictions} calls`}>
                     <div className="font-mono text-sm font-bold tracking-wider">{t.ticker}</div>
                     <div className="font-mono text-xs font-bold" style={{ color }}>{bull}%</div>
                     <div className="text-[9px] text-muted">{t.total_predictions}</div>

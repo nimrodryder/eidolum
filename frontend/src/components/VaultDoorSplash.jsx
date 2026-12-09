@@ -110,7 +110,7 @@ export default function VaultDoorSplash({ onComplete }) {
             fontStyle: 'italic',
           }}
         >
-          Every analyst call. Scored against reality.
+          Every analyst call. Checked against real prices.
         </div>
       </div>
       <style>{`

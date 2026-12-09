@@ -272,7 +272,7 @@ export default function ForecasterProfile() {
       <div className="max-w-7xl mx-auto px-4 py-20 text-center">
         <p className="text-text-secondary text-lg">Forecaster not found.</p>
         <Link to="/leaderboard" className="text-accent active:underline mt-4 inline-block min-h-[44px] flex items-center justify-center">
-          Back to leaderboard
+          Back to experts
         </Link>
       </div>
     );
@@ -619,12 +619,12 @@ export default function ForecasterProfile() {
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
                 <h2 className="text-xs text-muted uppercase tracking-wider font-semibold mb-1">
-                  Sector Calls
+                  Calls on whole industries
                 </h2>
                 <p className="text-[11px] text-muted/80 max-w-md">
-                  Broad sector bets mapped to ETFs. Scored as spread vs SPY with a wider
-                  HIT/NEAR tolerance than specific ticker calls. Kept separate from the
-                  main accuracy number so sector skill is visible as its own dimension.
+                  Calls on a whole industry (like "tech will go up"), checked with a fund
+                  that holds that industry, against the S&amp;P 500. They get more room for
+                  error and are kept apart from the main "right" number.
                 </p>
               </div>
               <div className="flex gap-4 shrink-0">
@@ -643,7 +643,7 @@ export default function ForecasterProfile() {
                   <div className="font-mono text-xl font-bold text-accent">
                     {data.category_stats.sector_call_total}
                   </div>
-                  <div className="text-muted text-[10px] uppercase tracking-wider">Sector Calls</div>
+                  <div className="text-muted text-[10px] uppercase tracking-wider">Calls by industry</div>
                 </div>
               </div>
             </div>
@@ -789,7 +789,7 @@ export default function ForecasterProfile() {
                     </div>
                   ))}
                   {allSectors.length === 0 && (
-                    <p className="text-muted text-sm">No sector data.</p>
+                    <p className="text-muted text-sm">No industry data yet.</p>
                   )}
                 </div>
                 {totalPages > 1 && (
@@ -958,7 +958,7 @@ export default function ForecasterProfile() {
                 <tr className="text-left text-muted text-xs uppercase tracking-wider border-b border-border">
                   <th className="px-2 py-3 w-10"></th>
                   <th className="px-3 py-3">Date</th>
-                  <th className="px-3 py-3">Ticker</th>
+                  <th className="px-3 py-3">Stock</th>
                   <th className="px-3 py-3">Call</th>
                   <th className="px-3 py-3">Source</th>
                   <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">{pw('Price then', 'Entry')} <InfoTip term="entry" size={11} /></span></th>
@@ -1042,7 +1042,7 @@ function HoldingsPanel({ disclosures, loading }) {
   if (!disclosures || disclosures.length === 0) {
     return (
       <div className="card px-6 py-8 text-center text-text-secondary text-sm">
-        No disclosed positions yet. Disclosures are past-tense statements like “I bought 500 AMD today” — they show up here once the extraction flag is on and this forecaster has mentioned a trade.
+        No reported trades yet. A reported trade is when they say what they did, like “I bought 500 AMD today”. They show up here once this expert mentions one.
       </div>
     );
   }
@@ -1074,7 +1074,7 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
   if (!snapshot || !snapshot.positions || snapshot.positions.length === 0) {
     return (
       <div className="card px-6 py-8 text-center text-text-secondary text-sm">
-        No disclosures to aggregate yet. The implied portfolio rolls up buys minus sells per ticker once this forecaster starts disclosing positions.
+        No current picks yet. This list adds up what they bought minus what they sold, per stock, once this expert reports trades.
       </div>
     );
   }
@@ -1091,7 +1091,7 @@ function ImpliedPortfolioPanel({ snapshot, loading }) {
         <table className="w-full">
           <thead>
             <tr className="text-left text-muted text-xs uppercase tracking-wider border-b border-border">
-              <th className="px-6 py-3">Ticker</th>
+              <th className="px-6 py-3">Stock</th>
               <th className="px-6 py-3 text-right">Net Direction</th>
               <th className="px-6 py-3 text-right">{pw('Trades', 'Disclosures')}</th>
               <th className="px-6 py-3 text-right">{pw('Share of their trades', 'Conviction')}</th>
@@ -1234,7 +1234,7 @@ function RevisionBadge({ p }) {
   const bg = dir === 'up' ? 'rgba(52,211,153,0.12)' : dir === 'down' ? 'rgba(248,113,113,0.12)' : 'rgba(251,191,36,0.12)';
   const title = prev != null
     ? `Revised from $${prev.toFixed(2)}. The analyst explicitly updated this target.`
-    : 'Revised — the analyst updated a prior target on this ticker.';
+    : 'Updated: the analyst changed their earlier expected price for this stock.';
   return (
     <span
       className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ml-1"
@@ -1379,7 +1379,7 @@ function RegimeMetricsLine({ p }) {
   return (
     <div className="flex flex-col gap-1 text-[11px]">
       <div className="flex items-center gap-3 text-text-secondary font-mono">
-        <span>Max Drawdown: <span className="text-negative">-{dd}%</span></span>
+        <span>Biggest drop: <span className="text-negative">-{dd}%</span></span>
         {ru !== null && <span>Max Run-up: <span className="text-positive">+{ru}%</span></span>}
         <span>New Highs: <span className="text-positive">{nh}</span></span>
         <span>New Lows: <span className="text-negative">{nl}</span></span>
@@ -1522,8 +1522,8 @@ function PredictionRow({ p, forecaster: fc }) {
               <p className="text-xs text-muted mb-2">
                 <span className="mr-1">&#x23F1;</span>
                 {p.outcome === 'pending'
-                  ? `Evaluates on ${formatDate(evalDate)} \u2014 ${horizonLabel} horizon`
-                  : `Evaluated at ${formatDate(evalDate)} \u2014 ${horizonLabel} horizon`
+                  ? `Will be checked on ${formatDate(evalDate)} (${horizonLabel} call)`
+                  : `Checked on ${formatDate(evalDate)} (${horizonLabel} call)`
                 }
               </p>
             )}

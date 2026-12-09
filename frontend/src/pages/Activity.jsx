@@ -58,7 +58,7 @@ function OutcomeBadge({ outcome, actualReturn, evaluationDeferred, evaluationDef
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
         title={evaluationDeferredReason || 'Evaluation deferred'}
       >
-        Long-term thesis — eval pending
+        Long-term call, not checked yet
       </span>
     );
   }

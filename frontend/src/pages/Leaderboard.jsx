@@ -369,7 +369,7 @@ export default function Leaderboard() {
                     className="appearance-none bg-surface border border-border rounded-lg px-3 py-1.5 pr-8 text-sm text-text-primary focus:outline-none focus:border-accent/50 cursor-pointer"
                   >
                     {SECTORS.map((s) => (
-                      <option key={s} value={s}>{s === 'All' ? 'All Sectors' : s}</option>
+                      <option key={s} value={s}>{s === 'All' ? 'All industries' : s}</option>
                     ))}
                   </select>
                   <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted pointer-events-none" />
@@ -460,12 +460,12 @@ export default function Leaderboard() {
                   with the "Top Ranked / New Calls / Recently Scored" pills. */}
               {activeTab !== 'week' && (
                 <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[10px] uppercase tracking-wider text-muted mr-1 hidden sm:inline-flex items-center gap-1">Horizon <InfoTip term="horizon" size={11} /></span>
+                  <span className="text-[10px] uppercase tracking-wider text-muted mr-1 hidden sm:inline-flex items-center gap-1">Time frame <InfoTip term="horizon" size={11} /></span>
                   {[
-                    { key: 'all', label: 'All', tip: 'All prediction timeframes' },
-                    { key: 'short', label: 'Short', tip: 'Predictions 90 days or less' },
-                    { key: 'medium', label: 'Mid', tip: 'Predictions between 91 and 365 days' },
-                    { key: 'long', label: 'Long', tip: 'Predictions of 1 year or more' },
+                    { key: 'all', label: 'All', tip: 'Calls of any length' },
+                    { key: 'short', label: 'Short', tip: 'Calls of up to 3 months' },
+                    { key: 'medium', label: 'Medium', tip: 'Calls of 3 months to a year' },
+                    { key: 'long', label: 'Long', tip: 'Calls of a year or more' },
                   ].filter(tf => tf.key === 'all' || availableTf[tf.key]).map(tf => (
                     <button key={tf.key} onClick={() => setTimeframe(tf.key)} title={tf.tip}
                       className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
@@ -552,7 +552,7 @@ export default function Leaderboard() {
                             </div>
                           </th>
                           <th className="px-3 py-3 text-right">{SIMPLE_MODE ? 'Calls' : 'Predictions'}</th>
-                          <th className="px-3 py-3 text-center hidden xl:table-cell w-16"><span className="inline-flex items-center gap-1">Streak <InfoTip term="streak" size={11} /></span></th>
+                          <th className="px-3 py-3 text-center hidden xl:table-cell w-16"><span className="inline-flex items-center gap-1">In a row <InfoTip term="streak" size={11} /></span></th>
                           <th className="px-3 py-3 hidden xl:table-cell w-[180px]">{SIMPLE_MODE ? 'Best at' : 'Top Sector'}</th>
                           <th className="px-2 py-3 text-center hidden lg:table-cell w-14">Follow</th>
                         </tr>
@@ -727,8 +727,8 @@ function WeekView({ weekData, data }) {
         <SectionHeader>Results This Week</SectionHeader>
         {scored.length === 0 ? (
           <div className="card text-center py-8">
-            <p className="text-text-secondary mb-1 italic">No verdicts in yet this week. The market is still deliberating.</p>
-            <p className="text-muted text-xs">Short-term calls (1&ndash;14 days) get scored first.</p>
+            <p className="text-text-secondary mb-1 italic">No calls were checked yet this week.</p>
+            <p className="text-muted text-xs">Short calls (up to 2 weeks) get checked first.</p>
           </div>
         ) : (
           <div className="card overflow-hidden p-0">

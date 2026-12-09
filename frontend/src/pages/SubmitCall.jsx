@@ -129,9 +129,9 @@ export default function SubmitCall() {
   let targetWarning = '';
   if (hasTarget && hasPrice && direction) {
     if (direction === 'bullish' && parsedTarget < currentPrice) {
-      targetWarning = `Bullish means you think the price will go UP. Your target ($${parsedTarget.toFixed(2)}) is below the current price ($${currentPrice.toFixed(2)}).`;
+      targetWarning = `"Up" means you think the price will rise. Your target ($${parsedTarget.toFixed(2)}) is below the current price ($${currentPrice.toFixed(2)}).`;
     } else if (direction === 'bearish' && parsedTarget > currentPrice) {
-      targetWarning = `Bearish means you think the price will go DOWN. Your target ($${parsedTarget.toFixed(2)}) is above the current price ($${currentPrice.toFixed(2)}).`;
+      targetWarning = `"Down" means you think the price will fall. Your target ($${parsedTarget.toFixed(2)}) is above the current price ($${currentPrice.toFixed(2)}).`;
     } else if (parsedTarget === currentPrice) {
       targetWarning = `Your target is the same as the current price. Pick a different target.`;
     }
@@ -159,9 +159,9 @@ export default function SubmitCall() {
   }
 
   function validate() {
-    if (!ticker) return 'Select a ticker from the search results';
+    if (!ticker) return 'Pick a stock from the search results';
     if (!direction) return 'Select a direction';
-    if (direction !== 'neutral' && !priceTarget.trim()) return 'Price target is required';
+    if (direction !== 'neutral' && !priceTarget.trim()) return 'Enter the price you expect';
     if (targetWarning) return targetWarning;
     if (windowDays < 1 || windowDays > 365) return 'Evaluation window must be 1-365 days';
     return null;
@@ -241,7 +241,7 @@ export default function SubmitCall() {
             <div className="space-y-4 mb-6">
               {/* Ticker */}
               <div className="flex items-center justify-between py-2 border-b border-border">
-                <span className="text-xs text-muted uppercase tracking-wider">Ticker</span>
+                <span className="text-xs text-muted uppercase tracking-wider">Stock</span>
                 <span className="font-mono font-bold text-accent tracking-wider">
                   {success.ticker}
                   {success._tickerName && (
@@ -361,7 +361,7 @@ export default function SubmitCall() {
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="card">
-            <label className="block text-xs text-muted uppercase tracking-wider mb-2">Ticker or Company Name</label>
+            <label className="block text-xs text-muted uppercase tracking-wider mb-2">Stock or company name</label>
             <TickerSearch
               value={ticker}
               onChange={(t, name) => { setTicker(t); setTickerName(name || ''); }}
@@ -425,7 +425,7 @@ export default function SubmitCall() {
           </div>
 
           <div className="card">
-            <label className="block text-xs text-muted uppercase tracking-wider mb-3">Evaluation Timeframe</label>
+            <label className="block text-xs text-muted uppercase tracking-wider mb-3">When should we check it?</label>
             <TimeframeSlider value={windowDays} onChange={setWindowDays} />
           </div>
 

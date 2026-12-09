@@ -10,7 +10,7 @@ import { formatDate } from '../utils/formatDate';
 
 const SORTS = [
   { key: 'volume', label: 'Most Predictions' },
-  { key: 'accuracy', label: 'Highest Accuracy' },
+  { key: 'accuracy', label: 'Most often right' },
   { key: 'recent', label: 'Most Recent' },
 ];
 
