@@ -8,19 +8,21 @@ import RankBadge from './RankBadge';
 import StreakBadge from './StreakBadge';
 import CompareButton from './CompareButton';
 import FollowButton from './FollowButton';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
     const v = f.avg_return ?? 0;
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label: 'avg return' };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label: SIMPLE_MODE ? 'average gain' : 'avg return' };
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
     // alpha_calls is only present on alpha-ranked rows (13-week alpha).
-    const label = f.alpha_calls ? `alpha vs S&P 500 · ${f.alpha_calls} calls` : 'alpha vs S&P 500';
+    const base = SIMPLE_MODE ? 'beat the S&P 500 by' : 'alpha vs S&P 500';
+    const label = f.alpha_calls ? `${base} · ${f.alpha_calls} calls` : base;
     return { text: `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, positive: v >= 0, label };
   }
-  return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true, label: 'hit rate' };
+  return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true, label: SIMPLE_MODE ? 'right' : 'hit rate' };
 }
 
 export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', onSectorClick }) {
@@ -97,17 +99,38 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
               <span className="text-[8px] text-accent/60 mt-0.5">Dir</span>
             </div>
           )}
+          {SIMPLE_MODE ? (() => {
+            // Simple mode: the ranking number is the big one; accuracy moves to row 2.
+            const mv = getMetricValue(f, metric);
+            return (
+              <div>
+                <div className={`font-mono text-[22px] font-bold leading-tight ${metric === 'hit_rate' ? 'text-text-primary' : mv.positive ? 'text-positive' : 'text-negative'}`}>
+                  {mv.text}
+                </div>
+                <div className="text-muted text-[11px]">{mv.label}</div>
+              </div>
+            );
+          })() : (
           <div>
             <div className={`font-mono text-[20px] font-bold leading-tight ${f.accuracy_rate >= 60 ? 'text-positive' : 'text-negative'}`}>
               {f.accuracy_rate.toFixed(1)}%
             </div>
             <div className="text-muted text-[10px]">accuracy</div>
           </div>
+          )}
           <div className="ml-auto"><StreakBadge streak={f.streak} /></div>
         </div>
 
         {/* Stats — Row 2: Metric + scored count */}
         <div className="flex items-center gap-4">
+          {SIMPLE_MODE ? (
+            <div>
+              <div className="font-mono text-[14px] font-semibold text-text-secondary leading-tight">
+                {(f.accuracy_rate ?? 0).toFixed(0)}% right
+              </div>
+              <div className="text-muted text-[10px]">{f.correct_predictions ?? 0} of {f.evaluated_predictions ?? f.total_predictions ?? 0} checked calls</div>
+            </div>
+          ) : (
           <div>
             {(() => {
               const mv = getMetricValue(f, metric);
@@ -121,9 +144,10 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
               );
             })()}
           </div>
+          )}
           <div>
             <div className="font-mono text-[14px] font-semibold text-text-secondary leading-tight">
-              {f.evaluated_predictions} scored
+              {f.evaluated_predictions} {SIMPLE_MODE ? 'checked' : 'scored'}
             </div>
             <div className="text-muted text-[10px]">{outcomeTotal} total</div>
           </div>

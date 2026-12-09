@@ -16,7 +16,7 @@ import LeaderboardCard from '../components/LeaderboardCard';
 import FollowButton from '../components/FollowButton';
 import SectionHeader from '../components/SectionHeader';
 import { getLeaderboard, getAvailableTimeframes } from '../api';
-import { HIDE_COMMUNITY } from '../config/uiSwitches';
+import { HIDE_COMMUNITY, SIMPLE_MODE } from '../config/uiSwitches';
 
 // Ship #13B Bug 13: all 11 Morningstar sectors. Real Estate /
 // Utilities / Basic Materials were missing before so there was no way
@@ -64,9 +64,10 @@ function SectorBadge({ sector, accuracy, count, onClick }) {
 }
 
 const TABS = [
-  { key: 'alltime', label: 'Top Ranked', mobileLabel: 'Top', icon: Trophy },
-  { key: 'week', label: 'New Calls', mobileLabel: 'New', icon: Flame },
-  { key: 'recent', label: 'Recently Scored', mobileLabel: 'Recent', icon: Clock },
+  // Simple mode (2026-12): same three tabs, plain names.
+  { key: 'alltime', label: SIMPLE_MODE ? 'Best' : 'Top Ranked', mobileLabel: SIMPLE_MODE ? 'Best' : 'Top', icon: Trophy },
+  { key: 'week', label: SIMPLE_MODE ? 'This week' : 'New Calls', mobileLabel: SIMPLE_MODE ? 'This week' : 'New', icon: Flame },
+  { key: 'recent', label: SIMPLE_MODE ? 'Just checked' : 'Recently Scored', mobileLabel: SIMPLE_MODE ? 'Checked' : 'Recent', icon: Clock },
 ];
 
 const METRICS = [
@@ -74,9 +75,9 @@ const METRICS = [
   // form used by the mobile segmented selector (the desktop dropdown still
   // renders `label`, so "Alpha vs S&P 500" stays intact there).
   // Order = dropdown order. Alpha is first because it is the default ranking.
-  { key: 'alpha', label: 'Alpha vs S&P 500', shortLabel: 'alpha vs S&P 500', pillLabel: 'Alpha' },
-  { key: 'hit_rate', label: 'Hit Rate', shortLabel: 'hit rate', pillLabel: 'Hit Rate' },
-  { key: 'avg_return', label: 'Avg Return', shortLabel: 'avg return', pillLabel: 'Avg Return' },
+  { key: 'alpha', label: SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500', shortLabel: SIMPLE_MODE ? 'beat S&P 500 by' : 'alpha vs S&P 500', pillLabel: SIMPLE_MODE ? 'Beat S&P' : 'Alpha' },
+  { key: 'hit_rate', label: SIMPLE_MODE ? 'How often right' : 'Hit Rate', shortLabel: SIMPLE_MODE ? 'how often right' : 'hit rate', pillLabel: SIMPLE_MODE ? 'Right' : 'Hit Rate' },
+  { key: 'avg_return', label: SIMPLE_MODE ? 'Average gain' : 'Avg Return', shortLabel: SIMPLE_MODE ? 'average gain' : 'avg return', pillLabel: SIMPLE_MODE ? 'Gain' : 'Avg Return' },
 ];
 
 // What each ranking means, in plain words. Shown above the list so nobody has
@@ -84,6 +85,10 @@ const METRICS = [
 // backend falls back to accuracy when a view has too little price history to
 // rank by alpha, and the copy must say what is actually on screen.
 function rankingNote(metric, rankedBy, direction) {
+  if (SIMPLE_MODE && metric === 'alpha' && rankedBy === 'alpha') {
+    const side = direction === 'bearish' ? 'down' : 'up';
+    return 'How much more each expert\'s ' + side + ' calls made than the S&P 500, 13 weeks after the call (last 2 years). Experts with few calls rank lower until they prove it.';
+  }
   if (metric === 'alpha') {
     if (rankedBy === 'alpha') {
       const side = direction === 'bearish' ? 'bearish' : 'bullish';
@@ -321,7 +326,9 @@ export default function Leaderboard() {
   return (
     <div>
       <style>{`@keyframes leaderboardFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-      <PageHeader title="The Eidolum 100" subtitle={rankedByAlpha
+      <PageHeader title={SIMPLE_MODE ? 'Experts' : 'The Eidolum 100'} subtitle={SIMPLE_MODE
+        ? 'Who actually beats the market. Every call checked against real prices.'
+        : rankedByAlpha
         ? 'The top 100 financial forecasters, ranked by how much their calls beat the S&P 500.'
         : 'The top 100 financial forecasters, ranked against real market data.'} watermark />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
@@ -513,9 +520,9 @@ export default function Leaderboard() {
                       <thead>
                         <tr className="text-left text-muted uppercase border-b border-border" style={{ fontSize: '0.72rem', letterSpacing: '0.06em', fontWeight: 500 }}>
                           <th className="px-3 py-3 w-16">Rank</th>
-                          <th className="px-3 py-3">Forecaster</th>
-                          <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
-                          <th className="px-3 py-3 text-center hidden lg:table-cell w-14"><span className="inline-flex items-center gap-1">Direction <InfoTip term="direction" size={11} /></span></th>
+                          <th className="px-3 py-3">{SIMPLE_MODE ? 'Expert' : 'Forecaster'}</th>
+                          <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" size={11} /></span></th>
+                          <th className="px-3 py-3 text-center hidden lg:table-cell w-14"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Up / down' : 'Direction'} <InfoTip term="direction" size={11} /></span></th>
                           <th className="px-3 py-3 text-right">
                             <div className="relative inline-block" ref={metricRef}>
                               <button
@@ -543,9 +550,9 @@ export default function Leaderboard() {
                               )}
                             </div>
                           </th>
-                          <th className="px-3 py-3 text-right">Predictions</th>
+                          <th className="px-3 py-3 text-right">{SIMPLE_MODE ? 'Calls' : 'Predictions'}</th>
                           <th className="px-3 py-3 text-center hidden xl:table-cell w-16"><span className="inline-flex items-center gap-1">Streak <InfoTip term="streak" size={11} /></span></th>
-                          <th className="px-3 py-3 hidden xl:table-cell w-[180px]">Top Sector</th>
+                          <th className="px-3 py-3 hidden xl:table-cell w-[180px]">{SIMPLE_MODE ? 'Best at' : 'Top Sector'}</th>
                           <th className="px-2 py-3 text-center hidden lg:table-cell w-14">Follow</th>
                         </tr>
                       </thead>
