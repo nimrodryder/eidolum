@@ -163,9 +163,8 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
             "name": r.get("name"),
             "source": source_label(r.get("platform")),
             "scored_calls": num(r.get("scored_predictions")),
-            # /api/analysts "accuracy" = right / scored (close counts 0), not the
-            # profile formula, so it gets its own name.
-            "right_pct": num(r.get("accuracy")),
+            # /api/analysts "accuracy" counts close calls as wrong, unlike the
+            # profile, so it is not shown here; get_forecaster has the real figure.
             "sample_warning": ev.sample_warning(
                 num(r.get("scored_predictions")), "scored calls"
             ),
@@ -238,6 +237,27 @@ def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
             "eidolum_url": forecaster_url(r.get("id")),
         }
     )
+
+
+def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> None:
+    """Fill a leaderboard row's return vs the S&P 500 from the forecaster's track record.
+
+    Used when the 13-week board was not what ranked the rows: the track
+    record carries the same 2-year 13-week average for each forecaster.
+    """
+    if not track or not isinstance(track.get("recent_calls"), int):
+        return
+    avg = track.get("beat_market_pct")
+    block = ev.return_block(
+        avg if isinstance(avg, (int, float)) else None, track["recent_calls"]
+    )
+    if block is None:
+        return
+    block["period"] = "last_2_years"
+    warn = block.pop("sample_warning", None)
+    if warn:
+        row["sample_warnings"] = [*row.get("sample_warnings", []), warn]
+    row["return_vs_sp500"] = block
 
 
 def leaderboard_ranking(rows: list[dict[str, Any]], requested: str) -> str:
@@ -397,7 +417,13 @@ def forecaster_summary(
     small = [
         block["sample_warning"]
         for block in (c, y2, r2, always_up or {})
-        if isinstance(block, dict) and block.get("sample_warning")
+        if isinstance(block, dict)
+        and block.get("sample_warning")
+        and (
+            block.get("scored_calls")
+            or block.get("up_calls_measured")
+            or block.get("calls")
+        )
     ]
     if small:
         parts.append("Caution: some of these numbers rest on few calls.")

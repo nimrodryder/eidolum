@@ -144,7 +144,6 @@ async def test_search():
         "name": "Mark Miller",
         "source": "Wall St",
         "scored_calls": 89,
-        "right_pct": 46.1,
         "last_call_date": "2026-01-15",
         "eidolum_url": "https://www.eidolum.com/forecaster/1142",
     }
@@ -312,7 +311,9 @@ async def test_pages_back_far_enough_and_reports_coverage():
     def profile(request):
         page = int(request.url.params.get("page", "1"))
         pages_seen.append(page)
-        assert request.url.params["filter"] == "evaluated"
+        assert (
+            "filter" not in request.url.params
+        )  # filter=evaluated returns nothing on the live API
         body = dict(fx("forecaster"))
         start = TODAY - timedelta(days=(page - 1) * 100 * 5)
         body["predictions"] = _page(100, start, 5)  # 100 calls ~ 500 days per page
@@ -414,11 +415,19 @@ async def test_leaderboard_filters_and_shape():
         and first["name"] == "Nathan Race"
         and first["source"] == "Wall St"
     )
-    # no alpha_calls -> the old per-window alpha is not comparable and is left out
-    assert "return_vs_sp500" not in first and "avg_return" not in first
+    # no alpha_calls -> the board fell back to accuracy; the old per-window alpha is
+    # dropped and the 2-year 13-week figure is filled in from the track record
+    assert "avg_return" not in first
+    assert first["return_vs_sp500"] == {
+        "up_calls_measured": 50,
+        "avg_13_week_return_above_sp500_pct": 0.64,
+        "period": "last_2_years",
+    }
     assert out["ranked_by"].startswith("accuracy")
-    # always-up comparison is attached where the track record is available (1106 only in the fake API)
     assert first["vs_always_saying_up"]["edge_pts"] == -3.8
+    assert (
+        "return_vs_sp500" not in out["rows"][1]
+    )  # no track record for 8188 in the fake API
     assert "vs_always_saying_up" not in out["rows"][1]
 
 
@@ -533,3 +542,39 @@ async def test_leaderboard_hides_split_that_does_not_add_up():
     first, second = out["rows"][0], out["rows"][1]
     assert first["scored_calls"] == 24 and "right" not in first and "wrong" not in first
     assert (second["right"], second["close"], second["wrong"]) == (43, 6, 8)
+
+
+async def test_paging_stops_at_first_open_call():
+    pages_seen = []
+
+    def profile(request):
+        page = int(request.url.params.get("page", "1"))
+        pages_seen.append(page)
+        body = dict(fx("forecaster"))
+        rows = _page(100, TODAY, 1)
+        if page == 1:
+            for r in rows[60:]:
+                r["outcome"] = "pending"
+        body["predictions"] = rows
+        return 200, body
+
+    out = data(
+        await call(
+            FakeAPI({"/api/forecaster/1106": profile}),
+            "eidolum_get_forecaster",
+            {"forecaster": "1106"},
+        )
+    )
+    assert pages_seen == [1]
+    assert out["accuracy"]["last_12_months"]["scored_calls"] == 60
+
+
+def test_sample_warning_grammar():
+    from eidolum_mcp.evidence import sample_warning
+
+    assert (
+        sample_warning(1, "scored calls")
+        == "Only 1 scored call: far too few to judge skill. Treat this as anecdote."
+    )
+    assert sample_warning(1, "up/down calls").startswith("Only 1 up/down call:")
+    assert sample_warning(40) is None

@@ -131,9 +131,9 @@ def build_server(
 
         Use this first whenever the user names a person or firm and asks whether
         they are right, accurate, worth following or any good. Returns each
-        match's id, source, number of scored calls and the share that were right
-        (close calls count as not right here; eidolum_get_forecaster gives the
-        full picture). Matches are ordered by how many calls were scored.
+        match's id, source and number of scored calls; eidolum_get_forecaster
+        then gives the full track record. Matches are ordered by how many calls
+        were scored.
         """
         rows = await _get(ctx, "/api/analysts", {"q": query.strip(), "limit": limit})
         matches = [shape.search_row(r) for r in (rows or []) if isinstance(r, dict)]
@@ -191,7 +191,10 @@ def build_server(
                     "Pass a numeric id or a profile slug like 'mark-miller'."
                 )
             path = f"/api/forecaster/by-slug/{slug}"
-        page_params = {"filter": "evaluated", "limit": CALLS_PAGE_SIZE, "page": 1}
+        # No `filter` param: the API's filter=evaluated currently returns no
+        # calls. Unfiltered pages list scored calls first (newest first), then
+        # open ones, so scored calls are taken from the front.
+        page_params = {"limit": CALLS_PAGE_SIZE, "page": 1}
         try:
             profile = await _client(ctx).get(path, page_params)
         except NotFound as e:
@@ -290,6 +293,8 @@ def build_server(
             check = evidence.always_up_check(track)
             if check:
                 row["vs_always_saying_up"] = check
+            if "return_vs_sp500" not in row:
+                shape.add_return_from_track(row, track)
 
         return _safe(
             {
@@ -387,26 +392,29 @@ async def _scored_calls(
     Returns (calls, complete). ``complete`` is False when the page cap was hit
     (or a page failed) before the 2-year window was fully covered.
     """
-    calls = [c for c in (first_page.get("predictions") or []) if isinstance(c, dict)]
-    page_len = len(calls)
+    page_rows = [
+        c for c in (first_page.get("predictions") or []) if isinstance(c, dict)
+    ]
+    calls: list[dict[str, Any]] = []
     page = 1
-    while page_len == CALLS_PAGE_SIZE and evidence.pages_needed(
-        calls[-1].get("prediction_date"), today
-    ):
+    while True:
+        scored = [c for c in page_rows if evidence.is_scored(c)]
+        calls.extend(scored)
+        if len(page_rows) < CALLS_PAGE_SIZE or len(scored) < len(page_rows):
+            return calls, True  # reached the end of the scored calls
+        if not calls or not evidence.pages_needed(
+            calls[-1].get("prediction_date"), today
+        ):
+            return calls, True  # already older than any 2-year window needs
         if page >= MAX_CALL_PAGES:
             return calls, False
         page += 1
         body = await _optional(
-            client,
-            f"/api/forecaster/{fid}",
-            {"filter": "evaluated", "limit": CALLS_PAGE_SIZE, "page": page},
+            client, f"/api/forecaster/{fid}", {"limit": CALLS_PAGE_SIZE, "page": page}
         )
         if body is None:
             return calls, False
-        more = [c for c in (body.get("predictions") or []) if isinstance(c, dict)]
-        calls.extend(more)
-        page_len = len(more)
-    return calls, True
+        page_rows = [c for c in (body.get("predictions") or []) if isinstance(c, dict)]
 
 
 def main() -> None:

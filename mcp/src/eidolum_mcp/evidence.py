@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 SMALL_SAMPLE = 30
@@ -19,11 +20,21 @@ _SCORE = {"hit": 1.0, "correct": 1.0, "near": 0.5, "miss": 0.0, "incorrect": 0.0
 PERIODS = (("last_12_months", 365), ("last_2_years", 730))
 
 
+def is_scored(call: dict[str, Any]) -> bool:
+    return (call.get("outcome") or "").lower() in _SCORE
+
+
+def _plural(n: int, what: str) -> str:
+    # "scored calls" -> "scored call" for n == 1
+    return what if n != 1 else what.replace("calls", "call", 1)
+
+
 def sample_warning(n: float | None, what: str = "calls") -> str | None:
     """Plain-language warning when a number rests on few observations."""
     if n is None:
         return None
     n = int(n)
+    what = _plural(n, what)
     if n == 0:
         return f"No {what} in this period, so there is nothing to judge."
     if n < VERY_SMALL_SAMPLE:
@@ -42,6 +53,11 @@ def _parse_day(raw: Any) -> date | None:
         return None
 
 
+def _round1(x: float) -> float:
+    """Round half up, like the site does (Python's round() can go down on .x5)."""
+    return float(Decimal(str(x)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
 def accuracy_block(right: int, close: int, wrong: int) -> dict[str, Any]:
     n = right + close + wrong
     out: dict[str, Any] = {
@@ -49,7 +65,7 @@ def accuracy_block(right: int, close: int, wrong: int) -> dict[str, Any]:
         "right": right,
         "close": close,
         "wrong": wrong,
-        "accuracy_pct": round((right + close / 2) / n * 100, 1) if n else None,
+        "accuracy_pct": _round1((right + close / 2) / n * 100) if n else None,
     }
     warn = sample_warning(n, "scored calls")
     if warn:
