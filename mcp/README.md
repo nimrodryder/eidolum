@@ -17,8 +17,8 @@ query those track records directly and link back to the evidence on eidolum.com.
 | Tool | What it answers |
 | --- | --- |
 | `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, scored calls, share of calls right. |
-| `eidolum_get_forecaster` | One forecaster's record: right / close / wrong, accuracy, 13-week return vs the S&P 500, best sectors, latest calls. |
-| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length. |
+| `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
+| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length, with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock, open calls. |
 | `eidolum_overview` | What Eidolum tracks and how calls are scored, so the assistant can explain the numbers. |
 
@@ -76,12 +76,20 @@ eidolum.com.
 ## How the numbers work
 
 - A call is **right**, **close** or **wrong** once its time window ends.
-  **Accuracy** counts right as 1, close as ½ and wrong as 0.
+  **Accuracy** counts right as 1, close as ½ and wrong as 0. Periods (last 12 months,
+  last 2 years) group calls by the date their window ended.
 - **Return above the S&P 500** measures each up call over the same 13 weeks against the
-  index, averaged over calls from the last two years. It is shown only once a forecaster
-  has enough calls.
-- **Direction right %** vs **always-up baseline %**: how often their up/down calls went the
-  stated way, compared with someone who said "up" on the same stocks every time.
+  index. Accuracy alone can't tell you whether following someone would have beaten simply
+  holding the index, so the two are always shown together.
+- **Always-up comparison**: stocks rise more often than they fall, so being right on
+  direction is easy in a rising market. This compares how often their up/down calls went
+  the stated way with someone who said "up" on the same stocks and dates every time.
+- **Sample warnings**: any number based on fewer than 30 calls carries a
+  `sample_warning`, and the server asks the assistant to repeat it. 94% on 17 calls is not
+  the same evidence as 94% on 500.
+
+The server's instructions also tell the assistant to reach for these tools, before a web
+search, whenever a question is about whether an analyst, bank or influencer is any good.
 
 ## Develop
 

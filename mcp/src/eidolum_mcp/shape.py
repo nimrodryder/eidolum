@@ -15,9 +15,11 @@ API passes through untouched. The rules:
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from urllib.parse import quote
 
+from . import evidence as ev
 from .client import SITE_BASE
 
 DISCLAIMER = (
@@ -164,6 +166,9 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
             # /api/analysts "accuracy" = right / scored (close counts 0), not the
             # profile formula, so it gets its own name.
             "right_pct": num(r.get("accuracy")),
+            "sample_warning": ev.sample_warning(
+                num(r.get("scored_predictions")), "scored calls"
+            ),
             "last_call_date": day(r.get("most_recent")),
             "eidolum_url": forecaster_url(r.get("id")),
         }
@@ -189,6 +194,28 @@ def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
     # counts but all-time right/close/wrong. Only show the split when it adds up.
     if None in (scored, right, close, wrong) or right + close + wrong != scored:
         right = close = wrong = None
+
+    # `alpha_calls` is only present when the row comes from the 13-week
+    # market-beating board. Without it, `alpha` is an older per-call-window
+    # metric that is not comparable, so it is left out.
+    alpha_calls = num(r.get("alpha_calls"))
+    vs_sp500 = None
+    if alpha_calls is not None:
+        vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
+        if vs_sp500 is not None:
+            vs_sp500["period"] = "last_2_years"
+
+    warnings = [
+        w
+        for w in (
+            ev.sample_warning(scored, "scored calls"),
+            (vs_sp500 or {}).get("sample_warning"),
+        )
+        if w
+    ]
+    if vs_sp500:
+        vs_sp500.pop("sample_warning", None)
+
     return _drop_none(
         {
             "rank": r.get("rank"),
@@ -200,67 +227,62 @@ def leaderboard_row(r: dict[str, Any]) -> dict[str, Any]:
             "right": right,
             "close": close,
             "wrong": wrong,
+            "return_vs_sp500": vs_sp500,
             "open_calls": num(r.get("pending_count")),
-            "avg_return_above_sp500_pct": num(r.get("alpha")),
             "still_active": (not r["is_dormant"])
             if isinstance(r.get("is_dormant"), bool)
             else None,
             "last_call_date": day(r.get("last_prediction_at")),
             "best_sectors": sectors or None,
+            "sample_warnings": warnings or None,
             "eidolum_url": forecaster_url(r.get("id")),
         }
     )
+
+
+def leaderboard_ranking(rows: list[dict[str, Any]], requested: str) -> str:
+    if requested == "accuracy":
+        return "accuracy (share of scored calls that were right)"
+    if rows and all("alpha_calls" in r for r in rows):
+        return (
+            "13-week return above the S&P 500 on up calls from the last 2 years, with small "
+            "samples pulled toward zero so a few lucky calls cannot top the board"
+        )
+    return "accuracy (the market-beating ranking was not available for this view)"
 
 
 def forecaster_profile(
     p: dict[str, Any],
     track: dict[str, Any] | None,
     sectors: dict[str, Any] | None,
+    scored_calls: list[dict[str, Any]],
+    calls_complete: bool,
     recent_limit: int,
+    today: date,
 ) -> dict[str, Any]:
-    """GET /api/forecaster/{id} (+ /track-record and /sectors)."""
+    """GET /api/forecaster/{id} (+ /track-record, /sectors and scored-call pages)."""
     counts = p.get("prediction_counts") or {}
     fid = p.get("id")
+    name = p.get("name") or "This forecaster"
 
-    record = _drop_none(
-        {
-            # NB: the API's `total_predictions` is the SCORED count; we read
-            # prediction_counts.evaluated instead so the name says what it is.
-            "scored_calls": num(
-                counts.get("evaluated", p.get("evaluated_predictions"))
-            ),
-            "right": num(counts.get("hits")),
-            "close": num(counts.get("nears")),
-            "wrong": num(counts.get("misses")),
-            "accuracy_pct": num(p.get("accuracy_rate")),
-            "open_calls": num(counts.get("pending")),
-            "all_calls_tracked": num(p.get("total_all_predictions", counts.get("all"))),
-            "up_calls": num(counts.get("bullish")),
-            "down_calls": num(counts.get("bearish")),
-            "neutral_calls": num(counts.get("neutral")),
-            "how_accuracy_works": ACCURACY_NOTE,
-        }
+    # NB: the API's `total_predictions` is the SCORED count; prediction_counts
+    # says what each number is, so read those.
+    right, close, wrong = (
+        int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses")
     )
-
-    vs_market = None
-    if track and track.get("available"):
-        vs_market = _drop_none(
-            {
-                "ranked": track.get("ranked"),
-                "up_calls_measured_last_2y": num(track.get("recent_calls")),
-                "min_calls_to_be_ranked": num(track.get("min_calls")),
-                "avg_13_week_return_above_sp500_pct": num(track.get("beat_market_pct")),
-                "direction_right_pct_last_2y": num(track.get("direction_right_pct")),
-                "always_up_baseline_pct": num(track.get("always_up_pct")),
-                "how_it_works": (
-                    "Each up call is measured over the same 13 weeks against the S&P 500. "
-                    "The average is shown only once the forecaster has enough calls. "
-                    "direction_right_pct is how often an up/down call went the stated way; "
-                    "always_up_baseline_pct is what someone saying 'up' every time would have "
-                    "scored on the same stocks and dates."
-                ),
-            }
+    career_acc = ev.accuracy_block(right, close, wrong)
+    site_acc = num(p.get("accuracy_rate"))
+    if site_acc is not None:
+        career_acc["accuracy_pct"] = (
+            site_acc  # identical formula; keep the site's rounding
         )
+    accuracy = {
+        "career": career_acc,
+        **ev.accuracy_by_period(scored_calls, today, calls_complete),
+    }
+
+    returns = ev.returns_by_period(track or {}, today)
+    always_up = ev.always_up_check(track)
 
     sector_rows = None
     if sectors and isinstance(sectors.get("sector_strengths"), list):
@@ -270,6 +292,9 @@ def forecaster_profile(
                     "sector": s.get("sector"),
                     "accuracy_pct": num(s.get("accuracy")),
                     "scored_calls": num(s.get("scored", s.get("count"))),
+                    "sample_warning": ev.sample_warning(
+                        num(s.get("scored", s.get("count"))), "scored calls"
+                    ),
                 }
             )
             for s in sectors["sector_strengths"][:8]
@@ -277,9 +302,7 @@ def forecaster_profile(
         ] or None
 
     calls = [
-        prediction_row(c)
-        for c in (p.get("predictions") or [])[:recent_limit]
-        if isinstance(c, dict)
+        prediction_row(c) for c in scored_calls[:recent_limit] if isinstance(c, dict)
     ]
 
     return _drop_none(
@@ -294,16 +317,91 @@ def forecaster_profile(
                     "still_active": (not p["is_dormant"])
                     if isinstance(p.get("is_dormant"), bool)
                     else None,
+                    "open_calls": num(counts.get("pending")),
+                    "all_calls_tracked": num(
+                        p.get("total_all_predictions", counts.get("all"))
+                    ),
                     "eidolum_url": forecaster_url(fid),
                 }
             ),
-            "track_record": record,
-            "vs_sp500": vs_market,
+            "summary": forecaster_summary(name, accuracy, returns, always_up),
+            "accuracy": accuracy,
+            "return_vs_sp500": returns,
+            "vs_always_saying_up": always_up,
             "sectors": sector_rows,
-            "recent_calls": calls,
+            "recent_scored_calls": calls,
+            "how_to_read": HOW_TO_READ,
             "note": DISCLAIMER,
         }
     )
+
+
+HOW_TO_READ = {
+    "accuracy": ACCURACY_NOTE + " Periods group calls by the date their window ended.",
+    "return_vs_sp500": (
+        "Each up call is measured over the same 13 weeks against the S&P 500; the number is "
+        "the average gap in percentage points. It shows whether following the calls would "
+        "have beaten simply holding the index, which accuracy alone does not."
+    ),
+    "vs_always_saying_up": (
+        "Stocks rise more often than they fall, so being right on direction is easy in a "
+        "rising market. This compares the forecaster's up/down calls with someone who said "
+        "'up' on the same stocks and dates every time."
+    ),
+    "sample_warning": (
+        f"Shown when a number rests on fewer than {ev.SMALL_SAMPLE} calls. Mention it when "
+        "you quote that number."
+    ),
+}
+
+
+def forecaster_summary(
+    name: str,
+    accuracy: dict[str, Any],
+    returns: dict[str, Any] | None,
+    always_up: dict[str, Any] | None,
+) -> str:
+    """A factual, quotable paragraph that keeps both metrics and their sample sizes together."""
+    parts = []
+    c = accuracy.get("career") or {}
+    if c.get("scored_calls"):
+        parts.append(
+            f"{name} has {c['scored_calls']} scored calls: {c.get('right', 0)} right, "
+            f"{c.get('close', 0)} close, {c.get('wrong', 0)} wrong ({c.get('accuracy_pct')}% accuracy)."
+        )
+    else:
+        parts.append(f"{name} has no scored calls yet.")
+    y2 = accuracy.get("last_2_years") or {}
+    if y2.get("scored_calls"):
+        parts.append(
+            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} calls."
+        )
+    r = returns or {}
+    r2, rc = r.get("last_2_years") or {}, r.get("career") or {}
+    if r2.get("avg_13_week_return_above_sp500_pct") is not None:
+        parts.append(
+            f"Their up calls from the last 2 years averaged "
+            f"{ev.fmt_pct(r2['avg_13_week_return_above_sp500_pct'])} vs the S&P 500 over 13 weeks "
+            f"({r2['up_calls_measured']} calls)."
+        )
+    elif rc.get("avg_13_week_return_above_sp500_pct") is not None:
+        parts.append(
+            f"Over their career, up calls averaged {ev.fmt_pct(rc['avg_13_week_return_above_sp500_pct'])} "
+            f"vs the S&P 500 over 13 weeks ({rc['up_calls_measured']} calls)."
+        )
+    if always_up and always_up.get("edge_pts") is not None:
+        parts.append(
+            f"Their up/down calls went the stated way {always_up['direction_right_pct']}% of the time vs "
+            f"{always_up['always_up_pct']}% for always saying up ({always_up['calls']} calls, last 2 years)."
+        )
+    small = [
+        block["sample_warning"]
+        for block in (c, y2, r2, always_up or {})
+        if isinstance(block, dict) and block.get("sample_warning")
+    ]
+    if small:
+        parts.append("Caution: some of these numbers rest on few calls.")
+    return " ".join(parts)
 
 
 def prediction_row(c: dict[str, Any]) -> dict[str, Any]:
@@ -369,6 +467,9 @@ def ticker_calls(
                 "name": f.get("name"),
                 "accuracy_on_this_ticker_pct": num(f.get("ticker_accuracy")),
                 "scored_calls_on_this_ticker": num(f.get("ticker_predictions")),
+                "sample_warning": ev.sample_warning(
+                    num(f.get("ticker_predictions")), "scored calls on this ticker"
+                ),
                 "eidolum_url": forecaster_url(f.get("id")),
             }
         )
