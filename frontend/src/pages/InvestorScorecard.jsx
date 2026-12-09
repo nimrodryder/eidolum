@@ -44,7 +44,7 @@ function SubscribeBox() {
     );
   }
   return (
-    <form onSubmit={submit} className="card py-4">
+    <form id="weekly-email" onSubmit={submit} className="card py-4 scroll-mt-24">
       <div className="flex items-center gap-2 mb-2">
         <Mail className="w-4 h-4 text-accent" />
         <h2 className="font-semibold text-sm">Get the weekly email</h2>
@@ -151,6 +151,15 @@ export default function InvestorScorecard() {
   useEffect(() => {
     getInvestorScorecard().then(setData).catch(() => setFailed(true));
   }, []);
+
+  // The homepage button links to /investor#weekly-email: jump to the sign-up box.
+  useEffect(() => {
+    if (window.location.hash !== '#weekly-email') return;
+    const t = setTimeout(() => {
+      document.getElementById('weekly-email')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [data, failed]);
 
   useEffect(() => {
     if (!unsubscribeToken) return;

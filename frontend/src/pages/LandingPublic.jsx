@@ -9,6 +9,7 @@ import Footer from '../components/Footer';
 import { getHomepageData, getGlobalStats } from '../api';
 import { formatPlus } from '../utils/formatNumber';
 import InfoTip from '../components/InfoTip';
+import WhatYouGet from '../components/home/WhatYouGet';
 
 export default function LandingPublic() {
   useSEO({
@@ -67,6 +68,11 @@ export default function LandingPublic() {
         <div className="absolute inset-0 grid-bg opacity-50" />
         <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(212,160,23,0.08) 0%, transparent 60%)' }} />
 
+        {SIMPLE_MODE ? (
+          <div className="relative max-w-3xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20">
+            <WhatYouGet />
+          </div>
+        ) : (
         <div className="relative max-w-3xl mx-auto px-4 sm:px-6 pt-20 sm:pt-32 pb-12 sm:pb-20 text-center">
           <h1
             className="headline-serif text-accent mb-6"
@@ -78,6 +84,7 @@ export default function LandingPublic() {
             {formatPlus(stats?.total_predictions)} predictions. {formatPlus(stats?.total_forecasters)} analysts. Every call scored against real market data.
           </p>
         </div>
+        )}
       </section>
 
       {/* -- HOW IT WORKS -- */}
