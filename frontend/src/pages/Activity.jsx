@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link } from 'react-router-dom';
 import { Zap, TrendingUp, TrendingDown, Minus, Check, X, Clock, Users, Lock } from 'lucide-react';
@@ -23,13 +24,13 @@ import { OUTCOME_TEXT, DIRECTION_WORD } from '../constants/plainWords';
 
 const TABS = [
   { key: 'all', label: 'All' },
-  { key: 'new', label: 'New Calls' },
-  { key: 'scored', label: 'Scored' },
-  { key: 'expiring', label: 'Expiring' },
+  { key: 'new', label: SIMPLE_MODE ? 'New calls' : 'New Calls' },
+  { key: 'scored', label: SIMPLE_MODE ? 'Just checked' : 'Scored' },
+  { key: 'expiring', label: SIMPLE_MODE ? 'Ending soon' : 'Expiring' },
   // Ship #8 — disclosures are past-tense position statements, not
   // predictions. They get their own feed tab so users can see real
   // trades without mixing them with forward-looking calls.
-  { key: 'disclosures', label: 'Disclosures' },
+  { key: 'disclosures', label: SIMPLE_MODE ? 'Trades' : 'Disclosures' },
 ];
 
 function borderColor(item) {
@@ -298,7 +299,7 @@ export default function Activity() {
 
   return (
     <div>
-      <PageHeader title="Activity" subtitle="Live feed of everything happening on Eidolum." />
+      <PageHeader title={SIMPLE_MODE ? 'Latest' : 'Activity'} subtitle={SIMPLE_MODE ? 'New calls, calls just checked, and calls ending soon.' : 'Live feed of everything happening on Eidolum.'} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
 
         {/* Tabs */}
