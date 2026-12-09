@@ -13,10 +13,11 @@ from jobs import retry_no_data as r
 class TestStillTradingGuard(unittest.TestCase):
     def test_guard_checks_price_bars_since_eval_date_or_recent(self):
         g = r._STILL_TRADING_GUARD_SQL
-        self.assertIn("NOT EXISTS", g)
+        self.assertTrue(g.startswith("NOT ("))
+        self.assertIn("EXISTS", g)
         self.assertIn("price_bars", g)
         self.assertIn("UPPER(predictions.ticker)", g)
-        self.assertIn("predictions.evaluation_date", g)
+        self.assertIn(f"predictions.evaluation_date >= CURRENT_DATE - {r.RECENT_EVAL_PROTECT_DAYS}", g)
         self.assertIn(f"CURRENT_DATE - {r.LIVE_TICKER_LOOKBACK_DAYS}", g)
 
     def test_retry_purge_uses_guard(self):

@@ -9,8 +9,8 @@ them from price_bars.
 Only rows that satisfy ALL of:
   * outcome = 'delisted'
   * evaluation_summary = the retry-zombie text (not foreign/digit/FMP-stale)
-  * price_bars has a bar for the ticker on/after the evaluation date, or in
-    the last 30 days (same guard the fixed purge now uses)
+  * evaluation date on/after 2026-06-01 (the outage window)
+  * price_bars has a bar for the ticker in the last 30 days
 
 Usage: python3 restore_wrongly_delisted_2026_12_09.py <backup_dir>          # dry run, read-only
        python3 restore_wrongly_delisted_2026_12_09.py <backup_dir> --apply  # backup, then update
@@ -21,11 +21,15 @@ import psycopg2
 OUT = sys.argv[1]; APPLY = "--apply" in sys.argv
 os.makedirs(OUT, exist_ok=True)
 ZOMBIE = "Ticker unreachable via FMP/Tiingo/Polygon after 5 retry attempts"
+# Outage window only: calls evaluated since 2026-06-01 on tickers that traded
+# in the last 30 days. Older retry-zombies are left alone (many are real
+# delistings or reused symbols).
 WHERE = """
   p.outcome = 'delisted' AND p.evaluation_summary = %(z)s
+  AND p.evaluation_date >= '2026-06-01'
   AND EXISTS (SELECT 1 FROM price_bars b
               WHERE b.ticker = UPPER(p.ticker)
-                AND b.bar_date >= LEAST(p.evaluation_date::date, CURRENT_DATE - 30))
+                AND b.bar_date >= CURRENT_DATE - 30)
 """
 conn = psycopg2.connect(os.environ["DATABASE_PUBLIC_URL"])
 cur = conn.cursor()
@@ -37,10 +41,12 @@ for s, n in cur.fetchall(): print(f"  {n:7d}  {(s or '')[:90]}")
 cur.execute(f"SELECT COUNT(*), COUNT(DISTINCT UPPER(p.ticker)), COUNT(DISTINCT p.forecaster_id), MIN(p.evaluation_date), MAX(p.evaluation_date) FROM predictions p WHERE {WHERE}", {"z": ZOMBIE})
 n, nt, nf, lo, hi = cur.fetchone()
 print(f"\nto re-open: {n} calls, {nt} tickers, {nf} forecasters, evaluation dates {lo} .. {hi}")
-cur.execute("""SELECT COUNT(*) FROM predictions p WHERE p.outcome = 'delisted' AND p.evaluation_summary = %(z)s
-               AND NOT EXISTS (SELECT 1 FROM price_bars b WHERE b.ticker = UPPER(p.ticker)
-                               AND b.bar_date >= LEAST(p.evaluation_date::date, CURRENT_DATE - 30))""", {"z": ZOMBIE})
-print("retry-zombie rows left as delisted (no sign of trading):", cur.fetchone()[0])
+cur.execute("SELECT COUNT(*) FROM predictions p WHERE p.outcome = 'delisted' AND p.evaluation_summary = %(z)s", {"z": ZOMBIE})
+print("retry-zombie rows left as delisted:", cur.fetchone()[0] - n)
+cur.execute(f"""SELECT UPPER(p.ticker), MIN(p.prediction_date)::date, MAX(b.mx) FROM predictions p
+               JOIN LATERAL (SELECT MIN(bar_date) AS mx FROM price_bars b WHERE b.ticker = UPPER(p.ticker)) b ON TRUE
+               WHERE {WHERE} GROUP BY 1 HAVING MIN(p.prediction_date)::date < MAX(b.mx) ORDER BY 1 LIMIT 40""", {"z": ZOMBIE})
+print("possible reused symbols (call made before the ticker's first bar):", cur.fetchall())
 cur.execute(f"SELECT UPPER(p.ticker), COUNT(*) FROM predictions p WHERE {WHERE} GROUP BY 1 ORDER BY 2 DESC LIMIT 25", {"z": ZOMBIE})
 print("top tickers:", cur.fetchall())
 cur.execute(f"SELECT EXTRACT(YEAR FROM p.evaluation_date)::int, COUNT(*) FROM predictions p WHERE {WHERE} GROUP BY 1 ORDER BY 1", {"z": ZOMBIE})

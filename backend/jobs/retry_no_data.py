@@ -290,14 +290,21 @@ FMP_STALE_THRESHOLD_DAYS = 60
 # A ticker with a local bar this recent is still listed (price_bars is
 # refreshed nightly for every US ticker from Massive grouped-daily).
 LIVE_TICKER_LOOKBACK_DAYS = 30
+# Only RECENT calls are protected: an old call whose fetch keeps failing on
+# a symbol that trades today is often a reused symbol (new company), and
+# must not be retried forever.
+RECENT_EVAL_PROTECT_DAYS = 365
 
-# SQL guard (alias-free, runs inside UPDATE predictions ... WHERE): true
-# only when price_bars shows NO sign that the ticker still trades.
-_STILL_TRADING_GUARD_SQL = f"""NOT EXISTS (
-            SELECT 1 FROM price_bars b
-            WHERE b.ticker = UPPER(predictions.ticker)
-              AND b.bar_date >= LEAST(predictions.evaluation_date::date,
-                                      CURRENT_DATE - {LIVE_TICKER_LOOKBACK_DAYS})
+# SQL guard (alias-free, runs inside UPDATE predictions ... WHERE): false
+# (= do NOT purge) for a recent call on a ticker that traded in the last
+# LIVE_TICKER_LOOKBACK_DAYS.
+_STILL_TRADING_GUARD_SQL = f"""NOT (
+            predictions.evaluation_date >= CURRENT_DATE - {RECENT_EVAL_PROTECT_DAYS}
+            AND EXISTS (
+              SELECT 1 FROM price_bars b
+              WHERE b.ticker = UPPER(predictions.ticker)
+                AND b.bar_date >= CURRENT_DATE - {LIVE_TICKER_LOOKBACK_DAYS}
+            )
           )"""
 
 
@@ -599,10 +606,9 @@ def retry_no_data_batch(db, max_tickers: int | None = None):
     # 2026-12-09: a failed fetch is NOT evidence of delisting. During the
     # Jun-Dec 2026 price outage (FMP 429 "Limit Reach", Tiingo backoff)
     # every retry failed, so live names (STX, WDC, SNDK, ONTO, ...) hit
-    # retry_count 5 and were killed for good. A ticker that still has a
-    # bar in price_bars on/after the call's evaluation date, or in the
-    # last LIVE_TICKER_LOOKBACK_DAYS, is still trading: leave it no_data
-    # so the evaluator scores it once prices arrive.
+    # retry_count 5 and were killed for good. A call from the last year on
+    # a ticker that traded in the last LIVE_TICKER_LOOKBACK_DAYS stays
+    # no_data so the evaluator scores it once prices arrive.
     from services.price_fetch import CRYPTO_TICKERS as _CT
     res_c = db.execute(sql_text(f"""
         UPDATE predictions
