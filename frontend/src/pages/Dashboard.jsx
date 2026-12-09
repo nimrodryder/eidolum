@@ -553,12 +553,12 @@ function HowEidolumScores() {
     'An analyst makes a public call.',
     'We save the stock, up or down, the expected price, and when to check.',
     'The market moves.',
-    'We score the call against reality. Hit, near, or miss.',
+    'We check the call against the real price: right, close, or wrong.',
   ];
   return (
     <section className="pt-8 pb-4 border-t border-border mt-8">
       <div className="text-[10px] text-muted uppercase tracking-wider text-center mb-5">
-        How Eidolum Scores
+        How Eidolum checks calls
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-5 sm:gap-6 max-w-4xl mx-auto">
         {steps.map((s, i) => (
@@ -570,7 +570,7 @@ function HowEidolumScores() {
       </div>
       <div className="text-center mt-5">
         <Link to="/how-it-works" className="text-accent text-xs font-medium hover:underline">
-          Read the full methodology →
+          Read how it works →
         </Link>
       </div>
     </section>
