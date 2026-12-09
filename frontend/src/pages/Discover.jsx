@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, TrendingUp, TrendingDown, Flame, AlertTriangle, Clock, BarChart3, Star, ArrowRight, Package } from 'lucide-react';
@@ -91,7 +92,9 @@ export default function Discover() {
     <div>
       <PageHeader
         title="Discover"
-        subtitle={heroEnabled
+        subtitle={SIMPLE_MODE
+          ? 'Stocks people talk about, where analysts disagree, and new experts to watch.'
+          : heroEnabled
           ? 'Fresh tickers to watch, rising forecasters, and calls the market hasn\u2019t graded yet.'
           : 'Explore tickers, trending calls, and rising analysts.'}
         watermark={heroEnabled}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { Link, useSearchParams } from 'react-router-dom';
 import { TrendingUp, ChevronDown, Search, AlertTriangle, CheckCircle } from 'lucide-react';
@@ -19,16 +20,16 @@ const SECTORS = [
 ];
 
 const SORTS = [
-  { key: 'count', label: 'Most Predictions' },
-  { key: 'bullish', label: 'Most Bullish' },
-  { key: 'bearish', label: 'Most Bearish' },
-  { key: 'divided', label: 'Most Divided' },
+  { key: 'count', label: SIMPLE_MODE ? 'Most calls' : 'Most Predictions' },
+  { key: 'bullish', label: SIMPLE_MODE ? 'Most say up' : 'Most Bullish' },
+  { key: 'bearish', label: SIMPLE_MODE ? 'Most say down' : 'Most Bearish' },
+  { key: 'divided', label: SIMPLE_MODE ? 'Most split' : 'Most Divided' },
 ];
 
 const TABS = [
-  { key: 'all', label: 'All Tickers', icon: TrendingUp },
-  { key: 'divided', label: 'Most Divided', icon: AlertTriangle },
-  { key: 'strong', label: 'Strongest Consensus', icon: CheckCircle },
+  { key: 'all', label: SIMPLE_MODE ? 'All stocks' : 'All Tickers', icon: TrendingUp },
+  { key: 'divided', label: SIMPLE_MODE ? 'Split' : 'Most Divided', icon: AlertTriangle },
+  { key: 'strong', label: SIMPLE_MODE ? 'Agree' : 'Strongest Consensus', icon: CheckCircle },
 ];
 
 export default function Consensus() {
@@ -143,7 +144,7 @@ export default function Consensus() {
           ? activeTheme.name
           : activeSectorName
             ? activeSectorName
-            : (heroEnabled ? 'The Verdict' : 'Consensus')}
+            : (SIMPLE_MODE ? 'What analysts say' : heroEnabled ? 'The Verdict' : 'Consensus')}
         subtitle={activeTheme
           ? (activeTheme.description || undefined)
           : activeSectorName
