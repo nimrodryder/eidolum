@@ -44,7 +44,7 @@ export default function ForecastersList() {
           </h1>
         </div>
         <p className="text-muted text-sm mb-6">
-          All tracked analysts, banks, and research firms. 10+ scored predictions required for leaderboard ranking.
+          All the analysts, banks and research firms we follow. They need 10 or more checked calls to be ranked.
         </p>
 
         {/* Search */}
@@ -103,7 +103,7 @@ export default function ForecastersList() {
                   </div>
                   {f.is_ranked ? (
                     <span className="inline-block mt-2 text-[10px] text-accent bg-accent/10 px-2 py-0.5 rounded-full font-semibold">
-                      Ranked on leaderboard
+                      Ranked
                     </span>
                   ) : (
                     <span className="inline-block mt-2 text-[10px] text-muted">

@@ -208,16 +208,16 @@ export default function Profile() {
         {/* Stats grid */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
           <StatCard label="Total" value={profile.total_predictions} />
-          <StatCard label="Accuracy" value={`${profile.accuracy_percentage}%`} accent={profile.accuracy_percentage >= 50} />
-          <StatCard label="Streak" value={profile.streak_current} icon={profile.streak_current >= 3 ? <Flame className="w-4 h-4 text-orange-400" /> : null} />
-          <StatCard label="Best Streak" value={profile.streak_best} />
+          <StatCard label="Right" value={`${profile.accuracy_percentage}%`} accent={profile.accuracy_percentage >= 50} />
+          <StatCard label="In a row" value={profile.streak_current} icon={profile.streak_current >= 3 ? <Flame className="w-4 h-4 text-orange-400" /> : null} />
+          <StatCard label="Most in a row" value={profile.streak_best} />
           {profile.fastest_correct_days !== null && <StatCard label="Fastest Win" value={`${profile.fastest_correct_days}d`} />}
         </div>
 
         {/* Accuracy Trend Chart */}
         {accuracyHistory.length > 0 && (
           <div className="card mb-6">
-            <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Accuracy Trend</h3>
+            <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Right over time</h3>
             <AccuracyChart data={accuracyHistory} />
           </div>
         )}
@@ -247,14 +247,14 @@ export default function Profile() {
               <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Direction Split</h3>
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><TrendingUp className="w-4 h-4 text-positive" /><span className="text-sm">Bullish</span></div>
+                  <div className="flex items-center gap-2"><TrendingUp className="w-4 h-4 text-positive" /><span className="text-sm">Up</span></div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-sm">{profile.direction_split.bullish_correct}/{profile.direction_split.bullish_count}</span>
                     {profile.direction_split.bullish_pending > 0 && <span className="text-[10px] text-muted">+{profile.direction_split.bullish_pending} pending</span>}
                   </div>
                 </div>
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><TrendingDown className="w-4 h-4 text-negative" /><span className="text-sm">Bearish</span></div>
+                  <div className="flex items-center gap-2"><TrendingDown className="w-4 h-4 text-negative" /><span className="text-sm">Down</span></div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-sm">{profile.direction_split.bearish_correct}/{profile.direction_split.bearish_count}</span>
                     {profile.direction_split.bearish_pending > 0 && <span className="text-[10px] text-muted">+{profile.direction_split.bearish_pending} pending</span>}
@@ -266,7 +266,7 @@ export default function Profile() {
 
           {profile.sector_accuracy && profile.sector_accuracy.length > 0 && (
             <div className="card">
-              <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Sector Accuracy</h3>
+              <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Right by industry</h3>
               <div className="space-y-2">
                 {profile.sector_accuracy.map(s => (
                   <div key={s.sector} className="flex items-center justify-between">

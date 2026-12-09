@@ -81,7 +81,7 @@ export default function Landing() {
       {top5.length > 0 && (
         <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
           <div className="flex items-center justify-between mb-4 sm:mb-6">
-            <h2 className="headline-serif" style={{ fontSize: 'clamp(20px, 4vw, 28px)' }}>Top Forecasters</h2>
+            <h2 className="headline-serif" style={{ fontSize: 'clamp(20px, 4vw, 28px)' }}>Top experts</h2>
             <Link to="/leaderboard" className="text-accent text-sm font-medium active:underline flex items-center gap-1 min-h-[44px]">
               View all {forecasters.length} <ArrowRight className="w-3 h-3" />
             </Link>
@@ -94,10 +94,10 @@ export default function Landing() {
               <thead>
                 <tr className="text-left text-muted uppercase border-b border-border" style={{ fontSize: '0.7rem', letterSpacing: '0.08em' }}>
                   <th className="px-6 py-3">#</th>
-                  <th className="px-6 py-3">Forecaster</th>
-                  <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
-                  <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Alpha <InfoTip term="alpha" size={11} /></span></th>
-                  <th className="px-6 py-3 text-right hidden lg:table-cell">Streak</th>
+                  <th className="px-6 py-3">Expert</th>
+                  <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Right <InfoTip term="accuracy" size={11} /></span></th>
+                  <th className="px-6 py-3 text-right"><span className="inline-flex items-center gap-1">Beat S&P 500 by <InfoTip term="alpha" size={11} /></span></th>
+                  <th className="px-6 py-3 text-right hidden lg:table-cell">In a row</th>
                 </tr>
               </thead>
               <tbody>
@@ -209,13 +209,13 @@ export default function Landing() {
           How It Works
         </h2>
         <p style={{ textAlign: 'center', color: '#7a8a7a', marginBottom: '48px' }}>
-          Three simple steps to separate signal from noise.
+          Three simple steps to find out who is really right.
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '32px' }}>
           {[
-            { num: '01', icon: Search, title: 'Collect', desc: 'We pull analyst predictions from financial news: upgrades, downgrades, and price target changes from real firms.' },
-            { num: '02', icon: Filter, title: 'Parse', desc: 'NLP and keyword matching extract structured predictions: ticker, direction, and price targets.' },
-            { num: '03', icon: CheckCircle, title: 'Verify', desc: 'After 30/60/90 days we compare predictions to actual market data and score each forecaster.' },
+            { num: '01', icon: Search, title: 'Collect', desc: 'We gather analyst calls from financial news: raised or lowered ratings and new expected prices from real firms.' },
+            { num: '02', icon: Filter, title: 'Read', desc: 'Our software reads each call and pulls out the stock, up or down, and the expected price.' },
+            { num: '03', icon: CheckCircle, title: 'Check', desc: 'When the time is up, we compare each call with the real price and see how often each expert is right.' },
           ].map(step => (
             <div key={step.num} style={{ padding: '28px', background: '#0e1212', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '12px' }}>
               <div style={{ fontSize: '0.75rem', color: '#D4A843', fontWeight: 700, letterSpacing: '0.1em', marginBottom: '12px' }}>{step.num}</div>

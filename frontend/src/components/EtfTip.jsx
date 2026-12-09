@@ -15,7 +15,7 @@ export default function EtfTip({ ticker, source, size = 12, className = '' }) {
   if (!etf && !coin) return null;
   const title = etf ? `${t} is an ETF (index fund)` : `${t} is a cryptocurrency (${coin.name})`;
   const text = etf
-    ? `${etf} An ETF is one ticker that holds many stocks at once.`
+    ? `${etf} An ETF is one fund that holds many stocks at once.`
     : `${coin.text} Its price trades 24/7 and can swing much more than a typical stock.`;
   return (
     <span className={`inline-flex items-center align-middle ml-1.5 ${className}`}>

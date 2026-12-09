@@ -9,24 +9,24 @@ import { getTickerPrice } from '../api';
 
 // ── Glossary: analyst terms → plain-English tooltips ────────────────────────
 const GLOSSARY = [
-  { pattern: /\bunderweight\b/gi, label: 'Underweight', tip: 'Means the analyst thinks this stock will underperform. Similar to a Sell rating.' },
-  { pattern: /\boverweight\b/gi, label: 'Overweight', tip: 'Means the analyst thinks this stock will outperform. Similar to a Buy rating.' },
-  { pattern: /\boutperform\b/gi, label: 'Outperform', tip: 'The analyst expects this stock to beat the market.' },
-  { pattern: /\bunderperform\b/gi, label: 'Underperform', tip: 'The analyst expects this stock to lag behind the market. Similar to Sell.' },
-  { pattern: /\bequal[\s-]?weight\b/gi, label: 'Equal-Weight', tip: 'The analyst thinks the stock will perform in line with the market. Similar to Hold.' },
-  { pattern: /\bmarket[\s-]?perform\b/gi, label: 'Market Perform', tip: 'Expected to match overall market returns. Similar to Hold.' },
-  { pattern: /\bsector[\s-]?perform\b/gi, label: 'Sector Perform', tip: 'Expected to match its sector average. Similar to Hold.' },
-  { pattern: /\bstrong buy\b/gi, label: 'Strong Buy', tip: 'The analyst is very bullish and expects the stock to significantly beat the market.' },
-  { pattern: /\bstrong sell\b/gi, label: 'Strong Sell', tip: 'The analyst is very bearish and expects the stock to significantly underperform.' },
-  { pattern: /\binitiates?[\s_]coverage[\s_]?on\b/gi, label: 'Initiates Coverage', tip: 'The analyst is covering this stock for the first time.' },
-  { pattern: /\binitiates?[\s_]coverage\b/gi, label: 'Initiates Coverage', tip: 'The analyst is covering this stock for the first time.' },
-  { pattern: /\bstarted coverage\b/gi, label: 'Started Coverage', tip: 'The analyst is covering this stock for the first time.' },
-  { pattern: /\bmaintains\b/gi, label: 'Maintains', tip: 'The analyst is keeping their previous rating unchanged.' },
-  { pattern: /\breiterates?\b/gi, label: 'Reiterates', tip: 'The analyst is reaffirming their existing rating. Nothing changed.' },
-  { pattern: /\breaffirms?\b/gi, label: 'Reaffirms', tip: 'The analyst is reaffirming their existing rating. Nothing changed.' },
+  { pattern: /\bunderweight\b/gi, label: 'Underweight', tip: 'The analyst thinks this stock will do worse than the market. Close to "Sell".' },
+  { pattern: /\boverweight\b/gi, label: 'Overweight', tip: 'The analyst thinks this stock will do better than the market. Close to "Buy".' },
+  { pattern: /\boutperform\b/gi, label: 'Outperform', tip: 'The analyst thinks this stock will do better than the market.' },
+  { pattern: /\bunderperform\b/gi, label: 'Underperform', tip: 'The analyst thinks this stock will do worse than the market. Close to "Sell".' },
+  { pattern: /\bequal[\s-]?weight\b/gi, label: 'Equal-Weight', tip: 'The analyst thinks this stock will do about as well as the market. Close to "Hold".' },
+  { pattern: /\bmarket[\s-]?perform\b/gi, label: 'Market Perform', tip: 'The analyst thinks this stock will do about as well as the market. Close to "Hold".' },
+  { pattern: /\bsector[\s-]?perform\b/gi, label: 'Sector Perform', tip: 'The analyst thinks this stock will do about as well as similar companies. Close to "Hold".' },
+  { pattern: /\bstrong buy\b/gi, label: 'Strong Buy', tip: 'The analyst is very sure the stock will go up, much more than the market.' },
+  { pattern: /\bstrong sell\b/gi, label: 'Strong Sell', tip: 'The analyst is very sure the stock will do much worse than the market.' },
+  { pattern: /\binitiates?[\s_]coverage[\s_]?on\b/gi, label: 'Initiates Coverage', tip: 'The analyst gives an opinion on this stock for the first time.' },
+  { pattern: /\binitiates?[\s_]coverage\b/gi, label: 'Initiates Coverage', tip: 'The analyst gives an opinion on this stock for the first time.' },
+  { pattern: /\bstarted coverage\b/gi, label: 'Started Coverage', tip: 'The analyst gives an opinion on this stock for the first time.' },
+  { pattern: /\bmaintains\b/gi, label: 'Maintains', tip: 'The analyst still says the same thing as before.' },
+  { pattern: /\breiterates?\b/gi, label: 'Reiterates', tip: 'The analyst still says the same thing as before. Nothing changed.' },
+  { pattern: /\breaffirms?\b/gi, label: 'Reaffirms', tip: 'The analyst still says the same thing as before. Nothing changed.' },
   { pattern: /\bdowngrades?\b/gi, label: 'Downgrades', tip: 'The analyst lowered their rating. They became more negative.' },
   { pattern: /\bupgrades?\b/gi, label: 'Upgrades', tip: 'The analyst raised their rating. They became more positive.' },
-  { pattern: /\bPT\b/g, label: 'PT', tip: 'Price Target: the price the analyst thinks the stock will reach.' },
+  { pattern: /\bPT\b/g, label: 'PT', tip: 'The price the analyst thinks the stock will reach.' },
   { pattern: /\bprice target\b/gi, label: 'Price Target', tip: 'The price the analyst thinks the stock will reach.' },
   { pattern: /\btarget:\s?\$/gi, label: 'Target: $', tip: 'The price the analyst thinks the stock will reach.' },
 ];
@@ -137,50 +137,50 @@ export function simpleExplainer(prediction, currentPrice = null) {
     // The "(currently $X, +Y%)" parenthetical was redundant — the current
     // price is already shown at the top of the ticker page. Removing it
     // to keep explainer copy shorter and more scannable.
-    let priceInfo = `Target $${target.toFixed(0)}`;
+    let priceInfo = `Expected price $${target.toFixed(0)}`;
     // No price to compare with: fall back to the call's own direction (a down
     // call used to read "Sees upside").
     const targetAbove = livePrice ? target > livePrice : (entry && entry > 0 ? target > entry : p.direction !== 'bearish');
 
     // CASE 1: Downgrade but target ABOVE current (less optimistic, still sees upside)
     if (isDowngrade && targetAbove) {
-      return `In simple terms: Less optimistic on ${ticker}, but still sees upside. ${ratingCap ? `Lowered rating to ${ratingCap}. ` : ''}${priceInfo}`;
+      return `In simple terms: Less positive on ${ticker}, but still thinks it will go up. ${ratingCap ? `Lowered rating to ${ratingCap}. ` : ''}${priceInfo}`;
     }
     // CASE 2: Upgrade but target BELOW current (more positive, but target still below)
     if (isUpgrade && !targetAbove) {
-      return `In simple terms: More positive on ${ticker}, but target is still below current price. ${ratingCap ? `Raised rating to ${ratingCap}. ` : ''}${priceInfo}`;
+      return `In simple terms: More positive on ${ticker}, but still expects a price below today's. ${ratingCap ? `Raised rating to ${ratingCap}. ` : ''}${priceInfo}`;
     }
     // CASE 3: Downgrade and target BELOW current (straightforward bearish)
     if (isDowngrade && !targetAbove) {
-      return `In simple terms: Bearish on ${ticker}. Downgraded and expects a drop. ${priceInfo}`;
+      return `In simple terms: Thinks ${ticker} will go down. Lowered rating and expects a drop. ${priceInfo}`;
     }
     // CASE 4: Upgrade and target ABOVE current (straightforward bullish)
     if (isUpgrade && targetAbove) {
-      return `In simple terms: Bullish on ${ticker}. Upgraded and expects a rise. ${priceInfo}`;
+      return `In simple terms: Thinks ${ticker} will go up. Raised rating and expects a rise. ${priceInfo}`;
     }
     // CASE 5: Maintains with target
     if (isMaintain) {
-      return `In simple terms: Still ${targetAbove ? 'positive' : 'cautious'} on ${ticker}. Maintains rating. ${priceInfo}`;
+      return `In simple terms: Still ${targetAbove ? 'positive' : 'cautious'} on ${ticker}. Same rating as before. ${priceInfo}`;
     }
     // CASE 6: Initiates coverage
     if (isInitiate) {
-      return `In simple terms: Started covering ${ticker}${ratingCap ? ` with a ${ratingCap} rating` : ''}. ${priceInfo}`;
+      return `In simple terms: First opinion on ${ticker}${ratingCap ? `: ${ratingCap}` : ''}. ${priceInfo}`;
     }
     // Default with target
-    return `In simple terms: ${targetAbove ? 'Sees upside' : 'Sees downside'} on ${ticker}. ${priceInfo}`;
+    return `In simple terms: Thinks ${ticker} will go ${targetAbove ? 'up' : 'down'}. ${priceInfo}`;
   }
 
   // No price target — directional only
   const direction = (p.direction || '').toLowerCase();
   if (direction === 'bullish') {
     if (isUpgrade) return `In simple terms: Turned more positive on ${ticker}, expects it to go up`;
-    if (isInitiate) return `In simple terms: Started tracking ${ticker} with a positive outlook`;
+    if (isInitiate) return `In simple terms: First opinion on ${ticker}: expects it to go up`;
     if (isMaintain) return `In simple terms: Still positive on ${ticker}, expects it to go up`;
     return `In simple terms: Positive on ${ticker}, expects it to go up`;
   }
   if (direction === 'bearish') {
     if (isDowngrade) return `In simple terms: Turned more negative on ${ticker}, expects it to go down`;
-    if (isInitiate) return `In simple terms: Started tracking ${ticker} with a negative outlook`;
+    if (isInitiate) return `In simple terms: First opinion on ${ticker}: expects it to go down`;
     if (isMaintain) return `In simple terms: Still negative on ${ticker}, expects it to go down`;
     return `In simple terms: Negative on ${ticker}, expects it to go down`;
   }
@@ -188,21 +188,21 @@ export function simpleExplainer(prediction, currentPrice = null) {
     if (target && entry && entry > 0) {
       const pctChange = ((target - entry) / entry * 100).toFixed(1);
       const sign = target >= entry ? '+' : '';
-      return `In simple terms: Neutral on ${ticker}. Target $${target.toFixed(0)} (${sign}${pctChange}% from $${entry.toFixed(0)}). Expects limited movement.`;
+      return `In simple terms: Says hold on ${ticker}. Expected price $${target.toFixed(0)} (${sign}${pctChange}% from $${entry.toFixed(0)}). Expects little change.`;
     }
     if (isInitiate) {
-      return `In simple terms: Started covering ${ticker} with a neutral outlook${ratingCap ? ` (${ratingCap})` : ''}. No strong conviction either way.`;
+      return `In simple terms: First opinion on ${ticker}: hold${ratingCap ? ` (${ratingCap})` : ''}. Not sure it will go up or down.`;
     }
     if (isMaintain) {
-      return `In simple terms: Maintains neutral stance on ${ticker}${ratingCap ? ` (${ratingCap})` : ''}. Still sees no clear direction.`;
+      return `In simple terms: Still says hold on ${ticker}${ratingCap ? ` (${ratingCap})` : ''}. Not sure it will go up or down.`;
     }
     if (isDowngrade) {
-      return `In simple terms: Downgraded ${ticker} to neutral${ratingCap ? ` (${ratingCap})` : ''}. Less optimistic than before.`;
+      return `In simple terms: Lowered ${ticker} to hold${ratingCap ? ` (${ratingCap})` : ''}. Less positive than before.`;
     }
     if (isUpgrade) {
-      return `In simple terms: Upgraded ${ticker} to neutral${ratingCap ? ` (${ratingCap})` : ''}. Slightly more positive than before.`;
+      return `In simple terms: Raised ${ticker} to hold${ratingCap ? ` (${ratingCap})` : ''}. A bit more positive than before.`;
     }
-    return `In simple terms: Neutral on ${ticker}${ratingCap ? ` — rated ${ratingCap}` : ''}. Expects the stock to trade sideways.`;
+    return `In simple terms: Says hold on ${ticker}${ratingCap ? `, rated ${ratingCap}` : ''}. Expects the price to stay about the same.`;
   }
 
   return null;

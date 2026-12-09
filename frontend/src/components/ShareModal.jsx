@@ -112,8 +112,8 @@ function PredictionPreview({ data }) {
 
       <div className="flex items-center gap-2 mb-3">
         {isBull
-          ? <span className="badge-bull flex items-center gap-1"><TrendingUp className="w-3 h-3" /> Bullish</span>
-          : <span className="badge-bear flex items-center gap-1"><TrendingDown className="w-3 h-3" /> Bearish</span>}
+          ? <span className="badge-bull flex items-center gap-1"><TrendingUp className="w-3 h-3" /> Up</span>
+          : <span className="badge-bear flex items-center gap-1"><TrendingDown className="w-3 h-3" /> Down</span>}
         <span className="font-mono text-sm font-bold">{data.price_target}</span>
       </div>
 
@@ -165,15 +165,15 @@ function ProfilePreview({ data }) {
       <div className="grid grid-cols-3 gap-3 text-center">
         <div>
           <div className="font-mono text-lg font-bold text-accent">{data.accuracy}%</div>
-          <div className="text-[10px] text-muted">Accuracy</div>
+          <div className="text-[10px] text-muted">Right</div>
         </div>
         <div>
           <div className="font-mono text-lg font-bold">{data.scored_count}</div>
-          <div className="text-[10px] text-muted">Scored</div>
+          <div className="text-[10px] text-muted">Checked</div>
         </div>
         <div>
           <div className="font-mono text-lg font-bold text-warning">{data.streak_best}</div>
-          <div className="text-[10px] text-muted">Best Streak</div>
+          <div className="text-[10px] text-muted">Most in a row</div>
         </div>
       </div>
     </div>

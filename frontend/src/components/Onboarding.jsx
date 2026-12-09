@@ -60,9 +60,9 @@ export default function Onboarding({ user, onComplete }) {
   async function handleSubmitPrediction(e) {
     e.preventDefault();
     setError('');
-    if (!ticker) { setError('Select a ticker'); return; }
+    if (!ticker) { setError('Pick a stock'); return; }
     if (!direction) { setError('Choose a direction'); return; }
-    if (!priceTarget.trim()) { setError('Enter a price target'); return; }
+    if (!priceTarget.trim()) { setError('Enter the price you expect'); return; }
 
     setLoading(true);
     try {
@@ -121,7 +121,7 @@ export default function Onboarding({ user, onComplete }) {
             <form onSubmit={handleSubmitPrediction} className="space-y-4">
               <div className={`card transition-all duration-300 ${pulseClass('ticker')}`}>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs text-muted uppercase tracking-wider">Ticker</label>
+                  <label className="text-xs text-muted uppercase tracking-wider">Stock</label>
                   {activeField === 'ticker' && <span className="text-[10px] text-accent">Which stock or crypto?</span>}
                 </div>
                 <TickerSearch value={ticker} onChange={(t, name) => { setTicker(t); setTickerName(name || ''); }} placeholder="TSLA, Bitcoin..." inputClassName="!py-2.5 !text-base" />
@@ -153,7 +153,7 @@ export default function Onboarding({ user, onComplete }) {
 
               <div className={`card transition-all duration-300 ${pulseClass('timeframe')}`}>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs text-muted uppercase tracking-wider">Timeframe</label>
+                  <label className="text-xs text-muted uppercase tracking-wider">When to check</label>
                   {activeField === 'timeframe' && <span className="text-[10px] text-accent">When do we check?</span>}
                 </div>
                 <TimeframeSlider value={windowDays} onChange={setWindowDays} />

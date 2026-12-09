@@ -132,8 +132,8 @@ export default function LandingPublic() {
                   <tr className="text-left text-muted text-[11px] uppercase tracking-wider border-b border-border">
                     <th className="px-4 py-3 w-12">#</th>
                     <th className="px-4 py-3">Forecaster</th>
-                    <th className="px-4 py-3 text-right"><span className="inline-flex items-center gap-1">Accuracy <InfoTip term="accuracy" size={11} /></span></th>
-                    <th className="px-4 py-3 text-right">Scored</th>
+                    <th className="px-4 py-3 text-right"><span className="inline-flex items-center gap-1">Right <InfoTip term="accuracy" size={11} /></span></th>
+                    <th className="px-4 py-3 text-right">Checked</th>
                     <th className="px-4 py-3 text-center w-14">Outcome</th>
                     <th className="px-4 py-3 text-center w-14">Direction</th>
                   </tr>

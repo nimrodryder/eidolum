@@ -18,7 +18,7 @@ export default function HowItWorks() {
         <section className="mb-12">
           <h1 className="font-bold text-2xl sm:text-3xl mb-4">What is Eidolum?</h1>
           <p className="text-text-secondary text-base leading-relaxed">
-            Eidolum tracks analyst predictions and scores them against real market data. When a Wall Street analyst says a stock will hit $200, we check if it actually did. Every prediction is timestamped, every score is verified.
+            Eidolum tracks analyst predictions and scores them against real market data. When a Wall Street analyst says a stock will hit $200, we check if it actually did. Every call is saved with its date, and every result is checked against the real price.
           </p>
         </section>
 
@@ -30,9 +30,9 @@ export default function HowItWorks() {
               <div className="flex items-start gap-3">
                 <Database className="w-5 h-5 text-accent shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">Licensed Financial Data APIs</h3>
+                  <h3 className="font-semibold text-sm mb-1">Paid data from trusted providers</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    We pull analyst ratings from the same licensed data sources used by Bloomberg terminals and institutional trading desks.
+                    We get analyst ratings from the same data companies that banks and big investors use.
                   </p>
                 </div>
               </div>
@@ -41,9 +41,9 @@ export default function HowItWorks() {
               <div className="flex items-start gap-3">
                 <Users className="w-5 h-5 text-accent shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">Social Predictions</h3>
+                  <h3 className="font-semibold text-sm mb-1">Calls from social media</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    We also track predictions from X/Twitter and StockTwits. Real people making real calls, held to the same scoring standard as Wall Street.
+                    We also follow calls on YouTube, X/Twitter and StockTwits. Real people making real calls, checked by the same rules as Wall Street.
                   </p>
                 </div>
               </div>
@@ -52,9 +52,9 @@ export default function HowItWorks() {
               <div className="flex items-start gap-3">
                 <Lock className="w-5 h-5 text-accent shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">Tamper-Proof Timestamps</h3>
+                  <h3 className="font-semibold text-sm mb-1">Dates that can't be changed</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    Every prediction is timestamped when we receive it. It cannot be edited, backdated, or deleted.
+                    Every call is saved with the date we got it. Nobody can edit it, change its date, or delete it.
                   </p>
                 </div>
               </div>
@@ -64,33 +64,33 @@ export default function HowItWorks() {
 
         {/* ── 3. How Scoring Works ─────────────────────────────────── */}
         <section className="mb-12">
-          <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>How Scoring Works</h2>
+          <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>How we check calls</h2>
           <p className="text-text-secondary text-sm mb-4">
-            When a prediction's evaluation window expires, we look up the actual stock price using licensed real-time market data. Every prediction gets one of three scores:
+            When a call's time is up, we look up the real stock price. Every call gets one of three results:
           </p>
 
           <div className="grid gap-4 sm:grid-cols-3 mb-8">
             <div className="card py-5 text-center">
               <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_SHORT.hit}</div>
               <h3 className="font-semibold mb-1">{OUTCOME_TEXT.hit}</h3>
-              <p className="text-xs text-text-secondary">The stock reached the target price within tolerance. Score: 1.0</p>
+              <p className="text-xs text-text-secondary">The stock got to the expected price (or very close). Counts as 1 point.</p>
             </div>
             <div className="card py-5 text-center">
               <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#fbbf24', color: '#000' }}>{OUTCOME_SHORT.near}</div>
               <h3 className="font-semibold mb-1">{OUTCOME_TEXT.near}</h3>
-              <p className="text-xs text-text-secondary">The stock moved in the right direction but missed the target. Score: 0.5</p>
+              <p className="text-xs text-text-secondary">The stock moved the right way but not far enough. Counts as half a point.</p>
             </div>
             <div className="card py-5 text-center">
               <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center text-sm font-bold" style={{ backgroundColor: '#f87171', color: '#fff' }}>{OUTCOME_SHORT.miss}</div>
               <h3 className="font-semibold mb-1">{OUTCOME_TEXT.miss}</h3>
-              <p className="text-xs text-text-secondary">The stock went the wrong way or barely moved. Score: 0.0</p>
+              <p className="text-xs text-text-secondary">The stock went the other way or barely moved. Counts as 0 points.</p>
             </div>
           </div>
 
           <div className="card mb-4">
-            <div className="text-[10px] text-accent font-mono font-bold tracking-widest mb-2">ACCURACY FORMULA</div>
+            <div className="text-[10px] text-accent font-mono font-bold tracking-widest mb-2">HOW WE COUNT "RIGHT"</div>
             <p className="text-sm text-text-secondary leading-relaxed font-mono">
-              Accuracy = (HITs &times; 1.0 + NEARs &times; 0.5) / Total Evaluated &times; 100
+              Right % = (right calls + half of the close calls) / all checked calls
             </p>
           </div>
 
@@ -98,22 +98,22 @@ export default function HowItWorks() {
             <div className="text-[10px] text-accent font-mono font-bold tracking-widest mb-2">REAL EXAMPLE</div>
             <p className="text-sm text-text-primary leading-relaxed">
               Goldman Sachs said <span className="font-mono text-accent font-semibold">AAPL</span> would hit $195.
-              It reached $198. Score: <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_WORD.hit}</span>
+              It reached $198. Result: <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_WORD.hit}</span>
             </p>
           </div>
         </section>
 
         {/* ── 4. Tolerance by Timeframe ────────────────────────────── */}
         <section className="mb-12">
-          <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>Tolerance by Timeframe</h2>
-          <p className="text-text-secondary text-sm mb-4">Longer predictions get more room. A 1-year call doesn't need to be as precise as a 1-day call.</p>
+          <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>How much room each call gets</h2>
+          <p className="text-text-secondary text-sm mb-4">Longer calls get more room for error. A 1-year call doesn't need to be as exact as a 1-day call.</p>
           <div className="card overflow-hidden p-0">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-muted text-xs uppercase tracking-wider border-b border-border">
-                  <th className="px-4 py-3">Timeframe</th>
-                  <th className="px-4 py-3 text-right">HIT tolerance</th>
-                  <th className="px-4 py-3 text-right">NEAR minimum</th>
+                  <th className="px-4 py-3">Call length</th>
+                  <th className="px-4 py-3 text-right">"Right" if within</th>
+                  <th className="px-4 py-3 text-right">"Close" if moved at least</th>
                 </tr>
               </thead>
               <tbody className="font-mono text-text-secondary">
@@ -153,56 +153,56 @@ export default function HowItWorks() {
         {/* ── Seven Pillars of a Real Prediction ───────────────────── */}
         <section className="mb-12">
           <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>
-            The Seven Pillars of a Real Prediction
+            7 rules for a real call
           </h2>
           <p className="text-text-secondary text-sm mb-4">
-            Every prediction on Eidolum must satisfy seven criteria. Vague mentions, macro
-            commentary, and questions are rejected at ingestion. Accuracy is calculated
-            from specific predictions only.
+            Every call on Eidolum must pass seven rules. Vague talk, general talk about
+            the economy, and questions are thrown out before they reach the site. Only
+            clear calls count toward "right".
           </p>
           <div className="space-y-3">
             {[
               {
                 num: '1',
                 icon: Tag,
-                title: 'Specific Ticker or Sector ETF',
-                body: 'A real stock ticker (AAPL, NVDA), a crypto ticker (BTC, ETH), or a sector ETF (XLK, XLE, SPY, QQQ). Generic "tech stocks" or "energy sector" commentary without a specific symbol is rejected.',
+                title: 'A specific stock or fund',
+                body: 'A real stock (AAPL, NVDA), a coin (BTC, ETH), or a fund that holds a group of stocks (like SPY or QQQ). General talk like "tech stocks" without a name is thrown out.',
               },
               {
                 num: '2',
                 icon: Crosshair,
-                title: 'Identifiable Direction',
-                body: 'For analyst notes, an explicit rating (Buy, Sell, Hold, Outperform) or price target. For social media, clear directional language (going to $X, breaking out, topping here, getting crushed). Pure sentiment without a directional claim is rejected.',
+                title: 'Clearly up or down',
+                body: 'For analysts, a clear rating (Buy, Sell, Hold) or an expected price. For social media, clear words like "going to $X" or "about to crash". A mood without a clear up or down is thrown out.',
               },
               {
                 num: '3',
                 icon: BarChart3,
-                title: 'Specific Asset',
-                body: 'A single, identifiable instrument that can be priced by our market-data providers. Baskets, watchlists, and "the market" do not qualify.',
+                title: 'One thing we can price',
+                body: 'One stock, coin or fund that has a real market price. Lists of stocks and "the market" as a whole do not count.',
               },
               {
                 num: '4',
                 icon: Shield,
-                title: 'Verifiable Source Identity',
-                body: 'For news articles, a Wayback Machine archive of the source URL. For tweets, the immutable tweet ID serves as the archive (snowflake-decoded for date verification, reconstructible into a URL). SEC and EDGAR links are exempt.',
+                title: 'A source you can check',
+                body: 'For news articles, we save a copy of the page in a public web archive. For tweets and videos, we keep the link to the original post. Official government filings need no copy.',
               },
               {
                 num: '5',
                 icon: Clock,
-                title: 'Bounded Timeframe',
-                body: 'Every prediction has an evaluation window: 1 day, 1 week, 1 month, 3 months, 6 months, or 1 year. When the window expires, the prediction is scored automatically.',
+                title: 'A clear end date',
+                body: 'Every call has a set time: 1 day, 1 week, 1 month, 3 months, 6 months, or 1 year. When the time is up, the call is checked automatically.',
               },
               {
                 num: '6',
                 icon: Calendar,
-                title: 'Authoritative Date',
-                body: 'Derived from the most trustworthy machine-readable source available. For tweets: snowflake-decoded from the tweet ID. For articles: extracted from published metadata (meta tags, JSON-LD). For analyst notes: from the document timestamp. Never parsed from human-readable date strings, never user-supplied.',
+                title: 'The real date',
+                body: 'We take the date from the most reliable place: the post itself for tweets and videos, the publish date for articles, the report date for analysts. Nobody can type in a date by hand.',
               },
               {
                 num: '7',
                 icon: Lock,
-                title: 'Immutable Record',
-                body: 'Once recorded, a prediction cannot be edited, backdated, or deleted. The forecaster owns the call forever, hit or miss.',
+                title: 'Saved forever',
+                body: 'Once saved, a call cannot be edited, re-dated or deleted. The expert owns the call forever, right or wrong.',
               },
             ].map(({ num, icon: Icon, title, body }) => (
               <div key={num} className="card py-4">
@@ -222,20 +222,20 @@ export default function HowItWorks() {
           <div className="mt-4 flex items-start gap-2 text-xs text-text-tertiary">
             <AlertTriangle className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
             <span>
-              Accuracy is calculated from specific predictions only. Vague mentions are not counted.
+              Only clear calls count toward "right". Vague mentions are not counted.
             </span>
           </div>
         </section>
 
         {/* ── 6. What is a Prediction? ─────────────────────────────── */}
         <section className="mb-12">
-          <h2 className="font-bold text-xl sm:text-2xl mb-4">What Counts as a Prediction?</h2>
+          <h2 className="font-bold text-xl sm:text-2xl mb-4">What counts as a call?</h2>
           <div className="space-y-2">
             {[
-              { icon: TrendingUp, text: 'A specific ticker (AAPL, TSLA, BTC, etc.)' },
-              { icon: Crosshair, text: 'A direction: bullish (going up), bearish (going down), or hold' },
-              { icon: Clock, text: 'A timeframe: when will the target be reached' },
-              { icon: BarChart3, text: 'Optional: a price target ($250, $50, etc.)' },
+              { icon: TrendingUp, text: 'A specific stock or coin (AAPL, TSLA, BTC, etc.)' },
+              { icon: Crosshair, text: 'Up, down, or hold' },
+              { icon: Clock, text: 'When: by what date it should happen' },
+              { icon: BarChart3, text: 'Optional: the price they expect ($250, $50, etc.)' },
             ].map(({ icon: Icon, text }) => (
               <div key={text} className="flex items-center gap-3 card py-3">
                 <Icon className="w-4 h-4 text-accent shrink-0" />
@@ -245,17 +245,17 @@ export default function HowItWorks() {
           </div>
         </section>
 
-        {/* ── 7. Analysts vs Players ───────────────────────────────── */}
+        {/* ── 7. Experts and you ───────────────────────────────── */}
         <section className="mb-12">
-          <h2 className="font-bold text-xl sm:text-2xl mb-4">Analysts vs Players</h2>
+          <h2 className="font-bold text-xl sm:text-2xl mb-4">Experts and you</h2>
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="card py-5">
-              <h3 className="font-semibold mb-2 flex items-center gap-2"><Trophy className="w-4 h-4 text-accent" /> Analysts</h3>
-              <p className="text-sm text-text-secondary leading-relaxed">Auto-tracked from published reports. Goldman Sachs, UBS, Morgan Stanley. Their predictions are collected and scored automatically.</p>
+              <h3 className="font-semibold mb-2 flex items-center gap-2"><Trophy className="w-4 h-4 text-accent" /> Experts</h3>
+              <p className="text-sm text-text-secondary leading-relaxed">Wall Street analysts (Goldman Sachs, UBS, Morgan Stanley), YouTubers and people on X. We collect and check their calls automatically.</p>
             </div>
             <div className="card py-5">
-              <h3 className="font-semibold mb-2 flex items-center gap-2"><Users className="w-4 h-4 text-accent" /> Players</h3>
-              <p className="text-sm text-text-secondary leading-relaxed">That's you. Sign up, submit your own predictions, and compete on the same leaderboard. Prove your accuracy against Wall Street.</p>
+              <h3 className="font-semibold mb-2 flex items-center gap-2"><Users className="w-4 h-4 text-accent" /> You</h3>
+              <p className="text-sm text-text-secondary leading-relaxed">That's you. Sign up, make your own calls, and see if you do better than Wall Street on the same list.</p>
             </div>
           </div>
         </section>
@@ -265,9 +265,9 @@ export default function HowItWorks() {
           <h2 className="font-bold text-xl sm:text-2xl mb-4">How to Get Started</h2>
           <div className="space-y-3">
             {[
-              { step: '01', title: 'Browse', desc: 'Explore the leaderboard, check analyst accuracy, see the consensus on any stock.' },
+              { step: '01', title: 'Browse', desc: 'See which experts are right most often, and what they say about any stock.' },
               { step: '02', title: 'Sign Up', desc: 'Create a free account in 30 seconds. Google sign-in available.' },
-              { step: '03', title: 'Predict', desc: 'Submit your first call. Pick a stock, set a direction, choose a timeframe. We handle the rest.' },
+              { step: '03', title: 'Make a call', desc: 'Pick a stock, say up or down, and choose when to check. We do the rest.' },
             ].map(({ step, title, desc }) => (
               <div key={step} className="card py-4 flex items-start gap-4">
                 <span className="text-accent font-mono text-xs font-bold mt-0.5">{step}</span>
@@ -280,7 +280,7 @@ export default function HowItWorks() {
           </div>
           <div className="flex gap-3 mt-6 justify-center">
             <Link to="/register" className="btn-primary px-8">Sign Up Free</Link>
-            <Link to="/leaderboard" className="btn-secondary px-8">See the Leaderboard</Link>
+            <Link to="/leaderboard" className="btn-secondary px-8">See the experts</Link>
           </div>
         </section>
       </div>

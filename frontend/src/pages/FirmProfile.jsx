@@ -19,7 +19,7 @@ function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason })
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
         title={evaluationDeferredReason || 'Evaluation deferred'}
       >
-        Long-term thesis — eval pending
+        Long-term call, not checked yet
       </span>
     );
   }
@@ -80,7 +80,7 @@ export default function FirmProfile() {
     return (
       <div className="max-w-7xl mx-auto px-4 py-20 text-center">
         <p className="text-text-secondary">Firm not found.</p>
-        <Link to="/leaderboard" className="text-accent text-sm mt-4 inline-block">Back to Leaderboard</Link>
+        <Link to="/leaderboard" className="text-accent text-sm mt-4 inline-block">Back to experts</Link>
       </div>
     );
   }
@@ -193,7 +193,7 @@ export default function FirmProfile() {
         {/* Sector breakdown */}
         {data.sectors.length > 0 && (
           <>
-            <h2 className="text-sm font-semibold text-muted uppercase tracking-wider mb-3">Sector Coverage</h2>
+            <h2 className="text-sm font-semibold text-muted uppercase tracking-wider mb-3">Industries they cover</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-8">
               {data.sectors.map(s => (
                 <div key={s.sector} className="card py-3 text-center">
@@ -211,7 +211,7 @@ export default function FirmProfile() {
         {/* Recent predictions */}
         {data.recent_predictions.length > 0 && (
           <>
-            <h2 className="text-sm font-semibold text-muted uppercase tracking-wider mb-3">Recent Predictions</h2>
+            <h2 className="text-sm font-semibold text-muted uppercase tracking-wider mb-3">Recent calls</h2>
             <div className="space-y-2">
               {data.recent_predictions.map(p => (
                 <div key={p.id} className="card py-3 flex items-center gap-3">

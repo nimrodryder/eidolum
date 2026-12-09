@@ -35,9 +35,9 @@ export default function PredictionBadge({
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title={evaluationDeferredReason || 'Evaluation deferred'}
+        title={evaluationDeferredReason || 'This call will be checked later'}
       >
-        Long-term thesis — eval pending
+        Long-term call, not checked yet
       </span>
     );
   }

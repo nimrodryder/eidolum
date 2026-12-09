@@ -14,9 +14,9 @@ import EtfTip from '../components/EtfTip';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'correct', label: 'Resolved \u2713' },
-  { key: 'incorrect', label: 'Resolved \u2717' },
+  { key: 'pending', label: 'Waiting' },
+  { key: 'correct', label: 'Right \u2713' },
+  { key: 'incorrect', label: 'Wrong \u2717' },
 ];
 
 const SORTS = [
@@ -83,7 +83,7 @@ export default function SavedPredictions() {
             id: alertId,
             type: isCorrect ? 'positive' : 'negative',
             icon: isCorrect ? 'correct' : 'incorrect',
-            message: `${p.forecaster.name}'s ${p.ticker} call resolved ${p.outcome.toUpperCase()}${p.actual_return !== null ? ` \u2014 ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(1)}%` : ''}!`,
+            message: `${p.forecaster.name}'s ${p.ticker} call was checked: ${p.outcome === 'correct' || p.outcome === 'hit' ? 'right' : p.outcome === 'near' ? 'close' : 'wrong'}${p.actual_return !== null ? ` \u2014 ${p.actual_return >= 0 ? '+' : ''}${p.actual_return.toFixed(1)}%` : ''}!`,
           });
         }
       });

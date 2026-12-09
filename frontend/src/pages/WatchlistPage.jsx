@@ -86,7 +86,7 @@ export default function WatchlistPage() {
           <div className="mb-6">
             <TickerSearch
               onChange={(t) => handleAdd(t)}
-              placeholder="Add a ticker to watch..."
+              placeholder="Add a stock to follow..."
               inputClassName="!text-sm !py-2.5"
             />
           </div>

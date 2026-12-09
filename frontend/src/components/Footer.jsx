@@ -43,9 +43,9 @@ export default function Footer() {
               Top Calls). Home is dropped because the logo links home.
               Submit stays gated on auth. */}
           <Column title="Explore">
-            <FLink to="/leaderboard">Leaderboard</FLink>
-            <FLink to="/forecasters">Forecasters</FLink>
-            <FLink to="/predictions">Predictions</FLink>
+            <FLink to="/leaderboard">Experts</FLink>
+            <FLink to="/forecasters">All analysts</FLink>
+            <FLink to="/predictions">Latest calls</FLink>
             {isAuthenticated && !HIDE_COMMUNITY && <FLink to="/submit">Submit a call</FLink>}
           </Column>
 

@@ -35,7 +35,7 @@ export default function AllThemes() {
     <div>
       <PageHeader
         title="Browse by Product"
-        subtitle="Sectors are coarse. These are the product battlegrounds — tap one to see its consensus and forecasters."
+        subtitle="Smaller groups than industries, like AI chips or electric cars. Tap one to see what analysts say."
       />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
         {loading ? (
@@ -60,7 +60,7 @@ export default function AllThemes() {
                   <p className="text-[10px] text-muted mt-0.5 mb-1 line-clamp-2 px-2">{t.description}</p>
                 )}
                 <div className="text-[10px] text-muted font-mono">{t.prediction_count.toLocaleString()} predictions</div>
-                <div className="text-[10px] text-text-secondary mt-0.5">{pluralize(t.ticker_count, 'ticker')}</div>
+                <div className="text-[10px] text-text-secondary mt-0.5">{pluralize(t.ticker_count, 'stock')}</div>
               </Link>
             ))}
           </div>

@@ -30,7 +30,7 @@ export default function PendingPredictions() {
   if (predictions.length === 0) {
     return (
       <div className="text-center py-12 text-muted">
-        No pending predictions right now.
+        No calls waiting to be checked right now.
       </div>
     );
   }

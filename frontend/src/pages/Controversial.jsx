@@ -39,7 +39,7 @@ export default function Controversial() {
         {/* Most Debated Predictions */}
         {controversial.length > 0 && (
           <div className="mb-10">
-            <h2 className="text-xs text-muted uppercase tracking-wider font-bold mb-4">Most Debated Predictions</h2>
+            <h2 className="text-xs text-muted uppercase tracking-wider font-bold mb-4">Most debated calls</h2>
             <div className="space-y-3">
               {controversial.map(p => (
                 <div key={p.prediction_id} className="card">

@@ -66,7 +66,7 @@ const STEPS = [
     title: 'Ready?',
     body: (
       <p className="text-text-secondary text-sm leading-relaxed">
-        Sign up to make predictions, follow analysts, and prove your accuracy. Or just browse — the data is free.
+        Sign up to make calls, follow analysts, and see how often you're right. Or just browse — the data is free.
       </p>
     ),
     icon: <Crosshair className="w-12 h-12 text-accent" />,

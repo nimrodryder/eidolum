@@ -150,7 +150,7 @@ export default function Consensus() {
           : activeSectorName
             ? (activeSectorDesc || undefined)
             : (heroEnabled
-                ? 'Bull, bear, hold. Where the analyst community has landed on every ticker.'
+                ? 'Up, down or hold: what analysts say about every stock.'
                 : 'What Wall Street thinks about every stock.')}
         watermark={heroEnabled}
       />
@@ -162,7 +162,7 @@ export default function Consensus() {
           <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-[200px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
             <input type="text" value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Search ticker..."
+              placeholder="Search a stock..."
               className="w-full pl-9 pr-3 py-2 bg-surface border border-border rounded-lg text-text-primary placeholder:text-muted focus:outline-none focus:border-accent/50 text-sm font-mono" />
           </div>
 
@@ -170,7 +170,7 @@ export default function Consensus() {
           <div className="relative">
             <select value={sector} onChange={e => setSector(e.target.value)}
               className="appearance-none bg-surface border border-border rounded-lg px-3 py-2 pr-8 text-sm text-text-primary focus:outline-none focus:border-accent/50 cursor-pointer">
-              {SECTORS.map(s => <option key={s} value={s}>{s}</option>)}
+              {SECTORS.map(s => <option key={s} value={s}>{s === 'All Sectors' ? 'All industries' : s}</option>)}
             </select>
             <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted pointer-events-none" />
           </div>
@@ -229,10 +229,10 @@ export default function Consensus() {
           <div className="text-center py-16">
             <p className="text-text-secondary">
               {search
-                ? `No verdict on "${search}" yet \u2014 the house hasn\u2019t spoken.`
-                : 'The house is quiet on this slice. Try widening the filter.'}
+                ? `No answer for "${search}" yet: not enough analysts talked about it.`
+                : 'Nothing here. Try a wider filter.'}
             </p>
-            <p className="text-muted text-sm mt-1">Tickers need at least 5 predictions to render a consensus.</p>
+            <p className="text-muted text-sm mt-1">A stock shows up here once at least 5 analysts made a call on it.</p>
           </div>
         )}
 
@@ -263,7 +263,7 @@ export default function Consensus() {
                 <ConsensusBar bullish={c.bullish_count} bearish={c.bearish_count} neutral={c.neutral_count || 0} />
                 {c.top_caller && (
                   <div className="mt-2 text-[10px] text-muted truncate">
-                    Top: <span className="text-accent">{c.top_caller}</span>
+                    Most often right: <span className="text-accent">{c.top_caller}</span>
                     <span className="font-mono ml-1">({c.top_caller_accuracy}%)</span>
                   </div>
                 )}

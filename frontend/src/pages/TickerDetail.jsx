@@ -84,8 +84,8 @@ export default function TickerDetail() {
 
   if (!ticker) return (
     <div className="max-w-7xl mx-auto px-4 py-20 text-center">
-      <p className="text-text-secondary text-lg">No ticker specified.</p>
-      <Link to="/consensus" className="text-accent mt-4 inline-block">Browse all tickers</Link>
+      <p className="text-text-secondary text-lg">No stock picked.</p>
+      <Link to="/consensus" className="text-accent mt-4 inline-block">See all stocks</Link>
     </div>
   );
 
@@ -95,11 +95,11 @@ export default function TickerDetail() {
   // with consensus instead of waterfalling behind it (~3.3s late before).
   if (!loading && (error || !data)) return (
     <div className="max-w-7xl mx-auto px-4 py-20 text-center">
-      <p className="text-text-secondary text-lg">{error ? `Could not load data for ${ticker}.` : `Nothing on file for ${ticker} \u2014 the book is empty here.`}</p>
+      <p className="text-text-secondary text-lg">{error ? `Could not load data for ${ticker}.` : `We have no calls on ${ticker} yet.`}</p>
       {error && <p className="text-muted text-sm mt-1">The request timed out or the server returned an error.</p>}
       <button onClick={fetchData} className="text-accent mt-4 inline-block hover:underline cursor-pointer">Try again</button>
       <span className="text-muted mx-2">or</span>
-      <Link to="/consensus" className="text-accent inline-block hover:underline">Browse all tickers</Link>
+      <Link to="/consensus" className="text-accent inline-block hover:underline">See all stocks</Link>
     </div>
   );
 
