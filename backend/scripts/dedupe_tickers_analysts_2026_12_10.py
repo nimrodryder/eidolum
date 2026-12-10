@@ -69,10 +69,15 @@ print("A. tickers:", sum(n for _, n in tick_plan), "predictions:",
       ", ".join(f"{t}->{TICKER_FIX[t]} ({n})" for t, n in sorted(tick_plan)))
 
 # ── B. analysts ──
-cur.execute("""SELECT f.id, f.name, COUNT(p.id), ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.ticker), NULL)
+cur.execute("""SELECT f.id, f.name, COUNT(p.id), ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.ticker), NULL),
+                      MODE() WITHIN GROUP (ORDER BY p.verified_by)
                FROM forecasters f LEFT JOIN predictions p ON p.forecaster_id = f.id
                WHERE f.platform = ANY(%s) GROUP BY f.id, f.name""", (list(ANALYST_PLATFORMS),))
-F = {r[0]: {"name": r[1], "n": r[2], "tickers": set(r[3] or [])} for r in cur.fetchall()}
+# Profiles fed by X/YouTube/other non-rating feeds are a different kind of
+# account even when platform says institutional (e.g. 'Ray Myers' from X vs
+# analyst 'Raymond Myers'): never merged.
+F = {r[0]: {"name": r[1], "n": r[2], "tickers": set(r[3] or [])} for r in cur.fetchall()
+     if r[4] is None or r[4] in ("massive_benzinga", "fmp_grades", "fmp_pt", "benzinga")}
 by_key = defaultdict(list)
 for fid, r in F.items():
     k = person_key(r["name"])
