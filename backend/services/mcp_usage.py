@@ -28,6 +28,7 @@ TOOLS = frozenset({
     "eidolum_ticker_calls",
     "eidolum_overview",
     "eidolum_recently_scored",
+    "eidolum_check_call",
 })
 MODES = frozenset({"hosted", "local"})
 

@@ -847,6 +847,235 @@ def recently_checked(
     return _drop_none(out)
 
 
+# ── should I trust this call? ───────────────────────────────────────────────
+
+CHECK_CALL_HOW_TO_READ = (
+    "Read it from narrow to wide: the record on this exact stock is the most "
+    "relevant but usually rests on very few calls; the sector and overall "
+    "records rest on more. A good overall record with a poor record on this "
+    "stock (or the other way round) is worth saying. None of this says whether "
+    "the new call will be right."
+)
+
+
+def _evidence_level(n: int) -> str:
+    if n == 0:
+        return "none"
+    if n < ev.VERY_SMALL_SAMPLE:
+        return "anecdote"
+    if n < ev.SMALL_SAMPLE:
+        return "thin"
+    return "solid"
+
+
+def _counts_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    right, close, wrong = (int(num(raw.get(k)) or 0) for k in ("right", "close", "wrong"))
+    return ev.accuracy_block(right, close, wrong)
+
+
+def check_call(
+    profile: dict[str, Any],
+    ticker: str,
+    on_ticker: dict[str, Any] | None,
+    track: dict[str, Any] | None,
+    sectors: dict[str, Any] | None,
+    consensus: dict[str, Any] | None,
+    direction: str | None,
+    today: date,
+    other_matches: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """One forecaster's record on one stock, its sector and overall.
+
+    GET /api/forecaster/{id}/on-ticker/{ticker} plus the profile,
+    /track-record, /sectors and the ticker's /consensus.
+    """
+    fid = profile.get("id")
+    name = profile.get("name") or "This forecaster"
+    ticker = ticker.upper()
+    body = on_ticker if isinstance(on_ticker, dict) else {}
+    rec = body.get("on_ticker") if isinstance(body.get("on_ticker"), dict) else None
+    sector = _text(body.get("sector")) or _text((consensus or {}).get("sector"))
+    company = _text(body.get("company_name")) or _text((consensus or {}).get("company_name"))
+
+    # 1. this exact stock
+    stock: dict[str, Any] | None = None
+    same_way: dict[str, Any] | None = None
+    if rec is not None:
+        all_calls = _counts_block(rec)
+        stock = {
+            **all_calls,
+            "evidence": _evidence_level(all_calls["scored_calls"]),
+            "up_calls": _counts_block(rec.get("up")),
+            "down_calls": _counts_block(rec.get("down")),
+            "open_calls": num(rec.get("open")),
+            "first_call_date": day(rec.get("first_call_date")),
+            "last_call_date": day(rec.get("last_call_date")),
+            "latest_calls": [
+                _drop_none(
+                    {
+                        "direction": direction_label(c.get("direction")),
+                        "call_date": day(c.get("prediction_date")),
+                        "check_date": day(c.get("evaluation_date")),
+                        "window_days": num(c.get("window_days")),
+                        "result": result_label(c.get("outcome")),
+                        "eidolum_url": call_url(c.get("id")),
+                    }
+                )
+                for c in (body.get("calls") or [])
+                if isinstance(c, dict)
+            ],
+        }
+        if direction in ("up", "down"):
+            same_way = {"direction": direction, **stock[f"{direction}_calls"]}
+            stock["same_direction_calls"] = same_way
+        stock = _drop_none(stock)
+
+    # 2. the stock's sector
+    sector_block = None
+    if sector and sectors and isinstance(sectors.get("sector_strengths"), list):
+        for s in sectors["sector_strengths"]:
+            if isinstance(s, dict) and (s.get("sector") or "").lower() == sector.lower():
+                n = num(s.get("scored", s.get("count")))
+                sector_block = _drop_none(
+                    {
+                        "sector": s.get("sector"),
+                        "accuracy_pct": num(s.get("accuracy")),
+                        "scored_calls": n,
+                        "sample_warning": ev.sample_warning(n, "scored calls"),
+                    }
+                )
+                break
+
+    # 3. everything they called
+    counts = profile.get("prediction_counts") or {}
+    overall_acc = ev.accuracy_block(
+        *(int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses"))
+    )
+    returns = ev.returns_by_period(track or {}, today) or {}
+    ret = returns.get("last_2_years") or returns.get("career")
+    ret_period = "last_2_years" if returns.get("last_2_years") else "career"
+    always_up = ev.always_up_check(track)
+    overall = _drop_none(
+        {
+            "accuracy": overall_acc,
+            "return_vs_sp500": {"period": ret_period, **ret} if ret else None,
+            "vs_always_saying_up": always_up,
+        }
+    )
+
+    # 4. everyone else on this stock
+    crowd = None
+    if isinstance(consensus, dict):
+        rank = None
+        ranked = [
+            f
+            for f in (consensus.get("top_accurate_forecasters") or [])
+            if isinstance(f, dict)
+            and (num(f.get("ticker_predictions")) or 0) >= MIN_TICKER_CALLS
+        ]
+        for i, f in enumerate(ranked, 1):
+            if f.get("id") == fid:
+                rank = i
+                break
+        crowd = _drop_none(
+            {
+                "calls_tracked": num(consensus.get("total_predictions")),
+                "up_pct": num(consensus.get("bullish_pct")),
+                "down_pct": num(consensus.get("bearish_pct")),
+                "rank_among_most_accurate_here": rank,
+                "eidolum_url": ticker_url(ticker),
+            }
+        )
+
+    # plain-language summary, narrow to wide
+    parts: list[str] = []
+    if stock is None:
+        parts.append(f"The record of {name} on {ticker} alone is not available right now.")
+    elif stock["scored_calls"] == 0:
+        opened = stock.get("open_calls") or 0
+        parts.append(
+            f"{name} has no checked calls on {ticker} in Eidolum"
+            + (f" ({int(opened)} still open)." if opened else ".")
+            + " There is no record on this stock to judge."
+        )
+    else:
+        parts.append(
+            f"On {ticker}, {name} has {stock['scored_calls']} checked "
+            f"{ev._plural(stock['scored_calls'], 'calls')}: {stock['right']} right, "
+            f"{stock['close']} close, {stock['wrong']} wrong ({stock['accuracy_pct']}% accuracy)."
+        )
+        if same_way is not None:
+            if same_way["scored_calls"]:
+                parts.append(
+                    f"Of those, {same_way['scored_calls']} were {direction} "
+                    f"{ev._plural(same_way['scored_calls'], 'calls')}: {same_way['right']} right, "
+                    f"{same_way['close']} close, {same_way['wrong']} wrong."
+                )
+            else:
+                parts.append(f"None of those were {direction} calls.")
+        if stock["scored_calls"] < ev.SMALL_SAMPLE:
+            parts.append("That is too few calls to show skill on this stock.")
+    if sector_block and sector_block.get("scored_calls"):
+        parts.append(
+            f"On {sector_block['sector']} stocks: {sector_block.get('accuracy_pct')}% accuracy "
+            f"on {int(sector_block['scored_calls'])} calls."
+        )
+    if overall_acc.get("scored_calls"):
+        parts.append(
+            f"Overall: {overall_acc['accuracy_pct']}% accuracy on "
+            f"{overall_acc['scored_calls']} scored calls."
+        )
+    if ret and ret.get("avg_13_week_return_above_sp500_pct") is not None:
+        parts.append(
+            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
+            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"{ret_period.replace('_', ' ')})."
+        )
+    if always_up and always_up.get("edge_pts") is not None:
+        parts.append(
+            f"Their up/down calls went the stated way {always_up['direction_right_pct']}% of the "
+            f"time vs {always_up['always_up_pct']}% for always saying up."
+        )
+
+    return _drop_none(
+        {
+            "question": f"How have {name}'s calls on {ticker} turned out?"
+            if direction is None
+            else f"How have {name}'s calls on {ticker} turned out, especially {direction} calls?",
+            "forecaster": _drop_none(
+                {
+                    "id": fid,
+                    "name": profile.get("name"),
+                    "source": source_label(profile.get("platform")),
+                    "firm": _text(profile.get("firm")),
+                    **activity(
+                        profile.get("is_dormant"), profile.get("last_prediction_at"), today
+                    ),
+                    "last_call_date": day(profile.get("last_prediction_at")),
+                    "eidolum_url": forecaster_url(fid),
+                }
+            ),
+            "other_matches": other_matches or None,
+            "stock": _drop_none(
+                {
+                    "ticker": ticker,
+                    "company": company,
+                    "sector": sector,
+                    "eidolum_url": ticker_url(ticker),
+                }
+            ),
+            "summary": " ".join(parts),
+            "on_this_stock": stock,
+            "in_this_sector": sector_block,
+            "overall": overall,
+            "everyone_on_this_stock": crowd,
+            "how_to_read": CHECK_CALL_HOW_TO_READ,
+            "note": DISCLAIMER,
+        }
+    )
+
+
 # ── final guard ──────────────────────────────────────────────────────────────
 
 

@@ -50,6 +50,8 @@ When you answer:
   any freshness_note: a month Eidolum did not collect is not a quiet month.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
+- When the user quotes one specific call ("X just upgraded Y", "Z says buy
+  W", a headline), use eidolum_check_call with who made it and the ticker.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -437,6 +439,102 @@ def build_server(
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response.")
         return _safe(shape.recently_checked(body, source, limit, today()))
+
+    @mcp.tool(
+        name="eidolum_check_call",
+        title="Should I trust this call?",
+        annotations=READ_ONLY,
+    )
+    async def check_call(
+        forecaster: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=120,
+                description="Who made the call: a name ('Morgan Stanley', 'Dan Ives', "
+                "'Meet Kevin') or an Eidolum id ('1142').",
+            ),
+        ],
+        ticker: Annotated[
+            str,
+            Field(min_length=1, max_length=15, description="The stock the call is about, e.g. 'NVDA'."),
+        ],
+        ctx: Context,
+        direction: Annotated[
+            Literal["up", "down"] | None,
+            Field(
+                description="Which way the new call points: 'up' (buy, upgrade, raise) or "
+                "'down' (sell, downgrade, cut). Leave empty if unclear."
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Someone just made a call on a stock: how did that same source do on that same stock before?
+
+        Use this when the user quotes a specific call or headline ("Goldman
+        upgraded NVDA", "this YouTuber says sell TSLA", "should I trust this
+        rating?"). Returns the forecaster's checked record on that exact
+        stock (and on calls in the same direction), on the stock's sector,
+        and overall with return vs the S&P 500 and the always-up comparison,
+        plus how everyone else's calls on the stock split. It reports past
+        results; it does not say whether the new call will be right.
+        """
+        sym = ticker.strip().upper().lstrip("$")
+        if not _TICKER_RE.match(sym):
+            raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
+        key = forecaster.strip()
+        other_matches: list[dict[str, Any]] = []
+        if key.isdigit():
+            fid = int(key)
+        else:
+            rows = await _get(ctx, "/api/analysts", {"q": key, "limit": 5})
+            matches = [
+                r for r in (rows or []) if isinstance(r, dict) and isinstance(r.get("id"), int)
+            ]
+            if not matches:
+                raise ToolError(
+                    f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
+                    "name or the firm's name (eidolum_search_forecasters)."
+                )
+            # Prefer an exact name; otherwise the match with the most scored calls (listed first).
+            exact = [m for m in matches if (m.get("name") or "").strip().lower() == key.lower()]
+            chosen = (exact or matches)[0]
+            fid = chosen["id"]
+            other_matches = [
+                {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
+                for m in matches
+                if m is not chosen
+            ][:4]
+
+        client = _client(ctx)
+        try:
+            profile = await client.get(f"/api/forecaster/{fid}", {"limit": 1, "page": 1})
+        except NotFound as e:
+            raise ToolError(
+                f"No forecaster '{key}'. Use eidolum_search_forecasters to find the right id."
+            ) from e
+        except EidolumAPIError as e:
+            raise ToolError(str(e)) from e
+        if not isinstance(profile, dict) or profile.get("id") is None:
+            raise ToolError("Eidolum returned an empty profile. Try eidolum_search_forecasters.")
+
+        on_ticker, track, sectors, consensus = await asyncio.gather(
+            _optional(client, f"/api/forecaster/{fid}/on-ticker/{sym}"),
+            _optional(client, f"/api/forecaster/{fid}/track-record"),
+            _optional(client, f"/api/forecaster/{fid}/sectors"),
+            _optional(
+                client,
+                f"/api/asset/{sym}/consensus",
+                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
+            ),
+        )
+        if on_ticker is None and consensus is None:
+            raise ToolError(f"Eidolum has no calls on '{sym}'. Check the symbol.")
+        return _safe(
+            shape.check_call(
+                profile, sym, on_ticker, track, sectors, consensus, direction, today(),
+                other_matches,
+            )
+        )
 
     @mcp.tool(
         name="eidolum_overview",

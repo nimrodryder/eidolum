@@ -702,6 +702,23 @@ def get_forecaster_sectors(request: Request, forecaster_id: int, db: Session = D
     }
 
 
+@router.get("/forecaster/{forecaster_id}/on-ticker/{ticker}")
+@limiter.limit("60/minute")
+def get_forecaster_on_ticker(request: Request, forecaster_id: int, ticker: str,
+                             db: Session = Depends(get_db)):
+    """This forecaster's record on one stock: right / close / wrong, split by
+    up and down calls, open calls and their latest calls on it. Outcomes and
+    dates only."""
+    import re as _re
+    from services.call_check import forecaster_on_ticker
+    if not _re.match(r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,14}$", ticker):
+        raise HTTPException(status_code=404, detail="Unknown ticker")
+    if not db.execute(sql_text("SELECT 1 FROM forecasters WHERE id = :f"),
+                      {"f": forecaster_id}).first():
+        raise HTTPException(status_code=404, detail="Forecaster not found")
+    return forecaster_on_ticker(db, forecaster_id, ticker)
+
+
 @router.get("/forecaster/{forecaster_id}/accuracy-chart")
 @limiter.limit("30/minute")
 def get_accuracy_chart(request: Request, forecaster_id: int, db: Session = Depends(get_db)):

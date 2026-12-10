@@ -41,6 +41,7 @@ class FakeAPI:
             "/api/asset/AAPL/consensus": (200, fx("consensus")),
             "/api/homepage-stats": (200, fx("homepage_stats")),
             "/api/activity/scored-summary": (200, fx("scored_summary")),
+            "/api/forecaster/1106/on-ticker/WAL": (200, fx("on_ticker")),
         }
         self.routes.update(overrides or {})
 
@@ -107,6 +108,7 @@ async def test_lists_read_only_tools():
         tools = (await c.list_tools()).tools
     names = sorted(t.name for t in tools)
     assert names == [
+        "eidolum_check_call",
         "eidolum_get_forecaster",
         "eidolum_leaderboard",
         "eidolum_overview",
@@ -128,6 +130,7 @@ async def test_only_get_requests_are_sent():
         ("eidolum_ticker_calls", {"ticker": "aapl"}),
         ("eidolum_overview", {}),
         ("eidolum_recently_scored", {}),
+        ("eidolum_check_call", {"forecaster": "1106", "ticker": "WAL"}),
     ]:
         data(await call(api, tool, args))
     assert api.requests and all(r.method == "GET" for r in api.requests)
@@ -811,3 +814,137 @@ async def test_profile_shows_firm_when_present():
     f = out["forecaster"]
     assert f["firm"] == "UBS"
     assert f["still_active"] == "unknown"  # last call 2026-06-18, feed paused
+
+
+# ── should I trust this call? ───────────────────────────────────────────────
+
+
+async def test_check_call_by_id_reads_narrow_to_wide():
+    api = FakeAPI()
+    out = data(
+        await call(
+            api, "eidolum_check_call", {"forecaster": "1106", "ticker": "$wal", "direction": "up"}
+        )
+    )
+    assert_no_leaks(out)
+    assert out["forecaster"]["id"] == 1106
+    assert out["stock"] == {
+        "ticker": "WAL",
+        "company": "Western Alliance Bancorporation",
+        "sector": "Financial Services",
+        "eidolum_url": "https://www.eidolum.com/asset/WAL",
+    }
+    here = out["on_this_stock"]
+    assert (here["scored_calls"], here["right"], here["close"], here["wrong"]) == (12, 8, 1, 3)
+    assert here["accuracy_pct"] == 70.8
+    assert here["evidence"] == "thin"
+    assert "small sample" in here["sample_warning"]
+    assert here["same_direction_calls"]["direction"] == "up"
+    assert here["same_direction_calls"]["scored_calls"] == 10
+    assert here["down_calls"]["scored_calls"] == 2
+    assert here["open_calls"] == 2
+    assert here["latest_calls"][0] == {
+        "direction": "up",
+        "call_date": "2026-05-20",
+        "check_date": "2027-05-20",
+        "window_days": 365,
+        "result": "open",
+        "eidolum_url": "https://www.eidolum.com/prediction/7004",
+    }
+    # the stock's sector is matched against the forecaster's sector records
+    assert out["in_this_sector"]["sector"] == "Financial Services"
+    assert out["in_this_sector"]["scored_calls"] == 51
+    # overall: accuracy AND return vs the S&P 500 AND the always-up comparison
+    assert out["overall"]["accuracy"]["scored_calls"] == 51
+    assert out["overall"]["return_vs_sp500"]["period"] == "last_2_years"
+    assert out["overall"]["vs_always_saying_up"]["always_up_pct"] == 69.2
+    s = out["summary"]
+    assert "On WAL, Nathan Race has 12 checked calls: 8 right, 1 close, 3 wrong (70.8% accuracy)." in s
+    assert "Of those, 10 were up calls" in s
+    assert "too few calls to show skill" in s
+    assert "Overall: " in s and "S&P 500" in s
+    assert "buy" not in s.lower() and "sell" not in s.lower()
+    # no consensus for WAL in the fake API: the answer still stands
+    assert "everyone_on_this_stock" not in out
+    paths = [r.url.path for r in api.requests]
+    assert "/api/analysts" not in paths  # an id needs no search
+    assert "/api/forecaster/1106/on-ticker/WAL" in paths
+
+
+async def test_check_call_by_name_picks_exact_match_and_lists_the_rest():
+    search = [
+        {"id": 9270, "name": "Miller Tabak", "platform": "institutional", "scored_predictions": 310},
+        {"id": 1106, "name": "Nathan Race", "platform": "institutional", "scored_predictions": 51},
+    ]
+    crowd = dict(fx("consensus"), ticker="WAL")
+    crowd["top_accurate_forecasters"] = [
+        {"id": 5, "name": "Someone Else", "ticker_accuracy": 80.0, "ticker_predictions": 15},
+        {"id": 77, "name": "Lucky Three", "ticker_accuracy": 100, "ticker_predictions": 3},
+        {"id": 1106, "name": "Nathan Race", "ticker_accuracy": 70.8, "ticker_predictions": 12},
+    ]
+    api = FakeAPI(
+        {"/api/analysts": (200, search), "/api/asset/WAL/consensus": (200, crowd)}
+    )
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "nathan race", "ticker": "WAL"}))
+    assert_no_leaks(out)
+    assert out["forecaster"]["name"] == "Nathan Race"
+    assert [m["id"] for m in out["other_matches"]] == [9270]
+    assert "same_direction_calls" not in out["on_this_stock"]
+    crowd_out = out["everyone_on_this_stock"]
+    # ranked only among forecasters with 10+ scored calls on the stock
+    assert crowd_out["rank_among_most_accurate_here"] == 2
+    assert crowd_out["up_pct"] == 59.6
+    q = next(r for r in api.requests if r.url.path == "/api/analysts")
+    assert q.url.params["q"] == "nathan race"
+
+
+async def test_check_call_no_record_on_the_stock_says_so():
+    empty = {
+        "forecaster_id": 1106, "ticker": "TSLA", "company_name": None, "sector": None,
+        "on_ticker": {
+            "scored": 0, "right": 0, "close": 0, "wrong": 0, "accuracy": None,
+            "up": {"scored": 0, "right": 0, "close": 0, "wrong": 0},
+            "down": {"scored": 0, "right": 0, "close": 0, "wrong": 0},
+            "open": 1, "total_calls": 1, "first_call_date": "2026-05-01",
+            "last_call_date": "2026-05-01",
+        },
+        "calls": [],
+    }
+    api = FakeAPI({"/api/forecaster/1106/on-ticker/TSLA": (200, empty)})
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "TSLA"}))
+    assert out["on_this_stock"]["evidence"] == "none"
+    assert "no checked calls on TSLA" in out["summary"]
+    assert "(1 still open)" in out["summary"]
+    assert "in_this_sector" not in out
+    assert out["overall"]["accuracy"]["scored_calls"] == 51  # the wide record is still given
+
+
+async def test_check_call_works_before_the_new_endpoint_is_live():
+    # Older API: no on-ticker route. The sector and overall record still come back.
+    api = FakeAPI(
+        {
+            "/api/forecaster/1106/on-ticker/AAPL": (404, {"detail": "Not found"}),
+        }
+    )
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "AAPL"}))
+    assert_no_leaks(out)
+    assert "on_this_stock" not in out
+    assert "not available right now" in out["summary"]
+    assert out["stock"]["sector"] == "Technology"
+    assert out["everyone_on_this_stock"]["calls_tracked"] == 1698
+
+
+async def test_check_call_errors_are_actionable():
+    api = FakeAPI({"/api/analysts": (200, [])})
+    r = await call(api, "eidolum_check_call", {"forecaster": "nobody at all", "ticker": "AAPL"})
+    assert r.is_error and "eidolum_search_forecasters" in r.content[0].text
+    r = await call(FakeAPI(), "eidolum_check_call", {"forecaster": "1106", "ticker": "../x"})
+    assert r.is_error and "plain symbol" in r.content[0].text
+    r = await call(FakeAPI(), "eidolum_check_call", {"forecaster": "999999", "ticker": "AAPL"})
+    assert r.is_error and "eidolum_search_forecasters" in r.content[0].text
+    r = await call(FakeAPI(), "eidolum_check_call", {"forecaster": "1106", "ticker": "ZZZZ"})
+    assert r.is_error and "no calls on 'ZZZZ'" in r.content[0].text
+    r = await call(
+        FakeAPI(), "eidolum_check_call", {"forecaster": "1106", "ticker": "AAPL", "direction": "sideways"}
+    )
+    assert r.is_error

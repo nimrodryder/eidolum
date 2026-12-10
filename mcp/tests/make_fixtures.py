@@ -419,6 +419,35 @@ scored_summary = {
     },
 }
 
+# GET /api/forecaster/{id}/on-ticker/{ticker}. The real endpoint sends only
+# outcomes, directions and dates; the vendor fields are added here to prove
+# the plug-in would strip them anyway.
+_own_call = lambda pid, d, outcome, called, due: {
+    "id": pid, "direction": d, "outcome": outcome,
+    "prediction_date": called + "T00:00:00", "evaluation_date": due + "T00:00:00",
+    "window_days": 365, "target_price": 111.0, "entry_price": 380.0,
+    "exact_quote": V_TXT, "source_url": V_URL, "verified_by": V_SRC,
+}
+on_ticker = {
+    "forecaster_id": 1106,
+    "ticker": "WAL",
+    "company_name": "Western Alliance Bancorporation",
+    "sector": "Financial Services",
+    "on_ticker": {
+        "scored": 12, "right": 8, "close": 1, "wrong": 3, "accuracy": 70.8,
+        "up": {"scored": 10, "right": 7, "close": 1, "wrong": 2, "accuracy": 75.0},
+        "down": {"scored": 2, "right": 1, "close": 0, "wrong": 1, "accuracy": 50.0},
+        "open": 2, "total_calls": 14,
+        "first_call_date": "2019-03-14", "last_call_date": "2026-05-20",
+    },
+    "calls": [
+        _own_call(7004, "bullish", "pending", "2026-05-20", "2027-05-20"),
+        _own_call(7003, "bullish", "pending", "2026-02-11", "2027-02-11"),
+        _own_call(7002, "bullish", "hit", "2025-07-22", "2026-07-22"),
+        _own_call(7001, "bearish", "incorrect", "2025-01-28", "2026-01-28"),
+    ],
+}
+
 out = pathlib.Path(__file__).parent / "fixtures"
 out.mkdir(exist_ok=True)
 for name, body in {
@@ -430,6 +459,7 @@ for name, body in {
     "consensus": consensus,
     "homepage_stats": stats,
     "scored_summary": scored_summary,
+    "on_ticker": on_ticker,
 }.items():
     (out / f"{name}.json").write_text(json.dumps(body, indent=1) + "\n")
 print("ok")
