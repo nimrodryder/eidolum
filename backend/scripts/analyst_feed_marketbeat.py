@@ -25,88 +25,25 @@ Budget guard: refuses to start if Apify's real monthly usage meter is at or
 above MB_MONTHLY_STOP_USD (default 4.60), and caps rows per run (--max-items).
 
 Env: DATABASE_PUBLIC_URL, APIFY_API_TOKEN.
+
+The worker runs the same rules on a schedule: see jobs/analyst_feed.py
+(ANALYST_FEED_MODE). Use this script for dry runs and one-off checks.
 """
 import os, sys, json, argparse, collections
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import httpx
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, ".."))
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from models import Prediction, Forecaster
-from jobs.prediction_validator import (validate_prediction, resolve_forecaster_alias,
-                                       prediction_exists_cross_scraper)
-import jobs.news_scraper as ns
-from jobs.upgrade_scrapers import _is_self_analysis
-from jobs.context_formatter import format_context
-from jobs.massive_benzinga import (_get_direction, _get_call_type, SKIP_ACTIONS,
-                                   _get_sector_safe, _is_stale_reassigned_safe)
+# The mapping rules live in jobs/analyst_feed.py, shared with the worker job.
+from jobs.analyst_feed import (PER_ROW_USD, fetch_items, monthly_stop, process,  # noqa: F401
+                               real_usage)
 
-APIFY = "https://api.apify.com/v2"
-ACTOR = "michael_b~stock-analyst-ratings"
-ACTIONS = ["upgrade", "downgrade", "initiate", "target_raised", "target_lowered", "target_set"]
-PER_ROW_USD = 0.0004
-US_EXCHANGES = {"NASDAQ", "NYSE", "NYSEAMERICAN", "NYSEARCA", "AMEX", "NYSEMKT", "CBOE", "BATS"}
-VERIFIED_BY = "marketbeat_rss"
-MONTHLY_STOP = float(os.environ.get("MB_MONTHLY_STOP_USD", "4.60"))
-
-# MarketBeat spells firms by their legal/parent name; map onto the canonical
-# forecaster names the Benzinga/FMP rows already use (checked against the DB
-# 2026-12-08) so their track records continue instead of forking new firms.
-MB_FIRM_MAP = {k.lower(): v for k, v in {
-    "JPMorgan Chase & Co.": "JP Morgan", "Royal Bank of Canada": "RBC Capital",
-    "Wells Fargo & Company": "Wells Fargo", "Citigroup": "Citi Research",
-    "The Goldman Sachs Group": "Goldman Sachs", "Goldman Sachs Group": "Goldman Sachs",
-    "Deutsche Bank Aktiengesellschaft": "Deutsche Bank", "KeyCorp": "KeyBanc",
-    "Needham & Company LLC": "Needham", "Jefferies Financial Group": "Jefferies",
-    "Erste Group Bank": "Erste Group", "Citizens Jmp": "JMP Securities",
-    "Daiwa America": "Daiwa Capital", "Seaport Res Ptn": "Seaport Global",
-    "Canaccord Genuity Group": "Canaccord", "National Bankshares": "National Bank Financial Inc",
-    "Itau BBA Securities": "Itau BBA", "Wedbush": "Wedbush Securities",
-    "Bank of America Securities": "Bank of America", "CICC Research": "China International Capital",
-}.items()}
-# Algorithmic rating services MarketBeat lists alongside brokers: not analyst
-# calls, and they would flood the feed (and the Apify bill).
-QUANT_RATERS = {"weiss ratings", "wall street zen", "zacks research", "zacks investment research",
-                "stocknews.com", "valuengine"}
-
-# MarketBeat action -> the Benzinga action vocabulary the shared helpers expect.
-ACTION_MAP = {
-    "upgrade": "upgrades", "downgrade": "downgrades", "initiate": "initiates",
-    "target_raised": "raises price target", "target_lowered": "lowers price target",
-    "target_set": "sets price target",
-}
-
-
-def _apify_headers():
-    tok = os.environ.get("APIFY_API_TOKEN", "").strip()
-    if not tok:
-        sys.exit("APIFY_API_TOKEN not set")
-    return {"Authorization": f"Bearer {tok}"}
-
-
-def real_usage():
-    try:
-        r = httpx.get(f"{APIFY}/users/me/limits", headers=_apify_headers(), timeout=20)
-        return float(r.json()["data"]["current"]["monthlyUsageUsd"])
-    except Exception:
-        return None
-
-
-def fetch_items(max_items):
-    r = httpx.post(f"{APIFY}/acts/{ACTOR}/run-sync-get-dataset-items",
-                   headers=_apify_headers(), params={"timeout": 280},
-                   json={"market": "us", "actions": ACTIONS, "maxItems": int(max_items)},
-                   timeout=320)
-    r.raise_for_status()
-    items = r.json()
-    if not isinstance(items, list):
-        raise RuntimeError(f"unexpected actor output: {str(items)[:200]}")
-    return items
+MONTHLY_STOP = monthly_stop()
 
 
 def db_session(readonly):
@@ -118,132 +55,6 @@ def db_session(readonly):
     if readonly:
         s.execute(text("SET TRANSACTION READ ONLY"))
     return s
-
-
-def lookup_forecaster(canonical, db):
-    """find_forecaster without the create step (dry-run). Returns (forecaster|None, would_create)."""
-    f = db.query(Forecaster).filter(Forecaster.name == canonical).first() \
-        or db.query(Forecaster).filter(Forecaster.name.ilike(canonical)).first()
-    if f:
-        return f, False
-    if " " not in canonical and canonical not in ns.FORECASTER_ALIASES:
-        return None, False
-    import re
-    handle = re.sub(r"[^a-zA-Z0-9]", "", canonical)[:20]
-    f = db.query(Forecaster).filter(Forecaster.handle == handle).first()
-    return (f, False) if f else (None, True)
-
-
-def _num(v):
-    if v in (None, ""):
-        return None
-    try:
-        return float(str(v).replace("$", "").replace(",", ""))
-    except (TypeError, ValueError):
-        return None
-
-
-def process(row, db, live, pred_date, seen, stats):
-    """Returns (status, detail-dict). status 'insert' or a skip reason."""
-    ticker = (row.get("ticker") or "").strip().upper()
-    firm = (row.get("brokerage") or "").strip()
-    analyst = (row.get("analyst") or "").strip()
-    mb_action = (row.get("action") or "").strip().lower()
-    new_rating = (row.get("newRating") or "").strip()
-    exch = (row.get("exchange") or "").strip().upper()
-    cur = (row.get("targetCurrency") or "USD").strip().upper()
-    rid = row.get("ratingId")
-
-    if not ticker or not firm:
-        return "no_ticker_or_firm", None
-    if firm.lower() in QUANT_RATERS:
-        return "quant_rating_service", None
-    firm = MB_FIRM_MAP.get(firm.lower(), firm)
-    if len(firm) > 50 or len(firm) < 2:
-        return "bad_firm_name", None
-    if exch and exch not in US_EXCHANGES:
-        return "non_us_exchange", None
-    if cur != "USD":
-        return "non_usd_target", None
-    if not rid:
-        return "no_rating_id", None
-    if mb_action not in ACTION_MAP:
-        return "action_not_tracked", None
-    action = ACTION_MAP[mb_action]
-    if any(s in action for s in SKIP_ACTIONS):
-        return "action_not_tracked", None
-
-    sid = f"mbap_{rid}"
-    if db.execute(text("SELECT 1 FROM predictions WHERE source_platform_id = :s OR external_id = :s LIMIT 1"),
-                  {"s": sid}).first():
-        return "already_ingested", None
-
-    pt_new = _num(row.get("newTarget"))
-    pt_prior = _num(row.get("priorTarget"))
-    direction = _get_direction(action, new_rating.lower(), pt_new or "", pt_prior or "")
-    if not direction:
-        return "no_direction", None
-    call_type = _get_call_type(action, new_rating.lower(), pt_new or "")
-
-    canonical = resolve_forecaster_alias(firm)
-    if _is_self_analysis(canonical, ticker):
-        return "self_analysis", None
-
-    if live:
-        forecaster = ns.find_forecaster(canonical, db)
-        would_create = False
-    else:
-        forecaster, would_create = lookup_forecaster(canonical, db)
-    if not forecaster and not would_create:
-        return "firm_not_resolvable", None
-    stats["firm_new" if would_create else "firm_matched"].add(canonical)
-    fid = forecaster.id if forecaster else None
-
-    key = (ticker, canonical, direction)
-    if key in seen:
-        return "dup_in_batch", None
-    if fid and prediction_exists_cross_scraper(ticker, fid, direction, pred_date, db):
-        return "cross_scraper_dup", None
-
-    target_price = pt_new
-    window_days = 365 if target_price else 90
-    context = format_context(canonical, action, new_rating, ticker, target_price)
-    if analyst:
-        context += f" Analyst: {analyst}."
-    source_url = (f"https://www.marketbeat.com/stocks/{exch}/{ticker}/forecast/"
-                  if exch else "https://www.marketbeat.com/ratings/")
-
-    ok, res = validate_prediction(ticker=ticker, direction=direction, source_url=source_url,
-                                  archive_url=source_url, context=context,
-                                  forecaster_id=fid or -1)
-    if not ok:
-        return f"validator:{res}", None
-    if isinstance(res, dict):
-        source_url = res.get("source_url", source_url)
-    seen.add(key)
-
-    detail = dict(ticker=ticker, firm=canonical, analyst=analyst or None, action=mb_action,
-                  rating=new_rating, direction=direction, call_type=call_type,
-                  target=target_price, window=window_days, sid=sid, new_firm=would_create,
-                  context=context[:160])
-    if not live:
-        return "insert", detail
-
-    pred = Prediction(
-        forecaster_id=fid, ticker=ticker, direction=direction,
-        prediction_date=pred_date, evaluation_date=pred_date + timedelta(days=window_days),
-        window_days=window_days, source_url=source_url, archive_url=source_url,
-        source_type="article", source_platform_id=sid, external_id=sid,
-        target_price=target_price, entry_price=None,
-        sector=_get_sector_safe(ticker, db, source="massive_benzinga"),
-        context=context[:500], exact_quote=context,
-        outcome="pending", verified_by=VERIFIED_BY, call_type=call_type,
-        is_ambiguous_symbol=_is_stale_reassigned_safe(ticker, pred_date),
-    )
-    db.add(pred)
-    db.flush()
-    detail["id"] = pred.id
-    return "insert", detail
 
 
 def main():
