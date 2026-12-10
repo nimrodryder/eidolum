@@ -1,3 +1,3 @@
 """Read-only MCP server for Eidolum's forecaster track records."""
 
-__version__ = "0.10.1"
+__version__ = "0.11.0"

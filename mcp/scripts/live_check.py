@@ -3,7 +3,7 @@
     python scripts/live_check.py            # against api.eidolum.com (read-only)
     python scripts/live_check.py --offline  # against the test fixtures
 
-Run weekly by .github/workflows/mcp-live-check.yml. It sends about 35 GET
+Run weekly by .github/workflows/mcp-live-check.yml. It sends about 36 GET
 requests, no usage pings, and uses no AI model. Prints a Markdown report and
 exits 1 if any rule is broken (rules: quality/invariants.py).
 """
@@ -11,6 +11,7 @@ exits 1 if any rule is broken (rules: quality/invariants.py).
 from __future__ import annotations
 
 import asyncio
+import datetime
 import pathlib
 import sys
 from typing import Any
@@ -56,6 +57,7 @@ async def run(client_factory: Any = None, ticker: str = "AAPL") -> tuple[list[di
         board = await ask("eidolum_leaderboard", {"limit": 5})
         top = ((board or {}).get("rows") or [{}])[0]
         await ask("eidolum_leaderboard", {"limit": 5, "sort": "accuracy", "source": "youtube"})
+        await ask("eidolum_leaderboard", {"limit": 5, "year": datetime.date.today().year - 1})
         if top.get("id") is not None:
             await ask("eidolum_get_forecaster", {"forecaster": str(top["id"])})
             await ask("eidolum_check_call", {"forecaster": str(top["id"]), "ticker": ticker, "direction": "up"})

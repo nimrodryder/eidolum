@@ -319,8 +319,60 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, Any]:
-    """One row of GET /api/leaderboard."""
+# Rows on the leaderboard card, which lists Wall St analysts only.
+WALL_ST_BOARD_ROWS = 5
+# Rows asked from the API so the card can fill up even when other sources
+# hold many of the first places.
+BOARD_FETCH_ROWS = 25
+EARLIEST_PERIOD = date(2000, 1, 1)
+
+
+def board_period(
+    year: int | None, date_from: str | None, date_to: str | None, today: date
+) -> dict[str, Any] | None:
+    """The period a leaderboard question asks about, or None. Raises ValueError
+    with a sentence the assistant can act on."""
+    if year is None and not date_from and not date_to:
+        return None
+    if year is not None and (date_from or date_to):
+        raise ValueError("Pass either year or date_from/date_to, not both.")
+
+    def parse(raw: str, name: str) -> date:
+        try:
+            return date.fromisoformat(raw.strip())
+        except ValueError:
+            raise ValueError(f"{name} must be a date like 2025-01-31.") from None
+
+    if year is not None:
+        start, end, label = date(year, 1, 1), date(year, 12, 31), str(year)
+    else:
+        start = parse(date_from, "date_from") if date_from else EARLIEST_PERIOD
+        end = parse(date_to, "date_to") if date_to else today
+        label = None
+    if start > today:
+        raise ValueError(
+            f"That period has not started yet (today is {today.isoformat()}). "
+            "Eidolum only has calls that were already checked."
+        )
+    if start > end:
+        raise ValueError("date_from must not be after date_to.")
+    start = max(start, EARLIEST_PERIOD)
+    out: dict[str, Any] = {"from": start.isoformat(), "to": min(end, today).isoformat()}
+    if label:
+        out["label"] = label + (" so far" if end > today else "")
+    out["what_it_covers"] = (
+        "Accuracy counts calls that were checked in this period. The return vs the "
+        "S&P 500 counts calls whose 13-week result came in during this period. A call "
+        "made near the end of the period is counted in the next one."
+    )
+    return out
+
+
+def leaderboard_row(
+    r: dict[str, Any], today: date | None = None, period: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """One row of GET /api/leaderboard. ``period`` is the asked period, when
+    the board was limited to one."""
     sectors = [
         _drop_none(
             {
@@ -350,7 +402,9 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
         else:
             vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
         if vs_sp500 is not None:
-            vs_sp500["period"] = "last_2_years"
+            vs_sp500["period"] = (
+                f"{period['from']} to {period['to']}" if period else "last_2_years"
+            )
 
     warnings = [
         w
@@ -418,20 +472,46 @@ def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> 
     row["return_vs_sp500"] = block
 
 
-def leaderboard_ranking(rows: list[dict[str, Any]], requested: str) -> str:
+def leaderboard_ranking(
+    rows: list[dict[str, Any]], requested: str, period: dict[str, Any] | None = None
+) -> str:
+    when = "in the asked period" if period else "from the last 2 years"
     if requested == "accuracy":
         return "accuracy (share of scored calls that were right)"
     if rows and all("alpha_calls" in r for r in rows):
         if all(r.get("alpha_direction") == "bearish" for r in rows):
             return (
                 "how far the stocks they called down fell behind the S&P 500 over 13 weeks, "
-                "on down calls from the last 2 years, with small samples pulled toward zero"
+                f"on down calls {when}, with small samples pulled toward zero"
             )
         return (
-            "13-week return above the S&P 500 on up calls from the last 2 years, with small "
+            f"13-week return above the S&P 500 on up calls {when}, with small "
             "samples pulled toward zero so a few lucky calls cannot top the board"
         )
     return "accuracy (the market-beating ranking was not available for this view)"
+
+
+def board_ranked_on(rows: list[dict[str, Any]], requested: str) -> str:
+    """Short key for the card: what the order of the rows rests on."""
+    if requested != "accuracy" and rows and all("alpha_calls" in r for r in rows):
+        down = all(r.get("alpha_direction") == "bearish" for r in rows)
+        return "return_on_down_calls" if down else "return_on_up_calls"
+    return "accuracy"
+
+
+def wall_st_board(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The same ranking, Wall St analysts only, for the leaderboard card.
+    Taken from every fetched row, not only the ones the answer lists. None
+    when no row says where it comes from."""
+    if not any(r.get("source") for r in rows):
+        return None
+    keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
+            "return_vs_sp500", "sample_warnings", "eidolum_url")
+    return [
+        {k: r[k] for k in keep if k in r}
+        for r in rows
+        if r.get("source") == "Wall St" and r.get("name")
+    ][:WALL_ST_BOARD_ROWS]
 
 
 def forecaster_profile(
