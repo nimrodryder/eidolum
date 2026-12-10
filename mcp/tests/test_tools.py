@@ -1147,3 +1147,16 @@ async def test_tool_answers_are_the_same_with_or_without_the_scorecard():
     r = await call(FakeAPI(), "eidolum_get_forecaster", {"forecaster": "1106"})
     assert r.structured_content["forecaster"]["id"] == 1106
     assert json.loads(r.content[0].text) == r.structured_content
+
+
+async def test_summary_flags_partial_two_year_count():
+    out = shape.forecaster_summary(
+        "Goldman Sachs",
+        {
+            "career": {"scored_calls": 100, "right": 50, "close": 0, "wrong": 50, "accuracy_pct": 50.0},
+            "last_2_years": {"scored_calls": 470, "accuracy_pct": 41.8, "coverage_note": "x"},
+        },
+        None,
+        None,
+    )
+    assert "470 calls (counted from their most recent scored calls only" in out

@@ -329,7 +329,7 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
     warnings = [
         w
         for w in (
-            ev.sample_warning(scored, "scored calls"),
+            ev.sample_warning(scored, "scored calls", in_period=False),
             (vs_sp500 or {}).get("sample_warning"),
         )
         if w
@@ -535,8 +535,14 @@ def forecaster_summary(
         parts.append(f"{name} has no scored calls yet.")
     y2 = accuracy.get("last_2_years") or {}
     if y2.get("scored_calls"):
+        partial = (
+            " (counted from their most recent scored calls only, so it may miss some)"
+            if y2.get("coverage_note")
+            else ""
+        )
         parts.append(
-            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} calls."
+            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} "
+            f"calls{partial}."
         )
     r = returns or {}
     r2, rc = r.get("last_2_years") or {}, r.get("career") or {}
