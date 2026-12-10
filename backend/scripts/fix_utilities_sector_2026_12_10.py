@@ -127,7 +127,7 @@ def sic_for(ticker):
     return tuple(sic_cache[key])
 
 
-plan, review = [], []
+plan, review, kept_check = [], [], []
 for t, ts_sec, ts_ind, cp_sec, cp_ind, etf, n_util, n_energy in rows:
     if etf or (ts_sec or "") == "Crypto":
         continue
@@ -138,6 +138,8 @@ for t, ts_sec, ts_ind, cp_sec, cp_ind, etf, n_util, n_energy in rows:
     new, why = None, ""
     if t in OV:
         new, why = OV[t], "hand override"
+    elif cur_label == "Utilities" and "solar" in (cp_ind or "").lower():
+        new, why = "Technology", "solar = Technology (as FSLR/ENPH/SEDG)"
     elif cur_label == "Utilities":
         if cp_b == "Utilities":
             new, why = "Utilities", "profile says Utilities"
@@ -157,11 +159,21 @@ for t, ts_sec, ts_ind, cp_sec, cp_ind, etf, n_util, n_energy in rows:
                n_energy=n_energy, new=new or "", why=why or "no source agrees")
     if new is None:
         review.append(row)
+    elif new == "Utilities" and cur_label == "Utilities" and sic and not is_utility_sic(sic):
+        kept_check.append(row)
     elif ((ts_sec in ("Utilities", "Energy") and ts_sec != new)
           or (new != "Utilities" and n_util) or (new != "Energy" and n_energy)):
         plan.append(row)
 
 json.dump(sic_cache, open(sic_cache_path, "w"))
+# Railway closes connections left idle during the SEC lookups: reconnect.
+try:
+    conn.close()
+except Exception:  # noqa: BLE001
+    pass
+conn = psycopg2.connect(os.environ["DATABASE_PUBLIC_URL"])
+cur = conn.cursor()
+cur.execute("SET statement_timeout = '180s'")
 stamp = time.strftime("%Y%m%d_%H%M%S")
 plan_path = os.path.join(OUT, f"utilities_fix_plan_{stamp}.csv")
 with open(plan_path, "w", newline="") as f:
@@ -172,11 +184,14 @@ with open(plan_path, "w", newline="") as f:
         w.writerow(r)
     for r in review:
         w.writerow({**r, "new": "REVIEW"})
+    for r in kept_check:
+        w.writerow({**r, "new": "KEEP_UTILITIES_CHECK"})
 
 moves = Counter()
 n_pred = 0
 for r in plan:
-    old = "Utilities" if r["n_util"] or r["ts_sector"] == "Utilities" else "Energy"
+    old = r["ts_sector"] if r["ts_sector"] in ("Utilities", "Energy") else (
+        "Utilities" if r["n_util"] >= r["n_energy"] else "Energy")
     moves[(old, r["new"])] += 1
     n_pred += (r["n_util"] if r["new"] != "Utilities" else 0) + (r["n_energy"] if r["new"] != "Energy" else 0)
 print(f"plan: {len(plan)} tickers change, {n_pred} predictions re-stamped; {len(review)} left for review")
@@ -184,6 +199,8 @@ for (o, n), k in moves.most_common():
     print(f"  {o} -> {n}: {k} tickers")
 print("  biggest:", sorted(((r['n_util'] + r['n_energy'], r['ticker'], r['new']) for r in plan), reverse=True)[:25])
 print("  review:", [(r["ticker"], r["sic_desc"], r["profile_sector"]) for r in review][:40])
+print(f"  kept as Utilities only because the profile says so ({len(kept_check)}):",
+      [(r["ticker"], r["sic_desc"], r["profile_industry"], r["n_util"]) for r in kept_check])
 print("plan CSV:", plan_path)
 if not APPLY:
     print("DRY RUN - nothing written. Re-run with --apply.")

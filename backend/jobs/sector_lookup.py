@@ -97,6 +97,15 @@ TICKER_SECTOR_OVERRIDES: dict[str, str] = {
     "AEIS": "Technology",
     "IPGP": "Technology",
     "LASR": "Technology",
+    # 2026-12-10 Utilities clean-up: solar equipment = Technology (same
+    # call as FSLR/ENPH/SEDG; the stored profile now says Energy), and GE
+    # Vernova is power equipment, Industrials (its profile says Utilities).
+    "SHLS": "Technology",
+    "ARRY": "Technology",
+    "NXT": "Technology",
+    "FTCI": "Technology",
+    "NOVA": "Technology",
+    "GEV": "Industrials",
 }
 
 # Every override must be one of the 13 display buckets — fail loudly at
