@@ -51,7 +51,8 @@ When you answer:
   source is updated through if the question is about recent calls, and repeat
   any freshness_note: a month Eidolum did not collect is not a quiet month.
 - Some apps show the user a visual scorecard next to your answer for
-  eidolum_get_forecaster, eidolum_check_call and eidolum_compare. You
+  eidolum_get_forecaster, eidolum_check_call, eidolum_compare and
+  eidolum_ticker_calls (the stock card lists Wall St analysts only). You
   cannot tell whether it appeared, so still state the key numbers in words.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
@@ -159,7 +160,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="A forecaster's checked track record as a card. Self-contained, makes no network requests.",
+        description="A forecaster's checked track record, or the analysts with the best record on one stock, as a card. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -467,6 +468,7 @@ def build_server(
         name="eidolum_ticker_calls",
         title="Who called this stock, and who was right?",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def ticker_calls(
         ticker: Annotated[

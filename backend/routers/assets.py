@@ -562,6 +562,11 @@ def get_asset_consensus(
         min_scored=top_min_scored,
         shrink_c=_shrink_c,
     )
+    # Source of each listed forecaster's calls on this ticker (wallst /
+    # youtube / x), so a client can show analysts only.
+    from services.ticker_ranking import ticker_forecaster_sources
+    top_sources = ticker_forecaster_sources(
+        db, ticker, [r["forecaster_id"] for r in ranked[: max(top_limit * 2, 50)]])
     top = []
     for r in ranked:
         f = fc_map.get(r["forecaster_id"])
@@ -572,6 +577,7 @@ def get_asset_consensus(
             "name": f.name,
             "handle": f.handle,
             "firm": getattr(f, "firm", None),
+            "source": top_sources.get(f.id),
             "ticker_accuracy": r["accuracy"],
             "ticker_predictions": r["scored"],
             "ticker_right": r["right"],

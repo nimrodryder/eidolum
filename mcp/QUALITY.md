@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.9.1 · 30 promises · 79 automated tests · no AI model is used to check anything
+Version 0.10.0 · 31 promises · 81 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -26,6 +26,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 ## Does not overstate
 
+- ✅ **The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.**  
+  Proved by: [`test_ticker_rows_say_where_each_forecaster_comes_from`](tests/test_tools.py), [`test_stock_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
 - ✅ **A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).**  
   Proved by: [`test_small_sample_is_flagged_in_summary`](tests/test_tools.py), [`test_sample_warning_grammar`](tests/test_tools.py)
 - ✅ **A count for the last 12 months or 2 years is the full count. If only the latest calls could be counted, the answer and the card say how many.**  
@@ -86,8 +88,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_get_forecaster_rejects_path_tricks`](tests/test_tools.py)
 - ✅ **The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.**  
   Proved by: [`test_hosted_app_end_to_end`](tests/test_http_app.py), [`test_client_cache_returns_copies_and_expires`](tests/test_tools.py)
-- ✅ **The scorecard is offered on three tools only (profile, call check, compare), and answers are the same with or without it.**  
-  Proved by: [`test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
+- ✅ **The scorecard is offered on four tools only (profile, call check, compare, stock), and answers are the same with or without it.**  
+  Proved by: [`test_scorecard_is_offered_on_four_tools_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
 
 ## Check it yourself
 

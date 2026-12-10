@@ -44,17 +44,27 @@ Every result includes `eidolum_url` links so a reader can check the source page.
 ### Visual scorecard
 
 In apps that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
-(interactive cards inside the chat), `eidolum_get_forecaster`, `eidolum_check_call`
-and `eidolum_compare` also show a scorecard next to the assistant's answer:
+(interactive cards inside the chat), `eidolum_get_forecaster`, `eidolum_check_call`,
+`eidolum_compare` and `eidolum_ticker_calls` also show a scorecard next to the
+assistant's answer:
 
 <img src="docs/scorecard.png" alt="Scorecard: accuracy with right / close / wrong bars per period, return vs the S&P 500 and the always-up comparison" width="400">
 
 *Drawn from the repository's test data.*
 
+For a stock ("who was right most on NVDA?") the card ranks up to five Wall St
+analysts with 10 or more checked calls on it:
+
+<img src="docs/stock-card.png" alt="Stock card: five analysts ranked on one stock, each with a right / close / wrong bar, plus how many calls Eidolum tracks on it" width="400">
+
+*Drawn from the repository's test data; the names are made up.*
+
 - The card draws the same numbers the tool returns and nothing else. It is one
   self-contained page (`src/eidolum_mcp/card.py`): no network requests, no external
   scripts, fonts or images. A record under 10 calls is marked "too few to judge".
-- Its one button asks the app to open the forecaster's page on eidolum.com.
+- The stock card lists Wall St analysts only. YouTube channels and X accounts stay in
+  the tool's answer with their source named, but are not ranked on the card.
+- Its one button asks the app to open the forecaster's (or the stock's) page on eidolum.com.
 - Apps without MCP Apps support ignore the card; the tools answer the same either way.
 - Preview it without an AI app: `python scripts/preview_card.py card.html` and open the file.
 

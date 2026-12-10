@@ -69,6 +69,7 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .split .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 0; }
 .split span + span { margin-left: 10px; }
 .partial { color: var(--ink2); font-size: 12px; margin-top: 2px; }
+.fine { color: var(--ink2); font-size: 12px; margin-top: 12px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
 .tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .tile .label { color: var(--ink2); font-size: 12px; }
@@ -328,6 +329,38 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(f);
   }
 
+  // One stock: who was right most on it. Lists Wall St analysts only (a row
+  // whose source is unknown is left out), best record first as the server
+  // ordered them, with the same right / close / wrong bar as a profile.
+  var TICKER_ROWS = 5;
+  function renderTicker(d) {
+    var t = String(d.ticker), cc = d.call_counts || {};
+    var min = isNum(d.most_accurate_min_calls) ? d.most_accurate_min_calls : 10;
+    card.appendChild(header(t, [d.company, d.sector].filter(Boolean).join(" \u00B7 ")));
+    card.appendChild(el("h2", "", "Who was right most on " + t));
+    var listed = Array.isArray(d.most_accurate_on_this_ticker) ? d.most_accurate_on_this_ticker : [];
+    var best = listed.filter(function (b) { return b && b.source === "Wall St" && b.name; }).slice(0, TICKER_ROWS);
+    var rows = el("div", "rows");
+    best.forEach(function (b, i) {
+      rows.appendChild(row((i + 1) + ". " + b.name + (b.firm ? " \u00B7 " + b.firm : ""), {
+        scored_calls: b.scored_calls_on_this_ticker, accuracy_pct: b.accuracy_on_this_ticker_pct,
+        right: b.right, close: b.close, wrong: b.wrong
+      }));
+    });
+    if (!best.length)
+      rows.appendChild(el("div", "partial", "No Wall St analyst has " + min + " or more checked calls on " + t + " yet, so nobody is ranked on it."));
+    card.appendChild(rows);
+    var box = el("div", "tiles");
+    if (isNum(cc.total))
+      box.appendChild(tile("Calls on " + t, String(cc.total), isNum(cc.open) ? cc.open + " still open" : null));
+    if (isNum(cc.up_pct))
+      box.appendChild(tile("Said up", pct(cc.up_pct), isNum(cc.down_pct) ? pct(cc.down_pct) + " said down" : null));
+    if (box.firstChild) card.appendChild(box);
+    if (best.length)
+      card.appendChild(el("div", "fine", "Wall St analysts with " + min + " or more checked calls on " + t + ". A long record outranks a short lucky streak."));
+    card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum"));
+  }
+
   function render(d) {
     while (card.firstChild) card.removeChild(card.firstChild);
     if (!d || typeof d !== "object") return;
@@ -335,6 +368,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);
       else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);
+      else if (d.ticker && d.call_counts) renderTicker(d);
     } catch (e) {
       while (card.firstChild) card.removeChild(card.firstChild);
     }
