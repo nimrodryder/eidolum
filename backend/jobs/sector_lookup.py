@@ -97,6 +97,17 @@ TICKER_SECTOR_OVERRIDES: dict[str, str] = {
     "AEIS": "Technology",
     "IPGP": "Technology",
     "LASR": "Technology",
+    # 2026-12-10 Utilities clean-up: solar equipment = Technology (same
+    # call as FSLR/ENPH/SEDG; the stored profile now says Energy), and GE
+    # Vernova is power equipment, Industrials (its profile says Utilities).
+    "SHLS": "Technology",
+    "ARRY": "Technology",
+    "NXT": "Technology",
+    "FTCI": "Technology",
+    "NOVA": "Technology",
+    "GEV": "Industrials",
+    # Drone maker; its stored profile says "Shell Companies".
+    "UMAC": "Industrials",
 }
 
 # Every override must be one of the 13 display buckets — fail loudly at
@@ -269,9 +280,30 @@ def get_sector(ticker: str, db=None, source_sector: str | None = None,
     return "Other"
 
 
+# Industry / SIC strings that really are utilities (SIC 4900-4949, 4961,
+# 4991). Checked before the keyword map so "gas" does not send gas
+# utilities to Energy.
+_UTILITY_MARKERS = (
+    "electric services", "electric & other services", "electric and other services",
+    "electric, gas", "gas & other services", "natural gas distribution",
+    "natural gas transmis", "gas production & distribution", "water supply",
+    "steam & air-conditioning supply", "cogeneration", "power producer",
+    "regulated electric", "regulated gas", "regulated water",
+)
+
+
 def _normalize_sector(raw: str) -> str:
     """Map Finnhub industry names to standard sectors."""
     raw_lower = raw.lower()
+    # 2026-12-10: a bare "electric" -> Utilities rule (below, removed) turned
+    # Finnhub's "Electrical Equipment" into Utilities, and the result was
+    # cached into ticker_sectors (APH, GEV, HUBB, PLUG, ...). "gas" also sent
+    # gas utilities to Energy. Utility strings are matched first now, and
+    # electrical equipment is Industrials (GICS/Morningstar).
+    if "utilit" in raw_lower or any(m in raw_lower for m in _UTILITY_MARKERS):
+        return "Utilities"
+    if "electrical" in raw_lower or "electric equipment" in raw_lower:
+        return "Industrials"
     mapping = {
         "technology": "Technology", "software": "Technology", "semiconductors": "Technology",
         "hardware": "Technology", "internet": "Technology", "electronic": "Technology",
@@ -288,7 +320,6 @@ def _normalize_sector(raw: str) -> str:
         "media": "Communication Services", "entertainment": "Communication Services",
         "telecom": "Communication Services", "advertising": "Communication Services",
         "real estate": "Real Estate", "reit": "Real Estate",
-        "utility": "Utilities", "electric": "Utilities", "water": "Utilities",
         "mining": "Basic Materials", "chemical": "Basic Materials", "steel": "Basic Materials",
         "metals": "Basic Materials",
     }
