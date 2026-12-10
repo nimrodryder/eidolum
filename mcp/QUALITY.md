@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.12.0 · 37 promises · 95 automated tests · no AI model is used to check anything
+Version 0.12.1 · 41 promises · 101 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -28,8 +28,14 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 - ✅ **The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.**  
   Proved by: [`test_ticker_rows_say_where_each_forecaster_comes_from`](tests/test_tools.py), [`test_stock_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_stock_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
-- ✅ **The leaderboard card lists Wall St analysts only, in the order the board ranked them.**  
-  Proved by: [`test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_leaderboard_card_lists_wall_st_analysts_only`](tests/test_tools.py)
+- ✅ **The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.**  
+  Proved by: [`test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_leaderboard_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_leaderboard_card_names_nobody_on_a_youtube_or_x_board`](tests/test_tools.py), [`test_leaderboard_card_says_down_calls_whatever_the_ranking`](tests/test_tools.py)
+- ✅ **No big headline number on fewer than 10 calls, and a comparison with no calls on either side says there is nothing to compare.**  
+  Proved by: [`test_cards_do_not_overstate_thin_or_missing_records`](tests/test_tools.py)
+- ✅ **A call check on a symbol nobody ever called is an error, not an answer about a stock that may not exist.**  
+  Proved by: [`test_check_call_on_a_symbol_nobody_called_is_an_error`](tests/test_tools.py)
+- ✅ **A search lists the names that start with what was typed before matches found inside a word or a handle.**  
+  Proved by: [`test_search_puts_real_name_matches_first`](tests/test_tools.py)
 - ✅ **The "checked lately" card shows Wall St results only: the total, the names and the latest calls.**  
   Proved by: [`test_checked_lately_card_gets_wall_st_numbers_with_their_source`](tests/test_tools.py), [`test_checked_lately_card_lists_wall_st_only`](tests/test_tools.py)
 - ✅ **The search card appears only when the search is the answer, and flags a record that rests on few calls.**  
@@ -100,6 +106,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_get_forecaster_rejects_path_tricks`](tests/test_tools.py)
 - ✅ **The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.**  
   Proved by: [`test_hosted_app_end_to_end`](tests/test_http_app.py), [`test_client_cache_returns_copies_and_expires`](tests/test_tools.py)
+- ✅ **When Eidolum's server gives up on a slow query, the plug-in asks once more before reporting an error.**  
+  Proved by: [`test_one_retry_when_the_api_times_out_on_its_side`](tests/test_tools.py)
 - ✅ **Every tool offers a card, and answers are the same with or without it.**  
   Proved by: [`test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
 

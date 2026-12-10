@@ -65,7 +65,7 @@ class FakeAPI:
 
     def client(self) -> EidolumClient:
         return EidolumClient(
-            base_url="https://api.test", transport=httpx.MockTransport(self.handler)
+            base_url="https://api.test", transport=httpx.MockTransport(self.handler), retry_pause=0
         )
 
 
@@ -432,7 +432,7 @@ async def test_capped_period_says_how_many_calls_it_counted():
 def test_card_flags_a_capped_period():
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'block.coverage_note ? n + "+ calls"' in CARD_HTML
+    assert 'block.coverage_note ? fmt(n) + "+ calls"' in CARD_HTML
     assert "so each period has more." in CARD_HTML
 
 
@@ -1106,8 +1106,10 @@ async def test_check_call_by_id_reads_narrow_to_wide():
 
 async def test_check_call_by_name_picks_exact_match_and_lists_the_rest():
     search = [
-        {"id": 9270, "name": "Miller Tabak", "platform": "institutional", "scored_predictions": 310},
+        {"id": 9270, "name": "Nathan Race Partners", "platform": "institutional", "scored_predictions": 310},
         {"id": 1106, "name": "Nathan Race", "platform": "institutional", "scored_predictions": 51},
+        # found only because the letters sit inside a word: not a "did you mean"
+        {"id": 9271, "name": "Jonathan Racer", "platform": "institutional", "scored_predictions": 90},
     ]
     crowd = dict(fx("consensus"), ticker="WAL")
     crowd["top_accurate_forecasters"] = [
@@ -1445,6 +1447,94 @@ def test_leaderboard_card_lists_wall_st_analysts_only():
     assert "d.wall_st_top" in CARD_HTML and "var BOARD_ROWS = 5;" in CARD_HTML
     assert "else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);" in CARD_HTML
     assert "This card lists Wall St analysts only." in CARD_HTML
+
+
+# ── found by the wide live sweep (December 2026) ────────────────────────────
+
+
+async def test_leaderboard_card_names_nobody_on_a_youtube_or_x_board():
+    """A board asked for YouTube counts YouTube calls only, also for a firm
+    whose profile says Wall St. The card must not list it as a Wall St analyst."""
+    for source in ("youtube", "x"):
+        out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": source}))
+        assert any(r["source"] == "Wall St" for r in out["rows"])  # the rows still say what they are
+        assert out["wall_st_top"] == []
+    out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": "wallst"}))
+    assert len(out["wall_st_top"]) == 5
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'var other = f.source === "youtube" || f.source === "x";' in CARD_HTML
+    assert "var listed = !other && Array.isArray(d.wall_st_top) ? d.wall_st_top : [];" in CARD_HTML
+
+
+def test_leaderboard_card_says_down_calls_whatever_the_ranking():
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'if (down || f.direction === "down") where.push("down calls");' in CARD_HTML
+
+
+async def test_check_call_on_a_symbol_nobody_called_is_an_error():
+    """The API answers "0 calls" for any symbol, real or not. A symbol with no
+    calls from anyone is most likely a typo, so it is an error, not a card."""
+    empty = {"forecaster_id": 1106, "ticker": "ZZZZQ", "calls": [],
+             "on_ticker": {"scored": 0, "right": 0, "close": 0, "wrong": 0, "accuracy": None, "open": 0}}
+    api = FakeAPI({"/api/forecaster/1106/on-ticker/ZZZZQ": (200, empty)})
+    res = await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "ZZZZQ"})
+    assert res.is_error and "no calls on 'ZZZZQ'" in res.content[0].text
+    # A real stock the forecaster never called still gets its answer.
+    api = FakeAPI({"/api/forecaster/1106/on-ticker/AAPL": (200, dict(empty, ticker="AAPL"))})
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "AAPL"}))
+    assert out["on_this_stock"]["scored_calls"] == 0 and out["stock"]["ticker"] == "AAPL"
+
+
+async def test_search_puts_real_name_matches_first():
+    """The API also matches inside words and handles. Names that start with
+    what was typed come first; nothing is dropped."""
+    def row(i, name, scored):
+        return {"id": i, "name": name, "platform": "institutional", "scored_predictions": scored}
+    rows = [row(1, "Pat Newsletter", 900), row(2, "CG Subsidiary Holdings", 400), row(3, "UBS Group AG", 42),
+            row(4, "UBS", 9000)]
+    api = FakeAPI({"/api/analysts": (200, rows)})
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "ubs"}))
+    assert [m["name"] for m in out["matches"]] == [
+        "UBS", "UBS Group AG", "Pat Newsletter", "CG Subsidiary Holdings"]
+    # "did you mean" on a call check lists only the names that start with it
+    api.routes["/api/forecaster/4"] = (200, dict(fx("forecaster"), id=4, name="UBS"))
+    api.routes["/api/forecaster/4/on-ticker/AAPL"] = (200, fx("on_ticker"))
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "ubs", "ticker": "AAPL"}))
+    assert out["forecaster"]["name"] == "UBS"
+    assert [m["name"] for m in out["other_matches"]] == ["UBS Group AG"]
+
+
+async def test_one_retry_when_the_api_times_out_on_its_side():
+    """A slow query gets HTTP 504 from the API and is usually fast the second
+    time. One retry; a second failure is reported as before."""
+    seen = []
+
+    def flaky(request):
+        seen.append(request.url.path)
+        return (504, {"detail": "timeout"}) if len(seen) == 1 else (200, fx("leaderboard"))
+
+    api = FakeAPI({"/api/leaderboard": flaky})
+    out = data(await call(api, "eidolum_leaderboard", {"sector": "Energy", "sort": "accuracy"}))
+    assert len(seen) == 2 and out["rows"]
+
+    api = FakeAPI({"/api/leaderboard": (504, {"detail": "timeout"})})
+    res = await call(api, "eidolum_leaderboard", {})
+    assert res.is_error and "HTTP 504" in res.content[0].text
+    assert len(api.requests) == 2
+
+
+def test_cards_do_not_overstate_thin_or_missing_records():
+    from eidolum_mcp.card import CARD_HTML
+
+    # No big headline accuracy on fewer than 10 calls.
+    assert "if (career.scored_calls >= 10) {" in CARD_HTML
+    # A comparison where neither side has calls says so instead of "few calls".
+    assert "so there is nothing to compare here." in CARD_HTML and "if (!none) {" in CARD_HTML
+    assert '(acc.scored_calls < 10 ? " \\u26A0 too few to judge" : "")' in CARD_HTML
+    # Call counts are written with thousands separators.
+    assert 'function calls(n, what) { return fmt(n) + " " +' in CARD_HTML
 
 
 # ── a card for every kind of question ───────────────────────────────────────
