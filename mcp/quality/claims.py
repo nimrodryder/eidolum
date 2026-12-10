@@ -59,6 +59,28 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
+        "The \"checked lately\" card shows Wall St results only: the total, the names and the latest calls.",
+        [(T, "test_checked_lately_card_gets_wall_st_numbers_with_their_source"),
+         (T, "test_checked_lately_card_lists_wall_st_only")],
+    ),
+    (
+        "Does not overstate",
+        "The search card appears only when the search is the answer, and flags a record that rests on few calls.",
+        [(T, "test_search_card_gets_the_query_and_every_match"),
+         (T, "test_search_card_shows_only_when_the_search_is_the_answer")],
+    ),
+    (
+        "Does not overstate",
+        "The watchlist card shows every name asked, including the ones with nothing new and the ones not found.",
+        [(W, "test_watchlist_card_gets_counts_for_every_name_asked")],
+    ),
+    (
+        "Does not overstate",
+        "The overview card marks a source that is behind and spells out months with little data.",
+        [(T, "test_overview_card_draws_with_or_without_the_freshness_dates")],
+    ),
+    (
+        "Does not overstate",
         "A leaderboard for one year or date range counts only that period, says so on every figure, and is never the 2-year board under another name.",
         [(T, "test_leaderboard_for_one_year"), (T, "test_leaderboard_current_year_and_custom_dates"),
          (T, "test_leaderboard_never_passes_the_two_year_board_off_as_a_period"),
@@ -196,8 +218,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Fails safely",
-        "The scorecard is offered on five tools only (profile, call check, compare, stock, leaderboard), and answers are the same with or without it.",
-        [(T, "test_scorecard_is_offered_on_five_tools_and_served_as_an_app_page"),
+        "Every tool offers a card, and answers are the same with or without it.",
+        [(T, "test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page"),
          (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
     ),
 ]

@@ -25,7 +25,8 @@ from mcp import Client  # noqa: E402
 
 from eidolum_mcp.card import CARD_HTML  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
-from tests.test_tools import TODAY, FakeAPI, _board_api, _nvda_body  # noqa: E402
+from tests.test_tools import TODAY, FakeAPI, _board_api, _nvda_body, fx  # noqa: E402
+from tests.test_watchlist_compare import act_call, profile  # noqa: E402
 
 HOST = """<!doctype html><meta charset="utf-8"><title>Eidolum scorecard preview</title>
 <style>body{margin:0;padding:16px;background:__BG__;font-family:system-ui,sans-serif}
@@ -58,9 +59,71 @@ RESULTS.forEach((result) => {
 </script>"""
 
 
+# Made-up names: sample cards must never put invented numbers next to real people.
+NAMES = {"Nathan Race": ("Dana Whitfield", "Northbank"), "Big Bank": ("Omar Reyes", "Harbor Securities"),
+         "The Swedish Investor": ("Chip Channel", None), "x_trader": ("Semis Trader", None)}
+
+
+def _recent_body() -> dict:
+    body = fx("scored_summary")
+    for f in body["scored"]["forecasters"]:
+        f["name"], f["firm"] = NAMES.get(f["name"], (f["name"], f.get("firm")))
+    for c in body["scored"]["calls"]:
+        c["forecaster_name"] = NAMES.get(c["forecaster_name"], (c["forecaster_name"],))[0]
+    return body
+
+
+def _search_rows() -> list[dict]:
+    def row(i, name, platform, scored, right, last, firm=None):
+        return {"id": i, "name": name, "handle": name.replace(" ", ""), "platform": platform, "firm": firm,
+                "total_predictions": scored + 6, "scored_predictions": scored, "correct_predictions": right,
+                "accuracy": round(right / scored * 100, 1) if scored else 0, "accuracy_basis": "three_tier",
+                "most_recent": last + "T00:00:00"}
+    return [row(2103, "Lena Fischer", "institutional", 212, 121, "2026-12-04", "Alder & Co"),
+            row(2110, "Fischer Capital Research", "institutional", 48, 22, "2026-11-20"),
+            row(2111, "Max Fischer Investing", "youtube", 17, 9, "2026-12-01"),
+            row(2112, "Fischer Macro Notes", "x", 0, 0, "2026-10-12")]
+
+
+def _watch_routes() -> dict:
+    win = {"from": "2026-12-02", "to": "2026-12-09", "days": 7}
+
+    def act(fid, calls, new):
+        right = sum(c["outcome"] == "hit" for c in calls)
+        close = sum(c["outcome"] == "near" for c in calls)
+        n = len(calls)
+        return {"forecaster_id": fid, "window": win, "last_call_date": "2026-12-07",
+                "scored": {"scored": n, "right": right, "close": close, "wrong": n - right - close,
+                           "accuracy": round((right + close / 2) / n * 100, 1) if n else None, "calls": calls},
+                "new_calls": {"count": len(new), "up": sum(c["direction"] == "bullish" for c in new),
+                              "down": sum(c["direction"] == "bearish" for c in new), "calls": new}}
+
+    chip = profile(2105, "Chip Channel", 60, 8, 40)
+    chip["platform"] = "youtube"
+    return {
+        "/api/forecaster/2101": (200, profile(2101, "Dana Whitfield", 120, 20, 60)),
+        "/api/forecaster/2103": (200, profile(2103, "Lena Fischer", 100, 25, 80)),
+        "/api/forecaster/2105": (200, chip),
+        "/api/forecaster/2101/activity": (200, act(2101, [
+            act_call(1, "NVDA", "bullish", "hit", "2026-09-01", "2026-12-08"),
+            act_call(2, "AMD", "bullish", "miss", "2026-09-02", "2026-12-05"),
+            act_call(3, "AVGO", "bullish", "hit", "2026-09-03", "2026-12-04"),
+            act_call(4, "MU", "bearish", "near", "2026-09-03", "2026-12-03"),
+        ], [act_call(5, "TSLA", "bearish", "pending", "2026-12-07", "2027-03-07")])),
+        "/api/forecaster/2103/activity": (200, act(2103, [], [])),
+        "/api/forecaster/2105/activity": (200, act(2105, [
+            act_call(6, "PLTR", "bullish", "miss", "2026-09-05", "2026-12-06"),
+        ], [act_call(7, "NVDA", "bullish", "pending", "2026-12-06", "2027-03-06"),
+            act_call(8, "AMD", "bullish", "pending", "2026-12-08", "2027-03-08")])),
+    }
+
+
 async def results() -> list[dict]:
     api = _board_api([])  # a leaderboard where other sources hold many first places
     api.routes["/api/asset/NVDA/consensus"] = (200, _nvda_body())
+    api.routes["/api/activity/scored-summary"] = (200, _recent_body())
+    api.routes["/api/analysts"] = (200, _search_rows())
+    api.routes.update(_watch_routes())
     server = build_server(client_factory=api.client, today=lambda: TODAY, report_usage=False)
     out = []
     async with Client(server) as c:
@@ -70,6 +133,10 @@ async def results() -> list[dict]:
             ("eidolum_compare", {"first": "1106", "second": "8188", "sector": "chips"}),
             ("eidolum_ticker_calls", {"ticker": "NVDA"}),
             ("eidolum_leaderboard", {"sector": "tech", "year": 2025}),
+            ("eidolum_recently_scored", {}),
+            ("eidolum_watchlist", {"forecasters": ["2101", "2103", "2105"]}),
+            ("eidolum_search_forecasters", {"query": "fischer"}),
+            ("eidolum_overview", {}),
         ):
             r = await c.call_tool(tool, args)
             out.append({"content": [{"type": "text", "text": json.dumps(r.structured_content)}],
