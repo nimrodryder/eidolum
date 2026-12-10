@@ -373,6 +373,81 @@ stats = {
     "months_of_data": 24,
 }
 
+# GET /api/activity/scored-summary?days=7. The real endpoint returns only the
+# fields below minus the placeholders; they are here to prove the allowlist.
+_months = [f"2026-{m:02d}" for m in range(1, 13)]
+_monthly = lambda counts: [{"month": m, "calls": c} for m, c in zip(_months, counts)]
+_scored_call = lambda pid, t, company, d, outcome, called, due, fid, fname, src: {
+    "id": pid, "ticker": t, "company_name": company, "direction": d, "outcome": outcome,
+    "prediction_date": called + "T00:00:00", "evaluation_date": due + "T00:00:00",
+    "window_days": 90, "forecaster_id": fid, "forecaster_name": fname, "source": src,
+    "target_price": 111.0, "entry_price": 380.0, "exact_quote": V_TXT,
+    "source_url": V_URL, "verified_by": V_SRC,
+}
+scored_summary = {
+    "as_of": "2026-12-09T09:00:00Z",
+    "scored": {
+        "window_days": 7, "from": "2026-12-02", "to": "2026-12-09",
+        "scored": 435, "right": 191, "close": 62, "wrong": 182, "accuracy": 51.0,
+        "by_source": {
+            "wallst": {"scored": 412, "right": 180, "close": 60, "wrong": 172, "accuracy": 51.0},
+            "youtube": {"scored": 18, "right": 9, "close": 2, "wrong": 7, "accuracy": 55.6},
+            "x": {"scored": 5, "right": 2, "close": 0, "wrong": 3, "accuracy": 40.0},
+        },
+        "forecasters": [
+            {"forecaster_id": 1106, "name": "Nathan Race", "firm": "Piper Sandler", "source": "wallst",
+             "scored": 9, "right": 7, "close": 1, "wrong": 1, "accuracy": 83.3, "overall_accuracy": 74.2},
+            {"forecaster_id": 2001, "name": "Big Bank", "firm": None, "source": "wallst",
+             "scored": 14, "right": 6, "close": 3, "wrong": 5, "accuracy": 53.6, "overall_accuracy": 49.3},
+            {"forecaster_id": 3001, "name": "The Swedish Investor", "firm": None, "source": "youtube",
+             "scored": 4, "right": 3, "close": 0, "wrong": 1, "accuracy": 75.0, "overall_accuracy": 61.0},
+        ],
+        "calls": [
+            _scored_call(9001, "NVDA", "NVIDIA", "bullish", "hit", "2026-09-09", "2026-12-08", 1106, "Nathan Race", "wallst"),
+            _scored_call(9002, "TSLA", "Tesla", "bearish", "incorrect", "2026-09-08", "2026-12-07", 3001, "The Swedish Investor", "youtube"),
+            _scored_call(9003, "AAPL", "Apple", "bullish", "near", "2025-12-05", "2026-12-05", 2001, "Big Bank", "wallst"),
+            _scored_call(9004, "BTC", None, "bullish", "miss", "2026-09-04", "2026-12-03", 4001, "x_trader", "x"),
+        ],
+    },
+    "freshness": {
+        "wallst": {"latest_call_date": "2026-12-08", "calls_last_7d": 350, "calls_last_30d": 400,
+                   "monthly_calls": _monthly([8000, 7600, 8200, 7900, 6100, 5200, 40, 30, 25, 3, 0, 400])},
+        "youtube": {"latest_call_date": "2026-12-09", "calls_last_7d": 120, "calls_last_30d": 130,
+                    "monthly_calls": _monthly([900, 950, 870, 910, 880, 700, 0, 0, 0, 0, 0, 130])},
+        "x": {"latest_call_date": "2026-11-30", "calls_last_7d": 0, "calls_last_30d": 12,
+              "monthly_calls": _monthly([300, 280, 310, 290, 305, 150, 0, 0, 0, 0, 12, 0])},
+    },
+}
+
+# GET /api/forecaster/{id}/on-ticker/{ticker}. The real endpoint sends only
+# outcomes, directions and dates; the vendor fields are added here to prove
+# the plug-in would strip them anyway.
+_own_call = lambda pid, d, outcome, called, due: {
+    "id": pid, "direction": d, "outcome": outcome,
+    "prediction_date": called + "T00:00:00", "evaluation_date": due + "T00:00:00",
+    "window_days": 365, "target_price": 111.0, "entry_price": 380.0,
+    "exact_quote": V_TXT, "source_url": V_URL, "verified_by": V_SRC,
+}
+on_ticker = {
+    "forecaster_id": 1106,
+    "ticker": "WAL",
+    "company_name": "Western Alliance Bancorporation",
+    "sector": "Financial Services",
+    "on_ticker": {
+        "scored": 12, "right": 8, "close": 1, "wrong": 3, "accuracy": 70.8,
+        "up": {"scored": 10, "right": 7, "close": 1, "wrong": 2, "accuracy": 75.0},
+        "down": {"scored": 2, "right": 1, "close": 0, "wrong": 1, "accuracy": 50.0},
+        "open": 2, "total_calls": 14,
+        "first_call_date": "2019-03-14", "last_call_date": "2026-05-20",
+    },
+    "calls": [
+        _own_call(7004, "bullish", "pending", "2026-05-20", "2027-05-20"),
+        _own_call(7003, "bullish", "pending", "2026-02-11", "2027-02-11"),
+        _own_call(7002, "bullish", "hit", "2025-07-22", "2026-07-22"),
+        _own_call(7001, "bearish", "incorrect", "2025-01-28", "2026-01-28"),
+    ],
+}
+
 out = pathlib.Path(__file__).parent / "fixtures"
 out.mkdir(exist_ok=True)
 for name, body in {
@@ -383,6 +458,8 @@ for name, body in {
     "sectors": sectors,
     "consensus": consensus,
     "homepage_stats": stats,
+    "scored_summary": scored_summary,
+    "on_ticker": on_ticker,
 }.items():
     (out / f"{name}.json").write_text(json.dumps(body, indent=1) + "\n")
 print("ok")

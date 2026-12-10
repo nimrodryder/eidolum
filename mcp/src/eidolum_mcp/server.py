@@ -15,12 +15,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import __version__, evidence, shape, usage
+from .card import CARD_HTML, CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
 INSTRUCTIONS = """\
@@ -45,6 +47,16 @@ When you answer:
 - Name a forecaster's firm only when a tool returns it. If you add one from
   your own knowledge, say it does not come from Eidolum.
 - Link the eidolum_url so the reader can check.
+- Data has dates. When a tool returns data_freshness, say what date each
+  source is updated through if the question is about recent calls, and repeat
+  any freshness_note: a month Eidolum did not collect is not a quiet month.
+- Some apps show the user a visual scorecard next to your answer for
+  eidolum_get_forecaster and eidolum_check_call. You cannot tell whether it
+  appeared, so still state the key numbers in words.
+- For "what happened lately / this week / who was just proven right or
+  wrong", use eidolum_recently_scored.
+- When the user quotes one specific call ("X just upgraded Y", "Z says buy
+  W", a headline), use eidolum_check_call with who made it and the ticker.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -53,6 +65,11 @@ READ_ONLY = ToolAnnotations(
     idempotent_hint=True,
     open_world_hint=True,
 )
+
+# Tools that carry the visual scorecard (card.py). Apps that support MCP Apps
+# render it next to the answer; all others ignore this and behave as before.
+# The flat key is the older spelling some apps still read.
+CARD_META = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}
 
 _TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,14}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,120}$")
@@ -99,6 +116,16 @@ def build_server(
             if close_client:
                 await client.aclose()
 
+    apps = Apps()
+    apps.add_html_resource(
+        CARD_URI,
+        CARD_HTML,
+        name="eidolum_scorecard",
+        title="Eidolum scorecard",
+        description="A forecaster's checked track record as a card. Self-contained, makes no network requests.",
+        prefers_border=False,
+    )
+
     mcp: MCPServer[AppState] = MCPServer(
         "eidolum",
         title="Eidolum forecaster track records",
@@ -106,6 +133,7 @@ def build_server(
         website_url="https://www.eidolum.com",
         version=__version__,
         lifespan=lifespan,
+        extensions=[apps],
     )
 
     def _client(ctx: Context) -> EidolumClient:
@@ -189,6 +217,7 @@ def build_server(
         name="eidolum_get_forecaster",
         title="Is this forecaster usually right?",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def get_forecaster(
         forecaster: Annotated[
@@ -400,6 +429,137 @@ def build_server(
         return _safe(shape.ticker_calls(body, limit, include_open))
 
     @mcp.tool(
+        name="eidolum_recently_scored",
+        title="What was checked lately",
+        annotations=READ_ONLY,
+    )
+    async def recently_scored(
+        ctx: Context,
+        days: Annotated[
+            int,
+            Field(ge=1, le=31, description="How many days back to look. 7 is one week."),
+        ] = 7,
+        source: Annotated[
+            Literal["wallst", "youtube", "x"] | None,
+            Field(description="Only one kind of forecaster. Leave empty for all."),
+        ] = None,
+        limit: Annotated[
+            int, Field(ge=1, le=30, description="How many forecasters and calls to list.")
+        ] = 10,
+    ) -> dict[str, Any]:
+        """Which stock calls just reached their deadline, and who turned out right or wrong.
+
+        Use this for "what happened this week", "who was just proven right",
+        "any results in lately", or to check how fresh Eidolum's data is. Returns
+        how many calls were checked in the period (right / close / wrong, per
+        source), the forecasters with the most right calls in it, the latest
+        checked calls, and for each source the date it is updated through. New
+        results arrive every day because old calls keep reaching the end of
+        their time window.
+        """
+        body = await _get(ctx, "/api/activity/scored-summary", {"days": days})
+        if not isinstance(body, dict):
+            raise ToolError("Eidolum returned an unexpected response.")
+        return _safe(shape.recently_checked(body, source, limit, today()))
+
+    @mcp.tool(
+        name="eidolum_check_call",
+        title="Should I trust this call?",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def check_call(
+        forecaster: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=120,
+                description="Who made the call: a name ('Morgan Stanley', 'Dan Ives', "
+                "'Meet Kevin') or an Eidolum id ('1142').",
+            ),
+        ],
+        ticker: Annotated[
+            str,
+            Field(min_length=1, max_length=15, description="The stock the call is about, e.g. 'NVDA'."),
+        ],
+        ctx: Context,
+        direction: Annotated[
+            Literal["up", "down"] | None,
+            Field(
+                description="Which way the new call points: 'up' (buy, upgrade, raise) or "
+                "'down' (sell, downgrade, cut). Leave empty if unclear."
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Someone just made a call on a stock: how did that same source do on that same stock before?
+
+        Use this when the user quotes a specific call or headline ("Goldman
+        upgraded NVDA", "this YouTuber says sell TSLA", "should I trust this
+        rating?"). Returns the forecaster's checked record on that exact
+        stock (and on calls in the same direction), on the stock's sector,
+        and overall with return vs the S&P 500 and the always-up comparison,
+        plus how everyone else's calls on the stock split. It reports past
+        results; it does not say whether the new call will be right.
+        """
+        sym = ticker.strip().upper().lstrip("$")
+        if not _TICKER_RE.match(sym):
+            raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
+        key = forecaster.strip()
+        other_matches: list[dict[str, Any]] = []
+        if key.isdigit():
+            fid = int(key)
+        else:
+            rows = await _get(ctx, "/api/analysts", {"q": key, "limit": 5})
+            matches = [
+                r for r in (rows or []) if isinstance(r, dict) and isinstance(r.get("id"), int)
+            ]
+            if not matches:
+                raise ToolError(
+                    f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
+                    "name or the firm's name (eidolum_search_forecasters)."
+                )
+            # Prefer an exact name; otherwise the match with the most scored calls (listed first).
+            exact = [m for m in matches if (m.get("name") or "").strip().lower() == key.lower()]
+            chosen = (exact or matches)[0]
+            fid = chosen["id"]
+            other_matches = [
+                {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
+                for m in matches
+                if m is not chosen
+            ][:4]
+
+        client = _client(ctx)
+        try:
+            profile = await client.get(f"/api/forecaster/{fid}", {"limit": 1, "page": 1})
+        except NotFound as e:
+            raise ToolError(
+                f"No forecaster '{key}'. Use eidolum_search_forecasters to find the right id."
+            ) from e
+        except EidolumAPIError as e:
+            raise ToolError(str(e)) from e
+        if not isinstance(profile, dict) or profile.get("id") is None:
+            raise ToolError("Eidolum returned an empty profile. Try eidolum_search_forecasters.")
+
+        on_ticker, track, sectors, consensus = await asyncio.gather(
+            _optional(client, f"/api/forecaster/{fid}/on-ticker/{sym}"),
+            _optional(client, f"/api/forecaster/{fid}/track-record"),
+            _optional(client, f"/api/forecaster/{fid}/sectors"),
+            _optional(
+                client,
+                f"/api/asset/{sym}/consensus",
+                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
+            ),
+        )
+        if on_ticker is None and consensus is None:
+            raise ToolError(f"Eidolum has no calls on '{sym}'. Check the symbol.")
+        return _safe(
+            shape.check_call(
+                profile, sym, on_ticker, track, sectors, consensus, direction, today(),
+                other_matches,
+            )
+        )
+
+    @mcp.tool(
         name="eidolum_overview",
         title="What Eidolum tracks and how it scores",
         annotations=READ_ONLY,
@@ -407,10 +567,16 @@ def build_server(
     async def overview(ctx: Context) -> dict[str, Any]:
         """Explain what Eidolum is, how calls are scored, and how much it tracks.
 
-        Call this if you need to explain the numbers the other tools return.
+        Call this if you need to explain the numbers the other tools return, or
+        to see what date each source (Wall St, YouTube, X) is updated through.
         """
-        stats = await _get(ctx, "/api/homepage-stats")
-        return _safe(shape.overview(stats if isinstance(stats, dict) else {}))
+        stats, summary = await asyncio.gather(
+            _get(ctx, "/api/homepage-stats"),
+            _optional(_client(ctx), "/api/activity/scored-summary", {"days": 7}),
+        )
+        return _safe(
+            shape.overview(stats if isinstance(stats, dict) else {}, summary, today())
+        )
 
     return mcp
 

@@ -1,0 +1,91 @@
+# Quality report: Eidolum plug-in for AI assistants
+
+Version 0.7.0 · 26 promises · 53 automated tests · no AI model is used to check anything
+
+Each line below is something the plug-in promises, followed by the automated tests that
+prove it. The tests run on every change to this repository
+([GitHub Actions](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml)); a change cannot go in green if one
+of them fails, or if this file is out of date. They talk to a stand-in for Eidolum's API
+built from saved examples, so the result is the same every time.
+
+Once a week a separate live check asks every tool a real question on api.eidolum.com and
+tests the answers against fixed rules ([latest runs](https://github.com/nimrodryder/eidolum/actions/workflows/mcp-live-check.yml)).
+
+## Never shares what it must not
+
+- ✅ **No answer contains market prices, price targets, quotes, article links or the name of a data provider.**  
+  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py)
+- ✅ **A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.**  
+  Proved by: [`test_guard_blocks`](tests/test_tools.py), [`test_guard_allows_eidolum_links`](tests/test_tools.py)
+- ✅ **It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.**  
+  Proved by: [`test_only_get_requests_are_sent`](tests/test_tools.py), [`test_lists_read_only_tools`](tests/test_tools.py)
+- ✅ **The usage count is one anonymous ping per tool call, can be switched off, and can never break an answer.**  
+  Proved by: [`test_usage_ping_is_one_small_post_per_tool_call`](tests/test_tools.py), [`test_usage_ping_off_by_env`](tests/test_tools.py), [`test_usage_ping_failure_never_breaks_the_answer`](tests/test_tools.py)
+- ✅ **The visual scorecard makes no network requests and loads nothing from outside.**  
+  Proved by: [`test_scorecard_page_is_self_contained`](tests/test_tools.py)
+
+## Does not overstate
+
+- ✅ **A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).**  
+  Proved by: [`test_small_sample_is_flagged_in_summary`](tests/test_tools.py), [`test_sample_warning_grammar`](tests/test_tools.py)
+- ✅ **Nobody is called most accurate on a stock with fewer than 10 scored calls on it.**  
+  Proved by: [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
+- ✅ **A forecaster is never called inactive when it was Eidolum's own data feed that paused.**  
+  Proved by: [`test_activity_states`](tests/test_tools.py), [`test_leaderboard_feed_gap_is_not_inactive`](tests/test_tools.py)
+- ✅ **Every source carries the date it is updated through, and months Eidolum did not collect are reported as gaps, not as quiet months.**  
+  Proved by: [`test_overview_says_what_date_each_source_is_updated_through`](tests/test_tools.py), [`test_freshness_thin_months_and_ranges`](tests/test_tools.py)
+- ✅ **Right / close / wrong counts are shown only when they add up to the total.**  
+  Proved by: [`test_leaderboard_hides_split_that_does_not_add_up`](tests/test_tools.py)
+- ✅ **Search shows an accuracy figure only when it uses the same definition as the full profile.**  
+  Proved by: [`test_search_shows_accuracy_only_when_three_tier`](tests/test_tools.py)
+- ✅ **Accuracy comes together with return against the S&P 500 and with the comparison to always saying up.**  
+  Proved by: [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_market_board_rows`](tests/test_tools.py)
+- ✅ **A call check says so when there is no record on the stock, and never words its summary as buy or sell advice.**  
+  Proved by: [`test_check_call_no_record_on_the_stock_says_so`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py)
+- ✅ **A firm name is shown only when it comes from Eidolum's own record.**  
+  Proved by: [`test_profile_shows_firm_when_present`](tests/test_tools.py)
+
+## Numbers are right
+
+- ✅ **Accuracy for the last 12 months, the last 2 years and the whole career is counted from the calls themselves.**  
+  Proved by: [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_pages_back_far_enough_and_reports_coverage`](tests/test_tools.py), [`test_paging_stops_at_first_open_call`](tests/test_tools.py)
+- ✅ **The 12-month return against the S&P 500 is given only when every call needed for it is available.**  
+  Proved by: [`test_twelve_month_return_when_series_has_every_call`](tests/test_tools.py)
+- ✅ **Leaderboard filters reach Eidolum exactly as asked, and the default view adds none.**  
+  Proved by: [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_leaderboard_default_sends_no_filters`](tests/test_tools.py)
+- ✅ **Checked-lately totals are right per source and per forecaster.**  
+  Proved by: [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_recently_scored_one_source_and_limit`](tests/test_tools.py)
+- ✅ **A call check reads from narrow to wide (this stock, its sector, everything) and picks the exact name when several match.**  
+  Proved by: [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_check_call_by_name_picks_exact_match_and_lists_the_rest`](tests/test_tools.py)
+- ✅ **On every tool's answer the counts add up, accuracy matches its counts, percentages and dates are well-formed, and links point to eidolum.com.**  
+  Proved by: [`test_every_tool_answer_passes_the_rules_offline`](tests/test_quality.py), [`test_rules_catch_a_broken_answer`](tests/test_quality.py)
+
+## Fails safely
+
+- ✅ **When Eidolum's API has a problem, the assistant gets a readable message, not a crash.**  
+  Proved by: [`test_api_errors_become_tool_errors`](tests/test_tools.py), [`test_a_failing_tool_is_reported_not_hidden`](tests/test_quality.py)
+- ✅ **A missing optional section does not sink the rest of the answer.**  
+  Proved by: [`test_get_forecaster_survives_missing_extras`](tests/test_tools.py), [`test_overview_still_works_when_the_summary_endpoint_is_missing`](tests/test_tools.py), [`test_check_call_works_before_the_new_endpoint_is_live`](tests/test_tools.py)
+- ✅ **Unknown names, unknown symbols and bad input get a message that says what to do next.**  
+  Proved by: [`test_get_forecaster_not_found_is_actionable`](tests/test_tools.py), [`test_search_no_match_gives_hint`](tests/test_tools.py), [`test_ticker_unknown_and_invalid`](tests/test_tools.py), [`test_check_call_errors_are_actionable`](tests/test_tools.py), [`test_leaderboard_rejects_unknown_source`](tests/test_tools.py), [`test_recently_scored_rejects_bad_arguments`](tests/test_tools.py)
+- ✅ **Input that tries to reach other addresses on the server is rejected.**  
+  Proved by: [`test_get_forecaster_rejects_path_tricks`](tests/test_tools.py)
+- ✅ **The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.**  
+  Proved by: [`test_hosted_app_end_to_end`](tests/test_http_app.py), [`test_client_cache_returns_copies_and_expires`](tests/test_tools.py)
+- ✅ **The scorecard is offered on two tools only, and answers are the same with or without it.**  
+  Proved by: [`test_scorecard_is_offered_on_two_tools_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
+
+## Check it yourself
+
+```
+pip install -e ".[test]"
+python -m pytest -q                      # every test above
+python scripts/live_check.py             # the live check (about 15 read-only requests)
+python scripts/quality_report.py --check # this file matches the tests
+```
+
+What this report does not cover: whether Eidolum's underlying data is complete (see
+`data_freshness` in the tools' answers for that), and how any particular AI assistant
+words its reply.
+
+*Generated by `scripts/quality_report.py` from `quality/claims.py`. Do not edit by hand.*
