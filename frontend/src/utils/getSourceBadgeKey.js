@@ -12,6 +12,8 @@ export function getSourceBadgeKey(item, forecaster) {
   if (vb === 'x_scraper') return 'x';
   if (vb === 'benzinga_api' || vb === 'fmp_ratings' || vb === 'alphavantage' || vb === 'benzinga_rss' || vb === 'marketbeat_rss' || vb === 'yfinance') return 'institutional';
   if (vb === 'youtube_scraper') return 'youtube';
+  if (vb === 'newsletter_scout') return 'newsletter';
+  if (vb === 'bluesky_scout') return 'bluesky';
   if (vb === 'user' || vb === 'manual') return 'user';
   if (vb === 'insider_filing') return 'insider';
   if (vb === 'congress_filing') return 'congress';
@@ -21,6 +23,8 @@ export function getSourceBadgeKey(item, forecaster) {
   if (st === 'x' || st === 'twitter') return 'x';
   if (st === 'youtube') return 'youtube';
   if (st === 'reddit') return 'reddit';
+  if (st === 'newsletter') return 'newsletter';
+  if (st === 'bluesky') return 'bluesky';
   if (st === 'article') return 'institutional';
   if (st === 'insider') return 'insider';
   if (st === 'congress') return 'congress';
