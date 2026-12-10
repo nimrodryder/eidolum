@@ -25,7 +25,7 @@ goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zo
 | --- | --- |
 | `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, firm (when Eidolum has it), accuracy and number of scored calls. |
 | `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
-| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length, with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
+| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length and up or down calls (who is best at calling drops), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
 | `eidolum_overview` | What Eidolum tracks and how calls are scored, so the assistant can explain the numbers. |
 
