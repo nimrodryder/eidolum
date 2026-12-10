@@ -147,6 +147,34 @@ class TestSqlOnPostgres(unittest.TestCase):
         self.assertTrue(got[158], "silent a year before the feed stopped")
         self.assertTrue(got[159])
 
+    def test_big_late_batch_does_not_move_coverage_end(self):
+        """PR 60's weekly-volume cut-off failed live: one late batch was big
+        enough to look like a normal week. Here 20 of 60 analysts appear in
+        a batch 174 days ago; the median of the cohort stays at the stop."""
+        t = self.text
+        with self.engine.begin() as c:
+            c.execute(t("INSERT INTO forecasters (id) SELECT g FROM generate_series(200, 259) g"))
+            c.execute(t("""
+                INSERT INTO predictions (forecaster_id, verified_by, prediction_date)
+                SELECT a, 'massive_benzinga', NOW() - make_interval(days => 211 + 7 * w)
+                FROM generate_series(200, 259) a, generate_series(0, 104) w
+                WHERE a < 258 OR w > 52
+            """))
+            c.execute(t("""
+                INSERT INTO predictions (forecaster_id, verified_by, prediction_date)
+                SELECT a, 'massive_benzinga', NOW() - make_interval(days => 174)
+                FROM generate_series(200, 219) a
+            """))
+            c.execute(t(
+                "UPDATE forecasters f SET last_prediction_at = "
+                "(SELECT MAX(prediction_date) FROM predictions p WHERE p.forecaster_id = f.id)"
+            ))
+            c.execute(t(FEED_AWARE_DORMANCY_UPDATE_SQL))
+            got = dict(c.execute(t("SELECT id, is_dormant FROM forecasters")).fetchall())
+        self.assertFalse(got[250], "stopped with the feed, not inactive")
+        self.assertFalse(got[205])
+        self.assertTrue(got[258], "silent a year before the feed stopped")
+
 
 if __name__ == "__main__":
     unittest.main()
