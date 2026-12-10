@@ -1,0 +1,144 @@
+"""MCP plug-in usage counts: only known tools/modes, fixed app families,
+one config row per day, no personal data. Runs on SQLite; also on Postgres
+when TEST_PG_DSN is set (exercises SELECT ... FOR UPDATE)."""
+import json
+import os
+import sys
+import unittest
+from datetime import date
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from services import mcp_usage as u  # noqa: E402
+
+DAY = date(2026, 12, 10)
+
+
+class _Base:
+    dsn = "sqlite://"
+
+    def setUp(self):
+        self.engine = create_engine(self.dsn)
+        with self.engine.begin() as c:
+            c.execute(text("DROP TABLE IF EXISTS config"))
+            c.execute(text("CREATE TABLE config (key VARCHAR PRIMARY KEY, value VARCHAR)"))
+            c.execute(text("INSERT INTO config VALUES ('duels_enabled', 'true')"))
+        self.db = sessionmaker(bind=self.engine)()
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
+    def stored(self, day=DAY):
+        v = self.db.execute(text("SELECT value FROM config WHERE key = :k"),
+                            {"k": f"mcp_usage:{day.isoformat()}"}).scalar()
+        return json.loads(v) if v else None
+
+    def test_counts_accumulate_in_one_row(self):
+        for _ in range(3):
+            self.assertTrue(u.record(self.db, "eidolum_get_forecaster", "hosted", "claude-ai", DAY))
+        u.record(self.db, "eidolum_leaderboard", "local", "Claude Code", DAY)
+        self.assertEqual(self.stored(), {
+            "hosted|eidolum_get_forecaster|claude": 3,
+            "local|eidolum_leaderboard|claude-code": 1,
+        })
+        n = self.db.execute(text("SELECT COUNT(*) FROM config WHERE key LIKE 'mcp_usage:%'")).scalar()
+        self.assertEqual(n, 1)
+
+    def test_unknown_tool_or_mode_is_ignored(self):
+        self.assertFalse(u.record(self.db, "drop_table", "hosted", "x", DAY))
+        self.assertFalse(u.record(self.db, "eidolum_overview", "cloud", "x", DAY))
+        self.assertIsNone(self.stored())
+
+    def test_free_text_client_never_stored(self):
+        u.record(self.db, "eidolum_overview", "hosted", "john.doe@example.com laptop", DAY)
+        self.assertEqual(self.stored(), {"hosted|eidolum_overview|other": 1})
+
+    def test_corrupt_row_is_reset_not_crash(self):
+        self.db.execute(text("INSERT INTO config VALUES ('mcp_usage:2026-12-10', 'not json')"))
+        self.db.commit()
+        self.assertTrue(u.record(self.db, "eidolum_overview", "local", None, DAY))
+        self.assertEqual(self.stored(), {"local|eidolum_overview|other": 1})
+
+    def test_daily_counts_and_summary(self):
+        u.record(self.db, "eidolum_overview", "hosted", "claude-ai", date(2026, 12, 9))
+        u.record(self.db, "eidolum_overview", "hosted", "cursor-vscode", date(2026, 12, 9))
+        u.record(self.db, "eidolum_ticker_calls", "local", "claude-ai", DAY)
+        u.record(self.db, "eidolum_overview", "local", "claude-ai", date(2026, 11, 1))  # outside 7d
+        rows = u.daily_counts(self.db, days=7, today=DAY)
+        self.assertEqual([r["day"] for r in rows], ["2026-12-10", "2026-12-09"])
+        self.assertEqual(rows[1]["by_client"], {"claude": 1, "cursor": 1})
+        line = u.summary_line(self.db, today=DAY)
+        self.assertIn("2 שימושים אתמול", line)
+        self.assertIn("3 ב-7 ימים", line)
+        self.assertIn("דרך הקישור: 2", line)
+        self.assertIn("התקנה מקומית: 1", line)
+
+    def test_summary_when_unused(self):
+        self.assertIn("אף אחד", u.summary_line(self.db, today=DAY))
+
+
+class TestMcpUsageSqlite(_Base, unittest.TestCase):
+    pass
+
+
+@unittest.skipUnless(os.getenv("TEST_PG_DSN"), "TEST_PG_DSN not set")
+class TestMcpUsagePostgres(_Base, unittest.TestCase):
+    dsn = os.getenv("TEST_PG_DSN", "")
+
+
+class TestClientFamily(unittest.TestCase):
+    def test_families(self):
+        cases = {
+            "claude-ai": "claude", "Claude Desktop": "claude", "claude-code": "claude-code",
+            "Claude Code": "claude-code", "openai-mcp": "chatgpt", "cursor-vscode": "cursor",
+            "Visual Studio Code": "vscode", "mcp-inspector": "inspector", "": "other",
+            None: "other", "my-secret-tool": "other", "claude": "claude",
+        }
+        for raw, fam in cases.items():
+            self.assertEqual(u.client_family(raw), fam, raw)
+
+
+class TestRouter(unittest.TestCase):
+    def test_ping_endpoint(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from sqlalchemy.pool import StaticPool
+
+        from database import get_db
+        from rate_limit import limiter
+        from routers import mcp_usage as r
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
+        with engine.begin() as c:
+            c.execute(text("CREATE TABLE config (key VARCHAR PRIMARY KEY, value VARCHAR)"))
+        S = sessionmaker(bind=engine)
+
+        def _db():
+            d = S()
+            try:
+                yield d
+            finally:
+                d.close()
+
+        app = FastAPI()
+        app.state.limiter = limiter
+        app.include_router(r.router, prefix="/api")
+        app.dependency_overrides[get_db] = _db
+        cl = TestClient(app)
+        res = cl.post("/api/mcp/usage", json={"tool": "eidolum_overview", "mode": "hosted",
+                                               "client": "claude-ai"})
+        self.assertEqual(res.status_code, 204)
+        bad = cl.post("/api/mcp/usage", json={"tool": "x", "mode": "hosted"})
+        self.assertEqual(bad.status_code, 204)  # ignored, not an error
+        res = cl.get("/api/admin/mcp-usage?days=3")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["total"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

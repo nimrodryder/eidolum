@@ -1,7 +1,8 @@
 """Eidolum MCP server: read-only tools over Eidolum's public API.
 
-Run it locally over stdio (see README). It only sends GET requests to
-api.eidolum.com and never writes anything anywhere.
+Run it locally over stdio, or hosted over HTTP (http_app.py); see README.
+It reads api.eidolum.com with GET requests only. The one other request is an
+anonymous usage ping per tool call (usage.py), which can be turned off.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import __version__, evidence, shape
+from . import __version__, evidence, shape, usage
 from .client import EidolumAPIError, EidolumClient, NotFound
 
 INSTRUCTIONS = """\
@@ -75,8 +76,19 @@ def _utc_today() -> date:
 def build_server(
     client_factory: Callable[[], EidolumClient] | None = None,
     today: Callable[[], date] = _utc_today,
+    *,
+    mode: Literal["local", "hosted"] = "local",
+    report_usage: bool | None = None,
+    close_client: bool = True,
 ) -> MCPServer[AppState]:
-    """Create the server. Tests inject a fake API and a fixed date."""
+    """Create the server. Tests inject a fake API and a fixed date.
+
+    ``mode`` only labels the anonymous usage ping ("local" = stdio install,
+    "hosted" = the shared connector URL). ``report_usage`` defaults to the
+    EIDOLUM_MCP_USAGE environment variable (on unless set to "off").
+    ``close_client=False`` keeps a client shared across requests open.
+    """
+    ping = usage.enabled() if report_usage is None else report_usage
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer[AppState]) -> AsyncIterator[AppState]:
@@ -84,7 +96,8 @@ def build_server(
         try:
             yield AppState(client=client)
         finally:
-            await client.aclose()
+            if close_client:
+                await client.aclose()
 
     mcp: MCPServer[AppState] = MCPServer(
         "eidolum",
@@ -97,6 +110,26 @@ def build_server(
 
     def _client(ctx: Context) -> EidolumClient:
         return ctx.request_context.lifespan_context.client
+
+    async def _count_tool_calls(rctx: Any, call_next: Any) -> Any:
+        """Send the anonymous usage ping alongside each tool call (usage.py)."""
+        name = (rctx.params or {}).get("name") if rctx.method == "tools/call" else None
+        if not ping or not isinstance(name, str):
+            return await call_next(rctx)
+        task = None
+        try:
+            client: EidolumClient = rctx.lifespan_context.client
+            task = asyncio.create_task(
+                client.report_usage(name, mode, usage.client_name(rctx))
+            )
+        except (AttributeError, RuntimeError):
+            task = None
+        try:
+            return await call_next(rctx)
+        finally:
+            await usage.settle(task)
+
+    mcp.middleware.append(_count_tool_calls)
 
     async def _get(
         ctx: Context, path: str, params: dict[str, Any] | None = None

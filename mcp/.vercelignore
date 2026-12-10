@@ -1,0 +1,6 @@
+# Only the server code is deployed; the demo video and tests stay out.
+demo-video/
+docs/
+tests/
+.venv/
+**/__pycache__/
