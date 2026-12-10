@@ -82,6 +82,15 @@ SINCE_DEFAULT_DAYS = int(_envf("X_SCOUT_SINCE_DEFAULT_DAYS", 7))
 # per run, skip = never scanned. Promoted handles not listed count as rotate.
 TIERS_PATH = os.environ.get("X_SCOUT_TIERS_FILE", "").strip()
 _LAST_RUN = {"status": None}
+# Discovery / probe / carry-over still send apidojo-style input; the search
+# actor would ignore twitterHandles and run its default query. Ingest only.
+if SEARCH_ACTOR and not INGEST_ONLY:
+    print("[scout] search actor in use — forcing X_SCOUT_INGEST_ONLY=1 "
+          "(discovery/probe not ported to it)", flush=True)
+    INGEST_ONLY = True
+# last_ingested stamps written before this date came from placeholder-only
+# runs (no data), so those accounts get the full default look-back once.
+RESCAN_BEFORE = os.environ.get("X_SCOUT_RESCAN_BEFORE", "2026-12-11").strip()
 
 STATE_PATH = os.path.expanduser("~/quantanalytics/.x_scout_state.json")
 FLAG_PATH = os.path.expanduser("~/quantanalytics/.x_scout_enabled")
@@ -281,6 +290,8 @@ def ingest_payload(h, rec):
     if not SEARCH_ACTOR:
         return {"twitterHandles": [h], "maxItems": INGEST_DEPTH, "sort": "Latest"}
     last = rec.get("last_ingested")
+    if last and RESCAN_BEFORE and last < RESCAN_BEFORE:
+        last = None
     try:
         since = datetime.fromisoformat(last) - timedelta(days=1)
     except (TypeError, ValueError):
@@ -526,10 +537,10 @@ def main(live):
         items = [t for t in items if not is_placeholder(t)]
         if n_ph:
             print(f"  @{h}: {n_ph} placeholder item(s) dropped (actor free-plan limit?)", flush=True)
-        # only count the account as scanned when real data came back (or a
-        # clean search run found nothing new) — placeholders must not advance
-        # the rotation.
-        if live and (items or (SEARCH_ACTOR and _LAST_RUN["status"] == "SUCCEEDED" and not n_ph)):
+        # only count the account as scanned when real data came back, or the
+        # search actor's run succeeded (an empty search = nothing new). With
+        # apidojo, placeholder-only results must not advance the rotation.
+        if live and (items or (SEARCH_ACTOR and _LAST_RUN["status"] == "SUCCEEDED")):
             rec["last_ingested"] = datetime.now(timezone.utc).isoformat()
         tweets = [trim(t) for t in items]
         if SKIP_REPLIES:
