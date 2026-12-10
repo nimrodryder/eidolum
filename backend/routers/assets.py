@@ -365,6 +365,11 @@ def get_asset_consensus(
     ticker: str,
     db: Session = Depends(get_db),
     days: int = Query(90, description="Look-back window in days"),
+    top_min_scored: int = Query(
+        3, ge=1, le=100,
+        description="Minimum scored calls on this ticker to appear in top_accurate_forecasters.",
+    ),
+    top_limit: int = Query(5, ge=1, le=25),
 ):
     ticker = ticker.upper().strip()
     if not ticker_is_known(db, ticker):
@@ -471,7 +476,8 @@ def get_asset_consensus(
     # loop over every scored row.
     fc_stat_rows = db.execute(sql_text(f"""
         SELECT forecaster_id, COUNT(*) AS total,
-               COUNT(*) FILTER (WHERE outcome IN ('hit','correct')) AS correct
+               COUNT(*) FILTER (WHERE outcome IN ('hit','correct')) AS correct,
+               COUNT(*) FILTER (WHERE outcome = 'near') AS near
         FROM predictions
         WHERE ticker = :t AND outcome IN {str(tuple(scored_outcomes))}{_AMBIG_NA}{_WEAK_NA}
         GROUP BY forecaster_id
@@ -481,7 +487,7 @@ def get_asset_consensus(
     # plus compute_forecaster_stats loading each forecaster's entire history).
     needed_fids = {p.forecaster_id for p in recent_scored_preds}
     needed_fids |= {p.forecaster_id for p in pending_preds}
-    needed_fids |= {r[0] for r in fc_stat_rows if r[1] >= 3}
+    needed_fids |= {r[0] for r in fc_stat_rows if r[1] >= top_min_scored}
     fc_map = {}
     if needed_fids:
         for f in db.query(Forecaster).filter(Forecaster.id.in_(needed_fids)).all():
@@ -524,30 +530,42 @@ def get_asset_consensus(
             },
         })
 
-    # Ship #13 Bug I: require a real sample before crowning someone the
-    # "Top analyst on {ticker}". With the old `< 1` gate a single 100%
-    # call would win, which is why /asset/MDWD was surfacing
-    # "Joshua Jennings (100.0%) 1 call". The main leaderboard already
-    # requires 10+ scored; 3 is a softer per-ticker threshold that still
-    # filters out the single-call noise.
-    MIN_TICKER_SCORED = 3
+    # "Most accurate on {ticker}". Ship #13 Bug I added a 3-call floor, but a
+    # floor alone still crowned 100%-on-3-calls forecasters (the NVDA list
+    # was five of them). Rank with the same Bayesian shrinkage as the
+    # sector/theme lists instead: three-tier accuracy pulled toward the
+    # ticker's average by C pseudo-calls, so small samples cannot top the
+    # list. The response shows the raw accuracy + call count only.
+    from services.ticker_ranking import rank_ticker_forecasters
+    try:
+        from feature_flags import get_theme_sector_shrinkage_c
+        _shrink_c = get_theme_sector_shrinkage_c(db)
+    except Exception:
+        _shrink_c = 20
+    ranked = rank_ticker_forecasters(
+        [(r[0], r[1], r[2], r[3]) for r in fc_stat_rows],
+        min_scored=top_min_scored,
+        shrink_c=_shrink_c,
+    )
     top = []
-    for r in fc_stat_rows:
-        fid, s_total, s_correct = r[0], int(r[1]), int(r[2])
-        if s_total < MIN_TICKER_SCORED:
-            continue
-        f = fc_map.get(fid)
+    for r in ranked:
+        f = fc_map.get(r["forecaster_id"])
         if not f:
             continue
         top.append({
             "id": f.id,
             "name": f.name,
             "handle": f.handle,
-            "ticker_accuracy": round(s_correct / s_total * 100, 1),
-            "ticker_predictions": s_total,
+            "firm": getattr(f, "firm", None),
+            "ticker_accuracy": r["accuracy"],
+            "ticker_predictions": r["scored"],
+            "ticker_right": r["right"],
+            "ticker_close": r["close"],
+            "ticker_wrong": r["scored"] - r["right"] - r["close"],
+            "ranking": "shrunk_three_tier",
         })
-
-    top.sort(key=lambda x: x["ticker_accuracy"], reverse=True)
+        if len(top) >= top_limit:
+            break
 
     # Build pending predictions with forecaster details for bull/bear lists
     pending_list = []
@@ -598,7 +616,7 @@ def get_asset_consensus(
         "neutral_pct": round(neutral_count / total * 100, 1) if total else 0.0,
         "pending_count": pending_count,
         "recent_predictions": recent,
-        "top_accurate_forecasters": top[:5],
+        "top_accurate_forecasters": top,
         "pending_predictions": pending_list,
         "bulls": bulls_list,
         "bears": bears_list,
