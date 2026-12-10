@@ -462,7 +462,7 @@ const Exchange2: React.FC<{f: number}> = ({f}) => {
 
 // ---------- scenes ----------
 export const Title: React.FC<{f: number; end?: number}> = ({f, end = T.titleEnd}) => {
-  const {fps} = useVideoConfig();
+  const fps = 30; // f is always in 30 fps units (the real-demo edits may render at 60 fps)
   const s = spring({frame: f - 5, fps, config: {damping: 16}});
   const out = interpolate(f, [end - 18, end], [1, 0], clamp);
   return (
@@ -684,7 +684,7 @@ const ChatWindow: React.FC<{f: number}> = ({f}) => {
 };
 
 export const EndCard: React.FC<{f: number; start?: number}> = ({f, start = T.endIn}) => {
-  const {fps} = useVideoConfig();
+  const fps = 30; // f is always in 30 fps units (the real-demo edits may render at 60 fps)
   const s = spring({frame: f - start, fps, config: {damping: 16}});
   if (f < start) return null;
   return (
