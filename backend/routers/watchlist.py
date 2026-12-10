@@ -8,6 +8,7 @@ from models import WatchlistItem, User, UserPrediction
 from middleware.auth import require_user
 from rate_limit import limiter
 from ticker_lookup import TICKER_INFO
+from utils.ticker import canonical_ticker
 
 router = APIRouter()
 
@@ -52,7 +53,7 @@ def add_to_watchlist(
     user_id: int = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    ticker = ticker.upper().strip()
+    ticker = canonical_ticker(ticker)
     if ticker not in TICKER_INFO:
         raise HTTPException(status_code=400, detail=f"Unsupported ticker: {ticker}")
 
@@ -80,7 +81,7 @@ def remove_from_watchlist(
     user_id: int = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    ticker = ticker.upper().strip()
+    ticker = canonical_ticker(ticker)
     item = db.query(WatchlistItem).filter(WatchlistItem.user_id == user_id, WatchlistItem.ticker == ticker).first()
     if item:
         db.delete(item)
@@ -99,7 +100,7 @@ def toggle_watchlist_notify(
     user_id: int = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    ticker = ticker.upper().strip()
+    ticker = canonical_ticker(ticker)
     item = db.query(WatchlistItem).filter(WatchlistItem.user_id == user_id, WatchlistItem.ticker == ticker).first()
     if not item:
         raise HTTPException(status_code=404, detail="Ticker not on watchlist")

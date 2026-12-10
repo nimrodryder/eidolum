@@ -142,6 +142,20 @@ def find_forecaster(name, db):
     if f:
         return f
 
+    # Same analyst under another spelling ("Kenneth Goldman" when "Ken
+    # Goldman" exists): reuse that forecaster instead of splitting the
+    # track record across two profiles.
+    # Savepoint so a failed lookup cannot abort the caller's open batch.
+    same = None
+    try:
+        from services.forecaster_names import find_same_person
+        with db.begin_nested():
+            same = find_same_person(db, canonical)
+    except Exception as e:
+        print(f"[NewsScraper] same-person lookup failed for {canonical!r}: {e}")
+    if same:
+        return same
+
     # Only create if canonical is a known alias or multi-word
     if " " not in canonical and canonical not in FORECASTER_ALIASES:
         return None

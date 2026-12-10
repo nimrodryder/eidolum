@@ -38,6 +38,14 @@ import os
 import sys
 import psycopg2
 
+# One spelling per stock (same rule as utils/ticker.canonical_ticker):
+# FMP's filings write BRK/B, BRK-B, MNMD. ; the site stores BRK.B, MNMD.
+def _canon(col: str) -> str:
+    base = ("regexp_replace(rtrim(ltrim(upper(trim(" + col + ")), '$'), '.'), "
+            "'^([A-Z]{1,4})[-/_ ]([A-Z])$', '\\1.\\2')")
+    return (f"(CASE {base} WHEN 'BRKB' THEN 'BRK.B' WHEN 'BRKA' THEN 'BRK.A' "
+            f"WHEN 'RDSA' THEN 'RDS.A' WHEN 'RDSB' THEN 'RDS.B' ELSE {base} END)")
+
 DSN = os.environ.get("DATABASE_PUBLIC_URL") or os.environ.get("DATABASE_URL")
 if not DSN:
     print("ERROR: set DATABASE_PUBLIC_URL")
@@ -128,7 +136,7 @@ def main():
             created_at, confidence_tier, excluded_from_training)
         SELECT
             f.id,
-            i.symbol,
+            {_canon('i.symbol')},
             CASE WHEN i.transaction_type = 'P-Purchase' THEN 'bullish' ELSE 'bearish' END,
             i.transaction_date::timestamp,
             (i.transaction_date + INTERVAL '365 days')::timestamp,
@@ -179,7 +187,7 @@ def main():
             created_at, confidence_tier, excluded_from_training)
         SELECT
             f.id,
-            c.symbol,
+            {_canon('c.symbol')},
             CASE WHEN c.trade_type = 'Purchase' THEN 'bullish' ELSE 'bearish' END,
             c.transaction_date::timestamp,
             (c.transaction_date + INTERVAL '365 days')::timestamp,

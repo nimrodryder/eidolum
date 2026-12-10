@@ -615,7 +615,9 @@ def _sanitize_source_url(url: str, ticker: str) -> tuple[str | None, str | None]
 
 def validate_prediction(ticker, direction, source_url, archive_url, context, forecaster_id):
     """Layer 2: Check all required fields + URL quality."""
-    if not ticker or not re.match(r"^[A-Z0-9.]{1,8}$", ticker.strip().upper()):
+    from utils.ticker import canonical_ticker
+    ticker = canonical_ticker(ticker)
+    if not ticker or not re.match(r"^[A-Z0-9.]{1,8}$", ticker):
         return False, "Invalid ticker"
     if not direction or direction not in ("bullish", "bearish", "neutral"):
         return False, "Invalid direction"
@@ -656,6 +658,8 @@ def prediction_exists_cross_scraper(ticker: str, forecaster_id: int, direction: 
     from datetime import timedelta
     if not prediction_date:
         return False
+    from utils.ticker import canonical_ticker
+    ticker = canonical_ticker(ticker)
     date_start = prediction_date - timedelta(hours=24)
     date_end = prediction_date + timedelta(hours=24)
     result = db.execute(sql_text("""
