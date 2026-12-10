@@ -394,7 +394,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var box = el("div", "tiles");
     if (isNum(cc.total))
       box.appendChild(tile("Calls on " + t, fmt(cc.total), isNum(cc.open) ? fmt(cc.open) + " still open" : null));
-    if (isNum(cc.up_pct))
+    // Every call a hold: "said up 0.0%" would read as if nobody had a view.
+    if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)
+      box.appendChild(tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls"));
+    else if (isNum(cc.up_pct))
       box.appendChild(tile("Said up", pct(cc.up_pct), isNum(cc.down_pct) ? pct(cc.down_pct) + " said down" : null));
     if (box.firstChild) card.appendChild(box);
     if (best.length)
@@ -551,7 +554,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       if (!n && !fresh) bits.push(!fo.name ? (f.note || "Not found on Eidolum.")
         : quiet ? "Nothing checked, no new calls" + (f.last_call_date ? " \u00B7 last\u00A0call\u00A0" + String(f.last_call_date).replace(/-/g, "\u2011") : "")
         : f.note);
-      var r = plainRow((fo.name || String(f.asked_for || "Unknown")) + (fo.source ? " · " + fo.source : ""),
+      var r = plainRow((fo.name || String(f.asked_for || "Unknown")) + (fo.source ? " · " + String(fo.source).replace(/ /g, "\u00A0") : ""),
         null, n ? calls(n, "calls") + " checked" : fresh ? "new calls only" : "", null);
       if (n) r.appendChild(row("", tally(ch), null).querySelector(".bar"));
       r.appendChild(el("div", "split", bits.join(" · ")));

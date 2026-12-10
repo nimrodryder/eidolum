@@ -1822,3 +1822,10 @@ def test_a_lag_behind_the_market_is_not_a_bad_percentage():
 
     assert problems({"avg_13_week_lag_of_stock_vs_sp500_pct": -4.2}) == []
     assert problems({"accuracy_pct": -4.2}) != []
+
+
+def test_stock_card_says_hold_when_every_call_was_a_hold():
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls")' in CARD_HTML
+    assert "if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)" in CARD_HTML
