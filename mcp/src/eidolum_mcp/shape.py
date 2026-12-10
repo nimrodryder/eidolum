@@ -15,6 +15,7 @@ API passes through untouched. The rules:
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -291,6 +292,31 @@ def activity(
 # ── per-endpoint shapers ─────────────────────────────────────────────────────
 
 
+def _name_rank(key: str, r: dict[str, Any]) -> int:
+    """0 = the name is exactly what was typed, 1 = a word of the name or firm
+    starts with it, 2 = it only appears inside a word or in the handle."""
+    k = key.strip().lower()
+    name = str(r.get("name") or "").strip().lower()
+    if name == k:
+        return 0
+    text = name + " " + str(r.get("firm") or "").strip().lower()
+    return 1 if re.search(r"(?<![a-z0-9])" + re.escape(k), text) else 2
+
+
+def by_name_match(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Search matches with the real name matches first. The API also matches
+    inside words and handles ('ubs' finds 'Subsidiary' and a 'substack'
+    handle); those stay, but after the names that start with what was typed.
+    The API's own order (most scored calls first) is kept inside each group."""
+    return sorted(rows, key=lambda r: _name_rank(key, r))
+
+
+def close_name_matches(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows worth offering as "did you mean": a word of the name or firm
+    starts with what was typed."""
+    return [r for r in rows if _name_rank(key, r) < 2]
+
+
 def search_row(r: dict[str, Any]) -> dict[str, Any]:
     """One row of GET /api/analysts?q=."""
     # On this endpoint total_predictions is the scored count, same as scored_predictions.
@@ -499,12 +525,19 @@ def board_ranked_on(rows: list[dict[str, Any]], requested: str) -> str:
     return "accuracy"
 
 
-def wall_st_board(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+def wall_st_board(rows: list[dict[str, Any]], source: str = "all") -> list[dict[str, Any]] | None:
     """The same ranking, Wall St analysts only, for the leaderboard card.
     Taken from every fetched row, not only the ones the answer lists. None
-    when no row says where it comes from."""
+    when no row says where it comes from.
+
+    A board asked for YouTube or X counts only calls from that source, also
+    for a firm whose profile says Wall St (a bank's or a research house's
+    video channel). Those rows are not Wall St analyst calls, so the list is
+    empty there and the card says it lists Wall St analysts only."""
     if not any(r.get("source") for r in rows):
         return None
+    if source in ("youtube", "x"):
+        return []
     keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
             "return_vs_sp500", "sample_warnings", "eidolum_url")
     return [

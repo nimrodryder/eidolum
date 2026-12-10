@@ -53,9 +53,26 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
-        "The leaderboard card lists Wall St analysts only, in the order the board ranked them.",
+        "The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.",
         [(T, "test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list"),
-         (T, "test_leaderboard_card_lists_wall_st_analysts_only")],
+         (T, "test_leaderboard_card_lists_wall_st_analysts_only"),
+         (T, "test_leaderboard_card_names_nobody_on_a_youtube_or_x_board"),
+         (T, "test_leaderboard_card_says_down_calls_whatever_the_ranking")],
+    ),
+    (
+        "Does not overstate",
+        "No big headline number on fewer than 10 calls, and a comparison with no calls on either side says there is nothing to compare.",
+        [(T, "test_cards_do_not_overstate_thin_or_missing_records")],
+    ),
+    (
+        "Does not overstate",
+        "A call check on a symbol nobody ever called is an error, not an answer about a stock that may not exist.",
+        [(T, "test_check_call_on_a_symbol_nobody_called_is_an_error")],
+    ),
+    (
+        "Does not overstate",
+        "A search lists the names that start with what was typed before matches found inside a word or a handle.",
+        [(T, "test_search_puts_real_name_matches_first")],
     ),
     (
         "Does not overstate",
@@ -215,6 +232,11 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Fails safely",
         "The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.",
         [(H, "test_hosted_app_end_to_end"), (T, "test_client_cache_returns_copies_and_expires")],
+    ),
+    (
+        "Fails safely",
+        "When Eidolum's server gives up on a slow query, the plug-in asks once more before reporting an error.",
+        [(T, "test_one_retry_when_the_api_times_out_on_its_side")],
     ),
     (
         "Fails safely",

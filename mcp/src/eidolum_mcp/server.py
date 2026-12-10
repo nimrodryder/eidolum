@@ -241,11 +241,12 @@ def build_server(
         Use this first whenever the user names a person or firm and asks whether
         they are right, accurate, worth following or any good. Returns each
         match's id, source and number of scored calls; eidolum_get_forecaster
-        then gives the full track record. Matches are ordered by how many calls
-        were scored.
+        then gives the full track record. Names that start with what was typed
+        come first, then by how many calls were scored.
         """
         rows = await _get(ctx, "/api/analysts", {"q": query.strip(), "limit": limit})
-        matches = [shape.search_row(r) for r in (rows or []) if isinstance(r, dict)]
+        found = shape.by_name_match(query, [r for r in (rows or []) if isinstance(r, dict)])
+        matches = [shape.search_row(r) for r in found]
         out: dict[str, Any] = {"query": query.strip(), "matches": matches}
         if not matches:
             out["hint"] = (
@@ -506,7 +507,7 @@ def build_server(
             "ranked_by": shape.leaderboard_ranking(raw, sort, period),
             "ranked_on": shape.board_ranked_on(raw, sort),
             "rows": out_rows,
-            "wall_st_top": shape.wall_st_board(all_rows),
+            "wall_st_top": shape.wall_st_board(all_rows, source),
             "how_to_read": shape.HOW_TO_READ,
             "eidolum_url": shape.site_url("/leaderboard"),
             "note": shape.DISCLAIMER,
@@ -699,7 +700,7 @@ def build_server(
             fid = chosen["id"]
             other_matches = [
                 {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
-                for m in matches
+                for m in shape.close_name_matches(key, matches)
                 if m is not chosen
             ][:4]
 
@@ -725,7 +726,13 @@ def build_server(
                 {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
             ),
         )
-        if on_ticker is None and consensus is None:
+        # A symbol nobody ever called is most likely a typo: say so instead of
+        # answering "no checked calls on it" as if the stock were known.
+        rec = (on_ticker or {}).get("on_ticker") if isinstance(on_ticker, dict) else None
+        never_called = not isinstance(rec, dict) or not (
+            rec.get("scored") or rec.get("open") or (on_ticker or {}).get("calls")
+        )
+        if consensus is None and never_called:
             raise ToolError(f"Eidolum has no calls on '{sym}'. Check the symbol.")
         return _safe(
             shape.check_call(
@@ -750,7 +757,7 @@ def build_server(
         chosen = _pick_match(key, matches)
         others = [
             {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
-            for m in matches
+            for m in shape.close_name_matches(key, matches)
             if m is not chosen
         ][:4]
         return chosen["id"], chosen, others
