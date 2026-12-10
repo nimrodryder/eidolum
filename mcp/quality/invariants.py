@@ -53,7 +53,8 @@ def _walk(node: Any, path: str, found: list[str]) -> None:
 
     for key, value in node.items():
         here = f"{path}.{key}"
-        if key.endswith("_pct") and isinstance(value, (int, float)) and "return" not in key:
+        # A return, or how far a stock lagged the index, can be negative or above 100.
+        if key.endswith("_pct") and isinstance(value, (int, float)) and "return" not in key and "_lag_" not in key:
             if not 0 <= value <= 100:
                 found.append(f"{here}: {value} is not a percentage between 0 and 100")
         if isinstance(value, str):

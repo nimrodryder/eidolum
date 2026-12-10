@@ -17,6 +17,11 @@ on:
         description: "Print every sweep answer in the log (to preview the cards it draws)"
         type: boolean
         default: false
+      deep:
+        description: "Sweep the deep set instead (about 220 more questions), one quarter per run"
+        type: choice
+        options: ["off", "1/4", "2/4", "3/4", "4/4"]
+        default: "off"
 
 permissions:
   contents: read
@@ -46,6 +51,8 @@ jobs:
       - name: Wide sweep (on demand)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.sweep }}
         continue-on-error: true
+        env:
+          EIDOLUM_SWEEP_DEEP: ${{ inputs.deep }}
         run: |
           set -o pipefail
           python scripts/live_sweep.py ${{ inputs.answers && '--answers' || '' }} > sweep.out || code=$?

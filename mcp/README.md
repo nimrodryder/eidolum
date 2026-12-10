@@ -106,6 +106,8 @@ The other questions have a card too:
 - See the cards real answers draw: run the "MCP live check" workflow by hand with `sweep` and
   `answers` ticked (about 70 real questions, edge cases included; `scripts/live_sweep.py`), save
   the log, then `python scripts/preview_card.py cards.html light --answers log.txt`.
+  The `deep` choice asks a quarter of a larger set instead (about 220 more questions: odd
+  spellings of names and symbols, every sector word, periods, list limits), four runs for all of it.
 
 ## Install
 

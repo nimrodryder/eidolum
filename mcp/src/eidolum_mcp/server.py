@@ -88,6 +88,8 @@ CARD_META = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}
 
 _TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,14}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,120}$")
+# What a forecaster's name can be made of. Anything else is not looked up.
+_NAME_RE = re.compile(r"^[\w .,&'’()+\-]{2,120}$")
 _SHARE_CLASS_SLASH_RE = re.compile(r"^[A-Z]{1,5}/[A-Z]{1,2}$")  # BRK/B
 _SHARE_CLASS_RE = re.compile(r"^([A-Z]{1,5})[.\-]([A-Z]{1,2})$")  # BRK.B, BRK-B
 _CRYPTO_QUOTE_RE = re.compile(r"^([A-Z0-9]{2,10})-?(USD|USDT|USDC)$")  # BTC-USD
@@ -109,6 +111,15 @@ def _ticker_candidates(sym: str) -> list[str]:
         out.append(f"{m.group(1)}{'-' if '.' in sym else '.'}{m.group(2)}")
     return out
 
+def _symbol(raw: str) -> str | None:
+    """The symbol as typed, tidied ('$tsla ' -> 'TSLA', 'BRK/B' -> 'BRK.B'), or
+    None when it cannot be a symbol."""
+    sym = raw.strip().upper().lstrip("$")
+    if _SHARE_CLASS_SLASH_RE.match(sym):
+        sym = sym.replace("/", ".")
+    return sym if _TICKER_RE.match(sym) else None
+
+
 # Scored-call pages fetched to build the 12-month / 2-year accuracy windows.
 CALLS_PAGE_SIZE = 100
 MAX_CALL_PAGES = 5
@@ -118,6 +129,8 @@ MAX_BASELINE_ROWS = 10
 # same forecaster or board again, and the API allows ~30 profile requests a
 # minute per address, which one leaderboard + a few profiles can use up.
 LOCAL_CACHE_SECONDS = 120.0
+# Forecasters one watchlist question looks up (two to three requests each).
+WATCHLIST_MAX = 10
 
 
 @dataclass
@@ -210,6 +223,25 @@ def build_server(
         except EidolumAPIError as e:
             raise ToolError(str(e)) from e
 
+    async def _find(
+        ctx: Context, typed: str, limit: int, loose: bool = False
+    ) -> tuple[list[dict[str, Any]], str]:
+        """Search rows for a name, and the spelling that found them. Other
+        spellings are tried only while no forecaster's name starts with what
+        was asked ('J.P. Morgan' and 'Citigroup' find only filing entities)."""
+        first: tuple[list[dict[str, Any]], str] | None = None
+        for q in shape.name_queries(typed, loose)[:4]:
+            got = await _get(ctx, "/api/analysts", {"q": q, "limit": limit})
+            rows = [r for r in (got or []) if isinstance(r, dict)]
+            if shape.good_name_match(q, rows):
+                return rows, q
+            # Another spelling counts only when it finds a real name match;
+            # otherwise the answer is what the typed name found, even nothing
+            # ('a&b' must not turn into every name with "a b" inside it).
+            if first is None:
+                first = (rows, q)
+        return first or ([], " ".join(typed.split()))
+
     def _safe(out: dict[str, Any]) -> dict[str, Any]:
         shape.assert_safe(out)
         return out
@@ -244,13 +276,21 @@ def build_server(
         then gives the full track record. Names that start with what was typed
         come first, then by how many calls were scored.
         """
-        rows = await _get(ctx, "/api/analysts", {"q": query.strip(), "limit": limit})
-        found = shape.by_name_match(query, [r for r in (rows or []) if isinstance(r, dict)])
+        rows, used = await _find(ctx, query, limit, loose=True)
+        found = shape.by_name_match(used, rows)
         matches = [shape.search_row(r) for r in found]
         out: dict[str, Any] = {"query": query.strip(), "matches": matches}
+        if matches and used.lower() != " ".join(query.split()).lower():
+            # Say so: these are matches for another spelling of what was typed.
+            out["searched_as"] = used
         if not matches:
             out["hint"] = (
                 "No match. Try a shorter part of the name, or the firm's name."
+                + (
+                    " A number is an id: pass it to eidolum_get_forecaster."
+                    if query.strip().isdigit()
+                    else ""
+                )
             )
         else:
             out["next_step"] = (
@@ -270,8 +310,9 @@ def build_server(
             Field(
                 min_length=1,
                 max_length=120,
-                description="Eidolum id (e.g. '1142') or profile slug (e.g. 'mark-miller'). "
-                "Use eidolum_search_forecasters first if you only have a name.",
+                description="Eidolum id (e.g. '1142'), profile slug (e.g. 'mark-miller') or "
+                "full name ('Goldman Sachs'). For part of a name, or when several could "
+                "match, use eidolum_search_forecasters first.",
             ),
         ],
         ctx: Context,
@@ -293,25 +334,42 @@ def build_server(
         best sectors; and their latest scored calls with links to Eidolum.
         """
         key = forecaster.strip()
+        path: str | None
         if key.isdigit():
             path = f"/api/forecaster/{int(key)}"
         else:
             slug = key.lower().replace(" ", "-")
-            if not _SLUG_RE.match(slug):
-                raise ToolError(
-                    "Pass a numeric id or a profile slug like 'mark-miller'."
-                )
-            path = f"/api/forecaster/by-slug/{slug}"
+            path = f"/api/forecaster/by-slug/{slug}" if _SLUG_RE.match(slug) else None
         # No `filter` param: the API's filter=evaluated currently returns no
         # calls. Unfiltered pages list scored calls first (newest first), then
         # open ones, so scored calls are taken from the front.
         page_params = {"limit": CALLS_PAGE_SIZE, "page": 1}
+        others: list[dict[str, Any]] = []
+        missing = ToolError(
+            f"No forecaster '{key}'. Use eidolum_search_forecasters to find the right id."
+        )
         try:
-            profile = await _client(ctx).get(path, page_params)
-        except NotFound as e:
-            raise ToolError(
-                f"No forecaster '{key}'. Use eidolum_search_forecasters to find the right id."
-            ) from e
+            try:
+                if path is None:
+                    raise NotFound("not a slug")
+                profile = await _client(ctx).get(path, page_params)
+            except NotFound:
+                # A name that is not a profile slug ('J.P. Morgan', 'Goldman'):
+                # look it up the way the other tools do.
+                if key.isdigit():
+                    raise missing from None
+                if not _NAME_RE.match(key):
+                    raise ToolError(
+                        "Pass a numeric id, a profile slug like 'mark-miller' or a full name."
+                    ) from None
+                found = await _resolve(ctx, key)
+                if found is None:
+                    raise missing from None
+                fid_found, _, others = found
+                try:
+                    profile = await _client(ctx).get(f"/api/forecaster/{fid_found}", page_params)
+                except NotFound:
+                    raise missing from None
         except EidolumAPIError as e:
             raise ToolError(str(e)) from e
         if not isinstance(profile, dict) or profile.get("id") is None:
@@ -338,11 +396,12 @@ def build_server(
         else:
             calls, complete = await _scored_calls(_client(ctx), fid, profile, now)
         track, sectors = await track_task, await sectors_task
-        return _safe(
-            shape.forecaster_profile(
-                profile, track, sectors, calls, complete, recent_calls, now, exact
-            )
+        out = shape.forecaster_profile(
+            profile, track, sectors, calls, complete, recent_calls, now, exact
         )
+        if others:
+            out["other_matches"] = others
+        return _safe(out)
 
     @mcp.tool(
         name="eidolum_leaderboard",
@@ -422,7 +481,7 @@ def build_server(
         with always saying "up". `wall_st_top` is the same ranking for Wall St
         analysts only, which is what the leaderboard card shows.
         """
-        sector_name = None
+        sector_name = sector_note = None
         if sector and sector.strip():
             sector_name = shape.normalize_sector(sector)
             if sector_name is None:
@@ -431,6 +490,7 @@ def build_server(
                     + ", ".join(shape.SECTORS)
                     + "."
                 )
+            sector_note = shape.sector_scope_note(sector, sector_name)
         try:
             period = shape.board_period(year, date_from, date_to, today())
         except ValueError as e:
@@ -503,6 +563,7 @@ def build_server(
                 "direction": direction,
                 "sort": sort,
             },
+            "sector_note": sector_note,
             "period": period,
             "ranked_by": shape.leaderboard_ranking(raw, sort, period),
             "ranked_on": shape.board_ranked_on(raw, sort),
@@ -513,10 +574,16 @@ def build_server(
             "note": shape.DISCLAIMER,
         }
         if period and out_rows:
+            by_return = out["ranked_on"] != "accuracy"
             out["filter_note"] = (
                 "Accuracy, call counts and return vs the S&P 500 on each row cover only "
-                "calls that match the filters and fall in the period. A forecaster needs "
-                "at least 10 such calls to be listed."
+                "calls that match the filters and fall in the period. "
+                + (
+                    "A forecaster needs at least 10 calls with a 13-week result in the "
+                    "period to be listed, so a row can show fewer than 10 checked calls."
+                    if by_return
+                    else "A forecaster needs at least 10 checked calls in the period to be listed."
+                )
             )
         elif filtered and out_rows:
             out["filter_note"] = (
@@ -527,8 +594,8 @@ def build_server(
             )
         if not out_rows:
             out["hint"] = (
-                "No forecaster has 10 or more checked calls in this period with these "
-                "filters. Widen the period or drop a filter."
+                "No forecaster has 10 or more calls with a result in this period with "
+                "these filters. Widen the period or drop a filter."
                 if period
                 else "No forecaster has enough scored calls for this combination of filters. "
                 "Drop a filter (timeframe or direction first) and try again."
@@ -568,30 +635,13 @@ def build_server(
         only (`wall_st_most_accurate_on_this_ticker`, up to 5, which is what
         the stock card shows), and calls still open.
         """
-        sym = ticker.strip().upper().lstrip("$")
-        if _SHARE_CLASS_SLASH_RE.match(sym):
-            sym = sym.replace("/", ".")
-        if not _TICKER_RE.match(sym):
+        sym = _symbol(ticker)
+        if sym is None:
             raise ToolError("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
-        body = None
-        for candidate in _ticker_candidates(sym):
-            try:
-                # Ask for a deep enough list to fill `limit` rows that pass the
-                # 10-call minimum (older API versions ignore these params).
-                found = await _client(ctx).get(
-                    f"/api/asset/{candidate}/consensus",
-                    {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
-                )
-            except NotFound:
-                continue
-            except EidolumAPIError as e:
-                raise ToolError(str(e)) from e
-            if body is None:
-                body = found
-            # A known symbol with no calls: another spelling may hold them.
-            if isinstance(found, dict) and found.get("total_predictions") != 0:
-                body = found
-                break
+        try:
+            body, _ = await _consensus(_client(ctx), sym)
+        except EidolumAPIError as e:
+            raise ToolError(str(e)) from e
         if body is None:
             raise ToolError(
                 f"Eidolum has no calls on '{sym}'. Pass the ticker symbol, not the company "
@@ -679,30 +729,17 @@ def build_server(
         plus how everyone else's calls on the stock split. It reports past
         results; it does not say whether the new call will be right.
         """
-        sym = ticker.strip().upper().lstrip("$")
-        if not _TICKER_RE.match(sym):
+        sym = _symbol(ticker)
+        if sym is None:
             raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
         key = forecaster.strip()
-        other_matches: list[dict[str, Any]] = []
-        if key.isdigit():
-            fid = int(key)
-        else:
-            rows = await _get(ctx, "/api/analysts", {"q": key, "limit": 5})
-            matches = [
-                r for r in (rows or []) if isinstance(r, dict) and isinstance(r.get("id"), int)
-            ]
-            if not matches:
-                raise ToolError(
-                    f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
-                    "name or the firm's name (eidolum_search_forecasters)."
-                )
-            chosen = _pick_match(key, matches)
-            fid = chosen["id"]
-            other_matches = [
-                {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
-                for m in shape.close_name_matches(key, matches)
-                if m is not chosen
-            ][:4]
+        resolved = await _resolve(ctx, key)
+        if resolved is None:
+            raise ToolError(
+                f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
+                "name or the firm's name (eidolum_search_forecasters)."
+            )
+        fid, _, other_matches = resolved
 
         client = _client(ctx)
         try:
@@ -716,16 +753,25 @@ def build_server(
         if not isinstance(profile, dict) or profile.get("id") is None:
             raise ToolError("Eidolum returned an empty profile. Try eidolum_search_forecasters.")
 
-        on_ticker, track, sectors, consensus = await asyncio.gather(
+        async def _stock() -> tuple[Any, str]:
+            try:
+                return await _consensus(client, sym)
+            except EidolumAPIError:
+                return None, sym
+
+        on_ticker, track, sectors, (consensus, stored) = await asyncio.gather(
             _optional(client, f"/api/forecaster/{fid}/on-ticker/{sym}"),
             _optional(client, f"/api/forecaster/{fid}/track-record"),
             _optional(client, f"/api/forecaster/{fid}/sectors"),
-            _optional(
-                client,
-                f"/api/asset/{sym}/consensus",
-                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
-            ),
+            _stock(),
         )
+        if not isinstance(consensus, dict):
+            consensus = None
+        # The stock is stored under another spelling (BTC-USD -> BTC, BRK-B ->
+        # BRK.B): the forecaster's calls on it are under that one too.
+        if stored != sym:
+            sym = stored
+            on_ticker = await _optional(client, f"/api/forecaster/{fid}/on-ticker/{sym}")
         # A symbol nobody ever called is most likely a typo: say so instead of
         # answering "no checked calls on it" as if the stock were known.
         rec = (on_ticker or {}).get("on_ticker") if isinstance(on_ticker, dict) else None
@@ -748,10 +794,8 @@ def build_server(
         key = key.strip()
         if key.isdigit():
             return int(key), None, []
-        rows = await _get(ctx, "/api/analysts", {"q": key, "limit": 5})
-        matches = [
-            r for r in (rows or []) if isinstance(r, dict) and isinstance(r.get("id"), int)
-        ]
+        rows, key = await _find(ctx, key, 5)
+        matches = [r for r in rows if isinstance(r.get("id"), int)]
         if not matches:
             return None
         chosen = _pick_match(key, matches)
@@ -773,10 +817,10 @@ def build_server(
             list[Annotated[str, Field(min_length=1, max_length=120)]],
             Field(
                 min_length=1,
-                max_length=10,
+                max_length=40,
                 description="The forecasters the user follows: names ('Dan Ives', 'Goldman Sachs', "
-                "'Meet Kevin') or Eidolum ids. Up to 10. Eidolum keeps no list, so pass them "
-                "each time (remember them from earlier in the conversation).",
+                "'Meet Kevin') or Eidolum ids. The first 10 are checked. Eidolum keeps no list, "
+                "so pass them each time (remember them from earlier in the conversation).",
             ),
         ],
         ctx: Context,
@@ -801,6 +845,7 @@ def build_server(
                 keys.append(k)
         if not keys:
             raise ToolError("Pass at least one forecaster name or id.")
+        keys, left_out = keys[:WATCHLIST_MAX], keys[WATCHLIST_MAX:]
         client = _client(ctx)
 
         async def one(key: str) -> dict[str, Any] | None:
@@ -825,14 +870,27 @@ def build_server(
             asyncio.gather(*(one(k) for k in keys)),
             _optional(client, "/api/activity/scored-summary", {"days": 7}),
         )
-        entries = [r for r in results if r is not None]
+        # Two spellings of one forecaster ('UBS' and its id) are one row.
+        entries, seen = [], set()
+        for r in results:
+            fid = (r or {}).get("who", {}).get("id")
+            if r is not None and fid not in seen:
+                seen.add(fid)
+                entries.append(r)
         not_found = [k for k, r in zip(keys, results) if r is None]
         if not entries:
             raise ToolError(
                 "None of these names match a forecaster in Eidolum. Try shorter names or the "
                 "firm's name (eidolum_search_forecasters)."
             )
-        return _safe(shape.watchlist(entries, not_found, days, summary, today()))
+        out = shape.watchlist(entries, not_found, days, summary, today())
+        if left_out:
+            out["not_checked"] = left_out
+            out["summary"] += (
+                f" Only the first {WATCHLIST_MAX} names were checked; ask again for: "
+                + ", ".join(left_out) + "."
+            )
+        return _safe(out)
 
     @mcp.tool(
         name="eidolum_compare",
@@ -870,8 +928,8 @@ def build_server(
     ) -> dict[str, Any]:
         """Who is better: forecaster A or forecaster B? Two checked records side by side.
 
-        Use for "Goldman vs Morgan Stanley", "is Dan Ives better than Gene
-        Munster on tech", "which of these two YouTubers should I listen to".
+        Use for "Goldman vs Morgan Stanley", "is Dan Ives better than Morgan
+        Stanley on tech", "which of these two YouTubers should I listen to".
         Returns, for each side, accuracy, the 13-week return of their up calls
         vs the S&P 500 and the always-up comparison (only for the sector when
         one is given), a head-to-head on the stocks both of them called, and
@@ -910,6 +968,14 @@ def build_server(
             _optional(client, f"/api/forecaster/{idb}", {"limit": 1, "page": 1}),
             _optional(client, "/api/forecasters/compare", params),
         )
+        for key, prof in ((first, pa), (second, pb)):
+            # A number is taken as an id without a search, so this is where an
+            # id that does not exist shows up.
+            if (prof is None or prof.get("id") is None) and key.strip().isdigit():
+                raise ToolError(
+                    f"No forecaster with id {key.strip()}. Use eidolum_search_forecasters "
+                    "to find the right id."
+                )
         if pa is None or pb is None:
             raise ToolError("Eidolum did not return one of the two profiles. Try again shortly.")
         ta = tb = sa = sb = None
@@ -961,15 +1027,43 @@ def _pick_match(key: str, matches: list[dict[str, Any]]) -> dict[str, Any]:
     """Exact name first, then a name that starts with what was typed
     ('Goldman' -> 'Goldman Sachs' over 'Ken Goldman'), then the match with
     the most scored calls (the API lists those first)."""
-    k = key.strip().lower()
-    names = [((m.get("name") or "").strip().lower(), m) for m in matches]
+    k = shape._plain_name(key)
+    # A forecaster before a filing entity of the same name, API order otherwise.
+    rows = sorted(matches, key=shape.is_filing_entity)
+    names = [(shape._plain_name(m.get("name") or ""), m) for m in rows]
     for n, m in names:
-        if n == k:
+        if n == k or n.replace(" ", "") == k.replace(" ", ""):
             return m
     for n, m in names:
-        if n.startswith((k + " ", k + ",")):
+        if n.startswith(k + " "):
             return m
-    return matches[0]
+    return rows[0]
+
+
+async def _consensus(client: EidolumClient, sym: str) -> tuple[Any, str]:
+    """(stock page, the spelling it was found under). (None, sym) when Eidolum
+    does not know the symbol under any spelling."""
+    body, used = None, sym
+    for candidate in _ticker_candidates(sym):
+        try:
+            # Ask for a deep enough list to fill the rows that pass the
+            # 10-call minimum (older API versions ignore these params).
+            found = await client.get(
+                f"/api/asset/{candidate}/consensus",
+                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
+            )
+        except NotFound:
+            continue
+        # The page says which spelling the calls are stored under.
+        stored = found.get("ticker") if isinstance(found, dict) else None
+        stored = stored.upper() if isinstance(stored, str) and stored else candidate
+        if body is None:
+            body, used = found, stored
+        # A known symbol with no calls: another spelling may hold them.
+        if isinstance(found, dict) and found.get("total_predictions") != 0:
+            body, used = found, stored
+            break
+    return body, used
 
 
 async def _optional(
