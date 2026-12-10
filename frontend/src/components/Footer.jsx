@@ -70,6 +70,26 @@ export default function Footer() {
           <p className="text-[11px] text-muted">
             &copy; 2026 Eidolum. All rights reserved.
           </p>
+          <p className="text-[11px] text-muted mt-1">
+            Built by{' '}
+            <a
+              href="https://nimrodryder.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-accent transition-colors underline-offset-2 hover:underline"
+            >
+              Nimrod Ryder
+            </a>
+            {' · '}
+            <a
+              href="https://github.com/nimrodryder/eidolum"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-accent transition-colors underline-offset-2 hover:underline"
+            >
+              GitHub
+            </a>
+          </p>
         </div>
       </div>
     </footer>
