@@ -25,7 +25,7 @@ from mcp import Client  # noqa: E402
 
 from eidolum_mcp.card import CARD_HTML  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
-from tests.test_tools import TODAY, FakeAPI  # noqa: E402
+from tests.test_tools import TODAY, FakeAPI, _nvda_body  # noqa: E402
 
 HOST = """<!doctype html><meta charset="utf-8"><title>Eidolum scorecard preview</title>
 <style>body{margin:0;padding:16px;background:__BG__;font-family:system-ui,sans-serif}
@@ -59,13 +59,15 @@ RESULTS.forEach((result) => {
 
 
 async def results() -> list[dict]:
-    server = build_server(client_factory=FakeAPI().client, today=lambda: TODAY, report_usage=False)
+    api = FakeAPI({"/api/asset/NVDA/consensus": (200, _nvda_body())})
+    server = build_server(client_factory=api.client, today=lambda: TODAY, report_usage=False)
     out = []
     async with Client(server) as c:
         for tool, args in (
             ("eidolum_get_forecaster", {"forecaster": "1106"}),
             ("eidolum_check_call", {"forecaster": "1106", "ticker": "WAL", "direction": "up"}),
             ("eidolum_compare", {"first": "1106", "second": "8188", "sector": "chips"}),
+            ("eidolum_ticker_calls", {"ticker": "NVDA"}),
         ):
             r = await c.call_tool(tool, args)
             out.append({"content": [{"type": "text", "text": json.dumps(r.structured_content)}],
