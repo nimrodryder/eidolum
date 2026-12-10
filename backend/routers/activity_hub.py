@@ -146,6 +146,30 @@ def recently_scored(request: Request, db: Session = Depends(get_db)):
     ]
 
 
+# ── GET /api/activity/scored-summary ────────────────────────────────────────
+
+_SUMMARY_TTL_S = 900
+_summary_cache: dict = {}
+
+
+@router.get("/activity/scored-summary")
+@limiter.limit("60/minute")
+def scored_summary(request: Request, days: int = Query(7, ge=1, le=31),
+                   db: Session = Depends(get_db)):
+    """Calls whose time window ended in the last `days` days, with results, plus
+    how fresh each source is (newest call, calls per month). Outcomes and dates
+    only: no prices, targets, quotes or links. Cached for 15 minutes."""
+    import time as _time
+    from services.scored_summary import build_summary
+
+    hit = _summary_cache.get(days)
+    if hit and (_time.time() - hit[1]) < _SUMMARY_TTL_S:
+        return hit[0]
+    value = build_summary(db, days=days)
+    _summary_cache[days] = (value, _time.time())
+    return value
+
+
 # ── GET /api/activity/expiring ──────────────────────────────────────────────
 
 
