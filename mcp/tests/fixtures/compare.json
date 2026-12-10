@@ -1,0 +1,77 @@
+{
+  "sector": "Technology",
+  "a": {
+    "forecaster_id": 1106,
+    "record": {
+      "scored": 80,
+      "right": 40,
+      "close": 10,
+      "wrong": 30,
+      "accuracy": null
+    },
+    "open": 5,
+    "stocks_called": 40,
+    "up_vs_sp500": {
+      "calls": 60,
+      "avg_alpha": 2.5
+    },
+    "direction_calls": 50,
+    "direction_right_pct": 60.0,
+    "always_up_pct": 55.0,
+    "avg_return": 9.9
+  },
+  "b": {
+    "forecaster_id": 8188,
+    "record": {
+      "scored": 75,
+      "right": 30,
+      "close": 5,
+      "wrong": 40,
+      "accuracy": null
+    },
+    "open": 5,
+    "stocks_called": 40,
+    "up_vs_sp500": {
+      "calls": 50,
+      "avg_alpha": -1.0
+    },
+    "direction_calls": 50,
+    "direction_right_pct": 60.0,
+    "always_up_pct": 55.0,
+    "avg_return": 9.9
+  },
+  "shared": {
+    "tickers": 12,
+    "a": {
+      "scored": 30,
+      "right": 18,
+      "close": 2,
+      "wrong": 10,
+      "accuracy": 63.3
+    },
+    "b": {
+      "scored": 25,
+      "right": 10,
+      "close": 3,
+      "wrong": 12,
+      "accuracy": 46.0
+    },
+    "top": [
+      {
+        "ticker": "NVDA",
+        "a": {
+          "scored": 8,
+          "right": 6,
+          "close": 0,
+          "wrong": 2
+        },
+        "b": {
+          "scored": 6,
+          "right": 2,
+          "close": 1,
+          "wrong": 3
+        }
+      }
+    ]
+  }
+}

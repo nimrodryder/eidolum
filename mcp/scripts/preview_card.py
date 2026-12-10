@@ -65,6 +65,7 @@ async def results() -> list[dict]:
         for tool, args in (
             ("eidolum_get_forecaster", {"forecaster": "1106"}),
             ("eidolum_check_call", {"forecaster": "1106", "ticker": "WAL", "direction": "up"}),
+            ("eidolum_compare", {"first": "1106", "second": "8188", "sector": "chips"}),
         ):
             r = await c.call_tool(tool, args)
             out.append({"content": [{"type": "text", "text": json.dumps(r.structured_content)}],

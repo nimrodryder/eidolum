@@ -51,12 +51,21 @@ When you answer:
   source is updated through if the question is about recent calls, and repeat
   any freshness_note: a month Eidolum did not collect is not a quiet month.
 - Some apps show the user a visual scorecard next to your answer for
-  eidolum_get_forecaster and eidolum_check_call. You cannot tell whether it
-  appeared, so still state the key numbers in words.
+  eidolum_get_forecaster, eidolum_check_call and eidolum_compare. You
+  cannot tell whether it appeared, so still state the key numbers in words.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
   W", a headline), use eidolum_check_call with who made it and the ticker.
+- When the user follows some forecasters and asks what happened with them
+  lately, use eidolum_watchlist with their names (Eidolum keeps no list:
+  remember the names from the conversation and pass them each time).
+- For "A vs B" or "who is better, A or B" (optionally in a sector), use
+  eidolum_compare. Report both measures and the head-to-head; if a lead is
+  "about even" or "too few calls", say that rather than picking a winner.
+  Repeat any sector_note (e.g. "chips" is counted as all of Technology).
+- If a tool returns other_matches, the name was ambiguous: say which
+  forecaster you used and that others with similar names exist.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -602,9 +611,7 @@ def build_server(
                     f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
                     "name or the firm's name (eidolum_search_forecasters)."
                 )
-            # Prefer an exact name; otherwise the match with the most scored calls (listed first).
-            exact = [m for m in matches if (m.get("name") or "").strip().lower() == key.lower()]
-            chosen = (exact or matches)[0]
+            chosen = _pick_match(key, matches)
             fid = chosen["id"]
             other_matches = [
                 {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
@@ -643,6 +650,198 @@ def build_server(
             )
         )
 
+    async def _resolve(
+        ctx: Context, key: str
+    ) -> tuple[int, dict[str, Any] | None, list[dict[str, Any]]] | None:
+        """Name or id -> (id, search row or None, other matches). None if no match."""
+        key = key.strip()
+        if key.isdigit():
+            return int(key), None, []
+        rows = await _get(ctx, "/api/analysts", {"q": key, "limit": 5})
+        matches = [
+            r for r in (rows or []) if isinstance(r, dict) and isinstance(r.get("id"), int)
+        ]
+        if not matches:
+            return None
+        chosen = _pick_match(key, matches)
+        others = [
+            {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
+            for m in matches
+            if m is not chosen
+        ][:4]
+        return chosen["id"], chosen, others
+
+    @mcp.tool(
+        name="eidolum_watchlist",
+        title="What happened with the forecasters I follow?",
+        annotations=READ_ONLY,
+    )
+    async def watchlist(
+        forecasters: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=120)]],
+            Field(
+                min_length=1,
+                max_length=10,
+                description="The forecasters the user follows: names ('Dan Ives', 'Goldman Sachs', "
+                "'Meet Kevin') or Eidolum ids. Up to 10. Eidolum keeps no list, so pass them "
+                "each time (remember them from earlier in the conversation).",
+            ),
+        ],
+        ctx: Context,
+        days: Annotated[
+            int,
+            Field(ge=1, le=31, description="How many days back to look. 7 is one week."),
+        ] = 7,
+    ) -> dict[str, Any]:
+        """What happened lately with the analysts, banks or YouTubers the user follows.
+
+        Use for "what happened this week with the analysts I follow", "any news
+        from my list", "how did Dan Ives and Goldman do lately". For each one:
+        which of their calls just got a result (right / close / wrong) and which
+        new calls they made in the period, with links. Also says what date each
+        source is updated through, so a quiet week is not mistaken for a
+        collection gap.
+        """
+        keys: list[str] = []
+        for f in forecasters:
+            k = f.strip()
+            if k and k.lower() not in (x.lower() for x in keys):
+                keys.append(k)
+        if not keys:
+            raise ToolError("Pass at least one forecaster name or id.")
+        client = _client(ctx)
+
+        async def one(key: str) -> dict[str, Any] | None:
+            found = await _resolve(ctx, key)
+            if found is None:
+                return None
+            fid, row, others = found
+            act_task = asyncio.create_task(
+                _optional(client, f"/api/forecaster/{fid}/activity", {"days": days})
+            )
+            if row is None:  # an id: fetch the name
+                prof = await _optional(client, f"/api/forecaster/{fid}", {"limit": 1, "page": 1})
+                if prof is None or prof.get("id") is None:
+                    act_task.cancel()
+                    return None
+                who = prof
+            else:
+                who = row
+            return {"query": key, "who": who, "other_matches": others, "activity": await act_task}
+
+        results, summary = await asyncio.gather(
+            asyncio.gather(*(one(k) for k in keys)),
+            _optional(client, "/api/activity/scored-summary", {"days": 7}),
+        )
+        entries = [r for r in results if r is not None]
+        not_found = [k for k, r in zip(keys, results) if r is None]
+        if not entries:
+            raise ToolError(
+                "None of these names match a forecaster in Eidolum. Try shorter names or the "
+                "firm's name (eidolum_search_forecasters)."
+            )
+        return _safe(shape.watchlist(entries, not_found, days, summary, today()))
+
+    @mcp.tool(
+        name="eidolum_compare",
+        title="Compare two forecasters",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def compare(
+        first: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=120,
+                description="First forecaster: a name ('Goldman Sachs', 'Dan Ives') or Eidolum id.",
+            ),
+        ],
+        second: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=120,
+                description="Second forecaster: a name ('Morgan Stanley', 'Meet Kevin') or Eidolum id.",
+            ),
+        ],
+        ctx: Context,
+        sector: Annotated[
+            str | None,
+            Field(
+                max_length=60,
+                description="Only calls on this sector's stocks. One of: "
+                + ", ".join(shape.SECTORS)
+                + ". Common names ('chips', 'banks', 'Health Care') are mapped to these.",
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Who is better: forecaster A or forecaster B? Two checked records side by side.
+
+        Use for "Goldman vs Morgan Stanley", "is Dan Ives better than Gene
+        Munster on tech", "which of these two YouTubers should I listen to".
+        Returns, for each side, accuracy, the 13-week return of their up calls
+        vs the S&P 500 and the always-up comparison (only for the sector when
+        one is given), a head-to-head on the stocks both of them called, and
+        who leads on each measure (or "about even" / "too few calls").
+        """
+        sector_name = sector_note = None
+        if sector and sector.strip():
+            sector_name = shape.normalize_sector(sector)
+            if sector_name is None:
+                raise ToolError(
+                    f"Unknown sector '{sector.strip()}'. Use one of: "
+                    + ", ".join(shape.SECTORS)
+                    + "."
+                )
+            sector_note = shape.sector_scope_note(sector, sector_name)
+
+        found = await asyncio.gather(_resolve(ctx, first), _resolve(ctx, second))
+        for key, f in zip((first, second), found):
+            if f is None:
+                raise ToolError(
+                    f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
+                    "the name or the firm's name (eidolum_search_forecasters)."
+                )
+        (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
+        if ida == idb:
+            raise ToolError(
+                "Both names point to the same forecaster. Use eidolum_search_forecasters to "
+                "pick two different ones."
+            )
+        client = _client(ctx)
+        params: dict[str, Any] = {"a": ida, "b": idb}
+        if sector_name:
+            params["sector"] = sector_name
+        pa, pb, body = await asyncio.gather(
+            _optional(client, f"/api/forecaster/{ida}", {"limit": 1, "page": 1}),
+            _optional(client, f"/api/forecaster/{idb}", {"limit": 1, "page": 1}),
+            _optional(client, "/api/forecasters/compare", params),
+        )
+        if pa is None or pb is None:
+            raise ToolError("Eidolum did not return one of the two profiles. Try again shortly.")
+        ta = tb = sa = sb = None
+        if body is None or not (isinstance(body.get("a"), dict) and isinstance(body.get("b"), dict)):
+            # Older API without the compare endpoint: build each side from
+            # the profile, track record and sectors (no head-to-head).
+            body = None
+            ta, tb, sa, sb = await asyncio.gather(
+                _optional(client, f"/api/forecaster/{ida}/track-record"),
+                _optional(client, f"/api/forecaster/{idb}/track-record"),
+                _optional(client, f"/api/forecaster/{ida}/sectors"),
+                _optional(client, f"/api/forecaster/{idb}/sectors"),
+            )
+        return _safe(
+            shape.compare(
+                {"who": pa, "other_matches": oth_a, "track": ta, "sectors": sa},
+                {"who": pb, "other_matches": oth_b, "track": tb, "sectors": sb},
+                body,
+                sector_name,
+                sector_note,
+                today(),
+            )
+        )
+
     @mcp.tool(
         name="eidolum_overview",
         title="What Eidolum tracks and how it scores",
@@ -663,6 +862,21 @@ def build_server(
         )
 
     return mcp
+
+
+def _pick_match(key: str, matches: list[dict[str, Any]]) -> dict[str, Any]:
+    """Exact name first, then a name that starts with what was typed
+    ('Goldman' -> 'Goldman Sachs' over 'Ken Goldman'), then the match with
+    the most scored calls (the API lists those first)."""
+    k = key.strip().lower()
+    names = [((m.get("name") or "").strip().lower(), m) for m in matches]
+    for n, m in names:
+        if n == k:
+            return m
+    for n, m in names:
+        if n.startswith((k + " ", k + ",")):
+            return m
+    return matches[0]
 
 
 async def _optional(

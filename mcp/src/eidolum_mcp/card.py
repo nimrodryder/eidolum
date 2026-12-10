@@ -2,8 +2,8 @@
 
 Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
-eidolum_get_forecaster or eidolum_check_call. Apps that do not support it
-ignore it; the tools answer exactly the same either way.
+eidolum_get_forecaster, eidolum_check_call or eidolum_compare. Apps that do
+not support it ignore it; the tools answer exactly the same either way.
 
 The page is one self-contained file: no network requests, no external
 scripts, fonts or images. It only draws numbers that already passed the
@@ -79,6 +79,17 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .footer small { color: var(--ink2); font-size: 11px; }
 button.link { font: inherit; font-size: 13px; font-weight: 600; color: var(--gold); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
 button.link:hover, button.link:focus-visible { border-color: var(--gold); outline: none; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.col { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.col .who { font-weight: 600; overflow-wrap: anywhere; }
+.col .meta { color: var(--ink2); font-size: 12px; }
+.col .big { font-size: 30px; font-weight: 600; line-height: 1.1; margin-top: 6px; }
+.col .big.up { color: var(--up); } .col .big.down { color: var(--down); }
+.col .lbl { color: var(--ink2); font-size: 12px; margin-top: 8px; }
+.col.lead { border-color: var(--gold); }
+h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 420px) { .cols { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -259,11 +270,66 @@ button.link:hover, button.link:focus-visible { border-color: var(--gold); outlin
     card.appendChild(footer(f.eidolum_url, "Open on Eidolum"));
   }
 
+  function openBtn(url, label) {
+    if (typeof url !== "string" || !(url === SITE || url.indexOf(SITE + "/") === 0)) return null;
+    var b = el("button", "link", label + " ↗");
+    b.type = "button";
+    b.addEventListener("click", function () { post({ id: nextId++, method: "ui/open-link", params: { url: url } }); });
+    return b;
+  }
+
+  // Two forecasters side by side; the side that leads on accuracy gets a gold border.
+  function renderCompare(d) {
+    var A = d.compared[0] || {}, B = d.compared[1] || {}, fa = A.forecaster || {}, fb = B.forecaster || {};
+    var leads = d.leads || {};
+    card.appendChild(header((fa.name || "First") + " vs " + (fb.name || "Second"),
+      (d.sector ? d.sector + " stocks" : "All stocks")));
+    var cols = el("div", "cols");
+    [A, B].forEach(function (S) {
+      var f = S.forecaster || {}, acc = S.accuracy || {}, ret = S.return_vs_sp500 || {};
+      var c = el("div", "col" + (leads.accuracy && leads.accuracy === f.name ? " lead" : ""));
+      c.appendChild(el("div", "who", f.name || ""));
+      var m = who(f); if (m) c.appendChild(el("div", "meta", m));
+      c.appendChild(el("div", "big", acc.scored_calls ? pct(acc.accuracy_pct) : "n/a"));
+      c.appendChild(el("div", "meta", acc.scored_calls ? "accuracy on " + calls(acc.scored_calls, "calls") : "no checked calls"));
+      c.appendChild(row("", acc, null).querySelector(".bar"));
+      var a = ret.avg_13_week_return_above_sp500_pct;
+      c.appendChild(el("div", "lbl", "Up calls vs S&P 500, 13 weeks"));
+      c.appendChild(el("div", "big" + (isNum(a) ? (a > 0 ? " up" : a < 0 ? " down" : "") : ""), isNum(a) ? signed(a) : "n/a"));
+      if (isNum(ret.up_calls_measured)) c.appendChild(el("div", "meta", calls(ret.up_calls_measured, "up calls") + ", last 2 years"));
+      cols.appendChild(c);
+    });
+    card.appendChild(cols);
+    var h = d.head_to_head;
+    if (h && h.stocks_both_called) {
+      card.appendChild(el("h2", "", "On the " + h.stocks_both_called + (h.stocks_both_called === 1 ? " stock" : " stocks") + " both called"));
+      var rows = el("div", "rows");
+      rows.appendChild(row(fa.name || "First", h.first));
+      rows.appendChild(row(fb.name || "Second", h.second));
+      card.appendChild(rows);
+    }
+    var lead = el("div", "split");
+    lead.style.marginTop = "12px";
+    lead.textContent = "Leads: accuracy " + (leads.accuracy || "n/a") + " · return " + (leads.return_vs_sp500 || "n/a") +
+      (leads.head_to_head_accuracy ? " · head-to-head " + leads.head_to_head_accuracy : "");
+    card.appendChild(lead);
+    var thin = [A, B].filter(function (S) { return ((S.accuracy || {}).scored_calls || 0) < 30; }).length
+      ? "At least one side rests on few calls: luck can explain a gap like this." : null;
+    var c = caution([thin, d.sector_note]);
+    if (c) card.appendChild(c);
+    var f = el("div", "footer"), btns = el("div", "btns");
+    [openBtn(fa.eidolum_url, fa.name || "First"), openBtn(fb.eidolum_url, fb.name || "Second")].forEach(function (b) { if (b) btns.appendChild(b); });
+    f.appendChild(btns);
+    f.appendChild(el("small", "", "Past accuracy does not predict future results. Not investment advice."));
+    card.appendChild(f);
+  }
+
   function render(d) {
     while (card.firstChild) card.removeChild(card.firstChild);
     if (!d || typeof d !== "object") return;
     try {
-      if (d.stock && d.forecaster) renderCheck(d);
+      if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);
+      else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);
     } catch (e) {
       while (card.firstChild) card.removeChild(card.firstChild);
