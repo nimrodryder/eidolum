@@ -1,0 +1,20 @@
+{
+  "name": "eidolum-mcp-demo-video",
+  "private": true,
+  "description": "Remotion source for the Eidolum MCP server demo video (mcp/docs/eidolum-mcp-demo.mp4).",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts RealDemo ../docs/eidolum-mcp-demo.mp4 --codec=h264 --crf=26",
+    "gif": "ffmpeg -y -i ../docs/eidolum-mcp-demo.mp4 -vf \"fps=25,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle\" ../docs/eidolum-mcp-demo.gif"
+  },
+  "dependencies": {
+    "@fontsource/instrument-serif": "^5.0.0",
+    "@fontsource/jetbrains-mono": "^5.0.0",
+    "@fontsource/sora": "^5.0.0",
+    "@remotion/cli": "^4.0.0",
+    "@remotion/renderer": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  }
+}
