@@ -51,9 +51,15 @@ When you answer:
   source is updated through if the question is about recent calls, and repeat
   any freshness_note: a month Eidolum did not collect is not a quiet month.
 - Some apps show the user a visual scorecard next to your answer for
-  eidolum_get_forecaster, eidolum_check_call, eidolum_compare and
-  eidolum_ticker_calls (the stock card lists Wall St analysts only). You
-  cannot tell whether it appeared, so still state the key numbers in words.
+  eidolum_get_forecaster, eidolum_check_call, eidolum_compare,
+  eidolum_ticker_calls and eidolum_leaderboard (the stock card and the
+  leaderboard card list Wall St analysts only). You cannot tell whether it
+  appeared, so still state the key numbers in words. When it may have
+  appeared, do not repeat the whole list as a table: name the leaders in a
+  sentence or two.
+- "Last year", "in 2025", "this year", "since March": pass year or
+  date_from/date_to to eidolum_leaderboard. Do not answer a question about
+  one year with the 2-year board.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
@@ -160,7 +166,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="A forecaster's checked track record, or the analysts with the best record on one stock, as a card. Self-contained, makes no network requests.",
+        description="A forecaster's checked track record, the analysts with the best record on one stock, or the top of the leaderboard, as a card. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -341,6 +347,7 @@ def build_server(
         name="eidolum_leaderboard",
         title="Most accurate stock forecasters",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def leaderboard(
         ctx: Context,
@@ -379,14 +386,40 @@ def build_server(
             ),
         ] = "default",
         limit: Annotated[int, Field(ge=1, le=50, description="How many rows.")] = 10,
+        year: Annotated[
+            int | None,
+            Field(
+                ge=2000,
+                le=2100,
+                description="Only this calendar year, e.g. 2025 for 'last year' asked in 2026. "
+                "The current year gives the year so far. Without year or dates the board "
+                "covers the last 2 years.",
+            ),
+        ] = None,
+        date_from: Annotated[
+            str | None,
+            Field(
+                pattern=r"^\d{4}-\d{2}-\d{2}$",
+                description="First day of a custom period, YYYY-MM-DD. Not with year.",
+            ),
+        ] = None,
+        date_to: Annotated[
+            str | None,
+            Field(
+                pattern=r"^\d{4}-\d{2}-\d{2}$",
+                description="Last day of a custom period, YYYY-MM-DD (default: today). Not with year.",
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Who are the best stock forecasters? Ranked list of analysts, YouTubers and X accounts.
 
         Use for "which analysts / YouTubers are most accurate", "who beats the
-        market", "best forecasters for tech stocks", "who is best at calling
-        drops" (direction='down'). Each row has accuracy and return vs the
-        S&P 500 side by side, sample sizes, and (for the first 10 rows) the
-        comparison with always saying "up".
+        market", "best forecasters for tech stocks", "who was best last year"
+        (year=...), "who is best at calling drops" (direction='down'). Each
+        row has accuracy and return vs the S&P 500 side by side, sample sizes,
+        and (for the first 10 rows of a board without a period) the comparison
+        with always saying "up". `wall_st_top` is the same ranking for Wall St
+        analysts only, which is what the leaderboard card shows.
         """
         sector_name = None
         if sector and sector.strip():
@@ -397,7 +430,15 @@ def build_server(
                     + ", ".join(shape.SECTORS)
                     + "."
                 )
-        params: dict[str, Any] = {"limit": limit}
+        try:
+            period = shape.board_period(year, date_from, date_to, today())
+        except ValueError as e:
+            raise ToolError(str(e)) from e
+        # Ask for more rows than the answer lists, so the card can show five
+        # Wall St analysts even when other sources hold the first places.
+        params: dict[str, Any] = {"limit": max(limit, shape.BOARD_FETCH_ROWS)}
+        if period:
+            params["date_from"], params["date_to"] = period["from"], period["to"]
         if source != "all":
             params["source"] = source
         if sector_name:
@@ -411,8 +452,19 @@ def build_server(
         rows = await _get(ctx, "/api/leaderboard", params)
         if isinstance(rows, dict):  # e.g. an info object instead of a list
             rows = rows.get("leaderboard") or rows.get("results") or []
-        raw = [r for r in (rows or []) if isinstance(r, dict)][:limit]
-        out_rows = [shape.leaderboard_row(r, today()) for r in raw]
+        fetched = [r for r in (rows or []) if isinstance(r, dict)]
+        # An API that does not know the period params ignores them and answers
+        # with the 2-year board. Never pass that off as the asked period.
+        if period and any(
+            (r.get("period_from"), r.get("period_to")) != (period["from"], period["to"])
+            for r in fetched
+        ):
+            raise ToolError(
+                "This Eidolum server cannot limit the leaderboard to a period yet. "
+                "Ask again without year or dates, and say the board covers the last 2 years."
+            )
+        all_rows = [shape.leaderboard_row(r, today(), period) for r in fetched]
+        raw, out_rows = fetched[:limit], all_rows[:limit]
 
         async def _baseline(r: dict[str, Any]) -> dict[str, Any] | None:
             if not isinstance(r.get("id"), int):
@@ -421,8 +473,14 @@ def build_server(
                 _client(ctx), f"/api/forecaster/{r['id']}/track-record"
             )
 
-        tracks = await asyncio.gather(*(_baseline(r) for r in raw[:MAX_BASELINE_ROWS]))
-        filtered = bool(sector_name or timeframe != "any" or direction == "down")
+        # The track record covers the last 2 years, so it says nothing about
+        # one asked period: a period board leaves it out.
+        tracks = (
+            []
+            if period
+            else await asyncio.gather(*(_baseline(r) for r in raw[:MAX_BASELINE_ROWS]))
+        )
+        filtered = bool(sector_name or timeframe != "any" or direction == "down" or period)
         for row, track in zip(out_rows, tracks):
             check = evidence.always_up_check(track)
             if check:
@@ -444,13 +502,22 @@ def build_server(
                 "direction": direction,
                 "sort": sort,
             },
-            "ranked_by": shape.leaderboard_ranking(raw, sort),
+            "period": period,
+            "ranked_by": shape.leaderboard_ranking(raw, sort, period),
+            "ranked_on": shape.board_ranked_on(raw, sort),
             "rows": out_rows,
+            "wall_st_top": shape.wall_st_board(all_rows),
             "how_to_read": shape.HOW_TO_READ,
             "eidolum_url": shape.site_url("/leaderboard"),
             "note": shape.DISCLAIMER,
         }
-        if filtered and out_rows:
+        if period and out_rows:
+            out["filter_note"] = (
+                "Accuracy, call counts and return vs the S&P 500 on each row cover only "
+                "calls that match the filters and fall in the period. A forecaster needs "
+                "at least 10 such calls to be listed."
+            )
+        elif filtered and out_rows:
             out["filter_note"] = (
                 "Accuracy, call counts and return vs the S&P 500 on each row cover only "
                 "calls that match the filters, unless a return says what it covers. The "
@@ -459,10 +526,13 @@ def build_server(
             )
         if not out_rows:
             out["hint"] = (
-                "No forecaster has enough scored calls for this combination of filters. "
+                "No forecaster has 10 or more checked calls in this period with these "
+                "filters. Widen the period or drop a filter."
+                if period
+                else "No forecaster has enough scored calls for this combination of filters. "
                 "Drop a filter (timeframe or direction first) and try again."
             )
-        return _safe(out)
+        return _safe({k: v for k, v in out.items() if v is not None})
 
     @mcp.tool(
         name="eidolum_ticker_calls",

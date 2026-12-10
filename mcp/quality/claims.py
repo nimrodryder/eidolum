@@ -53,6 +53,20 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
+        "The leaderboard card lists Wall St analysts only, in the order the board ranked them.",
+        [(T, "test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list"),
+         (T, "test_leaderboard_card_lists_wall_st_analysts_only")],
+    ),
+    (
+        "Does not overstate",
+        "A leaderboard for one year or date range counts only that period, says so on every figure, and is never the 2-year board under another name.",
+        [(T, "test_leaderboard_for_one_year"), (T, "test_leaderboard_current_year_and_custom_dates"),
+         (T, "test_leaderboard_never_passes_the_two_year_board_off_as_a_period"),
+         (T, "test_leaderboard_refuses_a_bad_period_before_calling_the_api"),
+         (T, "test_leaderboard_period_with_no_rows_says_why")],
+    ),
+    (
+        "Does not overstate",
         "A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).",
         [(T, "test_small_sample_is_flagged_in_summary"), (T, "test_sample_warning_grammar")],
     ),
@@ -182,8 +196,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Fails safely",
-        "The scorecard is offered on four tools only (profile, call check, compare, stock), and answers are the same with or without it.",
-        [(T, "test_scorecard_is_offered_on_four_tools_and_served_as_an_app_page"),
+        "The scorecard is offered on five tools only (profile, call check, compare, stock, leaderboard), and answers are the same with or without it.",
+        [(T, "test_scorecard_is_offered_on_five_tools_and_served_as_an_app_page"),
          (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
     ),
 ]

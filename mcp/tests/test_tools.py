@@ -26,6 +26,15 @@ def fx(name: str) -> Any:
     return json.loads((FIX / f"{name}.json").read_text())
 
 
+def _leaderboard_route(request: httpx.Request) -> tuple[int, Any]:
+    """Like the API: rows of a board limited to a period say which period."""
+    rows, q = fx("leaderboard"), request.url.params
+    if "date_from" in q or "date_to" in q:
+        for r in rows:
+            r["period_from"], r["period_to"] = q.get("date_from"), q.get("date_to")
+    return 200, rows
+
+
 class FakeAPI:
     """Routes GET paths to fixtures and records every request."""
 
@@ -33,7 +42,7 @@ class FakeAPI:
         self.requests: list[httpx.Request] = []
         self.routes: dict[str, tuple[int, Any]] = {
             "/api/analysts": (200, fx("search")),
-            "/api/leaderboard": (200, fx("leaderboard")),
+            "/api/leaderboard": _leaderboard_route,
             "/api/forecaster/1106": (200, fx("forecaster")),
             "/api/forecaster/by-slug/nathan-race": (200, fx("forecaster")),
             "/api/forecaster/1106/track-record": (200, fx("track_record")),
@@ -549,7 +558,7 @@ async def test_leaderboard_filters_and_shape():
         "Technology",
         "long",
         "accuracy",
-        "2",
+        "25",  # more than the answer lists, so the card can fill up with analysts
     )
     assert len(out["rows"]) == 2
     first = out["rows"][0]
@@ -579,7 +588,7 @@ async def test_leaderboard_filters_and_shape():
 async def test_leaderboard_default_sends_no_filters():
     api = FakeAPI()
     data(await call(api, "eidolum_leaderboard", {}))
-    assert dict(api.requests[0].url.params) == {"limit": "10"}
+    assert dict(api.requests[0].url.params) == {"limit": "25"}
 
 
 async def test_leaderboard_market_board_rows():
@@ -1177,7 +1186,7 @@ async def test_check_call_errors_are_actionable():
 # ── visual scorecard (MCP Apps) ─────────────────────────────────────────────
 
 
-async def test_scorecard_is_offered_on_four_tools_and_served_as_an_app_page():
+async def test_scorecard_is_offered_on_five_tools_and_served_as_an_app_page():
     from eidolum_mcp.card import CARD_URI
 
     server = build_server(client_factory=FakeAPI().client, report_usage=False)
@@ -1190,6 +1199,7 @@ async def test_scorecard_is_offered_on_four_tools_and_served_as_an_app_page():
         "eidolum_check_call",
         "eidolum_compare",
         "eidolum_get_forecaster",
+        "eidolum_leaderboard",
         "eidolum_ticker_calls",
     ]
     for n in with_card:
@@ -1284,6 +1294,153 @@ def test_stock_card_lists_wall_st_analysts_only():
     assert 'b.source === "Wall St"' in CARD_HTML
     assert "var TICKER_ROWS = 5;" in CARD_HTML
     assert "else if (d.ticker && d.call_counts) renderTicker(d);" in CARD_HTML
+
+
+# ── leaderboard: one period, and the leaderboard card ───────────────────────
+
+
+def _board_body(period: tuple[str, str] | None = None, by_return: bool = True) -> list[dict]:
+    """A board where other sources hold many of the first places. Names are made up."""
+
+    def row(i, name, platform, n, right, close, alpha, alpha_n):
+        r = {"id": i, "name": name, "platform": platform, "rank": i,
+             "evaluated_predictions": n, "scored_count": n, "accuracy_rate": round((right + close / 2) / n * 100, 1),
+             "hits": right, "nears": close, "misses": n - right - close, "pending_count": 3,
+             "is_dormant": False, "last_prediction_at": "2026-12-01T00:00:00"}
+        if by_return:
+            r.update({"alpha": alpha, "alpha_calls": alpha_n, "alpha_direction": "bullish", "ranked_by": "alpha"})
+        if period:
+            r["period_from"], r["period_to"] = period
+        return r
+
+    return [
+        row(1, "Chip Channel", "youtube", 60, 40, 5, 21.4, 48),
+        row(2, "Dana Whitfield", "institutional", 120, 70, 12, 14.2, 64),
+        row(3, "Channel Two", "youtube", 45, 28, 4, 12.9, 30),
+        row(4, "Semis Trader", "x", 38, 20, 6, 11.0, 22),
+        row(5, "Omar Reyes", "institutional", 96, 52, 10, 9.6, 51),
+        row(6, "Lena Fischer", "institutional", 88, 45, 11, 7.3, 40),
+        row(7, "Channel Three", "youtube", 52, 30, 2, 6.8, 33),
+        row(8, "Priya Nair", "institutional", 70, 33, 9, 5.1, 17),
+        row(9, "Tom Okafor", "institutional", 64, 30, 8, 4.4, 36),
+        row(10, "Mia Castellan", "institutional", 58, 25, 9, 2.0, 29),
+    ]
+
+
+def _board_api(seen: list, **kw):
+    def route(request):
+        seen.append(dict(request.url.params))
+        q = request.url.params
+        period = (q["date_from"], q["date_to"]) if "date_from" in q else None
+        return 200, _board_body(period, **kw)
+
+    return FakeAPI({"/api/leaderboard": route})
+
+
+async def test_leaderboard_for_one_year():
+    """'Who was best in tech last year?' The year reaches the API as a date
+    range, and every figure on a row says it covers that year."""
+    seen: list = []
+    api = _board_api(seen)
+    out = data(await call(api, "eidolum_leaderboard", {"sector": "tech", "year": 2025, "limit": 3}))
+    assert_no_leaks(out)
+    assert (seen[0]["date_from"], seen[0]["date_to"], seen[0]["sector"]) == (
+        "2025-01-01", "2025-12-31", "Technology")
+    assert out["period"]["from"] == "2025-01-01" and out["period"]["to"] == "2025-12-31"
+    assert out["period"]["label"] == "2025"
+    assert "checked in this period" in out["period"]["what_it_covers"]
+    assert [r["name"] for r in out["rows"]] == ["Chip Channel", "Dana Whitfield", "Channel Two"]
+    assert out["rows"][0]["return_vs_sp500"]["period"] == "2025-01-01 to 2025-12-31"
+    assert "in the asked period" in out["ranked_by"] and "2 years" not in out["ranked_by"]
+    assert "fall in the period" in out["filter_note"]
+    # The 2-year track record says nothing about one year: not fetched, not shown.
+    assert [r.url.path for r in api.requests] == ["/api/leaderboard"]
+    assert all("vs_always_saying_up" not in r for r in out["rows"])
+
+
+async def test_leaderboard_current_year_and_custom_dates():
+    seen: list = []
+    out = data(await call(_board_api(seen), "eidolum_leaderboard", {"year": 2026}))
+    assert out["period"] == {**out["period"], "from": "2026-01-01", "to": TODAY.isoformat(),
+                             "label": "2026 so far"}
+    assert seen[0]["date_to"] == TODAY.isoformat()
+
+    out = data(await call(_board_api(seen), "eidolum_leaderboard", {"date_from": "2026-03-01"}))
+    assert (out["period"]["from"], out["period"]["to"]) == ("2026-03-01", TODAY.isoformat())
+    assert "label" not in out["period"]
+
+    out = data(await call(_board_api(seen), "eidolum_leaderboard",
+                          {"date_from": "2025-07-01", "date_to": "2025-09-30"}))
+    assert (seen[-1]["date_from"], seen[-1]["date_to"]) == ("2025-07-01", "2025-09-30")
+    assert out["rows"][0]["return_vs_sp500"]["period"] == "2025-07-01 to 2025-09-30"
+
+
+@pytest.mark.parametrize(
+    "args, says",
+    [
+        ({"year": 2025, "date_from": "2025-01-01"}, "either year or date_from"),
+        ({"year": 2027}, "has not started yet"),
+        ({"date_from": "2025-06-01", "date_to": "2025-01-01"}, "must not be after"),
+        ({"date_from": "2025-02-30"}, "must be a date like"),
+    ],
+)
+async def test_leaderboard_refuses_a_bad_period_before_calling_the_api(args, says):
+    api = FakeAPI()
+    res = await call(api, "eidolum_leaderboard", args)
+    assert res.is_error and says in res.content[0].text
+    assert api.requests == []
+
+
+async def test_leaderboard_never_passes_the_two_year_board_off_as_a_period():
+    # An API that does not know the period params ignores them and returns the
+    # usual board, whose rows do not say which period they cover.
+    old_api = FakeAPI({"/api/leaderboard": (200, fx("leaderboard"))})
+    res = await call(old_api, "eidolum_leaderboard", {"year": 2025})
+    assert res.is_error and "cannot limit the leaderboard to a period" in res.content[0].text
+
+
+async def test_leaderboard_period_with_no_rows_says_why():
+    out = data(await call(FakeAPI({"/api/leaderboard": (200, [])}), "eidolum_leaderboard", {"year": 2025}))
+    assert out["rows"] == [] and "in this period" in out["hint"]
+    assert out["period"]["label"] == "2025"
+
+
+async def test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list():
+    """The card's analysts come from every fetched row, not from the first
+    `limit` rows: other sources near the top must not push analysts off it."""
+    seen: list = []
+    out = data(await call(_board_api(seen), "eidolum_leaderboard", {"limit": 3}))
+    assert seen[0]["limit"] == "25"
+    assert len(out["rows"]) == 3
+    top = out["wall_st_top"]
+    assert [b["name"] for b in top] == [
+        "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Priya Nair", "Tom Okafor",
+    ]
+    first = top[0]
+    assert first["return_vs_sp500"]["avg_13_week_return_above_sp500_pct"] == 14.2
+    assert first["right"] + first["close"] + first["wrong"] == first["scored_calls"] == 120
+    assert first["eidolum_url"].startswith("https://www.eidolum.com/")
+    assert out["ranked_on"] == "return_on_up_calls"
+
+    # Ranked by accuracy when asked, or when the return ranking is not there.
+    out = data(await call(_board_api(seen), "eidolum_leaderboard", {"sort": "accuracy"}))
+    assert out["ranked_on"] == "accuracy"
+    out = data(await call(_board_api(seen, by_return=False), "eidolum_leaderboard", {}))
+    assert out["ranked_on"] == "accuracy"
+
+    # A YouTube-only board has no analysts: an empty list, and the card says so.
+    body = [r for r in _board_body() if r["platform"] == "youtube"]
+    out = data(await call(FakeAPI({"/api/leaderboard": (200, body)}), "eidolum_leaderboard",
+                          {"source": "youtube"}))
+    assert out["wall_st_top"] == []
+
+
+def test_leaderboard_card_lists_wall_st_analysts_only():
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "d.wall_st_top" in CARD_HTML and "var BOARD_ROWS = 5;" in CARD_HTML
+    assert "else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);" in CARD_HTML
+    assert "This card lists Wall St analysts only." in CARD_HTML
 
 
 def test_scorecard_page_is_self_contained():

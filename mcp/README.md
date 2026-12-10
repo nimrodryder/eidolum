@@ -40,7 +40,7 @@ over the same page.
 | --- | --- |
 | `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, firm (when Eidolum has it), accuracy and number of scored calls. |
 | `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
-| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length and up or down calls (who is best at calling drops), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
+| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length, up or down calls (who is best at calling drops) and one calendar year or date range ("who was best in tech in 2025?"), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
 | `eidolum_check_call` | Someone just made a call on a stock: how did that same source do on that same stock before? Their checked record on the exact stock (and on calls in the same direction), on the stock's sector, and overall, plus how everyone else's calls on it split. |
 | `eidolum_watchlist` | What happened lately with the forecasters you follow (pass up to 10 names): for each, which calls just got a result (right / close / wrong) and which new calls they made in the period. |
@@ -54,8 +54,8 @@ Every result includes `eidolum_url` links so a reader can check the source page.
 
 In apps that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
 (interactive cards inside the chat), `eidolum_get_forecaster`, `eidolum_check_call`,
-`eidolum_compare` and `eidolum_ticker_calls` also show a scorecard next to the
-assistant's answer:
+`eidolum_compare`, `eidolum_ticker_calls` and `eidolum_leaderboard` also show a
+scorecard next to the assistant's answer:
 
 <img src="docs/scorecard.png" alt="Scorecard: accuracy with right / close / wrong bars per period, return vs the S&P 500 and the always-up comparison" width="400">
 
@@ -68,11 +68,23 @@ analysts with 10 or more checked calls on it:
 
 *Drawn from the repository's test data; the names are made up.*
 
+For a leaderboard question ("who was best in tech last year?") the card shows the
+first five Wall St analysts in the order the board ranked them:
+
+<img src="docs/leaderboard-card.png" alt="Leaderboard card: five analysts ranked by how far their up calls beat the S&P 500 in 2025, each with a right / close / wrong bar" width="400">
+
+*Drawn from the repository's test data; the names are made up.*
+
 - The card draws the same numbers the tool returns and nothing else. It is one
   self-contained page (`src/eidolum_mcp/card.py`): no network requests, no external
   scripts, fonts or images. A record under 10 calls is marked "too few to judge".
-- The stock card lists Wall St analysts only. YouTube channels and X accounts stay in
-  the tool's answer with their source named, but are not ranked on the card.
+- The stock card and the leaderboard card list Wall St analysts only. YouTube channels
+  and X accounts stay in the tool's answer with their source named, but are not ranked
+  on a card.
+- Where cards appear in Claude: according to Claude's documentation, on the web, in
+  the desktop app and in the mobile apps for a connector added by URL, and in the
+  desktop app for a local install. A local install reached from the phone through the
+  desktop app answered in text only when we tried it (December 2026).
 - Its one button asks the app to open the forecaster's (or the stock's) page on eidolum.com.
 - Apps without MCP Apps support ignore the card; the tools answer the same either way.
 - Preview it without an AI app: `python scripts/preview_card.py card.html` and open the file.
