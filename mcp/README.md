@@ -18,7 +18,15 @@ server installed (10 Dec 2026). The wait while Claude thinks and runs the tools 
 goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zooms and highlights were added with
 [Remotion](demo-video/).
 
-> "Is Mark Miller usually right?"
+**Check a call before you act on it.** Someone says buy: has that analyst been right on that stock before? The scorecard
+shows up right in the chat:
+
+![Eidolum MCP server demo: Claude Desktop answers "UBS analyst Stephen Ju says buy META. Should I trust him?" with an Eidolum scorecard and a short verdict](docs/eidolum-mcp-demo-meta.gif)
+
+[Watch in full quality (MP4, 23 s)](docs/eidolum-mcp-demo-meta.mp4). Same rules: a real recording (10 Dec 2026), the wait
+removed, nothing Claude wrote changed.
+
+> "Is Goldman Sachs usually right?"
 > "Who has the best record on Tesla?"
 > "Show me the top YouTube forecasters for tech stocks."
 > "Which calls on AAPL are still open, and how have those people done before?"

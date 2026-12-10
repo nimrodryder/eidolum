@@ -9,12 +9,13 @@ import {
   useCurrentFrame,
 } from 'remotion';
 import {C, SANS, Grid, Title, EndCard, useFonts} from './Demo';
-import {take} from './take';
+import {take as ubsTake, takeMeta, Take} from './take';
 
 // Edit of a REAL screen recording of Claude Desktop using the Eidolum MCP server.
 // Rules: nothing Claude wrote is cut or changed. The wait while Claude thinks and the tools run is removed (crossfade; the footer says so),
 // idle time before the question is trimmed, and the camera zooms/highlights.
 
+export const buildReal = (take: Take) => {
 const FPS = 30;
 const TITLE = 54; // frames of title card (its animation runs at 2x)
 const OUTRO = 96; // frames of end card (its animation runs at 1.6x)
@@ -32,9 +33,19 @@ const segs: (Seg & {from: number; len: number})[] = [];
   }
 }
 const FOOT_END = segs[segs.length - 1].from + segs[segs.length - 1].len;
-export const REAL_TOTAL = FOOT_END + OUTRO - 10;
+const total = FOOT_END + OUTRO - 10;
 
 const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
+// how far the page has been scrolled at source time t (px), for boxes given in page ("doc") coordinates
+const scrollAt = (t: number) => {
+  const sc = take.scroll;
+  if (!sc) return 0;
+  const i = (t - sc.t0) * sc.fps;
+  if (i <= 0) return sc.y[0];
+  if (i >= sc.y.length - 1) return sc.y[sc.y.length - 1];
+  const a = Math.floor(i);
+  return sc.y[a] + (sc.y[a + 1] - sc.y[a]) * (i - a);
+};
 
 // output frame -> source seconds
 const srcTime = (f: number) => {
@@ -146,7 +157,7 @@ const Footage: React.FC<{f: number}> = ({f}) => {
                 style={{
                   position: 'absolute',
                   left: hl.x * K - pad,
-                  top: hl.y * K - pad,
+                  top: (hl.y - (hl.doc ? scrollAt(t) : 0)) * K - pad,
                   width: hl.w * K + pad * 2,
                   height: hl.h * K + pad * 2,
                   border: `${3 / cam.s}px solid ${C.gold}`,
@@ -242,7 +253,7 @@ const Caption: React.FC<{f: number}> = ({f}) => {
   );
 };
 
-export const RealDemo: React.FC = () => {
+  const Comp: React.FC = () => {
   useFonts();
   const f = useCurrentFrame();
   return (
@@ -255,3 +266,12 @@ export const RealDemo: React.FC = () => {
     </AbsoluteFill>
   );
 };
+  return {Comp, total};
+};
+
+const ubs = buildReal(ubsTake);
+export const RealDemo = ubs.Comp;
+export const REAL_TOTAL = ubs.total;
+const meta = buildReal(takeMeta);
+export const RealDemoMeta = meta.Comp;
+export const REAL_META_TOTAL = meta.total;
