@@ -5,7 +5,7 @@
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts RealDemo ../docs/eidolum-mcp-demo.mp4 --codec=h264 --crf=26",
-    "gif": "ffmpeg -y -i ../docs/eidolum-mcp-demo.mp4 -vf \"fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle\" ../docs/eidolum-mcp-demo.gif"
+    "gif": "ffmpeg -y -i ../docs/eidolum-mcp-demo.mp4 -vf \"fps=25,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle\" ../docs/eidolum-mcp-demo.gif"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.0.0",
