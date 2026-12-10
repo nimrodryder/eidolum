@@ -1,0 +1,34 @@
+name: MCP live check
+
+# Once a week: ask every plug-in tool a real question on api.eidolum.com and
+# test the answers against fixed rules (mcp/quality/invariants.py).
+# Read-only, about 15 GET requests, no AI model, no secrets.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp
+    env:
+      EIDOLUM_MCP_USAGE: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -e ".[test]"
+      - name: Ask every tool a real question
+        run: |
+          set -o pipefail
+          python scripts/live_check.py | tee -a "$GITHUB_STEP_SUMMARY"
