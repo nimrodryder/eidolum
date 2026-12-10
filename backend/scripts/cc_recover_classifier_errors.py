@@ -49,7 +49,7 @@ import shutil
 import signal
 import subprocess
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -101,11 +101,282 @@ PREFILTER_MODEL = "haiku"          # cheap yes/no screen before the Sonnet call 
                                    # Sonnet for them is the Max-budget win
 PREFILTER_ENABLED = (os.environ.get("RECOVERY_PREFILTER", "on").lower()
                      in ("on", "true", "1", "yes"))  # kill switch: RECOVERY_PREFILTER=off
+# Optional DISJOINT sharding for parallel workers. RECOVERY_SHARD="i/n" makes
+# THIS worker process ONLY videos where mod(abs(hashtext(id)::bigint), n) == i,
+# so e.g. workers "0/2" and "1/2" split the classifier_error queue with ZERO
+# overlap — no double Sonnet calls, no concurrent double-writes to the same
+# video. Unset/blank => single worker, full queue (default unchanged).
+_SHARD_ENV = os.environ.get("RECOVERY_SHARD", "").strip()
+SHARD_IDX = SHARD_COUNT = None
+if "/" in _SHARD_ENV:
+    try:
+        _si, _sn = (int(x) for x in _SHARD_ENV.split("/", 1))
+        if _sn > 1 and 0 <= _si < _sn:
+            SHARD_IDX, SHARD_COUNT = _si, _sn
+    except ValueError:
+        pass
 TRANSCRIPT_FETCH_PACING = 4.0      # seconds between live YouTube transcript fetches —
                                    # 4s/worker keeps the aggregate ~2s across the 2
                                    # parallel workers (avoids the /sorry anti-bot block)
+
+# ── Local direct-fetch mode (2026-12-08) — all env-gated, defaults unchanged ─
+def _env_on(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "on", "true", "yes")
+
+
+# RECOVERY_DIRECT_FETCH=1: fetch transcripts straight from this machine's
+# (residential) connection instead of the Webshare proxy (unpaid since
+# 2026-10-13 -> 402). The proxy env vars are dropped from os.environ at
+# startup, so youtube_classifier builds a plain YouTubeTranscriptApi().
+DIRECT_FETCH = _env_on("RECOVERY_DIRECT_FETCH")
+_PROXY_ENV_VARS = ("WEBSHARE_PROXY_USERNAME", "WEBSHARE_PROXY_PASSWORD",
+                   "EBSHARE_PROXY_USERNAME", "EBSHARE_PROXY_PASSWORD",
+                   "YT_PROXY_HTTP", "YT_PROXY_HTTPS")
+if DIRECT_FETCH:
+    for _k in _PROXY_ENV_VARS:
+        os.environ.pop(_k, None)
+    # A home IP is gentler-paced: >= 8s between fetches (override upward only).
+    try:
+        TRANSCRIPT_FETCH_PACING = max(8.0, float(os.environ.get("RECOVERY_FETCH_PACING", "8")))
+    except ValueError:
+        TRANSCRIPT_FETCH_PACING = 8.0
+
+# RECOVERY_INCLUDE_PROXY_ERRORS=1: the live queue ALSO takes videos whose
+# transcript fetch died on the dead proxy (Railway monitor, since 2026-10-13).
+# Stored status is truncated, e.g. "error: ProxyError: HTTPSConnectionPool(
+# host='www.youtube.com', port=443): Max retries exceeded with url: /watch?v=..
+# (Caused by Pr" — matched by exact prefix + date, nothing else (shorts,
+# transcripts_disabled, VideoUnplayable, ... are NOT swept in).
+INCLUDE_PROXY_ERRORS = _env_on("RECOVERY_INCLUDE_PROXY_ERRORS")
+PROXY_ERROR_SINCE = "2026-10-13"
+_PROXY_ERROR_PREFIX = "error: ProxyError: HTTPSConnectionPool(host='www.youtube.com'%"
+
+# RECOVERY_QUEUE_ORDER=newest: freshest videos first (publish_date DESC)
+# instead of RANDOM(). The exhausted-attempts exclusion still applies.
+QUEUE_NEWEST = os.environ.get("RECOVERY_QUEUE_ORDER", "").strip().lower() == "newest"
+
+# ── Free-tier Apify transcript mode (2026-12-09) — all env-gated ────────────
+# RECOVERY_TRANSCRIPT_SOURCE=apify: transcripts come from the Apify actor
+# m_ctim~youtube-transcript-scraper (pay-per-transcript, ~$0.00065 each; videos
+# without captions are free), one actor run per batch. The home IP never
+# touches YouTube in this mode (lets the IpBlocked ban cool down).
+APIFY_MODE = os.environ.get("RECOVERY_TRANSCRIPT_SOURCE", "").strip().lower() == "apify"
+APIFY_YT_ACTOR = "m_ctim~youtube-transcript-scraper"
+APIFY_API = "https://api.apify.com/v2"
+# RECOVERY_DAILY_VIDEO_CAP=N: at most N videos sent to the actor per UTC day,
+# persisted in a small state file so restarts don't reset it. 0/unset = no cap.
+try:
+    DAILY_VIDEO_CAP = int(os.environ.get("RECOVERY_DAILY_VIDEO_CAP", "0") or 0)
+except ValueError:
+    DAILY_VIDEO_CAP = 0
+DAILY_STATE_FILE = os.path.expanduser(
+    os.environ.get("RECOVERY_DAILY_STATE", "~/eidolum-ops/.yt_apify_daily.json"))
+# Real-meter budget guard: no transcript spend once the Apify account's usage
+# this billing cycle is at/above this (USD).
+try:
+    APIFY_MONTHLY_STOP = float(os.environ.get("RECOVERY_APIFY_MONTHLY_STOP_USD", "4.30"))
+except ValueError:
+    APIFY_MONTHLY_STOP = 4.30
+# RECOVERY_BEST_CHANNELS=1: the queue only takes channels in the top
+# BEST_CHANNEL_FRACTION by historical yield (predictions per transcribed video,
+# >= BEST_MIN_SAMPLE transcribed videos), re-ranked daily; Shorts excluded.
+BEST_CHANNELS = _env_on("RECOVERY_BEST_CHANNELS")
+BEST_MIN_SAMPLE = 20
+BEST_CHANNEL_FRACTION = 1 / 3
+_BEST = {"day": None, "channels": []}
+_APIFY_KEEP: dict = {}   # paid transcripts not yet written back (char-budget deferrals)
+# A video whose fetch was blocked / not returned is held out of the queue this
+# long (persisted in the checkpoint), so the same few failures can't head the
+# newest-first queue on every loop and every restart.
+FETCH_COOLDOWN_HOURS = 6
+if APIFY_MODE:
+    for _k in _PROXY_ENV_VARS:
+        os.environ.pop(_k, None)
+
+# Home-IP anti-bot safety (DIRECT_FETCH only): a fetch that YouTube blocks is
+# NOT written back (the video keeps its status and stays queued, no attempt
+# burned). After BLOCK_STREAK_LIMIT blocks in a row, stop fetching and sleep a
+# long, growing backoff (30min, 60, 120, capped at 4h).
+BLOCK_STREAK_LIMIT = 3
+BLOCK_BACKOFF_BASE = 1800
+BLOCK_BACKOFF_MAX = 4 * 3600
+_BLOCK_MARKERS = ("requestblocked", "ipblocked", "/sorry", "toomanyrequests",
+                  "too many requests", "retryerror")
+
+
+def _is_block_status(status: str) -> bool:
+    s = (status or "").lower()
+    return s.startswith("error") and any(m in s for m in _BLOCK_MARKERS)
+
+
+def _queue_where_sql() -> str:
+    if INCLUDE_PROXY_ERRORS:
+        return ("(transcript_status = 'classifier_error' OR "
+                "(transcript_status LIKE :pxprefix AND processed_at >= :pxsince)) ")
+    return "transcript_status = 'classifier_error' "
+
+
+def _queue_params() -> dict:
+    return ({"pxprefix": _PROXY_ERROR_PREFIX, "pxsince": PROXY_ERROR_SINCE}
+            if INCLUDE_PROXY_ERRORS else {})
+
+
+def _best_channels(db) -> list:
+    """Top third of channels by historical yield (predictions per transcribed
+    video, min sample BEST_MIN_SAMPLE). Re-ranked once per UTC day."""
+    from sqlalchemy import text as sql_text
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    if _BEST["day"] == today and _BEST["channels"]:
+        return _BEST["channels"]
+    rows = db.execute(sql_text(
+        "SELECT channel_name, count(*) AS n, "
+        "coalesce(sum(predictions_extracted),0)::float / count(*) AS ppv "
+        "FROM youtube_videos "
+        "WHERE transcript_status IN ('ok_inserted','ok_no_predictions') "
+        "AND channel_name IS NOT NULL "
+        "GROUP BY channel_name HAVING count(*) >= :mn ORDER BY ppv DESC"
+    ), {"mn": BEST_MIN_SAMPLE}).fetchall()
+    keep = max(1, int(len(rows) * BEST_CHANNEL_FRACTION))
+    _BEST["channels"] = [r[0] for r in rows[:keep]]
+    _BEST["day"] = today
+    _log(f"[recover] best channels: top {keep}/{len(rows)} by preds/video "
+         f"(cutoff {rows[keep - 1][2]:.2f}): " + ", ".join(_BEST["channels"]))
+    return _BEST["channels"]
+
+
+def _release_db(db) -> None:
+    """End the open transaction and hand the connection back to the pool
+    before any long sleep / claude call. An idle-in-transaction connection is
+    what the Railway public proxy silently kills (SSL closed unexpectedly);
+    pool_pre_ping then validates a fresh checkout on the next query."""
+    try:
+        db.rollback()
+    except Exception:
+        pass
+    try:
+        db.close()
+    except Exception:
+        pass
+
+
+def _sleep_interruptible(seconds: float) -> None:
+    end = time.time() + seconds
+    while time.time() < end and not _stop["flag"]:
+        time.sleep(min(10, max(0.1, end - time.time())))
+
+
+def _daily_used() -> int:
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    try:
+        with open(DAILY_STATE_FILE) as f:
+            st = json.load(f)
+        return int(st.get("count", 0)) if st.get("day") == today else 0
+    except Exception:
+        return 0
+
+
+def _daily_add(n: int) -> None:
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    st = {"day": today, "count": _daily_used() + int(n)}
+    tmp = DAILY_STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, DAILY_STATE_FILE)
+
+
+def _apify_token() -> str:
+    # Local token file first: `railway run` injects the service's own
+    # APIFY_API_TOKEN, which is dead (401) since 2026-06.
+    try:
+        with open(os.path.expanduser("~/eidolum-ops/.apify_token")) as f:
+            tok = f.read().strip()
+        if tok:
+            return tok
+    except Exception:
+        pass
+    return os.environ.get("APIFY_API_TOKEN", "").strip()
+
+
+def _apify_usage():
+    """Apify's real monthly usage meter (USD) or None if unreadable."""
+    import requests
+    try:
+        r = requests.get(f"{APIFY_API}/users/me/limits",
+                         headers={"Authorization": "Bearer " + _apify_token()}, timeout=20)
+        return float(r.json()["data"]["current"]["monthlyUsageUsd"])
+    except Exception:
+        return None
+
+
+def _apify_reason_status(reason: str) -> str | None:
+    """Map the actor's free 'found: false' reason to the status the production
+    fetcher would have produced; None = unknown/transient (don't write back)."""
+    r = (reason or "").lower()
+    if "no captions" in r or "disabled" in r:
+        return "transcripts_disabled"
+    if any(k in r for k in ("unavailable", "private", "removed", "deleted",
+                            "does not exist", "members-only", "age")):
+        return "video_unavailable"
+    if "language" in r or "no transcript" in r:
+        return "no_transcript"
+    return None
+
+
+def _apify_fetch_batch(video_ids: list) -> dict:
+    """One actor run for the batch. Returns {video_id: transcript_dict} in the
+    exact shape of fetch_transcript_with_timestamps (segment-level timing in
+    ms; no word-level data, like manual captions in production). Videos the
+    actor didn't answer for definitively are absent from the result."""
+    import requests
+    out: dict = {}
+    if not video_ids:
+        return out
+    inp = {"videos": list(video_ids), "language": "en", "fallbackToAnyLanguage": True,
+           "preferManualCaptions": False, "includeTimestamps": True,
+           "maxVideos": len(video_ids)}
+    try:
+        r = requests.post(
+            f"{APIFY_API}/acts/{APIFY_YT_ACTOR}/run-sync-get-dataset-items",
+            headers={"Authorization": "Bearer " + _apify_token()},
+            params={"timeout": 240}, json=inp, timeout=280)
+        if r.status_code not in (200, 201):
+            _log(f"[recover] apify transcript run HTTP {r.status_code}: {r.text[:160]}")
+            return out
+        items = r.json()
+    except Exception as e:
+        _log(f"[recover] apify transcript run failed: {type(e).__name__}: {e}")
+        return out
+    now = datetime.utcnow()
+    for it in items if isinstance(items, list) else []:
+        vid = it.get("videoId") or it.get("sourceInput")
+        if vid not in video_ids:
+            continue
+        if it.get("found"):
+            segs = [{"start_ms": int(round(float(s.get("start") or 0) * 1000)),
+                     "duration_ms": int(round(float(s.get("duration") or 0) * 1000)),
+                     "text": s.get("text") or ""}
+                    for s in (it.get("segments") or [])]
+            text = it.get("text") or " ".join(s["text"] for s in segs)
+            out[vid] = {
+                "text": text, "lang": it.get("language"),
+                "status": "ok" if text and segs else "empty_transcript",
+                "segments": segs, "words": None, "has_word_level": False,
+                "is_generated": bool(it.get("isAutoGenerated")), "fetched_at": now,
+            }
+        else:
+            st = _apify_reason_status(it.get("reason") or "")
+            if st:
+                out[vid] = {"text": "", "lang": None, "status": st, "segments": [],
+                            "words": None, "has_word_level": False,
+                            "is_generated": False, "fetched_at": now}
+            else:
+                _log(f"[recover] apify: {vid} not found, unmapped reason "
+                     f"(left queued): {(it.get('reason') or '')[:120]}")
+    return out
+
+
 BATCH_PACING = 15.0                # seconds between batches
-FETCH_TIMEOUT = 30                 # hard cap (s) on one live transcript fetch —
+FETCH_TIMEOUT = 30                # hard cap (s) on one live transcript fetch —
                                    # youtube_transcript_api has no socket timeout.
                                    # 30s = ~4x a healthy fetch (~7s observed); a
                                    # degraded proxy fails fast instead of burning
@@ -294,12 +565,15 @@ def save_checkpoint(cp: dict) -> None:
 
 def init_checkpoint(db) -> dict:
     from sqlalchemy import text as sql_text
-    rows = db.execute(sql_text("""
+    shard_sql = ("AND mod(abs(hashtext(youtube_video_id)::bigint), :sn) = :si "
+                 if SHARD_COUNT else "")
+    rows = db.execute(sql_text(f"""
         SELECT youtube_video_id
         FROM youtube_videos
         WHERE transcript_status = 'classifier_error'
+        {shard_sql}
         ORDER BY publish_date DESC NULLS LAST
-    """)).fetchall()
+    """), ({"sn": SHARD_COUNT, "si": SHARD_IDX} if SHARD_COUNT else {})).fetchall()
     cp = {
         "created_at": _now(),
         "updated_at": _now(),
@@ -540,8 +814,17 @@ def _run_cc_text(prompt: str, model: str) -> tuple[str | None, str | None]:
         blob = (proc.stdout or "") + "\n" + (proc.stderr or "")
         low = blob.lower()
         if ("usage limit" in low or "rate limit" in low
-                or "limit reached" in low or "limit will reset" in low):
-            _log(f"[recover] CC usage limit hit ({model}) — sleeping "
+                or "limit reached" in low or "limit will reset" in low
+                # current claude CLI: {"is_error":true,"api_error_status":429,
+                # "result":"You've hit your Sonnet limit · resets 2pm ..."} —
+                # exits 1 with the message in the json envelope, NOT matching the
+                # phrases above, so without these it fell through to claude_exit_1
+                # and thrashed (abort->relaunch) instead of backing off. 429 is the
+                # precise signal (only appears in the error envelope, never in
+                # classification content).
+                or '"api_error_status":429' in low or '"api_error_status": 429' in low
+                or ("hit your" in low and "limit" in low)):
+            _log(f"[recover] CC usage/rate limit hit ({model}) — sleeping "
                  f"{USAGE_LIMIT_BACKOFF}s then retrying this batch")
             for _ in range(USAGE_LIMIT_BACKOFF // 10):
                 if _stop["flag"]:
@@ -757,6 +1040,22 @@ def main() -> int:
              f"videos ({done} historically done); the work queue is now the LIVE "
              f"classifier_error set (random order), not the checkpoint")
 
+    _log(f"[recover] config: prefilter={'ON' if PREFILTER_ENABLED else 'OFF'} | "
+         f"shard={f'{SHARD_IDX}/{SHARD_COUNT}' if SHARD_COUNT else 'none (full queue)'} | "
+         f"batch<={MAX_BATCH_VIDEOS} | checkpoint={os.path.basename(CHECKPOINT)}")
+    _log(f"[recover] fetch mode: "
+         f"{'DIRECT (no proxy, home IP)' if DIRECT_FETCH else 'default (proxy env if set)'} | "
+         f"pacing={TRANSCRIPT_FETCH_PACING}s | queue="
+         f"{'classifier_error + ProxyError since ' + PROXY_ERROR_SINCE if INCLUDE_PROXY_ERRORS else 'classifier_error'} | "
+         f"order={'newest' if QUEUE_NEWEST else 'random'}")
+    if APIFY_MODE:
+        _log(f"[recover] transcript source: APIFY actor {APIFY_YT_ACTOR} (no home-IP "
+             f"fetch) | daily cap={DAILY_VIDEO_CAP or 'none'} (used today "
+             f"{_daily_used()}) | real-meter stop=${APIFY_MONTHLY_STOP} | "
+             f"best channels={'ON' if BEST_CHANNELS else 'off'}")
+    block_streak = 0
+    block_backoffs = 0
+
     # The work QUEUE is the LIVE DB set (transcript_status='classifier_error'),
     # queried fresh and in RANDOM order each batch so old backlog and freshly
     # discovered videos interleave — the run never "drains all old first" and
@@ -783,25 +1082,75 @@ def main() -> int:
         # so a permanently-failing video can't starve the queue; after the
         # window it becomes eligible again in case the failure was transient.
         excl = [vid for vid, v in by_id.items()
-                if v["attempts"] >= MAX_VIDEO_ATTEMPTS
-                and _within_hours(v.get("attempted_at"), EXHAUSTED_BACKOFF_HOURS)]
+                if (v["attempts"] >= MAX_VIDEO_ATTEMPTS
+                    and _within_hours(v.get("attempted_at"), EXHAUSTED_BACKOFF_HOURS))
+                or _within_hours(v.get("cooldown_at"), FETCH_COOLDOWN_HOURS)]
 
-        # Live + RANDOM queue (skip the exclusion clause when empty so an empty
+        # Apify free-tier budget: daily video cap + real-meter guard. Checked
+        # BEFORE the queue query; the DB connection is released while idling.
+        lim_now = q_lim
+        if APIFY_MODE:
+            if DAILY_VIDEO_CAP:
+                left = DAILY_VIDEO_CAP - _daily_used()
+                if left <= 0:
+                    nxt = (datetime.utcnow() + timedelta(days=1)).replace(
+                        hour=0, minute=5, second=0, microsecond=0)
+                    wait = max(60, (nxt - datetime.utcnow()).total_seconds())
+                    _log(f"[recover] daily cap {DAILY_VIDEO_CAP} reached — idle "
+                         f"until {nxt:%Y-%m-%d %H:%M} UTC ({wait / 3600:.1f}h)")
+                    _release_db(db)
+                    _sleep_interruptible(wait)
+                    continue
+                lim_now = max(1, min(q_lim, left))
+            usage = _apify_usage()
+            if usage is None or usage >= APIFY_MONTHLY_STOP:
+                _log(f"[recover] Apify real-meter guard: usage="
+                     f"{'unreadable' if usage is None else f'${usage:.3f}'} "
+                     f"(stop ${APIFY_MONTHLY_STOP}) — no transcript spend; re-check in 1h")
+                _release_db(db)
+                _sleep_interruptible(3600)
+                continue
+
+        # Live queue (skip the exclusion clause when empty so an empty
         # array can't trip "cannot determine type of empty array").
         q = ("SELECT youtube_video_id FROM youtube_videos "
-             "WHERE transcript_status = 'classifier_error' ")
-        params = {"lim": q_lim}
+             "WHERE " + _queue_where_sql())
+        params = {"lim": lim_now, **_queue_params()}
         if excl:
             q += "AND NOT (youtube_video_id = ANY(:excl)) "
             params["excl"] = excl
-        q += "ORDER BY RANDOM() LIMIT :lim"
-        batch_ids = [r[0] for r in db.execute(sql_text(q), params).fetchall()]
+        if SHARD_COUNT:
+            q += "AND mod(abs(hashtext(youtube_video_id)::bigint), :sn) = :si "
+            params["sn"] = SHARD_COUNT
+            params["si"] = SHARD_IDX
+        try:
+            if BEST_CHANNELS:
+                q += ("AND channel_name = ANY(:best) "
+                      "AND coalesce(title,'') NOT ILIKE :shortpat ")
+                params["best"] = _best_channels(db)
+                params["shortpat"] = "%#short%"
+            q += ("ORDER BY publish_date DESC NULLS LAST LIMIT :lim" if QUEUE_NEWEST
+                  else "ORDER BY RANDOM() LIMIT :lim")
+            batch_ids = [r[0] for r in db.execute(sql_text(q), params).fetchall()]
+        except Exception as e:
+            # A dropped connection (e.g. after a long pause / laptop sleep)
+            # must not kill the worker: rebuild the engine and retry shortly.
+            _log(f"[recover] queue query failed ({type(e).__name__}: "
+                 f"{str(e)[:120]}) — rebuilding DB session, retry in 60s")
+            _release_db(db)
+            _sleep_interruptible(60)
+            try:
+                engine, db = _build_engine_and_session()
+            except Exception as e2:
+                _log(f"[recover] DB rebuild failed: {type(e2).__name__}: {str(e2)[:120]}")
+            continue
 
         # CONTINUOUS: never exit on an empty set — idle + re-poll. Only the stop
         # flag (watchdog STOP-file / SIGTERM) ends the run.
         if not batch_ids:
             _log(f"[recover] idle: 0 classifier_error videos ready "
                  f"({len(excl)} held out as exhausted); re-poll in {IDLE_POLL_SECONDS}s")
+            _release_db(db)
             for _ in range(max(1, IDLE_POLL_SECONDS // 5)):
                 if _stop["flag"]:
                     break
@@ -841,7 +1190,45 @@ def main() -> int:
         # ── 1. Live re-fetch transcripts (real fetch, hard-timeout-guarded) ─
         _TRANSCRIPT_CACHE.clear()
         _PRED_CACHE.clear()
-        for vid in batch_ids:
+        blocked_ids: set = set()
+        block_pause = False
+        if APIFY_MODE:
+            # One actor run for the batch; the home IP is never used. Videos
+            # deferred by the char budget keep their paid transcript in memory
+            # (_APIFY_KEEP) so the next loop doesn't pay for them again.
+            need = [v for v in batch_ids if v not in _APIFY_KEEP]
+            res = {}
+            if need:
+                _daily_add(len(need))
+                res = _apify_fetch_batch(need)
+                _APIFY_KEEP.update(res)
+            for vid in batch_ids:
+                d = _APIFY_KEEP.get(vid)
+                if d is None:
+                    # Not answered definitively: keep it queued, cool it down.
+                    blocked_ids.add(vid)
+                    by_id[vid]["cooldown_at"] = _now()
+                    continue
+                _TRANSCRIPT_CACHE[vid] = d
+                if vid in res and d.get("status") == "ok" and d.get("text"):
+                    try:
+                        from jobs.video_transcript_store import persist_transcript
+                        _m = meta.get(vid, {})
+                        persist_transcript(
+                            db, vid, d["text"], transcript_format="apify_text",
+                            channel_name=_m.get("channel_name"),
+                            video_title=_m.get("title"),
+                            video_publish_date=_m.get("publish"),
+                        )
+                    except Exception as _pe:
+                        _log(f"[recover] transcript persist failed for {vid}: {_pe}")
+            _log(f"[recover] apify batch: {len(need)} requested "
+                 f"({len(batch_ids) - len(need)} reused), "
+                 f"{sum(1 for d in res.values() if d.get('status') == 'ok')} transcripts, "
+                 f"{len(blocked_ids)} left queued | today {_daily_used()}/"
+                 f"{DAILY_VIDEO_CAP or '-'}")
+            save_checkpoint(cp)
+        for vid in ([] if APIFY_MODE else batch_ids):
             if _stop["flag"]:
                 break
             try:
@@ -853,6 +1240,22 @@ def main() -> int:
                     "segments": [], "words": None, "has_word_level": False,
                     "is_generated": False, "fetched_at": datetime.utcnow(),
                 }
+            if DIRECT_FETCH:
+                _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
+                if _is_block_status(_st):
+                    # YouTube anti-bot block on the home IP: don't write it
+                    # back (video stays queued, attempt not burned).
+                    blocked_ids.add(vid)
+                    by_id[vid]["cooldown_at"] = _now()   # don't head the queue again
+                    block_streak += 1
+                    _log(f"[recover] BLOCKED fetch video={vid} "
+                         f"(streak {block_streak}/{BLOCK_STREAK_LIMIT}): {_st[:90]}")
+                    if block_streak >= BLOCK_STREAK_LIMIT:
+                        block_pause = True
+                        break
+                elif _st == "ok":
+                    block_streak = 0
+                    block_backoffs = 0
             # Persist the transcript the moment it's fetched, BEFORE
             # classification — so re-fetching the classifier_error backlog
             # saves the text and this is the LAST time we ever pay the proxy
@@ -892,6 +1295,14 @@ def main() -> int:
         # production path (_PRED_CACHE[vid] = [] == classified, zero preds).
         # Fail-open: any prefilter error sends the full batch to Sonnet.
         prefilter_skipped: list = []
+        # Commit the persisted transcripts and release the connection: the
+        # claude -p calls below can take many minutes (or a 30-min usage-limit
+        # sleep), and an idle-in-transaction connection gets dropped.
+        try:
+            db.commit()
+        except Exception:
+            pass
+        _release_db(db)
         if good and PREFILTER_ENABLED and not _stop["flag"]:
             verdicts = run_cc_prefilter(good)
             for vid, send in (verdicts or {}).items():
@@ -952,9 +1363,15 @@ def main() -> int:
             vid for vid in batch_ids
             if (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") != "ok"
         ]
+        if DIRECT_FETCH or APIFY_MODE:
+            # Never write back a blocked fetch, nor a video we never fetched
+            # (batch cut short by a block pause) — both stay queued as-is.
+            process_ids = [vid for vid in process_ids
+                           if vid not in blocked_ids and vid in _TRANSCRIPT_CACHE]
         for vid in process_ids:
             if _stop["flag"]:
                 break
+            _APIFY_KEEP.pop(vid, None)   # written back (or retried via classifier_error)
             v = by_id[vid]
             m = meta[vid]
             publish_str = m["publish"].isoformat() if m["publish"] else ""
@@ -1090,6 +1507,19 @@ def main() -> int:
         if limit is not None:
             _log(f"[recover] --limit {limit} reached — stopping")
             break
+        if block_pause and not _stop["flag"]:
+            pause = min(BLOCK_BACKOFF_BASE * (2 ** block_backoffs), BLOCK_BACKOFF_MAX)
+            block_backoffs += 1
+            block_streak = 0
+            _log(f"[recover] {BLOCK_STREAK_LIMIT} YouTube blocks in a row on the "
+                 f"home IP — pausing fetches for {pause // 60} min "
+                 f"(backoff #{block_backoffs})")
+            _release_db(db)
+            for _ in range(pause // 10):
+                if _stop["flag"]:
+                    break
+                time.sleep(10)
+            continue
         if not _stop["flag"]:
             time.sleep(BATCH_PACING)
 
