@@ -319,11 +319,20 @@ def build_server(
         sectors_task = asyncio.create_task(
             _optional(_client(ctx), f"/api/forecaster/{fid}/sectors")
         )
-        calls, complete = await _scored_calls(_client(ctx), fid, profile, now)
+        # The API counts each period exactly. Only when it cannot (older API,
+        # hiccup) are the periods counted here from pages of scored calls.
+        exact = evidence.exact_accuracy_by_period(
+            await _optional(_client(ctx), f"/api/forecaster/{fid}/accuracy-periods")
+        )
+        if len(exact) == len(evidence.PERIODS):
+            first = [c for c in (profile.get("predictions") or []) if isinstance(c, dict)]
+            calls, complete = [c for c in first if evidence.is_scored(c)], True
+        else:
+            calls, complete = await _scored_calls(_client(ctx), fid, profile, now)
         track, sectors = await track_task, await sectors_task
         return _safe(
             shape.forecaster_profile(
-                profile, track, sectors, calls, complete, recent_calls, now
+                profile, track, sectors, calls, complete, recent_calls, now, exact
             )
         )
 

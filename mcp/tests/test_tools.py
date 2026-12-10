@@ -363,6 +363,70 @@ async def test_twelve_month_return_when_series_has_every_call():
     assert ret["career"]["avg_13_week_return_above_sp500_pct"] == round((12 - 5) / 3, 2)
 
 
+async def test_periods_use_the_api_exact_counts_not_a_capped_page():
+    """A prolific forecaster has more calls in 2 years than the pages hold. The
+    API's own period counts are used, so no count is silently capped."""
+    pages_seen = []
+
+    def profile(request):
+        page = int(request.url.params.get("page", "1"))
+        pages_seen.append(page)
+        body = dict(fx("forecaster"))
+        body["predictions"] = _page(100, TODAY - timedelta(days=(page - 1) * 20), 0)
+        return 200, body
+
+    exact = {
+        "forecaster_id": 1106,
+        "as_of": TODAY.isoformat(),
+        "periods": {
+            "last_12_months": {"days": 365, "scored": 640, "right": 300, "close": 40, "wrong": 300},
+            "last_2_years": {"days": 730, "scored": 1310, "right": 600, "close": 110, "wrong": 600},
+        },
+    }
+    api = FakeAPI(
+        {"/api/forecaster/1106": profile, "/api/forecaster/1106/accuracy-periods": (200, exact)}
+    )
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))
+    acc = out["accuracy"]
+    assert acc["last_2_years"]["scored_calls"] == 1310
+    assert (acc["last_2_years"]["right"], acc["last_2_years"]["wrong"]) == (600, 600)
+    assert acc["last_2_years"]["accuracy_pct"] == 50.0
+    assert acc["last_12_months"]["scored_calls"] == 640
+    assert "coverage_note" not in acc["last_2_years"]
+    assert "coverage_note" not in acc["last_12_months"]
+    assert "may miss some" not in out["summary"]
+    assert pages_seen == [1]  # no extra pages just to count
+    assert len(out["recent_scored_calls"]) == 10
+
+
+async def test_capped_period_says_how_many_calls_it_counted():
+    """Without the API's counts the periods come from at most 500 calls: the
+    answer must say so, with the number, instead of passing 500 off as the total."""
+
+    def profile(request):
+        page = int(request.url.params.get("page", "1"))
+        body = dict(fx("forecaster"))
+        body["predictions"] = _page(100, TODAY - timedelta(days=page), 0)
+        return 200, body
+
+    for periods in (None, {"periods": {"last_2_years": {"right": "9", "close": 0, "wrong": 1}}}):
+        routes = {"/api/forecaster/1106": profile}
+        if periods is not None:  # an answer in the wrong shape is not trusted
+            routes["/api/forecaster/1106/accuracy-periods"] = (200, periods)
+        out = data(await call(FakeAPI(routes), "eidolum_get_forecaster", {"forecaster": "1106"}))
+        y2 = out["accuracy"]["last_2_years"]
+        assert y2["scored_calls"] == 500
+        assert "500 most recent scored calls only" in y2["coverage_note"]
+        assert "may miss some" in out["summary"]
+
+
+def test_card_flags_a_capped_period():
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'block.coverage_note ? n + "+ calls"' in CARD_HTML
+    assert "so each period has more." in CARD_HTML
+
+
 def _page(n: int, newest: date, step_days: int) -> list[dict]:
     out = []
     for i in range(n):
@@ -428,6 +492,9 @@ async def test_pages_back_far_enough_and_reports_coverage():
         server_mod.MAX_CALL_PAGES = monkey_cap
     assert pages_seen == [1, 2]
     assert "coverage_note" in out["accuracy"]["last_2_years"]
+    # Two pages reach back ~1,090 days: enough to hold every call checked in
+    # the last 12 months, so that period is complete and not flagged.
+    assert "coverage_note" not in out["accuracy"]["last_12_months"]
 
 
 async def test_get_forecaster_survives_missing_extras():

@@ -71,6 +71,32 @@ class TestSqlOnPostgres(unittest.TestCase):
                     "INSERT INTO prediction_alpha_13w VALUES (:p, CURRENT_DATE - 30, :a, :a + 1, 1)"),
                     {"p": pid, "a": alpha})
 
+    # ── exact counts per period ──
+    def test_accuracy_periods_count_every_call(self):
+        from services.forecaster_activity import accuracy_periods
+
+        day = dt.timedelta(days=1)
+        made = NOW - 900 * day
+        for _ in range(3):
+            self._add(7, "NVDA", "bullish", "hit", made, NOW - 10 * day)
+        self._add(7, "AMD", "bearish", "near", made, NOW - 364 * day)      # last day inside 12 months
+        self._add(7, "AMD", "bearish", "miss", made, NOW - 365 * day)      # just outside 12 months
+        self._add(7, "JPM", "bullish", "incorrect", made, NOW - 729 * day)  # inside 2 years
+        self._add(7, "JPM", "bullish", "correct", made, NOW - 731 * day)    # outside 2 years
+        self._add(7, "JPM", "bullish", "hit", made, NOW - 5 * day, reported=True)  # hidden
+        self._add(7, "JPM", "bullish", "pending", NOW - 5 * day)            # not scored
+        self._add(8, "NVDA", "bullish", "hit", made, NOW - 5 * day)         # someone else
+
+        out = accuracy_periods(self.db, 7, NOW)
+        self.assertEqual(out["as_of"], "2026-12-10")
+        y1, y2 = out["periods"]["last_12_months"], out["periods"]["last_2_years"]
+        self.assertEqual((y1["scored"], y1["right"], y1["close"], y1["wrong"]), (4, 3, 1, 0))
+        self.assertEqual((y2["scored"], y2["right"], y2["close"], y2["wrong"]), (6, 3, 1, 2))
+        self.assertEqual(y1["accuracy"], 87.5)
+        self.assertEqual(y1["from"], "2025-12-11")
+        empty = accuracy_periods(self.db, 999, NOW)["periods"]["last_2_years"]
+        self.assertEqual((empty["scored"], empty["accuracy"]), (0, None))
+
     # ── activity ──
     def test_activity_window(self):
         from services.forecaster_activity import forecaster_activity
