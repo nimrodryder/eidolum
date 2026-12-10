@@ -29,14 +29,17 @@ def _plural(n: int, what: str) -> str:
     return what if n != 1 else what.replace("calls", "call", 1)
 
 
-def sample_warning(n: float | None, what: str = "calls") -> str | None:
+def sample_warning(
+    n: float | None, what: str = "calls", in_period: bool = True
+) -> str | None:
     """Plain-language warning when a number rests on few observations."""
     if n is None:
         return None
     n = int(n)
     what = _plural(n, what)
     if n == 0:
-        return f"No {what} in this period, so there is nothing to judge."
+        where = " in this period" if in_period else " yet"
+        return f"No {what}{where}, so there is nothing to judge."
     if n < VERY_SMALL_SAMPLE:
         return f"Only {n} {what}: far too few to judge skill. Treat this as anecdote."
     if n < SMALL_SAMPLE:

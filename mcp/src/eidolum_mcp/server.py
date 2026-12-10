@@ -73,12 +73,36 @@ CARD_META = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}
 
 _TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,14}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,120}$")
+_SHARE_CLASS_SLASH_RE = re.compile(r"^[A-Z]{1,5}/[A-Z]{1,2}$")  # BRK/B
+_SHARE_CLASS_RE = re.compile(r"^([A-Z]{1,5})[.\-]([A-Z]{1,2})$")  # BRK.B, BRK-B
+_CRYPTO_QUOTE_RE = re.compile(r"^([A-Z0-9]{2,10})-?(USD|USDT|USDC)$")  # BTC-USD
+
+
+def _ticker_candidates(sym: str) -> list[str]:
+    """The symbol as given, then the spellings it is likely stored under.
+
+    Eidolum stores crypto as the plain coin (BTC, not BTC-USD) and share
+    classes mostly with a dot (BRK.B). Extra spellings are only tried when
+    the first one is unknown, so a normal lookup is still one request.
+    """
+    out = [sym]
+    m = _CRYPTO_QUOTE_RE.match(sym)
+    if m and "-" in sym:
+        out.append(m.group(1))
+    m = _SHARE_CLASS_RE.match(sym)
+    if m:
+        out.append(f"{m.group(1)}{'-' if '.' in sym else '.'}{m.group(2)}")
+    return out
 
 # Scored-call pages fetched to build the 12-month / 2-year accuracy windows.
 CALLS_PAGE_SIZE = 100
 MAX_CALL_PAGES = 5
 # Leaderboard rows that get the always-up comparison (one extra request each).
 MAX_BASELINE_ROWS = 10
+# Short cache for the local install too: a conversation often asks about the
+# same forecaster or board again, and the API allows ~30 profile requests a
+# minute per address, which one leaderboard + a few profiles can use up.
+LOCAL_CACHE_SECONDS = 120.0
 
 
 @dataclass
@@ -109,7 +133,11 @@ def build_server(
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer[AppState]) -> AsyncIterator[AppState]:
-        client = client_factory() if client_factory else EidolumClient()
+        client = (
+            client_factory()
+            if client_factory
+            else EidolumClient(cache_seconds=LOCAL_CACHE_SECONDS)
+        )
         try:
             yield AppState(client=client)
         finally:
@@ -307,7 +335,8 @@ def build_server(
             str | None,
             Field(
                 max_length=60,
-                description="Sector name, e.g. 'Technology' or 'Financial Services'.",
+                description="One of: " + ", ".join(shape.SECTORS) + ". Common names such as "
+                "'Information Technology', 'Health Care' or 'Financials' are mapped to these.",
             ),
         ] = None,
         timeframe: Annotated[
@@ -316,6 +345,13 @@ def build_server(
                 description="Call length: short <= 90 days, medium 91-364, long >= 365."
             ),
         ] = "any",
+        direction: Annotated[
+            Literal["up", "down"],
+            Field(
+                description="'down' ranks forecasters on their bearish calls only: who is best "
+                "at calling stocks that then fell behind the market."
+            ),
+        ] = "up",
         sort: Annotated[
             Literal["default", "accuracy"],
             Field(
@@ -328,17 +364,29 @@ def build_server(
         """Who are the best stock forecasters? Ranked list of analysts, YouTubers and X accounts.
 
         Use for "which analysts / YouTubers are most accurate", "who beats the
-        market", "best forecasters for tech stocks". Each row has accuracy and
-        return vs the S&P 500 side by side, sample sizes, and (for the first 10
-        rows) the comparison with always saying "up".
+        market", "best forecasters for tech stocks", "who is best at calling
+        drops" (direction='down'). Each row has accuracy and return vs the
+        S&P 500 side by side, sample sizes, and (for the first 10 rows) the
+        comparison with always saying "up".
         """
+        sector_name = None
+        if sector and sector.strip():
+            sector_name = shape.normalize_sector(sector)
+            if sector_name is None:
+                raise ToolError(
+                    f"Unknown sector '{sector.strip()}'. Use one of: "
+                    + ", ".join(shape.SECTORS)
+                    + "."
+                )
         params: dict[str, Any] = {"limit": limit}
         if source != "all":
             params["source"] = source
-        if sector:
-            params["sector"] = sector.strip()
+        if sector_name:
+            params["sector"] = sector_name
         if timeframe != "any":
             params["timeframe"] = timeframe
+        if direction == "down":
+            params["direction"] = "bearish"
         if sort == "accuracy":
             params["sort"] = "accuracy"
         rows = await _get(ctx, "/api/leaderboard", params)
@@ -355,28 +403,47 @@ def build_server(
             )
 
         tracks = await asyncio.gather(*(_baseline(r) for r in raw[:MAX_BASELINE_ROWS]))
+        filtered = bool(sector_name or timeframe != "any" or direction == "down")
         for row, track in zip(out_rows, tracks):
             check = evidence.always_up_check(track)
             if check:
                 row["vs_always_saying_up"] = check
-            if "return_vs_sp500" not in row:
+            # The track record covers all of a forecaster's up calls: fine as
+            # a stand-in on an up-call view, labelled when filters apply.
+            if "return_vs_sp500" not in row and direction == "up":
                 shape.add_return_from_track(row, track)
+                if filtered and "return_vs_sp500" in row:
+                    row["return_vs_sp500"]["covers"] = (
+                        "all of their up calls, not only the filtered ones"
+                    )
 
-        return _safe(
-            {
-                "filters": {
-                    "source": source,
-                    "sector": sector,
-                    "timeframe": timeframe,
-                    "sort": sort,
-                },
-                "ranked_by": shape.leaderboard_ranking(raw, sort),
-                "rows": out_rows,
-                "how_to_read": shape.HOW_TO_READ,
-                "eidolum_url": shape.site_url("/leaderboard"),
-                "note": shape.DISCLAIMER,
-            }
-        )
+        out: dict[str, Any] = {
+            "filters": {
+                "source": source,
+                "sector": sector_name,
+                "timeframe": timeframe,
+                "direction": direction,
+                "sort": sort,
+            },
+            "ranked_by": shape.leaderboard_ranking(raw, sort),
+            "rows": out_rows,
+            "how_to_read": shape.HOW_TO_READ,
+            "eidolum_url": shape.site_url("/leaderboard"),
+            "note": shape.DISCLAIMER,
+        }
+        if filtered and out_rows:
+            out["filter_note"] = (
+                "Accuracy, call counts and return vs the S&P 500 on each row cover only "
+                "calls that match the filters, unless a return says what it covers. The "
+                "always-up comparison covers all of the forecaster's calls from the last "
+                "2 years."
+            )
+        if not out_rows:
+            out["hint"] = (
+                "No forecaster has enough scored calls for this combination of filters. "
+                "Drop a filter (timeframe or direction first) and try again."
+            )
+        return _safe(out)
 
     @mcp.tool(
         name="eidolum_ticker_calls",
@@ -409,24 +476,41 @@ def build_server(
         least 10 scored calls on it), and calls still open.
         """
         sym = ticker.strip().upper().lstrip("$")
+        if _SHARE_CLASS_SLASH_RE.match(sym):
+            sym = sym.replace("/", ".")
         if not _TICKER_RE.match(sym):
-            raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
-        try:
-            # Ask for a deep enough list to fill `limit` rows that pass the
-            # 10-call minimum (older API versions ignore these params).
-            body = await _client(ctx).get(
-                f"/api/asset/{sym}/consensus",
-                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
-            )
-        except NotFound as e:
+            raise ToolError("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
+        body = None
+        for candidate in _ticker_candidates(sym):
+            try:
+                # Ask for a deep enough list to fill `limit` rows that pass the
+                # 10-call minimum (older API versions ignore these params).
+                found = await _client(ctx).get(
+                    f"/api/asset/{candidate}/consensus",
+                    {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
+                )
+            except NotFound:
+                continue
+            except EidolumAPIError as e:
+                raise ToolError(str(e)) from e
+            if body is None:
+                body = found
+            # A known symbol with no calls: another spelling may hold them.
+            if isinstance(found, dict) and found.get("total_predictions") != 0:
+                body = found
+                break
+        if body is None:
             raise ToolError(
-                f"Eidolum has no calls on '{sym}'. Check the symbol."
-            ) from e
-        except EidolumAPIError as e:
-            raise ToolError(str(e)) from e
+                f"Eidolum has no calls on '{sym}'. Pass the ticker symbol, not the company "
+                "name (e.g. 'AAPL' for Apple); crypto uses the plain coin symbol ('BTC', "
+                "'ETH'). To find a person or firm instead, use eidolum_search_forecasters."
+            )
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response for this ticker.")
-        return _safe(shape.ticker_calls(body, limit, include_open))
+        out = shape.ticker_calls(body, limit, include_open)
+        if out.get("ticker") and out["ticker"] != sym:
+            out["looked_up_as"] = out["ticker"]
+        return _safe(out)
 
     @mcp.tool(
         name="eidolum_recently_scored",

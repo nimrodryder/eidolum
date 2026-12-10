@@ -493,7 +493,9 @@ async def test_leaderboard_filters_and_shape():
         "up_calls_measured": 50,
         "avg_13_week_return_above_sp500_pct": 0.64,
         "period": "last_2_years",
+        "covers": "all of their up calls, not only the filtered ones",
     }
+    assert "filter_note" in out
     assert out["ranked_by"].startswith("accuracy")
     assert first["vs_always_saying_up"]["edge_pts"] == -3.8
     assert (
@@ -816,6 +818,156 @@ async def test_profile_shows_firm_when_present():
     assert f["still_active"] == "unknown"  # last call 2026-06-18, feed paused
 
 
+# ── audit fixes (2026-12-10) ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "given, sent",
+    [
+        ("technology", "Technology"),
+        ("Information Technology", "Technology"),
+        ("health care", "Healthcare"),
+        ("Financials", "Financial Services"),
+        ("Consumer Discretionary", "Consumer Cyclical"),
+        ("consumer staples", "Consumer Defensive"),
+        ("Real-Estate", "Real Estate"),
+        ("crypto", "Crypto"),
+        ("Communication Services", "Communication Services"),
+    ],
+)
+async def test_leaderboard_sector_names_are_mapped(given, sent):
+    # The API matches sector names exactly; "technology" used to return an
+    # empty board with no explanation.
+    api = FakeAPI()
+    out = data(await call(api, "eidolum_leaderboard", {"sector": given}))
+    assert api.requests[0].url.params["sector"] == sent
+    assert out["filters"]["sector"] == sent
+
+
+async def test_leaderboard_unknown_sector_lists_valid_names():
+    api = FakeAPI()
+    res = await call(api, "eidolum_leaderboard", {"sector": "Cannabis"})
+    assert res.is_error
+    assert "Technology" in res.content[0].text and "Crypto" in res.content[0].text
+    assert api.requests == []
+
+
+async def test_leaderboard_empty_board_gives_hint():
+    out = data(
+        await call(
+            FakeAPI({"/api/leaderboard": (200, [])}),
+            "eidolum_leaderboard",
+            {"sector": "Utilities", "timeframe": "long"},
+        )
+    )
+    assert out["rows"] == [] and "Drop a filter" in out["hint"]
+
+
+async def test_leaderboard_down_calls():
+    rows = fx("leaderboard")
+    for r, (a, n) in zip(rows, [(18.17, 44), (16.43, 46), (21.99, 16)]):
+        r["alpha"], r["alpha_calls"], r["alpha_direction"] = a, n, "bearish"
+    api = FakeAPI({"/api/leaderboard": (200, rows)})
+    out = data(await call(api, "eidolum_leaderboard", {"direction": "down"}))
+    assert api.requests[0].url.params["direction"] == "bearish"
+    first = out["rows"][0]
+    assert first["return_vs_sp500"] == {
+        "down_calls_measured": 44,
+        "avg_13_week_lag_of_stock_vs_sp500_pct": 18.17,
+        "period": "last_2_years",
+    }
+    assert "up_calls_measured" not in json.dumps(out["rows"])
+    assert out["ranked_by"].startswith("how far the stocks they called down")
+    assert any("16 down calls" in w for w in out["rows"][2]["sample_warnings"])
+
+
+async def test_zero_scored_calls_never_show_zero_accuracy():
+    search = [
+        {
+            "id": 10214,
+            "name": "Jonathan Goldman",
+            "platform": "institutional",
+            "accuracy": 0,
+            "accuracy_basis": "three_tier",
+            "scored_predictions": 0,
+            "total_predictions": 12,
+        }
+    ]
+    out = data(
+        await call(
+            FakeAPI({"/api/analysts": (200, search)}),
+            "eidolum_search_forecasters",
+            {"query": "goldman"},
+        )
+    )
+    m = out["matches"][0]
+    assert "accuracy_pct" not in m and m["scored_calls"] == 0
+    assert m["sample_warning"] == "No scored calls yet, so there is nothing to judge."
+
+    rows = fx("leaderboard")[:1]
+    rows[0].update(
+        {"accuracy_rate": 0.0, "evaluated_predictions": 0, "scored_count": 0,
+         "hits": 0, "nears": 0, "misses": 0}
+    )
+    out = data(
+        await call(FakeAPI({"/api/leaderboard": (200, rows)}), "eidolum_leaderboard", {})
+    )
+    assert "accuracy_pct" not in out["rows"][0]
+
+
+async def test_ticker_call_rows_carry_no_unsized_accuracy():
+    out = data(await call(FakeAPI(), "eidolum_ticker_calls", {"ticker": "AAPL"}))
+    assert "overall_accuracy_pct" not in json.dumps(out)
+
+
+@pytest.mark.parametrize(
+    "given, path",
+    [
+        ("BTC-USD", "/api/asset/BTC/consensus"),
+        ("brk/b", "/api/asset/BRK.B/consensus"),
+        ("BRK-B", "/api/asset/BRK.B/consensus"),
+    ],
+)
+async def test_ticker_other_spellings(given, path):
+    body = fx("consensus")
+    body["ticker"] = path.split("/")[3]
+    api = FakeAPI({path: (200, body)})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": given}))
+    assert api.requests[-1].url.path == path
+    assert out["ticker"] == body["ticker"]
+    if given.upper().replace("/", ".") != body["ticker"]:
+        assert out["looked_up_as"] == body["ticker"]
+
+
+async def test_ticker_first_spelling_is_one_request():
+    api = FakeAPI()
+    data(await call(api, "eidolum_ticker_calls", {"ticker": "AAPL"}))
+    assert [r.url.path for r in api.requests] == ["/api/asset/AAPL/consensus"]
+
+
+async def test_ticker_known_but_no_calls():
+    empty = {
+        "ticker": "ZZZ",
+        "total_predictions": 0,
+        "recent_predictions": [],
+        "top_accurate_forecasters": [],
+        "pending_predictions": [],
+    }
+    out = data(
+        await call(
+            FakeAPI({"/api/asset/ZZZ/consensus": (200, empty)}),
+            "eidolum_ticker_calls",
+            {"ticker": "ZZZ"},
+        )
+    )
+    assert "no calls on it yet" in out["most_accurate_note"]
+
+
+async def test_unknown_ticker_error_explains_symbol_vs_name():
+    res = await call(FakeAPI(), "eidolum_ticker_calls", {"ticker": "Apple"})
+    text = res.content[0].text
+    assert res.is_error and "not the company name" in text and "BTC" in text
+
 # ── should I trust this call? ───────────────────────────────────────────────
 
 
@@ -995,3 +1147,16 @@ async def test_tool_answers_are_the_same_with_or_without_the_scorecard():
     r = await call(FakeAPI(), "eidolum_get_forecaster", {"forecaster": "1106"})
     assert r.structured_content["forecaster"]["id"] == 1106
     assert json.loads(r.content[0].text) == r.structured_content
+
+
+async def test_summary_flags_partial_two_year_count():
+    out = shape.forecaster_summary(
+        "Goldman Sachs",
+        {
+            "career": {"scored_calls": 100, "right": 50, "close": 0, "wrong": 50, "accuracy_pct": 50.0},
+            "last_2_years": {"scored_calls": 470, "accuracy_pct": 41.8, "coverage_note": "x"},
+        },
+        None,
+        None,
+    )
+    assert "470 calls (counted from their most recent scored calls only" in out
