@@ -255,6 +255,8 @@ INACTIVE_AFTER_DAYS = 30
 
 # Fewest scored calls on one ticker before a record is listed as "most accurate".
 MIN_TICKER_CALLS = 10
+# Rows on the stock card, which lists Wall St analysts only.
+WALL_ST_TICKER_ROWS = 5
 
 FEED_GAP_NOTE = (
     "No new calls recorded since {d}, but Eidolum's feed for this forecaster "
@@ -671,20 +673,18 @@ def ticker_calls(
     candidates = [
         f for f in (body.get("top_accurate_forecasters") or []) if isinstance(f, dict)
     ]
-    best = []
+    ranked = []
     left_out = 0
     for f in candidates:
         n = num(f.get("ticker_predictions"))
         if n is None or n < MIN_TICKER_CALLS:
             left_out += 1
             continue
-        if len(best) >= limit:
-            continue
         right, close, wrong = (
             num(f.get(k)) for k in ("ticker_right", "ticker_close", "ticker_wrong")
         )
         split_ok = None not in (right, close, wrong) and right + close + wrong == n
-        best.append(
+        ranked.append(
             _drop_none(
                 {
                     "id": f.get("id"),
@@ -703,6 +703,16 @@ def ticker_calls(
                 }
             )
         )
+    best = ranked[:limit]
+    # The same ranking, Wall St analysts only. Taken from the whole ranked
+    # list, not from the first `limit` rows: on NVDA, YouTube channels held
+    # six of the first ten places and the card had four analysts to show.
+    # Left out when the API did not say where any row comes from.
+    wall_st = (
+        [r for r in ranked if r.get("source") == "Wall St"][:WALL_ST_TICKER_ROWS]
+        if any(r.get("source") for r in ranked)
+        else None
+    )
     shrunk = bool(candidates) and all(
         f.get("ranking") == "shrunk_three_tier" for f in candidates
     )
@@ -768,6 +778,7 @@ def ticker_calls(
             "recent_checked_calls": checked,
             "most_accurate_on_this_ticker": best,
             "most_accurate_min_calls": MIN_TICKER_CALLS,
+            "wall_st_most_accurate_on_this_ticker": wall_st,
             "most_accurate_note": best_note,
             "open_calls": open_calls,
             "note": DISCLAIMER,

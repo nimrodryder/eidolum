@@ -47,6 +47,7 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Does not overstate",
         "The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.",
         [(T, "test_ticker_rows_say_where_each_forecaster_comes_from"),
+         (T, "test_stock_card_gets_five_wall_st_analysts_however_short_the_list"),
          (T, "test_stock_card_lists_wall_st_analysts_only"),
          (T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it")],
     ),
