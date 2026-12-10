@@ -45,6 +45,13 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
+        "The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.",
+        [(T, "test_ticker_rows_say_where_each_forecaster_comes_from"),
+         (T, "test_stock_card_lists_wall_st_analysts_only"),
+         (T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it")],
+    ),
+    (
+        "Does not overstate",
         "A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).",
         [(T, "test_small_sample_is_flagged_in_summary"), (T, "test_sample_warning_grammar")],
     ),
@@ -174,8 +181,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Fails safely",
-        "The scorecard is offered on three tools only (profile, call check, compare), and answers are the same with or without it.",
-        [(T, "test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page"),
+        "The scorecard is offered on four tools only (profile, call check, compare, stock), and answers are the same with or without it.",
+        [(T, "test_scorecard_is_offered_on_four_tools_and_served_as_an_app_page"),
          (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
     ),
 ]

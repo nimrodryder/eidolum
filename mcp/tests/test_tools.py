@@ -1177,7 +1177,7 @@ async def test_check_call_errors_are_actionable():
 # ── visual scorecard (MCP Apps) ─────────────────────────────────────────────
 
 
-async def test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page():
+async def test_scorecard_is_offered_on_four_tools_and_served_as_an_app_page():
     from eidolum_mcp.card import CARD_URI
 
     server = build_server(client_factory=FakeAPI().client, report_usage=False)
@@ -1186,13 +1186,68 @@ async def test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page():
         resources = (await c.list_resources()).resources
         page = (await c.read_resource(CARD_URI)).contents[0]
     with_card = sorted(n for n, t in tools.items() if t.meta)
-    assert with_card == ["eidolum_check_call", "eidolum_compare", "eidolum_get_forecaster"]
+    assert with_card == [
+        "eidolum_check_call",
+        "eidolum_compare",
+        "eidolum_get_forecaster",
+        "eidolum_ticker_calls",
+    ]
     for n in with_card:
         assert tools[n].meta["ui"] == {"resourceUri": CARD_URI}
         assert tools[n].meta["ui/resourceUri"] == CARD_URI  # older spelling
     assert [str(r.uri) for r in resources] == [CARD_URI]
     assert page.mime_type == "text/html;profile=mcp-app"
     assert page.text.startswith("<!doctype html>")
+
+
+def _nvda_body() -> dict:
+    """A stock whose best-record list mixes analysts, a YouTube channel and an X account."""
+    body = fx("consensus")
+    body.update({"ticker": "NVDA", "company_name": "NVIDIA Corporation"})
+
+    def row(i, name, source, n, right, close, firm=None):
+        return {"id": i, "name": name, "firm": firm, "source": source, "ticker_predictions": n,
+                "ticker_right": right, "ticker_close": close, "ticker_wrong": n - right - close,
+                "ticker_accuracy": round((right + close / 2) / n * 100, 1),
+                "ranking": "shrunk_three_tier"}
+
+    body["top_accurate_forecasters"] = [
+        row(1, "Chip Channel", "youtube", 30, 24, 2),
+        row(2, "Dana Whitfield", "wallst", 40, 27, 4, "Northbank"),
+        row(3, "Omar Reyes", "wallst", 50, 30, 6, "Harbor Securities"),
+        row(4, "Semis Trader", "x", 22, 14, 2),
+        row(5, "Lena Fischer", "wallst", 44, 25, 6, "Alder & Co"),
+        row(6, "Priya Nair", "wallst", 36, 20, 5, "Kestrel Capital"),
+        row(7, "Old API Row", None, 60, 40, 5),
+        row(8, "Tom Okafor", "wallst", 31, 16, 5, "Linden Research"),
+        row(9, "Mia Castellan", "wallst", 28, 14, 4, "Summit Partners"),
+    ]
+    return body
+
+
+async def test_ticker_rows_say_where_each_forecaster_comes_from():
+    """The stock card lists Wall St analysts only, so every row of the
+    best-record list must carry its source. An unknown source stays empty."""
+    api = FakeAPI({"/api/asset/NVDA/consensus": (200, _nvda_body())})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": "NVDA"}))
+    best = out["most_accurate_on_this_ticker"]
+    assert [(b["name"], b.get("source")) for b in best[:4]] == [
+        ("Chip Channel", "YouTube"),
+        ("Dana Whitfield", "Wall St"),
+        ("Omar Reyes", "Wall St"),
+        ("Semis Trader", "X"),
+    ]
+    assert "source" not in next(b for b in best if b["name"] == "Old API Row")
+    assert out["most_accurate_min_calls"] == 10
+
+
+def test_stock_card_lists_wall_st_analysts_only():
+    from eidolum_mcp.card import CARD_HTML
+
+    # The card keeps a row only when its source is Wall St, and shows at most five.
+    assert 'b.source === "Wall St"' in CARD_HTML
+    assert "var TICKER_ROWS = 5;" in CARD_HTML
+    assert "else if (d.ticker && d.call_counts) renderTicker(d);" in CARD_HTML
 
 
 def test_scorecard_page_is_self_contained():

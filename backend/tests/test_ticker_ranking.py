@@ -54,3 +54,58 @@ class TestTickerRanking(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.environ.get("TEST_PG_URL"), "TEST_PG_URL not set")
+class TestForecasterSourcesOnPostgres(unittest.TestCase):
+    """Which source each forecaster's calls on a ticker came from (real Postgres)."""
+
+    def setUp(self):
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import sessionmaker
+
+        self.text = text
+        self.engine = create_engine(os.environ["TEST_PG_URL"])
+        with self.engine.begin() as c:
+            c.execute(text("DROP TABLE IF EXISTS predictions"))
+            c.execute(text(
+                "CREATE TABLE predictions (id serial PRIMARY KEY, forecaster_id int, ticker text, "
+                "outcome text, source_type text, verified_by text)"))
+        self.db = sessionmaker(bind=self.engine)()
+
+    def tearDown(self):
+        self.db.close()
+        with self.engine.begin() as c:
+            c.execute(self.text("DROP TABLE IF EXISTS predictions"))
+
+    def _add(self, fid, ticker, outcome, source_type, verified_by=None, n=1):
+        with self.engine.begin() as c:
+            for _ in range(n):
+                c.execute(self.text(
+                    "INSERT INTO predictions (forecaster_id, ticker, outcome, source_type, verified_by) "
+                    "VALUES (:f, :t, :o, :s, :v)"),
+                    {"f": fid, "t": ticker, "o": outcome, "s": source_type, "v": verified_by})
+
+    def test_main_source_per_forecaster_on_the_ticker(self):
+        from services.ticker_ranking import ticker_forecaster_sources
+
+        self._add(1, "NVDA", "hit", "article", "massive_benzinga", n=3)   # analyst
+        self._add(2, "NVDA", "miss", "youtube", n=4)                       # YouTube channel
+        self._add(3, "NVDA", "near", "x", "x_scraper", n=2)                # X account
+        self._add(4, "NVDA", "hit", "youtube", n=1)                        # mostly analyst calls,
+        self._add(4, "NVDA", "hit", None, "fmp_grades", n=3)               # so counts as Wall St
+        self._add(5, "NVDA", "pending", "article", n=5)                    # nothing scored
+        self._add(6, "AAPL", "hit", "youtube", n=5)                        # another ticker
+        self._add(7, "NVDA", "hit", "user", n=2)                           # community
+
+        out = ticker_forecaster_sources(self.db, "NVDA", [1, 2, 3, 4, 5, 6, 7, 99])
+        self.assertEqual(out, {1: "wallst", 2: "youtube", 3: "x", 4: "wallst", 7: "other"})
+        self.assertEqual(ticker_forecaster_sources(self.db, "NVDA", []), {})
+
+    def test_an_error_returns_nothing_and_leaves_the_session_usable(self):
+        from services.ticker_ranking import ticker_forecaster_sources
+
+        with self.engine.begin() as c:
+            c.execute(self.text("ALTER TABLE predictions DROP COLUMN verified_by"))
+        self.assertEqual(ticker_forecaster_sources(self.db, "NVDA", [1]), {})
+        self.assertEqual(self.db.execute(self.text("SELECT 1")).scalar(), 1)

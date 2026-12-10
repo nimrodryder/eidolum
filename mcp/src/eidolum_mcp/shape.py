@@ -690,6 +690,9 @@ def ticker_calls(
                     "id": f.get("id"),
                     "name": f.get("name"),
                     "firm": _text(f.get("firm")),
+                    # Where their calls on this ticker came from. The card
+                    # lists Wall St analysts only, so it needs this per row.
+                    "source": SOURCE_KEYS.get(f.get("source") or ""),
                     "accuracy_on_this_ticker_pct": num(f.get("ticker_accuracy")),
                     "scored_calls_on_this_ticker": n,
                     "right": right if split_ok else None,
@@ -764,6 +767,7 @@ def ticker_calls(
             ),
             "recent_checked_calls": checked,
             "most_accurate_on_this_ticker": best,
+            "most_accurate_min_calls": MIN_TICKER_CALLS,
             "most_accurate_note": best_note,
             "open_calls": open_calls,
             "note": DISCLAIMER,
