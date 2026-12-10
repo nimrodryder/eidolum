@@ -10,9 +10,9 @@ users.
 
 We don't spin up a real DB; instead we mock the Session so we can
 assert:
-  - the sector-filtered query includes ``p.sector = :sector`` in
-    its WHERE clause
-  - the ``sector`` parameter is bound to the query
+  - the sector-filtered query includes the shared sector predicate
+    (services/sector_filter) in its WHERE clause
+  - the requested sector is bound to the query
   - the dropdown sectors the frontend ships match the canonical
     Morningstar 11 the backend knows how to filter by
 """
@@ -76,7 +76,8 @@ class TestSectorFilterIsStrictSubset(unittest.TestCase):
         lb = self._find_leaderboard_query(captured)
         self.assertIsNotNone(lb, "Main leaderboard query not captured")
         self.assertNotIn("p.sector = :sector", lb["sql"])
-        self.assertNotIn("sector", lb["params"])
+        self.assertNotIn("p.sector = ANY(:sf_p)", lb["sql"])
+        self.assertNotIn("sf_p", lb["params"])
 
     def test_sector_filter_adds_predicate_and_param(self):
         for sector in MORNINGSTAR_SECTORS_IN_DROPDOWN:
@@ -86,13 +87,13 @@ class TestSectorFilterIsStrictSubset(unittest.TestCase):
                 lb = self._find_leaderboard_query(captured)
                 self.assertIsNotNone(lb, f"no query captured for {sector}")
                 self.assertIn(
-                    "p.sector = :sector",
+                    "p.sector = ANY(:sf_p)",
                     lb["sql"],
                     f"{sector} filter missing WHERE clause",
                 )
-                self.assertEqual(
-                    lb["params"].get("sector"),
+                self.assertIn(
                     sector,
+                    lb["params"].get("sf_p", []),
                     f"{sector} not bound in params",
                 )
 
