@@ -4,24 +4,27 @@ import {
   Easing,
   OffthreadVideo,
   Sequence,
+  Img,
   interpolate,
   staticFile,
   useCurrentFrame,
 } from 'remotion';
 import {C, SANS, Grid, Title, EndCard, useFonts} from './Demo';
-import {take} from './take';
+import {take as ubsTake, takeMeta, Take} from './take';
 
 // Edit of a REAL screen recording of Claude Desktop using the Eidolum MCP server.
 // Rules: nothing Claude wrote is cut or changed. The wait while Claude thinks and the tools run is removed (crossfade; the footer says so),
 // idle time before the question is trimmed, and the camera zooms/highlights.
 
+export const buildReal = (take: Take, mul = 1) => {
+// mul: output frames per 30 fps frame (2 = render at 60 fps). Timing below is in 30 fps units; f may be fractional.
 const FPS = 30;
 const TITLE = 54; // frames of title card (its animation runs at 2x)
 const OUTRO = 96; // frames of end card (its animation runs at 1.6x)
 const K = 1600 / take.srcW;
 const FRAME = {x: 160, y: 118, w: 1600, h: Math.round(take.srcH * K)};
 
-type Seg = {a: number; b: number; rate: number; badge?: string; xfade?: number};
+type Seg = {a: number; b: number; rate: number; badge?: string; xfade?: number; page?: string};
 const segs: (Seg & {from: number; len: number})[] = [];
 {
   let from = TITLE - 10;
@@ -32,9 +35,31 @@ const segs: (Seg & {from: number; len: number})[] = [];
   }
 }
 const FOOT_END = segs[segs.length - 1].from + segs[segs.length - 1].len;
-export const REAL_TOTAL = FOOT_END + OUTRO - 10;
+const total = FOOT_END + OUTRO - 10;
 
 const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
+// how far the page has been scrolled at source time t (px), for boxes given in page ("doc") coordinates
+const scrollAt = (t: number) => {
+  const v = take.vscroll;
+  if (v) {
+    // smooth scroll of a still page: eased moves between keyframes
+    if (t <= v[0][0]) return v[0][1];
+    for (let i = 0; i < v.length - 1; i++) {
+      if (t <= v[i + 1][0]) {
+        const p = Easing.inOut(Easing.cubic)((t - v[i][0]) / (v[i + 1][0] - v[i][0]));
+        return v[i][1] + (v[i + 1][1] - v[i][1]) * p;
+      }
+    }
+    return v[v.length - 1][1];
+  }
+  const sc = take.scroll;
+  if (!sc) return 0;
+  const i = (t - sc.t0) * sc.fps;
+  if (i <= 0) return sc.y[0];
+  if (i >= sc.y.length - 1) return sc.y[sc.y.length - 1];
+  const a = Math.floor(i);
+  return sc.y[a] + (sc.y[a + 1] - sc.y[a]) * (i - a);
+};
 
 // output frame -> source seconds
 const srcTime = (f: number) => {
@@ -98,7 +123,12 @@ const Footage: React.FC<{f: number}> = ({f}) => {
         >
           {segs.map((s, i) => (
             // a segment with xfade fades in over the previous one, which keeps playing underneath
-            <Sequence key={i} from={s.from} durationInFrames={s.len + (segs[i + 1]?.xfade ?? 0)} layout="none">
+            <Sequence
+              key={i}
+              from={Math.round(s.from * mul)}
+              durationInFrames={Math.round((s.len + (segs[i + 1]?.xfade ?? 0)) * mul)}
+              layout="none"
+            >
               <div
                 style={{
                   position: 'absolute',
@@ -106,13 +136,27 @@ const Footage: React.FC<{f: number}> = ({f}) => {
                   opacity: s.xfade ? interpolate(f, [s.from, s.from + s.xfade], [0, 1], clamp) : 1,
                 }}
               >
-                <OffthreadVideo
-                  src={staticFile(take.file)}
-                  startFrom={Math.round(s.a * FPS)}
-                  playbackRate={s.rate}
-                  muted
-                  style={{position: 'absolute', top: 0, left: 0, width: w, height: (w * 9) / 16}}
-                />
+                {s.page ? (
+                  // the finished answer as one still page (stitched from the recording's own frames), scrolled smoothly
+                  <div style={{position: 'absolute', inset: 0, background: '#fff'}}>
+                    <div style={{position: 'absolute', left: 0, right: 0, top: 80 * K, height: (take.srcH - 80) * K, overflow: 'hidden'}}>
+                      <Img
+                        src={staticFile(s.page)}
+                        style={{position: 'absolute', left: 0, width: w, top: -(scrollAt(t) + 80) * K}}
+                      />
+                    </div>
+                    <Img src={staticFile(s.page.replace('page_', 'bar_top_'))} style={{position: 'absolute', left: 0, top: 0, width: w}} />
+                    <Img src={staticFile(s.page.replace('page_', 'bar_bot_'))} style={{position: 'absolute', left: 0, top: 860 * K, width: w}} />
+                  </div>
+                ) : (
+                  <OffthreadVideo
+                    src={staticFile(take.file)}
+                    startFrom={Math.round(s.a * FPS * mul)}
+                    playbackRate={s.rate}
+                    muted
+                    style={{position: 'absolute', top: 0, left: 0, width: w, height: (w * 9) / 16}}
+                  />
+                )}
               </div>
             </Sequence>
           ))}
@@ -146,7 +190,7 @@ const Footage: React.FC<{f: number}> = ({f}) => {
                 style={{
                   position: 'absolute',
                   left: hl.x * K - pad,
-                  top: hl.y * K - pad,
+                  top: (hl.y - (hl.doc ? scrollAt(t) : 0)) * K - pad,
                   width: hl.w * K + pad * 2,
                   height: hl.h * K + pad * 2,
                   border: `${3 / cam.s}px solid ${C.gold}`,
@@ -242,9 +286,9 @@ const Caption: React.FC<{f: number}> = ({f}) => {
   );
 };
 
-export const RealDemo: React.FC = () => {
+  const Comp: React.FC = () => {
   useFonts();
-  const f = useCurrentFrame();
+  const f = useCurrentFrame() / mul;
   return (
     <AbsoluteFill>
       <Grid />
@@ -255,3 +299,13 @@ export const RealDemo: React.FC = () => {
     </AbsoluteFill>
   );
 };
+  return {Comp, total: Math.round(total * mul), fps: FPS * mul};
+};
+
+const ubs = buildReal(ubsTake);
+export const RealDemo = ubs.Comp;
+export const REAL_TOTAL = ubs.total;
+const meta = buildReal(takeMeta, 2);
+export const RealDemoMeta = meta.Comp;
+export const REAL_META_TOTAL = meta.total;
+export const REAL_META_FPS = meta.fps;
