@@ -9,7 +9,7 @@ using this MCP server, edited with [Remotion](https://www.remotion.dev).
   positions are pixels in it.
 - `src/Demo.tsx`: shared styling, plus an earlier stylised version (composition `Demo`).
 
-Rules for the edit: only the wait while tools run may be sped up (the footer says so), idle time before the
+Rules for the edit: the wait while Claude thinks and runs the tools may be removed (the footer says so), idle time before the
 question may be trimmed, and nothing Claude wrote is cut or changed.
 
 The raw recording is not in the repo (about 85 MB). To re-render, put it at `public/take.mp4`, then:

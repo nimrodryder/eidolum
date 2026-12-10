@@ -6,25 +6,22 @@ export const take = {
   srcW: 1920,
   srcH: 1008,
   footer:
-    'Real screen recording of Claude Desktop with the Eidolum MCP server, 10 Dec 2026. Waiting sped up; nothing Claude wrote is cut or changed.',
-  // ~19 s of footage: paste + send, the tools running (fast), the answer, the link.
+    'Real screen recording of Claude Desktop with the Eidolum MCP server, 10 Dec 2026. Waiting time removed; nothing Claude wrote is cut or changed.',
+  // ~16 s of footage: paste + send, the answer (with its Used Eidolum line), the link.
   segments: [
-    {a: 26.6, b: 30.4, rate: 1}, // paste the question, send
-    {a: 30.4, b: 58.8, rate: 8}, // the tools run (search forecasters, get forecaster), fast-forwarded
-    {a: 58.8, b: 66.4, rate: 1}, // the answer arrives; key lines highlighted
+    {a: 26.6, b: 29.4, rate: 1}, // paste the question, send
+    // the ~30 s while Claude thinks and calls the tools is removed: crossfade straight to the answer
+    {a: 59.6, b: 66.4, rate: 1, xfade: 14}, // the answer arrives; key lines highlighted
     {a: 66.4, b: 68.0, rate: 2}, // idle
     {a: 68.0, b: 72.6, rate: 1}, // scroll to the profile link
   ],
   zooms: [
     {t: 26.6, fx: 812, fy: 560, s: 1.5},
-    {t: 28.0, fx: 812, fy: 560, s: 1.5},
-    {t: 29.0, fx: 1300, fy: 190, s: 1.5},
-    {t: 29.2, fx: 1300, fy: 190, s: 1.5},
-    {t: 30.4, fx: 820, fy: 280, s: 1.6},
-    {t: 59.3, fx: 820, fy: 280, s: 1.6},
-    {t: 60.3, fx: 930, fy: 470, s: 1.12},
-    {t: 61.4, fx: 930, fy: 470, s: 1.12},
-    {t: 62.4, fx: 945, fy: 520, s: 1.3},
+    {t: 27.9, fx: 812, fy: 560, s: 1.5},
+    {t: 29.4, fx: 930, fy: 470, s: 1.12},
+    {t: 59.6, fx: 930, fy: 470, s: 1.12},
+    {t: 61.6, fx: 930, fy: 470, s: 1.12},
+    {t: 62.6, fx: 945, fy: 520, s: 1.3},
     {t: 68.0, fx: 945, fy: 520, s: 1.3},
     {t: 69.3, fx: 960, fy: 504, s: 1.0},
     {t: 69.6, fx: 960, fy: 504, s: 1.0},
@@ -53,9 +50,10 @@ export const take = {
     {a: 55.125, b: 57.125, x: 535, y: 290, w: 340, h: 48},
     {a: 56.875, b: 57.250, x: 541, y: 290, w: 340, h: 48},
     {a: 57.000, b: 59.500, x: 548, y: 290, w: 340, h: 48},
-    {a: 59.250, b: 59.750, x: 615, y: 290, w: 300, h: 48},
+    {a: 59.250, b: 59.500, x: 615, y: 290, w: 300, h: 48},
   ] as Box[],
   highlights: [
+    {a: 59.9, b: 61.8, x: 300, y: 292, w: 200, h: 36}, // Used Eidolum
     {a: 62.4, b: 63.8, x: 362, y: 422, w: 1162, h: 78},
     {a: 63.8, b: 65.1, x: 362, y: 504, w: 1150, h: 78},
     {a: 65.1, b: 66.4, x: 362, y: 587, w: 1165, h: 78},
@@ -63,8 +61,8 @@ export const take = {
   ] as Box[],
   captions: [
     {a: 26.6, b: 29.4, num: '1', text: 'Ask in plain English'},
-    {a: 29.4, b: 58.8, num: '2', text: 'Claude calls the Eidolum tools'},
-    {a: 58.8, b: 66.4, num: '3', text: "It answers from Eidolum's scored track record"},
+    {a: 59.6, b: 61.8, num: '2', text: 'Claude looks it up with the Eidolum tools'},
+    {a: 61.8, b: 66.4, num: '3', text: "It answers from Eidolum's scored track record"},
     {a: 68.0, b: 72.6, num: '✓', text: 'With a link to the evidence on eidolum.com'},
   ],
 };

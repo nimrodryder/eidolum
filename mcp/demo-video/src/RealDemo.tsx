@@ -12,7 +12,7 @@ import {C, SANS, Grid, Title, EndCard, useFonts} from './Demo';
 import {take} from './take';
 
 // Edit of a REAL screen recording of Claude Desktop using the Eidolum MCP server.
-// Rules: nothing Claude wrote is cut or changed. Only waiting is sped up (the footer says so, no on-screen speed label),
+// Rules: nothing Claude wrote is cut or changed. The wait while Claude thinks and the tools run is removed (crossfade; the footer says so),
 // idle time before the question is trimmed, and the camera zooms/highlights.
 
 const FPS = 30;
@@ -21,7 +21,7 @@ const OUTRO = 96; // frames of end card (its animation runs at 1.6x)
 const K = 1600 / take.srcW;
 const FRAME = {x: 160, y: 118, w: 1600, h: Math.round(take.srcH * K)};
 
-type Seg = {a: number; b: number; rate: number; badge?: string};
+type Seg = {a: number; b: number; rate: number; badge?: string; xfade?: number};
 const segs: (Seg & {from: number; len: number})[] = [];
 {
   let from = TITLE - 10;
@@ -97,14 +97,23 @@ const Footage: React.FC<{f: number}> = ({f}) => {
           }}
         >
           {segs.map((s, i) => (
-            <Sequence key={i} from={s.from} durationInFrames={s.len} layout="none">
-              <OffthreadVideo
-                src={staticFile(take.file)}
-                startFrom={Math.round(s.a * FPS)}
-                playbackRate={s.rate}
-                muted
-                style={{position: 'absolute', top: 0, left: 0, width: w, height: (w * 9) / 16}}
-              />
+            // a segment with xfade fades in over the previous one, which keeps playing underneath
+            <Sequence key={i} from={s.from} durationInFrames={s.len + (segs[i + 1]?.xfade ?? 0)} layout="none">
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  opacity: s.xfade ? interpolate(f, [s.from, s.from + s.xfade], [0, 1], clamp) : 1,
+                }}
+              >
+                <OffthreadVideo
+                  src={staticFile(take.file)}
+                  startFrom={Math.round(s.a * FPS)}
+                  playbackRate={s.rate}
+                  muted
+                  style={{position: 'absolute', top: 0, left: 0, width: w, height: (w * 9) / 16}}
+                />
+              </div>
             </Sequence>
           ))}
           {(take.blurs ?? []).map((b, i) =>
