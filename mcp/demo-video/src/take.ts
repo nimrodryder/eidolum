@@ -6,10 +6,12 @@ export const take = {
   srcW: 1920,
   srcH: 1008,
   footer:
-    'Real screen recording of Claude Desktop with the Eidolum MCP server, 10 Dec 2026. Tool wait at 4× speed; nothing Claude wrote is cut or changed.',
+    'Real screen recording of Claude Desktop with the Eidolum MCP server, 10 Dec 2026. 26 s of tool wait skipped; nothing Claude wrote is cut or changed.',
   segments: [
     {a: 25.5, b: 29.5, rate: 1},
-    {a: 29.5, b: 59.4, rate: 4},
+    {a: 29.5, b: 31.6, rate: 1},
+    // jump cut: the tools keep running for ~26 s with nothing new on screen
+    {a: 57.6, b: 59.4, rate: 1},
     {a: 59.4, b: 68.1, rate: 0.5},
     {a: 68.1, b: 70.4, rate: 1},
     {a: 70.4, b: 78, rate: 0.6},

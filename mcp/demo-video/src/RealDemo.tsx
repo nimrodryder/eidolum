@@ -21,7 +21,7 @@ const OUTRO = 165; // frames of end card
 const K = 1600 / take.srcW;
 const FRAME = {x: 160, y: 118, w: 1600, h: Math.round(take.srcH * K)};
 
-type Seg = {a: number; b: number; rate: number};
+type Seg = {a: number; b: number; rate: number; badge?: string};
 const segs: (Seg & {from: number; len: number})[] = [];
 {
   let from = TITLE - 10;
@@ -40,7 +40,7 @@ const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
 const srcTime = (f: number) => {
   const s = segs.find((x) => f >= x.from && f < x.from + x.len) ?? (f < segs[0].from ? segs[0] : segs[segs.length - 1]);
   const local = Math.min(Math.max(f - s.from, 0), s.len);
-  return {t: s.a + (local / FPS) * s.rate, rate: s.rate};
+  return {t: s.a + (local / FPS) * s.rate, rate: s.rate, badge: s.badge};
 };
 
 const camera = (t: number) => {
@@ -62,7 +62,7 @@ const camera = (t: number) => {
 };
 
 const Footage: React.FC<{f: number}> = ({f}) => {
-  const {t, rate} = srcTime(f);
+  const {t, rate, badge} = srcTime(f);
   const cam = camera(t);
   const {w, h} = FRAME;
   let tx = w / 2 - cam.fx * K * cam.s;
@@ -150,7 +150,7 @@ const Footage: React.FC<{f: number}> = ({f}) => {
             );
           })}
         </div>
-        {rate > 1 ? (
+        {rate > 1 || badge ? (
           <div
             style={{
               position: 'absolute',
@@ -165,7 +165,7 @@ const Footage: React.FC<{f: number}> = ({f}) => {
               borderRadius: 999,
             }}
           >
-            ⏩ {rate}× speed
+            {badge ?? `⏩ ${rate}× speed`}
           </div>
         ) : null}
       </div>
