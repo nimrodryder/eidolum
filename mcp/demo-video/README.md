@@ -1,15 +1,22 @@
 # Demo video source
 
-The demo at `../docs/eidolum-mcp-demo.mp4` (and the GIF in the main README) is rendered with
-[Remotion](https://www.remotion.dev) from `src/Demo.tsx`.
+`../docs/eidolum-mcp-demo.mp4` (and the GIF in the main README) is a real screen recording of Claude Desktop
+using this MCP server, edited with [Remotion](https://www.remotion.dev).
 
-The numbers on screen are the real output of `eidolum_ticker_calls("NVDA")` and
-`eidolum_get_forecaster("UBS")`, pulled from api.eidolum.com on 9 Dec 2026. The chat window is a
-stylised recreation, not a screen recording.
+- `src/RealDemo.tsx`: the edit (title card, framed footage, zooms, highlights, step captions, end card).
+- `src/take.ts`: everything specific to one recording: which parts play at which speed, camera keyframes,
+  highlight boxes, captions and the blur boxes over the computer's name. Times are seconds in the recording,
+  positions are pixels in it.
+- `src/Demo.tsx`: shared styling, plus an earlier stylised version (composition `Demo`).
+
+Rules for the edit: only the wait while tools run may be sped up (and it is labelled), idle time before the
+question may be trimmed, and nothing Claude wrote is cut or changed.
+
+The raw recording is not in the repo (about 85 MB). To re-render, put it at `public/take.mp4`, then:
 
 ```bash
 npm install
-npm run studio   # preview and edit
-npm run render   # writes ../docs/eidolum-mcp-demo.mp4
-npm run gif      # writes ../docs/eidolum-mcp-demo.gif (needs ffmpeg)
+npm run studio                                         # preview and adjust src/take.ts
+npx remotion render src/index.ts RealDemo ../docs/eidolum-mcp-demo.mp4 --codec=h264 --crf=26
+npm run gif                                            # writes ../docs/eidolum-mcp-demo.gif (needs ffmpeg)
 ```

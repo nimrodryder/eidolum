@@ -18,7 +18,7 @@ import '@fontsource/jetbrains-mono/400.css';
 // Real output of the Eidolum MCP tools, pulled 2026-12-09 from api.eidolum.com.
 // eidolum_ticker_calls(NVDA) and eidolum_get_forecaster(6 = UBS).
 
-const C = {
+export const C = {
   bg: '#0d0f13',
   panel: '#14161b',
   panel2: '#1a1d23',
@@ -31,9 +31,9 @@ const C = {
   green: '#22c55e',
   red: '#ef4444',
 };
-const SANS = 'Sora, sans-serif';
-const SERIF = '"Instrument Serif", Georgia, serif';
-const MONO = '"JetBrains Mono", monospace';
+export const SANS = 'Sora, sans-serif';
+export const SERIF = '"Instrument Serif", Georgia, serif';
+export const MONO = '"JetBrains Mono", monospace';
 
 // ---------- timeline (frames @30fps) ----------
 const T = {
@@ -69,7 +69,7 @@ const streamWords = (text: string, f: number, start: number, wpf = 0.55) => {
   return words.slice(0, n).join(' ');
 };
 
-const useFonts = () => {
+export const useFonts = () => {
   const [handle] = useState(() => delayRender('fonts'));
   useEffect(() => {
     Promise.all([
@@ -83,7 +83,7 @@ const useFonts = () => {
 };
 
 // ---------- pieces ----------
-const Logo: React.FC<{size: number}> = ({size}) => (
+export const Logo: React.FC<{size: number}> = ({size}) => (
   <svg width={size} height={size} viewBox="0 0 48 48">
     <circle cx="24" cy="24" r="20" fill="none" stroke={C.gold} strokeWidth="1.5" />
     <g transform="translate(9.5, 8.5) scale(0.72)" stroke={C.gold} strokeWidth="3.5" strokeLinecap="round">
@@ -100,7 +100,7 @@ const Logo: React.FC<{size: number}> = ({size}) => (
   </svg>
 );
 
-const Grid: React.FC = () => (
+export const Grid: React.FC = () => (
   <AbsoluteFill
     style={{
       backgroundColor: C.bg,
@@ -461,10 +461,10 @@ const Exchange2: React.FC<{f: number}> = ({f}) => {
 };
 
 // ---------- scenes ----------
-const Title: React.FC<{f: number}> = ({f}) => {
+export const Title: React.FC<{f: number; end?: number}> = ({f, end = T.titleEnd}) => {
   const {fps} = useVideoConfig();
   const s = spring({frame: f - 5, fps, config: {damping: 16}});
-  const out = interpolate(f, [T.titleEnd - 18, T.titleEnd], [1, 0], clamp);
+  const out = interpolate(f, [end - 18, end], [1, 0], clamp);
   return (
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: out}}>
       <div style={{transform: `scale(${0.85 + 0.15 * s})`, opacity: s}}>
@@ -683,17 +683,17 @@ const ChatWindow: React.FC<{f: number}> = ({f}) => {
   );
 };
 
-const EndCard: React.FC<{f: number}> = ({f}) => {
+export const EndCard: React.FC<{f: number; start?: number}> = ({f, start = T.endIn}) => {
   const {fps} = useVideoConfig();
-  const s = spring({frame: f - T.endIn, fps, config: {damping: 16}});
-  if (f < T.endIn) return null;
+  const s = spring({frame: f - start, fps, config: {damping: 16}});
+  if (f < start) return null;
   return (
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: s}}>
       <div style={{display: 'flex', alignItems: 'center', gap: 26, transform: `scale(${0.92 + 0.08 * s})`}}>
         <Logo size={96} />
         <div style={{fontFamily: SERIF, fontSize: 96, color: C.gold, letterSpacing: 12}}>EIDOLUM</div>
       </div>
-      <div style={{fontFamily: SANS, fontSize: 36, color: C.cream, marginTop: 16, opacity: fade(f, T.endIn + 12)}}>
+      <div style={{fontFamily: SANS, fontSize: 36, color: C.cream, marginTop: 16, opacity: fade(f, start + 12)}}>
         Track records for your AI assistant
       </div>
       <div
@@ -702,7 +702,7 @@ const EndCard: React.FC<{f: number}> = ({f}) => {
           fontSize: 26,
           color: C.muted,
           marginTop: 12,
-          opacity: fade(f, T.endIn + 20),
+          opacity: fade(f, start + 20),
         }}
       >
         Free · read-only · no API key · runs on your machine
@@ -717,8 +717,8 @@ const EndCard: React.FC<{f: number}> = ({f}) => {
           border: `1px solid ${C.border}`,
           borderRadius: 14,
           padding: '20px 30px',
-          opacity: fade(f, T.endIn + 30),
-          transform: `translateY(${rise(f, T.endIn + 30)}px)`,
+          opacity: fade(f, start + 30),
+          transform: `translateY(${rise(f, start + 30)}px)`,
         }}
       >
         <span style={{color: C.gold}}>uvx</span> --from "git+https://github.com/nimrodryder/eidolum#subdirectory=mcp"
@@ -730,7 +730,7 @@ const EndCard: React.FC<{f: number}> = ({f}) => {
           fontFamily: SANS,
           fontSize: 30,
           color: C.gold,
-          opacity: fade(f, T.endIn + 42),
+          opacity: fade(f, start + 42),
         }}
       >
         eidolum.com
