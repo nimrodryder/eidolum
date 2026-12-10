@@ -447,6 +447,43 @@ class TestNewsletterRun(StateDir):
         self.assertEqual((r[0], r[1], r[2], bool(r[3]), r[4]), (None, None, None, True, "unresolved"))
 
 
+class TestExistingProfiles(unittest.TestCase):
+    """A person already followed on YouTube must not get a second profile."""
+
+    def setUp(self):
+        import models
+        self.db = sqlite_db()
+        self.F = models.Forecaster
+        self.db.add_all([
+            self.F(id=1, name="Dana Levi", handle="danalevi", channel_id="UC1", platform="youtube"),
+            self.F(id=2, name="Sam Twin", handle="samtwin", channel_id="UC2", platform="youtube"),
+            self.F(id=3, name="Sam Twin", handle="samtwin_x", channel_id="x:1", platform="x"),
+            self.F(id=4, name="Rita Bank", handle="ritabank", channel_id="a:1",
+                   platform="institutional")])
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    def find(self, name, person=True, **kw):
+        f = store.find_forecaster(self.db, channel_id="nl:x.example", handle="nl_xexample",
+                                  person_name=name if person else None, **kw)
+        return f.id if f else None
+
+    def test_named_person_is_filed_under_the_one_existing_creator_profile(self):
+        self.assertEqual(self.find("dana levi "), 1)
+        self.assertIsNone(self.find("Dana Levi", person=False))      # a publication name
+        self.assertIsNone(self.find("Sam Twin"))                     # two profiles: no guess
+        self.assertIsNone(self.find("Rita Bank"))                    # an analyst, not a creator
+        self.assertEqual(self.find("Sam Twin", link_id=3), 3)        # explicit link wins
+
+    def test_seed_file_links_people(self):
+        seeds = {s["name"]: s for s in collect.load_newsletter_seeds()}
+        spec = collect.forecaster_spec_newsletter(seeds["Anthony Pompliano"])
+        self.assertEqual((spec["link_id"], spec["person_name"]), (11456, "Anthony Pompliano"))
+        self.assertIsNone(collect.forecaster_spec_newsletter(seeds["The Bear Cave"])["person_name"])
+
+
 class TestBlueskyRun(StateDir):
     def test_probe_follows_only_accounts_that_clear_the_bar(self):
         def view(rkey, text, days):
