@@ -254,7 +254,10 @@ def forecaster_spec_newsletter(seed: dict) -> dict:
     return {"name": seed["name"], "handle": seed["handle"], "channel_id": seed["channel_id"],
             "platform": store.SOURCES["newsletter"][2],
             "channel_url": seed.get("site") or f"https://{seed['host']}",
-            "link_id": seed.get("forecaster_id")}
+            "link_id": seed.get("forecaster_id"),
+            # Only a seed marked "person": true may be matched to an existing
+            # profile by name; a publication name could belong to anyone.
+            "person_name": seed["name"] if seed.get("person") else None}
 
 
 # ── Bluesky ────────────────────────────────────────────────────────────────
@@ -443,7 +446,8 @@ def write_rows(db, source: str, preds: list[dict], docs_by_id: dict, *, live: bo
             continue
         spec = who(doc)
         f = store.find_forecaster(db, channel_id=spec["channel_id"], handle=spec["handle"],
-                                  link_id=spec.get("link_id"))
+                                  link_id=spec.get("link_id"),
+                                  person_name=spec.get("person_name"))
         dup = store.exists(db, source, doc["key"], p["ticker"], f.id if f else None,
                            p["direction"], doc["published"])
         if dup:
