@@ -3,6 +3,8 @@
     python scripts/live_sweep.py                  # against api.eidolum.com (read-only)
     python scripts/live_sweep.py --offline        # against the test fixtures
     python scripts/live_sweep.py --answers        # also print every answer, one JSON line each
+    python scripts/live_sweep.py --deep           # about 200 more questions (see DEEP below)
+    python scripts/live_sweep.py --deep --part 2/3   # one third of them, to stay within a time limit
 
 The weekly live check (scripts/live_check.py) asks one question per tool. This
 asks about fifty: every source, sector, direction and period of the
@@ -24,6 +26,7 @@ import asyncio
 import datetime
 import json
 import pathlib
+import re
 import sys
 from typing import Any
 
@@ -38,6 +41,8 @@ from eidolum_mcp.server import build_server  # noqa: E402
 from quality.invariants import problems  # noqa: E402
 
 PAUSE_SECONDS = 1.2  # between questions, to stay far below the API's per-minute limits
+# An error the plug-in did not word itself (a traceback, a raw validation dump, a status code).
+_RAW_ERROR = re.compile(r"Traceback|Error\b.*\bline \d+|validation error|HTTP 5\d\d|KeyError|TypeError|NoneType")
 
 # (tool, arguments, should it work?). False = an error is the right answer.
 FIXED: list[tuple[str, dict[str, Any], bool]] = [
@@ -93,14 +98,181 @@ FIXED: list[tuple[str, dict[str, Any], bool]] = [
 ]
 
 
+# The deep set: more phrasings of the same things, odd symbols and names, every
+# sector, period edges, and the limits of compare and the watchlist. Third
+# value None = either an answer or an error is acceptable (the API decides),
+# what matters is that nothing crashes and every answer passes the rules.
+_NAMES = [
+    "goldman", "Goldman Sachs", "goldman sachs group", "JP Morgan", "JPMorgan", "J.P. Morgan",
+    "jpm", "Morgan Stanley", "morgan", "dan ives", "Ives", "wedbush", "Meet Kevin", "meetkevin",
+    "cathie wood", "jim cramer", "cramer", "tom lee", "Bank of America", "BofA", "Citi",
+    "citigroup", "Wells Fargo", "barclays", "deutsche bank", "piper sandler", "@elonmusk",
+    "chip stock investor", "motley fool", "zacks", "o'neil", "a&b", "%%", "__", "  ub  ",
+    "1142", "גולדמן", "🚀🚀", "x" * 80, "Stifel Nicolaus & Co.", "raymond james", "RBC",
+    "keybanc", "KeyBanc Capital Markets", "evercore isi", "bernstein", "td cowen", "needham",
+]
+_TICKERS: list[tuple[str, bool | None]] = [
+    ("MSFT", True), ("GOOGL", True), ("GOOG", True), ("AMZN", True), ("META", True),
+    ("AMD", True), ("PLTR", True), ("COIN", True), ("MSTR", True), ("ETH", True),
+    ("SOL", None), ("DOGE", None), ("XRP", None), ("BRK-B", True), ("BRK/B", True),
+    ("BF.B", None), ("BTC-USD", True), ("ETH-USD", True), ("$TSLA", True), (" nvda ", True),
+    ("QQQ", True), ("GLD", None), ("ARKK", None), ("TSM", True), ("BABA", True),
+    ("0700.HK", None), ("SHOP.TO", None), ("BARC.L", None), ("ASML", True), ("SMCI", True),
+    ("F", True), ("T", True), ("V", True), ("C", True), ("X", None), ("FB", None),
+    ("TWTR", None), ("SIVB", None), ("APPLE", None), ("S&P", False), ("^GSPC", False),
+    ("ES=F", False), ("BTC/USD", None), ("A" * 15, None),
+]
+_SECTOR_WORDS = [
+    "Technology", "Healthcare", "Financial Services", "Consumer Cyclical", "Consumer Defensive",
+    "Industrials", "Energy", "Utilities", "Real Estate", "Basic Materials",
+    "Communication Services", "Crypto", "Other", "information technology", "health care",
+    "financials", "banks", "semis", "semiconductors", "REITs", "oil", "pharma", "biotech",
+    "consumer staples", "retail", "autos", "materials", "telecom", "software", "AI",
+]
+
+DEEP: list[tuple[str, dict[str, Any], bool | None]] = (
+    [("eidolum_search_forecasters", {"query": q}, True) for q in _NAMES]
+    + [("eidolum_search_forecasters", {"query": "bank", "limit": 1}, True)]
+    + [("eidolum_ticker_calls", {"ticker": t}, ok) for t, ok in _TICKERS]
+    + [
+        ("eidolum_ticker_calls", {"ticker": "AAPL", "limit": 1}, True),
+        ("eidolum_ticker_calls", {"ticker": "AAPL", "limit": 25}, True),
+        ("eidolum_ticker_calls", {"ticker": "MSFT", "limit": 25, "include_open": False}, True),
+    ]
+    + [("eidolum_leaderboard", {"sector": w}, None) for w in _SECTOR_WORDS]
+    + [
+        ("eidolum_leaderboard", {"limit": 1}, True),
+        ("eidolum_leaderboard", {"limit": 50}, True),
+        ("eidolum_leaderboard", {"source": "wallst", "sector": "Healthcare", "sort": "accuracy"}, True),
+        ("eidolum_leaderboard", {"source": "youtube", "sector": "tech"}, True),
+        ("eidolum_leaderboard", {"source": "youtube", "direction": "down"}, True),
+        ("eidolum_leaderboard", {"source": "x", "sort": "accuracy"}, True),
+        ("eidolum_leaderboard", {"source": "x", "direction": "down"}, True),
+        ("eidolum_leaderboard", {"timeframe": "medium"}, True),
+        ("eidolum_leaderboard", {"timeframe": "short", "direction": "down"}, True),
+        ("eidolum_leaderboard", {"timeframe": "long", "sector": "Energy", "direction": "down"}, True),
+        ("eidolum_leaderboard", {"source": "wallst", "sector": "tech", "timeframe": "short", "sort": "accuracy"}, True),
+        ("eidolum_leaderboard", {"year": "THIS"}, True),
+        ("eidolum_leaderboard", {"year": "THIS", "sort": "accuracy"}, True),
+        ("eidolum_leaderboard", {"year": "LAST", "sort": "accuracy"}, True),
+        ("eidolum_leaderboard", {"year": "LAST", "sector": "Healthcare", "source": "wallst"}, True),
+        ("eidolum_leaderboard", {"year": "LAST", "timeframe": "short"}, True),
+        ("eidolum_leaderboard", {"year": "LAST", "limit": 50}, True),
+        ("eidolum_leaderboard", {"year": 2024}, True),
+        ("eidolum_leaderboard", {"year": 2023, "sector": "tech"}, True),
+        ("eidolum_leaderboard", {"year": 2021, "direction": "down"}, True),
+        ("eidolum_leaderboard", {"year": 2015}, True),
+        ("eidolum_leaderboard", {"year": 2000}, True),
+        ("eidolum_leaderboard", {"year": "NEXT"}, None),
+        ("eidolum_leaderboard", {"year": 2100}, None),
+        ("eidolum_leaderboard", {"date_from": "WEEK_AGO"}, True),
+        ("eidolum_leaderboard", {"date_from": "YESTERDAY", "date_to": "YESTERDAY"}, True),
+        ("eidolum_leaderboard", {"date_from": "QUARTER_AGO", "date_to": "MONTH_AGO"}, True),
+        ("eidolum_leaderboard", {"date_from": "2025-01-01", "date_to": "2025-06-30", "sector": "tech"}, True),
+        ("eidolum_leaderboard", {"date_to": "2025-06-30"}, None),
+        ("eidolum_leaderboard", {"date_from": "MONTH_AGO", "date_to": "QUARTER_AGO"}, False),
+        ("eidolum_leaderboard", {"date_from": "TOMORROW"}, None),
+        ("eidolum_leaderboard", {"date_from": "MONTH_AGO", "date_to": "TOMORROW"}, True),
+        ("eidolum_leaderboard", {"year": "LAST", "date_from": "MONTH_AGO"}, False),
+        ("eidolum_leaderboard", {"date_from": "2025-02-30"}, False),
+        ("eidolum_leaderboard", {"date_from": "2025-13-01"}, False),
+        ("eidolum_leaderboard", {"date_from": "1990-01-01", "date_to": "1999-12-31"}, None),
+        ("eidolum_leaderboard", {"sector": "  "}, True),
+        ("eidolum_get_forecaster", {"forecaster": "ubs"}, True),
+        ("eidolum_get_forecaster", {"forecaster": " 6 "}, True),
+        ("eidolum_get_forecaster", {"forecaster": "6", "recent_calls": 20}, True),
+        ("eidolum_get_forecaster", {"forecaster": "6", "recent_calls": 1}, True),
+        ("eidolum_get_forecaster", {"forecaster": "Goldman Sachs"}, None),
+        ("eidolum_get_forecaster", {"forecaster": "Dan Ives"}, None),
+        ("eidolum_get_forecaster", {"forecaster": "J.P. Morgan"}, None),
+        ("eidolum_get_forecaster", {"forecaster": "Meet Kevin"}, None),
+        ("eidolum_get_forecaster", {"forecaster": "Stifel Nicolaus & Co."}, None),
+        ("eidolum_get_forecaster", {"forecaster": "0"}, False),
+        ("eidolum_get_forecaster", {"forecaster": "99999999"}, False),
+        ("eidolum_get_forecaster", {"forecaster": "-5"}, False),
+        ("eidolum_check_call", {"forecaster": "Goldman Sachs", "ticker": "AAPL", "direction": "up"}, True),
+        ("eidolum_check_call", {"forecaster": "goldman", "ticker": "TSLA", "direction": "down"}, True),
+        ("eidolum_check_call", {"forecaster": "Morgan Stanley", "ticker": "NVDA"}, True),
+        ("eidolum_check_call", {"forecaster": "morgan", "ticker": "NVDA"}, True),
+        ("eidolum_check_call", {"forecaster": "JP Morgan", "ticker": "MSFT", "direction": "up"}, None),
+        ("eidolum_check_call", {"forecaster": "J.P. Morgan", "ticker": "MSFT", "direction": "up"}, None),
+        ("eidolum_check_call", {"forecaster": "Dan Ives", "ticker": "TSLA", "direction": "up"}, None),
+        ("eidolum_check_call", {"forecaster": "Wedbush", "ticker": "PLTR"}, None),
+        ("eidolum_check_call", {"forecaster": "Meet Kevin", "ticker": "TSLA", "direction": "up"}, None),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "BRK-B"}, True),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "BRK.B"}, True),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "BRK/B"}, True),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "$nvda", "direction": "up"}, True),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "BTC-USD"}, None),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "BTC"}, None),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "SPY", "direction": "down"}, True),
+        ("eidolum_check_call", {"forecaster": "UBS", "ticker": "APPLE"}, False),
+        ("eidolum_check_call", {"forecaster": "99999999", "ticker": "AAPL"}, False),
+        ("eidolum_check_call", {"forecaster": "zzzzqq nobody", "ticker": "AAPL"}, False),
+        ("eidolum_check_call", {"forecaster": "6", "ticker": "AAPL", "direction": "down"}, True),
+        ("eidolum_compare", {"first": "Goldman Sachs", "second": "Morgan Stanley"}, True),
+        ("eidolum_compare", {"first": "goldman", "second": "morgan", "sector": "banks"}, True),
+        ("eidolum_compare", {"first": "UBS", "second": "Citigroup", "sector": "chips"}, None),
+        ("eidolum_compare", {"first": "UBS", "second": "UBS Group AG"}, None),
+        ("eidolum_compare", {"first": "ubs", "second": "UBS"}, False),
+        ("eidolum_compare", {"first": "6", "second": "UBS"}, False),
+        ("eidolum_compare", {"first": "6", "second": "99999999"}, False),
+        ("eidolum_compare", {"first": "UBS", "second": "zzzzqq nobody"}, False),
+        ("eidolum_compare", {"first": "UBS", "second": "Goldman Sachs", "sector": "no such sector"}, False),
+        ("eidolum_compare", {"first": "UBS", "second": "Goldman Sachs", "sector": "Crypto"}, True),
+        ("eidolum_compare", {"first": "Dan Ives", "second": "Gene Munster", "sector": "tech"}, None),
+        ("eidolum_compare", {"first": "Meet Kevin", "second": "Chip Stock Investor"}, None),
+        ("eidolum_watchlist", {"forecasters": ["UBS", "ubs", "6", " UBS "]}, True),
+        ("eidolum_watchlist", {"forecasters": ["Goldman Sachs", "Morgan Stanley", "JP Morgan", "Citigroup",
+                                               "Wells Fargo", "Barclays", "UBS", "Wedbush", "Needham",
+                                               "Piper Sandler"], "days": 31}, True),
+        ("eidolum_watchlist", {"forecasters": ["a%d" % i for i in range(11)]}, False),
+        ("eidolum_watchlist", {"forecasters": ["99999999", "UBS"]}, True),
+        ("eidolum_watchlist", {"forecasters": ["goldman", "morgan", "kevin"], "days": 14}, True),
+        ("eidolum_watchlist", {"forecasters": ["UBS"], "days": 31}, True),
+        ("eidolum_watchlist", {"forecasters": ["Meet Kevin", "Chip Stock Investor", "Motley Fool"], "days": 31}, None),
+        ("eidolum_watchlist", {"forecasters": ["  "]}, False),
+        ("eidolum_recently_scored", {"days": 2}, True),
+        ("eidolum_recently_scored", {"days": 3, "limit": 1}, True),
+        ("eidolum_recently_scored", {"days": 14, "limit": 30}, True),
+        ("eidolum_recently_scored", {"days": 31}, True),
+        ("eidolum_recently_scored", {"days": 31, "source": "youtube", "limit": 30}, True),
+        ("eidolum_recently_scored", {"days": 1, "source": "x"}, True),
+        ("eidolum_recently_scored", {"days": 1, "source": "wallst", "limit": 30}, True),
+        ("eidolum_overview", {}, True),
+    ]
+)
+
+
 def _dated(args: dict[str, Any], today: datetime.date) -> dict[str, Any]:
-    swap = {"LAST": today.year - 1, "THIS": today.year,
-            "MONTH_AGO": (today - datetime.timedelta(days=30)).isoformat()}
+    def ago(days: int) -> str:
+        return (today - datetime.timedelta(days=days)).isoformat()
+
+    swap = {"LAST": today.year - 1, "THIS": today.year, "NEXT": today.year + 1,
+            "MONTH_AGO": ago(30), "WEEK_AGO": ago(7), "QUARTER_AGO": ago(90),
+            "YESTERDAY": ago(1), "TOMORROW": ago(-1)}
     return {k: swap.get(v, v) if isinstance(v, str) else v for k, v in args.items()}
 
 
-async def run(client_factory: Any = None, pause: float = PAUSE_SECONDS) -> list[dict[str, Any]]:
-    """One row per question: tool, asked, expect_ok, error or answer, problems."""
+def _part(items: list[Any], part: tuple[int, int] | None) -> list[Any]:
+    """Every n-th item, so each part is a mix of all kinds of question."""
+    if not part:
+        return items
+    i, n = part
+    return items[i - 1::n]
+
+
+async def run(
+    client_factory: Any = None,
+    pause: float = PAUSE_SECONDS,
+    deep: bool = False,
+    part: tuple[int, int] | None = None,
+) -> list[dict[str, Any]]:
+    """One row per question: tool, asked, expect_ok, error or answer, problems.
+
+    ``deep`` asks the DEEP questions instead of the standard ones; ``part``
+    (i, n) asks only the i-th of n slices of them.
+    """
     kwargs: dict[str, Any] = {"report_usage": False}
     if client_factory is not None:
         kwargs["client_factory"] = client_factory
@@ -109,7 +281,9 @@ async def run(client_factory: Any = None, pause: float = PAUSE_SECONDS) -> list[
 
     async with Client(build_server(**kwargs)) as c:
 
-        async def ask(tool: str, args: dict[str, Any], expect_ok: bool = True) -> dict[str, Any] | None:
+        async def ask(
+            tool: str, args: dict[str, Any], expect_ok: bool | None = True
+        ) -> dict[str, Any] | None:
             row: dict[str, Any] = {"tool": tool, "asked": args, "expect_ok": expect_ok, "problems": []}
             rows.append(row)
             if pause:
@@ -117,19 +291,26 @@ async def run(client_factory: Any = None, pause: float = PAUSE_SECONDS) -> list[
             try:
                 r = await c.call_tool(tool, args)
             except Exception as e:  # a crash is a finding, not a reason to stop
-                row["problems"].append(f"Crashed: {type(e).__name__}: {str(e)[:160]}")
+                row["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+                row["problems"].append(f"Crashed: {row['error'][:180]}")
                 return None
             if r.is_error or not isinstance(r.structured_content, dict):
                 row["error"] = (r.content[0].text if r.content else "no message")[:400]
                 if expect_ok:
                     row["problems"].append(f"Returned an error: {row['error'][:160]}")
+                elif _RAW_ERROR.search(row["error"]):
+                    row["problems"].append(f"Error text is not written for a reader: {row['error'][:160]}")
                 return None
             row["answer"] = r.structured_content
             row["problems"] = problems(r.structured_content)
-            if not expect_ok:
+            if expect_ok is False:
                 row["problems"].append("Answered a question that should have been an error")
             return r.structured_content
 
+        if deep:
+            for tool, args, ok in _part(DEEP, part):
+                await ask(tool, _dated(args, today), ok)
+            return rows
         for tool, args, ok in FIXED:
             await ask(tool, _dated(args, today), ok)
 
@@ -170,7 +351,7 @@ def report(rows: list[dict[str, Any]], where: str) -> str:
         f"## Eidolum plug-in wide sweep ({where})",
         "",
         f"Version {__version__}. {len(rows) - len(bad)} of {len(rows)} answers passed every rule"
-        f" ({errors} were errors, {sum(1 for r in rows if 'error' in r and not r['expect_ok'])} of them expected).",
+        f" ({errors} were errors, {sum(1 for r in rows if 'error' in r and not r['problems'])} of them acceptable).",
         "",
     ]
     for r in rows:
@@ -178,7 +359,7 @@ def report(rows: list[dict[str, Any]], where: str) -> str:
         mark = "❌" if r["problems"] else ("⚪" if "error" in r else "✅")
         lines.append(f"- {mark} `{r['tool']}` ({args})")
         if "error" in r and not r["problems"]:
-            lines.append(f"    - expected error: {r['error'][:140]}")
+            lines.append(f"    - error, as it may be: {r['error'][:140]}")
         lines.extend(f"    - {p}" for p in r["problems"][:10])
     return "\n".join(lines) + "\n"
 
@@ -190,9 +371,23 @@ def main() -> int:
         from tests.test_tools import FakeAPI
 
         factory = FakeAPI().client
-    rows = asyncio.run(run(factory, pause=0 if offline else PAUSE_SECONDS))
-    print(report(rows, "test fixtures" if offline else "api.eidolum.com"))
-    if "--answers" in sys.argv:
+    args = sys.argv[1:]
+    # A branch can choose what the on-demand run in CI asks without touching
+    # the workflow: extra arguments in scripts/sweep_args.txt (not kept on main).
+    extra = pathlib.Path(__file__).with_name("sweep_args.txt")
+    if extra.exists():
+        args += extra.read_text().split()
+    deep = "--deep" in args
+    part = None
+    if "--part" in args:
+        i, n = args[args.index("--part") + 1].split("/")
+        part = (int(i), int(n))
+    rows = asyncio.run(run(factory, pause=0 if offline else PAUSE_SECONDS, deep=deep, part=part))
+    where = "test fixtures" if offline else "api.eidolum.com"
+    if deep:
+        where += ", deep set" + (f" part {part[0]} of {part[1]}" if part else "")
+    print(report(rows, where))
+    if "--answers" in args:
         for r in rows:
             print("ANSWER " + json.dumps({k: r.get(k) for k in ("tool", "asked", "error", "answer")},
                                          separators=(",", ":"), ensure_ascii=True))
