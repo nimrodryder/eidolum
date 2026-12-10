@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "eidolum-mcp"
-version = "0.11.0"
+version = "0.12.0"
 description = "Read-only MCP server for Eidolum: who made a stock call, and were they right?"
 readme = "README.md"
 requires-python = ">=3.10"

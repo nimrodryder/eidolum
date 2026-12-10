@@ -50,13 +50,12 @@ When you answer:
 - Data has dates. When a tool returns data_freshness, say what date each
   source is updated through if the question is about recent calls, and repeat
   any freshness_note: a month Eidolum did not collect is not a quiet month.
-- Some apps show the user a visual scorecard next to your answer for
-  eidolum_get_forecaster, eidolum_check_call, eidolum_compare,
-  eidolum_ticker_calls and eidolum_leaderboard (the stock card and the
-  leaderboard card list Wall St analysts only). You cannot tell whether it
-  appeared, so still state the key numbers in words. When it may have
-  appeared, do not repeat the whole list as a table: name the leaders in a
-  sentence or two.
+- Some apps show the user a visual card next to your answer for every
+  tool (the cards that pick names themselves, such as the leaderboard, the
+  stock card and "checked lately", list Wall St analysts only). You cannot
+  tell whether it appeared, so still state the key numbers in words. When
+  it may have appeared, do not repeat the whole list as a table: name the
+  leaders in a sentence or two.
 - "Last year", "in 2025", "this year", "since March": pass year or
   date_from/date_to to eidolum_leaderboard. Do not answer a question about
   one year with the 2-year board.
@@ -166,7 +165,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="A forecaster's checked track record, the analysts with the best record on one stock, or the top of the leaderboard, as a card. Self-contained, makes no network requests.",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, the leaderboard, recent results, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -221,6 +220,7 @@ def build_server(
         name="eidolum_search_forecasters",
         title="Search forecasters",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def search_forecasters(
         query: Annotated[
@@ -608,6 +608,7 @@ def build_server(
         name="eidolum_recently_scored",
         title="What was checked lately",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def recently_scored(
         ctx: Context,
@@ -758,6 +759,7 @@ def build_server(
         name="eidolum_watchlist",
         title="What happened with the forecasters I follow?",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def watchlist(
         forecasters: Annotated[
@@ -929,6 +931,7 @@ def build_server(
         name="eidolum_overview",
         title="What Eidolum tracks and how it scores",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def overview(ctx: Context) -> dict[str, Any]:
         """Explain what Eidolum is, how calls are scored, and how much it tracks.

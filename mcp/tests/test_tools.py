@@ -1186,7 +1186,7 @@ async def test_check_call_errors_are_actionable():
 # ── visual scorecard (MCP Apps) ─────────────────────────────────────────────
 
 
-async def test_scorecard_is_offered_on_five_tools_and_served_as_an_app_page():
+async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
     from eidolum_mcp.card import CARD_URI
 
     server = build_server(client_factory=FakeAPI().client, report_usage=False)
@@ -1195,12 +1195,16 @@ async def test_scorecard_is_offered_on_five_tools_and_served_as_an_app_page():
         resources = (await c.list_resources()).resources
         page = (await c.read_resource(CARD_URI)).contents[0]
     with_card = sorted(n for n, t in tools.items() if t.meta)
-    assert with_card == [
+    assert with_card == sorted(tools) == [
         "eidolum_check_call",
         "eidolum_compare",
         "eidolum_get_forecaster",
         "eidolum_leaderboard",
+        "eidolum_overview",
+        "eidolum_recently_scored",
+        "eidolum_search_forecasters",
         "eidolum_ticker_calls",
+        "eidolum_watchlist",
     ]
     for n in with_card:
         assert tools[n].meta["ui"] == {"resourceUri": CARD_URI}
@@ -1441,6 +1445,73 @@ def test_leaderboard_card_lists_wall_st_analysts_only():
     assert "d.wall_st_top" in CARD_HTML and "var BOARD_ROWS = 5;" in CARD_HTML
     assert "else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);" in CARD_HTML
     assert "This card lists Wall St analysts only." in CARD_HTML
+
+
+# ── a card for every kind of question ───────────────────────────────────────
+
+
+async def test_checked_lately_card_gets_wall_st_numbers_with_their_source():
+    """The card draws the Wall St total, the Wall St names and the latest Wall
+    St results, so each of those rows must say where it comes from."""
+    out = data(await call(FakeAPI(), "eidolum_recently_scored"))
+    wall = [r for r in out["by_source"] if r["source"] == "Wall St"]
+    assert [(r["calls_checked"], r["right"], r["close"], r["wrong"]) for r in wall] == [(412, 180, 60, 172)]
+    assert [(f["name"], f["source"]) for f in out["most_right_in_period"]] == [
+        ("Nathan Race", "Wall St"), ("Big Bank", "Wall St"), ("The Swedish Investor", "YouTube"),
+    ]
+    assert [(c["ticker"], c["source"]) for c in out["latest_checked_calls"]] == [
+        ("NVDA", "Wall St"), ("TSLA", "YouTube"), ("AAPL", "Wall St"), ("BTC", "X"),
+    ]
+    # Asked for Wall St alone, the total sits in `checked` and there is no split.
+    one = data(await call(FakeAPI(), "eidolum_recently_scored", {"source": "wallst"}))
+    assert one["source"] == "Wall St" and "by_source" not in one
+    assert one["checked"]["calls_checked"] == 412
+
+
+def test_checked_lately_card_lists_wall_st_only():
+    from eidolum_mcp.card import CARD_HTML
+
+    # One rule for the total, the names and the latest results.
+    assert 'wall = function (x) { return x && x.source === "Wall St"; }' in CARD_HTML
+    assert "d.by_source.filter(wall)[0]" in CARD_HTML
+    assert ".filter(wall).slice(0, RECENT_NAMES)" in CARD_HTML
+    assert "return wall(c) && c.ticker && c.result;" in CARD_HTML
+    # Asked for YouTube or X alone, the card says so instead of ranking them.
+    assert "This card lists Wall St calls only. The full list is in the answer." in CARD_HTML
+    assert "else if (d.period && d.checked && Array.isArray(d.latest_checked_calls)) renderRecent(d);" in CARD_HTML
+
+
+async def test_search_card_gets_the_query_and_every_match():
+    out = data(await call(FakeAPI(), "eidolum_search_forecasters", {"query": "miller"}))
+    assert out["query"] == "miller"
+    assert [(m["name"], m["source"], m["scored_calls"]) for m in out["matches"]] == [
+        ("Miller Tabak", "Wall St", 310), ("Mark Miller", "Wall St", 89),
+    ]
+
+
+def test_search_card_shows_only_when_the_search_is_the_answer():
+    from eidolum_mcp.card import CARD_HTML
+
+    # One match, or a match with exactly the asked name, is a step on the way
+    # to a profile: no card, so it never sits on top of the profile card.
+    assert ("if (m.length < 2 || m.some(function (x) { return String(x.name).trim().toLowerCase() === q; })) return;"
+            in CARD_HTML)
+    assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
+    # A record on few calls is flagged on the card too.
+    assert 'n && n < 30 ? "\\u26A0 few calls" : null' in CARD_HTML
+
+
+async def test_overview_card_draws_with_or_without_the_freshness_dates():
+    from eidolum_mcp.card import CARD_HTML
+
+    out = data(await call(FakeAPI(), "eidolum_overview"))
+    assert (out["forecasters_tracked"], out["calls_tracked"], out["calls_scored"]) == (5867, 577216, 467769)
+    assert [f["source"] for f in out["data_freshness"]] == ["Wall St", "YouTube", "X"]
+    assert "else if (isNum(d.forecasters_tracked) && isNum(d.calls_tracked)) renderOverview(d);" in CARD_HTML
+    assert "(Array.isArray(d.data_freshness) ? d.data_freshness : [])" in CARD_HTML
+    # A source that is behind is marked, and a collection gap is spelled out.
+    assert 'f.is_current === false ? "⚠ behind" : null' in CARD_HTML
+    assert "Silence there is not a quiet market." in CARD_HTML
 
 
 def test_scorecard_page_is_self_contained():

@@ -142,6 +142,26 @@ async def test_watchlist_activity_missing_is_not_fatal():
     assert out["forecasters"][0]["checked"]["scored_calls"] == 3
 
 
+async def test_watchlist_card_gets_counts_for_every_name_asked():
+    """The watchlist card shows the forecasters the user named, whatever their
+    source: per name the checked split, the new calls, or why there is nothing."""
+    from eidolum_mcp.card import CARD_HTML
+
+    fake = api()
+    fake.routes["/api/analysts"] = lambda r: (200, fx("search") if "Miller" in r.url.params["q"] else [])
+    out = data(await call(fake, "eidolum_watchlist", {"forecasters": ["Mark Miller", "Miller Tabak", "Nobody Here"]}))
+    mm, mt = out["forecasters"]
+    assert mm["forecaster"]["source"] == "Wall St"
+    assert {k: mm["checked"][k] for k in ("scored_calls", "right", "close", "wrong")} == {
+        "scored_calls": 3, "right": 2, "close": 0, "wrong": 1}
+    assert {k: mm["new_calls"][k] for k in ("count", "up", "down")} == {"count": 1, "up": 0, "down": 1}
+    assert mt["checked"]["scored_calls"] == 0 and mt["new_calls"]["count"] == 0 and mt["note"]
+    assert out["not_found"] == ["Nobody Here"]
+    assert "else if (d.period && Array.isArray(d.forecasters)) renderWatch(d);" in CARD_HTML
+    assert '"Not found on Eidolum: " + missing.join(", ") + "."' in CARD_HTML
+    assert "var WATCH_ROWS = 6;" in CARD_HTML
+
+
 async def test_watchlist_nothing_found_is_an_error():
     fake = api(**{"/api/analysts": (200, [])})
     res = await call(fake, "eidolum_watchlist", {"forecasters": ["Nobody"]})
