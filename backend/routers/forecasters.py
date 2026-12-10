@@ -64,7 +64,6 @@ def _build_accuracy_trend(forecaster_id: int, db: Session, sector: str = None) -
     as an OR-of-pairs filter. Pre-query is bounded by O(distinct
     sector pairs) which is < 30 even for huge analysts.
     """
-    from utils.sector import canonical_sector, UNKNOWN_SECTOR
 
     base_where = (
         "WHERE p.forecaster_id = :fid AND p.outcome IN "
@@ -84,14 +83,10 @@ def _build_accuracy_trend(forecaster_id: int, db: Session, sector: str = None) -
             """), params).fetchall()
         except Exception:
             return []
+        from services.sector_filter import effective_sector
         matching_pairs = []
         for p_sec, ts_sec in pair_rows:
-            canon = canonical_sector(p_sec) if p_sec else UNKNOWN_SECTOR
-            if canon == UNKNOWN_SECTOR and ts_sec:
-                canon = canonical_sector(ts_sec)
-            if canon == UNKNOWN_SECTOR:
-                canon = "Other"
-            if canon == sector:
+            if effective_sector(p_sec, ts_sec) == sector:
                 matching_pairs.append((p_sec, ts_sec))
         if not matching_pairs:
             return []
@@ -241,15 +236,19 @@ def get_forecaster(
     # display in the profile header.
     sector_count = 0
     try:
-        from utils.sector import canonical_sectors_distinct
+        from services.sector_filter import effective_sector
+        from utils.sector import MORNINGSTAR_SECTORS
         raw_sector_rows = db.execute(sql_text(f"""
-            SELECT DISTINCT COALESCE(p.sector, ts.sector)
+            SELECT DISTINCT p.sector, ts.sector
             FROM predictions p
             LEFT JOIN ticker_sectors ts ON ts.ticker = p.ticker
             WHERE p.forecaster_id = :fid
               AND {_YT_VIS_P}{_HEDGED_P}
         """), {"fid": forecaster_id}).fetchall()
-        sector_count = len(canonical_sectors_distinct(r[0] for r in raw_sector_rows))
+        sector_count = len(
+            {effective_sector(r[0], r[1]) for r in raw_sector_rows}
+            & set(MORNINGSTAR_SECTORS)
+        )
     except Exception:
         sector_count = 0
 
@@ -614,8 +613,8 @@ def get_forecaster_sectors(request: Request, forecaster_id: int, db: Session = D
             FROM predictions p
             LEFT JOIN ticker_sectors ts ON ts.ticker = p.ticker
             WHERE p.forecaster_id = :fid
-              AND COALESCE(p.sector, ts.sector) IS NOT NULL
-              AND COALESCE(p.sector, ts.sector) != ''
+              AND COALESCE(NULLIF(p.sector, ''), ts.sector) IS NOT NULL
+              AND COALESCE(NULLIF(p.sector, ''), ts.sector) != ''
               AND {_YT_VIS_P}{_HEDGED_P}
             GROUP BY p.sector, ts.sector ORDER BY total DESC
         """), {"fid": forecaster_id}).fetchall()
@@ -623,21 +622,17 @@ def get_forecaster_sectors(request: Request, forecaster_id: int, db: Session = D
         # back to ts.sector when p's value maps to UNKNOWN. canonical_
         # sector() is applied to both candidates so SIC-style labels in
         # either column get folded to Morningstar buckets.
-        from utils.sector import canonical_sector, UNKNOWN_SECTOR
+        # services/sector_filter.effective_sector is the one rule every
+        # view uses. The residual bucket surfaces as "Other" instead of
+        # being dropped — keeps the math reconciling end-to-end (sum of
+        # visible sector scored counts == All scored). _build_accuracy_
+        # trend uses the same rule, so clicking a tab filters the chart
+        # correctly.
+        from services.sector_filter import effective_sector
         by_canonical: dict = {}
         for r in sector_rows:
             p_sec, ts_sec, total, hits, nears, scored = r
-            canon = canonical_sector(p_sec) if p_sec else UNKNOWN_SECTOR
-            if canon == UNKNOWN_SECTOR and ts_sec:
-                canon = canonical_sector(ts_sec)
-            if canon == UNKNOWN_SECTOR:
-                # Surface the residual bucket as "Other" instead of
-                # dropping it — keeps the math reconciling end-to-end
-                # (sum of visible sector scored counts == All scored).
-                # _build_accuracy_trend uses the same canonical = "Other"
-                # rule, so clicking the Other tab filters the chart
-                # correctly.
-                canon = "Other"
+            canon = effective_sector(p_sec, ts_sec)
             bucket = by_canonical.setdefault(canon, {"total": 0, "hits": 0, "nears": 0, "scored": 0})
             bucket["total"] += int(total or 0)
             bucket["hits"] += int(hits or 0)
