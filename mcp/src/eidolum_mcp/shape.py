@@ -214,17 +214,41 @@ _SECTOR_ALIASES = {
     "utility": "Utilities",
     "materials": "Basic Materials",
     "basic materials": "Basic Materials",
+    "chips": "Technology",
+    "chip": "Technology",
+    "chipmakers": "Technology",
+    "semis": "Technology",
+    "semiconductor": "Technology",
     "cryptocurrency": "Crypto",
     "cryptocurrencies": "Crypto",
     "crypto assets": "Crypto",
 }
 
 
+def _sector_key(raw: str) -> str:
+    words = raw.replace("&", " ").replace("-", " ").replace("_", " ").lower().split()
+    return " ".join(w for w in words if w not in ("and", "sector", "stocks", "names"))
+
+
 def normalize_sector(raw: str) -> str | None:
     """Map a sector name to the one the API filters on, or None if unknown."""
-    words = raw.replace("&", " ").replace("-", " ").replace("_", " ").lower().split()
-    key = " ".join(w for w in words if w not in ("and", "sector"))
-    return _SECTOR_ALIASES.get(key)
+    return _SECTOR_ALIASES.get(_sector_key(raw))
+
+
+def sector_scope_note(raw: str, sector: str) -> str | None:
+    """Say so when the user's word ('chips') is narrower than the sector used."""
+    key = _sector_key(raw)
+    if key in (sector.lower(), "it", "tech", "health", "health care", "financials",
+               "financial", "finance", "industrial", "utility", "materials",
+               "communication", "communications", "consumer discretionary",
+               "discretionary", "consumer staples", "staples", "realestate",
+               "information technology", "cryptocurrency", "cryptocurrencies",
+               "crypto assets", "basic materials"):
+        return None
+    return (
+        f"Eidolum groups stocks into 12 broad sectors, so '{raw.strip()}' is counted as "
+        f"{sector}, which also holds other kinds of companies."
+    )
 
 
 INACTIVE_AFTER_DAYS = 30
@@ -1186,6 +1210,404 @@ def check_call(
             "note": DISCLAIMER,
         }
     )
+
+
+# ── watchlist: what happened with the forecasters I follow ──────────────────
+
+WATCHLIST_HOW_TO_READ = (
+    "'checked' lists calls whose time window ended in the period, so their "
+    "result became known then. 'new_calls' lists calls the forecaster made in "
+    "the period (most are still open). A week is a small sample: it shows what "
+    "just happened, not who is skilled. Use eidolum_get_forecaster for a full record."
+)
+
+
+def who_row(r: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Name, source and link for a forecaster from a search row or a profile."""
+    return _drop_none(
+        {
+            "id": r.get("id"),
+            "name": r.get("name"),
+            "source": source_label(r.get("platform")),
+            "firm": _text(r.get("firm")),
+            **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
+            "eidolum_url": forecaster_url(r.get("id")),
+        }
+    )
+
+
+def _activity_call(c: dict[str, Any], checked: bool) -> dict[str, Any]:
+    return _drop_none(
+        {
+            "ticker": c.get("ticker"),
+            "company": _text(c.get("company_name")),
+            "direction": direction_label(c.get("direction")),
+            "result": result_label(c.get("outcome")),
+            "call_date": day(c.get("prediction_date")),
+            "check_date": day(c.get("evaluation_date")) if checked else None,
+            "window_days": num(c.get("window_days")),
+            "eidolum_url": call_url(c.get("id")),
+        }
+    )
+
+
+def _new_calls_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    count = int(num(raw.get("count")) or 0)
+    return {
+        "count": count,
+        "up": int(num(raw.get("up")) or 0),
+        "down": int(num(raw.get("down")) or 0),
+        "calls": [_activity_call(c, False) for c in raw.get("calls") or [] if isinstance(c, dict)],
+    }
+
+
+def _checked_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    out = ev.accuracy_block(*(int(num(raw.get(k)) or 0) for k in ("right", "close", "wrong")))
+    out["calls"] = [_activity_call(c, True) for c in raw.get("calls") or [] if isinstance(c, dict)]
+    return out
+
+
+def _list_tickers(calls: list[dict[str, Any]], limit: int = 4) -> str:
+    seen: list[str] = []
+    for c in calls:
+        t = c.get("ticker")
+        if t and t not in seen:
+            seen.append(t)
+    more = len(seen) - limit
+    return ", ".join(seen[:limit]) + (f" and {more} more" if more > 0 else "")
+
+
+def watchlist(
+    entries: list[dict[str, Any]],
+    not_found: list[str],
+    days: int,
+    summary_body: dict[str, Any] | None,
+    today: date,
+) -> dict[str, Any]:
+    """Per followed forecaster: calls checked and calls made in the last `days` days.
+
+    Each entry: {"query", "who" (search row or profile), "other_matches",
+    "activity" (GET /api/forecaster/{id}/activity or None)}.
+    """
+    rows: list[dict[str, Any]] = []
+    tot_r = tot_c = tot_w = tot_new = 0
+    lines: list[str] = []
+    period = None
+    for e in entries:
+        who = e["who"]
+        name = who.get("name") or "This forecaster"
+        act = e.get("activity")
+        row: dict[str, Any] = {
+            "asked_for": e["query"],
+            "forecaster": who_row(who, today),
+            "other_matches": e.get("other_matches") or None,
+        }
+        if not isinstance(act, dict):
+            row["note"] = "Their latest activity is not available right now."
+            lines.append(f"{name}: latest activity not available right now.")
+            rows.append(_drop_none(row))
+            continue
+        w = act.get("window") if isinstance(act.get("window"), dict) else {}
+        period = period or _drop_none(
+            {"from": w.get("from"), "to": w.get("to"), "days": num(w.get("days"))}
+        )
+        checked = _checked_block(act.get("scored"))
+        new = _new_calls_block(act.get("new_calls"))
+        tot_r += checked["right"]
+        tot_c += checked["close"]
+        tot_w += checked["wrong"]
+        tot_new += new["count"]
+        row.update(
+            checked=checked,
+            new_calls=new,
+            last_call_date=day(act.get("last_call_date")),
+        )
+        bits = []
+        if checked["scored_calls"]:
+            bits.append(
+                f"{checked['scored_calls']} {ev._plural(checked['scored_calls'], 'calls')} got a "
+                f"result ({checked['right']} right, {checked['close']} close, "
+                f"{checked['wrong']} wrong: {_list_tickers(checked['calls'])})"
+            )
+        if new["count"]:
+            bits.append(
+                f"{new['count']} new {ev._plural(new['count'], 'calls')} "
+                f"({new['up']} up, {new['down']} down: {_list_tickers(new['calls'])})"
+            )
+        if bits:
+            lines.append(f"{name}: " + "; ".join(bits) + ".")
+        else:
+            last = row.get("last_call_date")
+            row["note"] = "Nothing checked and no new calls in this period." + (
+                f" Their latest call on record is from {last}." if last else ""
+            )
+            lines.append(f"{name}: nothing new" + (f" (latest call {last})." if last else "."))
+        rows.append(_drop_none(row))
+
+    n_checked = tot_r + tot_c + tot_w
+    head = (
+        f"Across {len(rows)} followed {ev._plural(len(rows), 'forecasters')}"
+        + (f" from {period['from']} to {period['to']}" if period and period.get("from") else "")
+        + f": {n_checked} {ev._plural(n_checked, 'calls')} got a result"
+        + (f" ({tot_r} right, {tot_c} close, {tot_w} wrong)" if n_checked else "")
+        + f" and {tot_new} new {ev._plural(tot_new, 'calls')} came in."
+    )
+    if not_found:
+        lines.append("Not found in Eidolum: " + ", ".join(not_found) + ".")
+    fresh = freshness(summary_body, today)
+    return _drop_none(
+        {
+            "period": period or {"days": days},
+            "summary": " ".join([head, *lines]),
+            "forecasters": rows,
+            "not_found": not_found or None,
+            "data_freshness": fresh or None,
+            "how_to_read": WATCHLIST_HOW_TO_READ,
+            "note": DISCLAIMER,
+        }
+    )
+
+
+# ── compare two forecasters ─────────────────────────────────────────────────
+
+COMPARE_HOW_TO_READ = (
+    "Each side's accuracy, return vs the S&P 500 and always-up comparison use "
+    "the same rules as the leaderboard; with a sector they cover only calls on "
+    "that sector's stocks. 'head_to_head' covers only stocks both of them made "
+    "checked calls on, the fairest like-for-like view. A lead is called only "
+    f"when both sides have at least {ev.VERY_SMALL_SAMPLE} calls behind the "
+    "number and the gap is clear; otherwise it says too few calls or about even."
+)
+
+# Gaps smaller than these are reported as "about even".
+EVEN_ACCURACY_PTS = 3.0
+EVEN_RETURN_PTS = 1.0
+
+
+def _lead(
+    a_name: str, b_name: str, a_val: Any, b_val: Any, a_n: Any, b_n: Any, even: float
+) -> str:
+    if not isinstance(a_val, (int, float)) or not isinstance(b_val, (int, float)):
+        return "not available for both"
+    if (a_n or 0) < ev.VERY_SMALL_SAMPLE or (b_n or 0) < ev.VERY_SMALL_SAMPLE:
+        return "too few calls to compare"
+    if abs(a_val - b_val) < even:
+        return "about even"
+    return a_name if a_val > b_val else b_name
+
+
+def _compare_side(
+    who: dict[str, Any],
+    side: dict[str, Any] | None,
+    track: dict[str, Any] | None,
+    sector_row: dict[str, Any] | None,
+    sector: str | None,
+    today: date,
+    other_matches: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """One side: from the compare endpoint when available, else from the
+    profile, /track-record and /sectors (no head-to-head then)."""
+    counts = who.get("prediction_counts") or {}
+    overall = ev.accuracy_block(
+        *(int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses"))
+    )
+    out: dict[str, Any] = {"forecaster": who_row(who, today)}
+    if isinstance(side, dict):
+        rec = side.get("record") if isinstance(side.get("record"), dict) else {}
+        acc = ev.accuracy_block(*(int(num(rec.get(k)) or 0) for k in ("right", "close", "wrong")))
+        up = side.get("up_vs_sp500") if isinstance(side.get("up_vs_sp500"), dict) else {}
+        n_up = num(up.get("calls"))
+        ret = ev.return_block(num(up.get("avg_alpha")), int(n_up) if n_up is not None else None)
+        if ret is not None:
+            ret["period"] = "last_2_years"
+            if ret.get("avg_13_week_return_above_sp500_pct") is None and ret["up_calls_measured"]:
+                ret["note"] = (
+                    f"Fewer than {ev.VERY_SMALL_SAMPLE} measured up calls, so no average is shown."
+                )
+        out.update(
+            accuracy=acc,
+            open_calls=num(side.get("open")),
+            stocks_called=num(side.get("stocks_called")),
+            return_vs_sp500=ret,
+            vs_always_saying_up=ev.always_up_check(side),
+        )
+    else:
+        if sector:
+            r = sector_row or {}
+            n = int(num(r.get("scored", r.get("count"))) or 0)
+            acc = _drop_none(
+                {
+                    "scored_calls": n,
+                    "accuracy_pct": accuracy_or_none(r.get("accuracy"), n),
+                    "sample_warning": ev.sample_warning(n, "scored calls"),
+                }
+            )
+        else:
+            acc = overall
+        ret = None
+        returns = ev.returns_by_period(track or {}, today) or {}
+        if returns.get("last_2_years"):
+            ret = {"period": "last_2_years", **returns["last_2_years"]}
+            if sector:
+                ret["covers"] = "all of their up calls, not only this sector"
+        out.update(
+            accuracy=acc,
+            open_calls=num(counts.get("pending")) if not sector else None,
+            return_vs_sp500=ret,
+            vs_always_saying_up=None if sector else ev.always_up_check(track),
+        )
+    if sector:
+        out["all_sectors_accuracy"] = overall
+    out["other_matches"] = other_matches or None
+    return _drop_none(out)
+
+
+def _h2h_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    out = ev.accuracy_block(*(int(num(raw.get(k)) or 0) for k in ("right", "close", "wrong")))
+    return out
+
+
+def compare(
+    a: dict[str, Any],
+    b: dict[str, Any],
+    body: dict[str, Any] | None,
+    sector: str | None,
+    sector_note: str | None,
+    today: date,
+) -> dict[str, Any]:
+    """Two forecasters side by side. ``a`` / ``b``: {"who" (profile),
+    "other_matches", "track", "sectors"}; ``body``: GET /api/forecasters/compare
+    or None when it is not available."""
+    have = isinstance(body, dict)
+
+    def sector_row(x: dict[str, Any]) -> dict[str, Any] | None:
+        secs = (x.get("sectors") or {}).get("sector_strengths")
+        for s in secs if isinstance(secs, list) else []:
+            if isinstance(s, dict) and (s.get("sector") or "").lower() == (sector or "").lower():
+                return s
+        return None
+
+    sides = [
+        _compare_side(
+            x["who"],
+            (body or {}).get(k) if have else None,
+            x.get("track"),
+            sector_row(x),
+            sector,
+            today,
+            x.get("other_matches"),
+        )
+        for k, x in (("a", a), ("b", b))
+    ]
+    na = sides[0]["forecaster"].get("name") or "The first forecaster"
+    nb = sides[1]["forecaster"].get("name") or "The second forecaster"
+    acc_a, acc_b = sides[0].get("accuracy") or {}, sides[1].get("accuracy") or {}
+    ret_a, ret_b = sides[0].get("return_vs_sp500") or {}, sides[1].get("return_vs_sp500") or {}
+
+    h2h = None
+    if have and isinstance(body.get("shared"), dict):
+        sh = body["shared"]
+        h2h = _drop_none(
+            {
+                "stocks_both_called": num(sh.get("tickers")),
+                "first": _h2h_block(sh.get("a")),
+                "second": _h2h_block(sh.get("b")),
+                "stocks": [
+                    {
+                        "ticker": t.get("ticker"),
+                        "first": _h2h_block(t.get("a")),
+                        "second": _h2h_block(t.get("b")),
+                        "eidolum_url": ticker_url(t["ticker"]),
+                    }
+                    for t in sh.get("top") or []
+                    if isinstance(t, dict) and isinstance(t.get("ticker"), str)
+                ],
+            }
+        )
+
+    leads = _drop_none(
+        {
+            "accuracy": _lead(
+                na, nb, acc_a.get("accuracy_pct"), acc_b.get("accuracy_pct"),
+                acc_a.get("scored_calls"), acc_b.get("scored_calls"), EVEN_ACCURACY_PTS,
+            ),
+            "return_vs_sp500": _lead(
+                na, nb,
+                ret_a.get("avg_13_week_return_above_sp500_pct"),
+                ret_b.get("avg_13_week_return_above_sp500_pct"),
+                ret_a.get("up_calls_measured"), ret_b.get("up_calls_measured"),
+                EVEN_RETURN_PTS,
+            ),
+            "head_to_head_accuracy": _lead(
+                na, nb, h2h["first"].get("accuracy_pct"), h2h["second"].get("accuracy_pct"),
+                h2h["first"].get("scored_calls"), h2h["second"].get("scored_calls"),
+                EVEN_ACCURACY_PTS,
+            )
+            if h2h and h2h.get("stocks_both_called")
+            else None,
+        }
+    )
+
+    where = f"{sector} stocks" if sector else "all stocks"
+    parts = [f"{na} vs {nb} on {where}."]
+
+    def acc_txt(name: str, x: dict[str, Any]) -> str:
+        if not x.get("scored_calls"):
+            return f"{name} has no checked calls"
+        return f"{name} {x.get('accuracy_pct')}% on {x['scored_calls']} {ev._plural(x['scored_calls'], 'calls')}"
+
+    parts.append(f"Accuracy: {acc_txt(na, acc_a)}; {acc_txt(nb, acc_b)}.")
+
+    def ret_txt(name: str, x: dict[str, Any]) -> str:
+        v = x.get("avg_13_week_return_above_sp500_pct")
+        if v is None:
+            return f"{name} not enough measured up calls"
+        return f"{name} {ev.fmt_pct(v)} ({x['up_calls_measured']} calls)"
+
+    if ret_a or ret_b:
+        parts.append(
+            f"Up calls vs the S&P 500 over 13 weeks, last 2 years: {ret_txt(na, ret_a)}; "
+            f"{ret_txt(nb, ret_b)}."
+        )
+    if h2h and h2h.get("stocks_both_called"):
+        f, s = h2h["first"], h2h["second"]
+        parts.append(
+            f"On the {h2h['stocks_both_called']} stocks both called: {na} {f.get('accuracy_pct')}% "
+            f"on {f['scored_calls']} calls, {nb} {s.get('accuracy_pct')}% on {s['scored_calls']}."
+        )
+    elif h2h is not None:
+        parts.append("They have no checked calls on the same stocks.")
+    parts.append(
+        "Lead: accuracy "
+        + leads.get("accuracy", "n/a")
+        + ", return "
+        + leads.get("return_vs_sp500", "n/a")
+        + (", head-to-head " + leads["head_to_head_accuracy"] if "head_to_head_accuracy" in leads else "")
+        + "."
+    )
+    if any(
+        (x.get("scored_calls") or 0) < ev.SMALL_SAMPLE for x in (acc_a, acc_b)
+    ):
+        parts.append("Caution: at least one side rests on few calls.")
+
+    out = {
+        "question": f"Who has the better checked record on {where}: {na} or {nb}?",
+        "sector": sector,
+        "sector_note": sector_note,
+        "summary": " ".join(parts),
+        "compared": sides,
+        "leads": leads,
+        "head_to_head": h2h,
+        "head_to_head_note": None
+        if have
+        else "The stocks-both-called comparison is not available right now.",
+        "how_to_read": COMPARE_HOW_TO_READ,
+        "note": DISCLAIMER,
+    }
+    return _drop_none(out)
 
 
 # ── final guard ──────────────────────────────────────────────────────────────

@@ -42,6 +42,9 @@ class FakeAPI:
             "/api/homepage-stats": (200, fx("homepage_stats")),
             "/api/activity/scored-summary": (200, fx("scored_summary")),
             "/api/forecaster/1106/on-ticker/WAL": (200, fx("on_ticker")),
+            "/api/forecaster/8188": (200, fx("forecaster_8188")),
+            "/api/forecaster/1106/activity": (200, fx("activity")),
+            "/api/forecasters/compare": (200, fx("compare")),
         }
         self.routes.update(overrides or {})
 
@@ -109,12 +112,14 @@ async def test_lists_read_only_tools():
     names = sorted(t.name for t in tools)
     assert names == [
         "eidolum_check_call",
+        "eidolum_compare",
         "eidolum_get_forecaster",
         "eidolum_leaderboard",
         "eidolum_overview",
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
         "eidolum_ticker_calls",
+        "eidolum_watchlist",
     ]
     for t in tools:
         assert t.annotations.read_only_hint is True
@@ -1105,7 +1110,7 @@ async def test_check_call_errors_are_actionable():
 # ── visual scorecard (MCP Apps) ─────────────────────────────────────────────
 
 
-async def test_scorecard_is_offered_on_two_tools_and_served_as_an_app_page():
+async def test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page():
     from eidolum_mcp.card import CARD_URI
 
     server = build_server(client_factory=FakeAPI().client, report_usage=False)
@@ -1114,7 +1119,7 @@ async def test_scorecard_is_offered_on_two_tools_and_served_as_an_app_page():
         resources = (await c.list_resources()).resources
         page = (await c.read_resource(CARD_URI)).contents[0]
     with_card = sorted(n for n, t in tools.items() if t.meta)
-    assert with_card == ["eidolum_check_call", "eidolum_get_forecaster"]
+    assert with_card == ["eidolum_check_call", "eidolum_compare", "eidolum_get_forecaster"]
     for n in with_card:
         assert tools[n].meta["ui"] == {"resourceUri": CARD_URI}
         assert tools[n].meta["ui/resourceUri"] == CARD_URI  # older spelling

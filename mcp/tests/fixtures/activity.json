@@ -1,0 +1,73 @@
+{
+  "forecaster_id": 1106,
+  "window": {
+    "from": "2026-12-02",
+    "to": "2026-12-09",
+    "days": 7
+  },
+  "scored": {
+    "scored": 3,
+    "right": 2,
+    "close": 0,
+    "wrong": 1,
+    "accuracy": 66.7,
+    "calls": [
+      {
+        "id": 1,
+        "ticker": "NVDA",
+        "company_name": "NVDA Inc",
+        "direction": "bullish",
+        "outcome": "hit",
+        "prediction_date": "2026-09-01T00:00:00",
+        "evaluation_date": "2026-12-08T00:00:00",
+        "window_days": 90,
+        "target_price": 111.0,
+        "source_url": "https://vendor.example/x"
+      },
+      {
+        "id": 2,
+        "ticker": "AMD",
+        "company_name": "AMD Inc",
+        "direction": "bullish",
+        "outcome": "miss",
+        "prediction_date": "2026-09-02T00:00:00",
+        "evaluation_date": "2026-12-05T00:00:00",
+        "window_days": 90,
+        "target_price": 111.0,
+        "source_url": "https://vendor.example/x"
+      },
+      {
+        "id": 3,
+        "ticker": "NVDA",
+        "company_name": "NVDA Inc",
+        "direction": "bullish",
+        "outcome": "correct",
+        "prediction_date": "2026-06-01T00:00:00",
+        "evaluation_date": "2026-12-04T00:00:00",
+        "window_days": 90,
+        "target_price": 111.0,
+        "source_url": "https://vendor.example/x"
+      }
+    ]
+  },
+  "new_calls": {
+    "count": 1,
+    "up": 0,
+    "down": 1,
+    "calls": [
+      {
+        "id": 4,
+        "ticker": "TSLA",
+        "company_name": "TSLA Inc",
+        "direction": "bearish",
+        "outcome": "pending",
+        "prediction_date": "2026-12-07T00:00:00",
+        "evaluation_date": "2027-03-07T00:00:00",
+        "window_days": 90,
+        "target_price": 111.0,
+        "source_url": "https://vendor.example/x"
+      }
+    ]
+  },
+  "last_call_date": "2026-12-07"
+}
