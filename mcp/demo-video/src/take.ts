@@ -1,6 +1,5 @@
 // Timings for the real recording (OBS, Claude Desktop window, 10 Dec 2026).
 // Times are seconds in the source video; positions are source pixels (1920 x 1008 visible window).
-import scrollMeta from './scroll_meta.json';
 // doc: y is in page coordinates (screen y + how far the page was scrolled), so the box follows the scroll
 export type Box = {a: number; b: number; x: number; y: number; w: number; h: number; doc?: boolean};
 export type Take = {
@@ -8,12 +7,15 @@ export type Take = {
   srcW: number;
   srcH: number;
   footer: string;
-  segments: {a: number; b: number; rate: number; xfade?: number; badge?: string}[];
+  // page: show a still image of the finished page instead of the video (scrolled by vscroll)
+  segments: {a: number; b: number; rate: number; xfade?: number; badge?: string; page?: string}[];
   zooms: {t: number; fx: number; fy: number; s: number}[];
   blurs?: Box[];
   highlights: Box[];
   captions: {a: number; b: number; num: string; text: string}[];
   scroll?: {t0: number; fps: number; y: number[]};
+  // [source second, px scrolled] keyframes with eased moves between them; used by page segments and doc boxes
+  vscroll?: [number, number][];
 };
 export const take: Take = {
   file: 'take.mp4',
@@ -82,49 +84,60 @@ export const take: Take = {
 };
 
 // Second take: "UBS analyst Stephen Ju says buy META. Using Eidolum, should I trust him? Keep it short."
-// The scorecard card renders inside Claude Desktop; the page scroll was measured frame by frame (scroll_meta.json).
+// The scorecard card renders inside Claude Desktop. The answer was complete when it was scrolled by hand, and the hand scroll
+// at 30 fps looked jerky, so the finished page is shown as one still image stitched from the recording's own frames
+// (scripts/stitch_page.py) and scrolled smoothly; rendered at 60 fps.
 export const takeMeta: Take = {
   file: 'take_meta.mp4',
   srcW: 1920,
   srcH: 1008,
   footer:
-    'Real screen recording of Claude Desktop with the Eidolum MCP server, 10 Dec 2026. Waiting time removed; nothing Claude wrote is cut or changed.',
+    'Real screen recording of Claude Desktop with the Eidolum MCP server, 10 Dec 2026. Waiting time removed and scrolling smoothed; nothing Claude wrote is cut or changed.',
   segments: [
     {a: 14.2, b: 17.0, rate: 1}, // paste the question, send
     // the wait while Claude thinks and calls the tools is removed: crossfade straight to the scorecard
-    {a: 31.2, b: 47.4, rate: 1, xfade: 14}, // scorecard, then scroll through the answer to the link
+    {a: 31.2, b: 47.2, rate: 1, xfade: 14, page: 'page_meta.png'},
+  ],
+  vscroll: [
+    [31.2, 0],
+    [34.0, 0],
+    [35.8, 450],
+    [39.2, 450],
+    [40.8, 1000],
+    [43.8, 1000],
+    [45.2, 1492],
+    [47.2, 1492],
   ],
   zooms: [
-    {t: 14.2, fx: 920, fy: 680, s: 1.4},
-    {t: 16.1, fx: 920, fy: 680, s: 1.4},
-    {t: 16.6, fx: 960, fy: 420, s: 1.12},
-    {t: 17.0, fx: 960, fy: 420, s: 1.12},
-    {t: 31.2, fx: 800, fy: 560, s: 1.45},
+    {t: 14.2, fx: 920, fy: 560, s: 1.2},
+    {t: 17.0, fx: 920, fy: 560, s: 1.2},
+    {t: 31.2, fx: 920, fy: 560, s: 1.2},
+    {t: 31.4, fx: 920, fy: 560, s: 1.2},
+    {t: 32.4, fx: 800, fy: 560, s: 1.45},
     {t: 34.0, fx: 800, fy: 560, s: 1.45},
-    {t: 35.2, fx: 800, fy: 470, s: 1.45},
-    {t: 39.6, fx: 800, fy: 470, s: 1.45},
+    {t: 35.8, fx: 800, fy: 470, s: 1.45},
+    {t: 39.2, fx: 800, fy: 470, s: 1.45},
     {t: 40.8, fx: 920, fy: 470, s: 1.3},
-    {t: 45.6, fx: 920, fy: 470, s: 1.3},
-    {t: 46.6, fx: 900, fy: 400, s: 1.4},
-    {t: 47.4, fx: 900, fy: 400, s: 1.4},
+    {t: 43.8, fx: 920, fy: 470, s: 1.3},
+    {t: 45.2, fx: 920, fy: 430, s: 1.35},
+    {t: 47.2, fx: 920, fy: 430, s: 1.35},
   ],
   // hide the user's first name in the greeting
   blurs: [{a: 0, b: 16.55, x: 1076, y: 520, w: 206, h: 72}],
   highlights: [
-    {a: 31.7, b: 34.2, x: 314, y: 614, w: 976, h: 106, doc: true}, // On META 68.6% on 35 calls
-    {a: 37.3, b: 38.8, x: 314, y: 950, w: 976, h: 104, doc: true}, // All stocks 49.2% on 318
-    {a: 38.8, b: 40.4, x: 322, y: 1078, w: 474, h: 158, doc: true}, // up calls vs S&P -6.8%
-    {a: 41.3, b: 42.9, x: 350, y: 1522, w: 1180, h: 80, doc: true}, // Lately: last 4 wrong
-    {a: 42.9, b: 44.4, x: 350, y: 1606, w: 1180, h: 116, doc: true}, // Overall
-    {a: 44.4, b: 45.7, x: 296, y: 1804, w: 1250, h: 78, doc: true}, // Bottom line
-    {a: 45.8, b: 47.4, x: 296, y: 1994, w: 290, h: 42, doc: true}, // Full record on Eidolum
+    {a: 32.2, b: 34.0, x: 314, y: 614, w: 976, h: 106, doc: true}, // On META 68.6% on 35 calls
+    {a: 36.0, b: 37.6, x: 314, y: 950, w: 976, h: 104, doc: true}, // All stocks 49.2% on 318
+    {a: 37.6, b: 39.2, x: 322, y: 1078, w: 474, h: 158, doc: true}, // up calls vs S&P -6.8%
+    {a: 41.0, b: 42.4, x: 350, y: 1522, w: 1180, h: 80, doc: true}, // Lately: last 4 wrong
+    {a: 42.4, b: 43.8, x: 350, y: 1606, w: 1180, h: 116, doc: true}, // Overall
+    {a: 45.2, b: 46.1, x: 296, y: 1804, w: 1250, h: 78, doc: true}, // Bottom line
+    {a: 46.1, b: 47.2, x: 296, y: 1994, w: 290, h: 42, doc: true}, // Full record on Eidolum
   ],
   captions: [
     {a: 14.2, b: 17.0, num: '1', text: 'Ask about a real analyst call'},
-    {a: 31.2, b: 36.8, num: '2', text: "Eidolum's scorecard shows up in the chat"},
-    {a: 36.8, b: 40.6, num: '3', text: 'Strong on META, weaker on everything else'},
-    {a: 40.6, b: 45.7, num: '4', text: 'Claude answers from the checked record'},
-    {a: 45.7, b: 47.4, num: '✓', text: 'With a link to the evidence on eidolum.com'},
+    {a: 31.2, b: 35.8, num: '2', text: "Eidolum's scorecard shows up in the chat"},
+    {a: 35.8, b: 39.4, num: '3', text: 'Strong on META, weaker on everything else'},
+    {a: 39.4, b: 45.2, num: '4', text: 'Claude answers from the checked record'},
+    {a: 45.2, b: 47.2, num: '✓', text: 'With a link to the evidence on eidolum.com'},
   ],
-  scroll: scrollMeta as {t0: number; fps: number; y: number[]},
 };

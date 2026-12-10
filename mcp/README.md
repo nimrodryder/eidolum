@@ -23,8 +23,9 @@ shows up right in the chat:
 
 ![Eidolum MCP server demo: Claude Desktop answers "UBS analyst Stephen Ju says buy META. Should I trust him?" with an Eidolum scorecard and a short verdict](docs/eidolum-mcp-demo-meta.gif)
 
-[Watch in full quality (MP4, 23 s)](docs/eidolum-mcp-demo-meta.mp4). Same rules: a real recording (10 Dec 2026), the wait
-removed, nothing Claude wrote changed.
+[Watch in full quality (MP4, 60 fps, 23 s)](docs/eidolum-mcp-demo-meta.mp4). Same rules: a real recording (10 Dec 2026),
+the wait removed, nothing Claude wrote changed. The hand scroll through the finished answer was replaced by a smooth one
+over the same page.
 
 > "Is Goldman Sachs usually right?"
 > "Who has the best record on Tesla?"

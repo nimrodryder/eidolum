@@ -7,15 +7,17 @@ recordings of Claude Desktop using this MCP server, edited with [Remotion](https
 - `src/take.ts`: everything specific to each recording (`take` = UBS, composition `RealDemo`; `takeMeta` = Stephen Ju on
   META, composition `RealDemoMeta`): which parts play at which speed, camera keyframes,
   highlight boxes, captions and the blur boxes over the timer and the computer's name. Times are seconds in the recording,
-  positions are pixels in it. Boxes marked `doc: true` follow the page as it scrolls: `src/scroll_meta.json` holds how far
-  the page was scrolled in each frame of the META recording (measured by matching consecutive frames).
+  positions are pixels in it. Boxes marked `doc: true` follow the page as it scrolls.
+- META take: the answer was complete while it was scrolled by hand, and the 30 fps hand scroll looked jerky. So
+  `scripts/stitch_page.py` rebuilds the finished page as one tall image from the recording's own frames (no pixel is
+  redrawn), and the edit scrolls it smoothly (`vscroll` keyframes) and renders at 60 fps.
 - `src/Demo.tsx`: shared styling, plus an earlier stylised version (composition `Demo`).
 
 Rules for the edit: the wait while Claude thinks and runs the tools may be removed (the footer says so), idle time before the
 question may be trimmed, and nothing Claude wrote is cut or changed.
 
 The raw recordings are not in the repo (about 85 MB each). To re-render, put them at `public/take.mp4` and
-`public/take_meta.mp4`, then:
+`public/take_meta.mp4`, make the page images for the META take (see the top of `scripts/stitch_page.py`), then:
 
 ```bash
 npm install
