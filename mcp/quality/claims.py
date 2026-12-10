@@ -50,6 +50,12 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
+        "A count for the last 12 months or 2 years is the full count. If only the latest calls could be counted, the answer and the card say how many.",
+        [(T, "test_periods_use_the_api_exact_counts_not_a_capped_page"),
+         (T, "test_capped_period_says_how_many_calls_it_counted"), (T, "test_card_flags_a_capped_period")],
+    ),
+    (
+        "Does not overstate",
         "Nobody is called most accurate on a stock with fewer than 10 scored calls on it.",
         [(T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it")],
     ),

@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.9.0 · 29 promises · 76 automated tests · no AI model is used to check anything
+Version 0.9.1 · 30 promises · 79 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -28,6 +28,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 - ✅ **A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).**  
   Proved by: [`test_small_sample_is_flagged_in_summary`](tests/test_tools.py), [`test_sample_warning_grammar`](tests/test_tools.py)
+- ✅ **A count for the last 12 months or 2 years is the full count. If only the latest calls could be counted, the answer and the card say how many.**  
+  Proved by: [`test_periods_use_the_api_exact_counts_not_a_capped_page`](tests/test_tools.py), [`test_capped_period_says_how_many_calls_it_counted`](tests/test_tools.py), [`test_card_flags_a_capped_period`](tests/test_tools.py)
 - ✅ **Nobody is called most accurate on a stock with fewer than 10 scored calls on it.**  
   Proved by: [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
 - ✅ **A forecaster is never called inactive when it was Eidolum's own data feed that paused.**  

@@ -719,6 +719,19 @@ def get_forecaster_on_ticker(request: Request, forecaster_id: int, ticker: str,
     return forecaster_on_ticker(db, forecaster_id, ticker)
 
 
+@router.get("/forecaster/{forecaster_id}/accuracy-periods")
+@limiter.limit("60/minute")
+def get_forecaster_accuracy_periods(request: Request, forecaster_id: int,
+                                    db: Session = Depends(get_db)):
+    """Exact right / close / wrong counts for the last 12 months and the last
+    2 years, by the day each call's result came in. Counts only."""
+    from services.forecaster_activity import accuracy_periods
+    if not db.execute(sql_text("SELECT 1 FROM forecasters WHERE id = :f"),
+                      {"f": forecaster_id}).first():
+        raise HTTPException(status_code=404, detail="Forecaster not found")
+    return accuracy_periods(db, forecaster_id, datetime.datetime.utcnow())
+
+
 @router.get("/forecaster/{forecaster_id}/activity")
 @limiter.limit("60/minute")
 def get_forecaster_activity(request: Request, forecaster_id: int,

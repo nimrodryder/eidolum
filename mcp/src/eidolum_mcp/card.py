@@ -68,6 +68,7 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .split { color: var(--ink2); font-size: 12px; }
 .split .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 0; }
 .split span + span { margin-left: 10px; }
+.partial { color: var(--ink2); font-size: 12px; margin-top: 2px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
 .tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .tile .label { color: var(--ink2); font-size: 12px; }
@@ -134,7 +135,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       val.appendChild(el("small", "", calls(n, "calls")));
     } else if (n) {
       val.appendChild(document.createTextNode(pct(block.accuracy_pct) + " "));
-      val.appendChild(el("small", "", "on " + calls(n, "calls")));
+      // A capped count is a floor, not the period's total: show it as "500+".
+      val.appendChild(el("small", "", "on " + (block.coverage_note ? n + "+ calls" : calls(n, "calls"))));
     } else {
       val.appendChild(el("small", "", note || "no checked calls"));
     }
@@ -238,6 +240,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     rows.appendChild(row("Whole career", career, null, true));
     if (acc.last_2_years) rows.appendChild(row("Last 2 years", acc.last_2_years));
     if (acc.last_12_months) rows.appendChild(row("Last 12 months", acc.last_12_months));
+    if ((acc.last_2_years || {}).coverage_note || (acc.last_12_months || {}).coverage_note)
+      rows.appendChild(el("div", "partial", "+ Only their latest scored calls were counted, so each period has more."));
     card.appendChild(rows);
     var r = d.return_vs_sp500 || {};
     var key = r.last_2_years && isNum(r.last_2_years.avg_13_week_return_above_sp500_pct) ? "last_2_years" : "career";
