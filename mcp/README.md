@@ -33,6 +33,25 @@ Every result includes `eidolum_url` links so a reader can check the source page.
 
 ## Install
 
+### Easiest: add it as a connector (nothing to install)
+
+Paste this URL into your AI app:
+
+```
+https://eidolum-mcp.vercel.app/mcp
+```
+
+- **Claude** (web, desktop app, phone): Settings → Connectors → **Add custom connector** →
+  name it `Eidolum`, paste the URL, Add. It then shows up in every Claude app you use.
+- **ChatGPT** (developer mode), **Cursor**, **VS Code**, **Windsurf** and other apps that
+  support remote MCP servers: add a server of type "HTTP" / "Streamable HTTP" with the same URL.
+- **Claude Code:** `claude mcp add --transport http eidolum https://eidolum-mcp.vercel.app/mcp`
+
+No account, API key or sign-in. The hosted server runs the same code as the local one
+(`src/eidolum_mcp/http_app.py`), keeps successful answers for up to 5 minutes, and is free.
+
+### Or run it on your own machine
+
 You need [uv](https://docs.astral.sh/uv/) (it fetches Python and the dependencies for you).
 
 **Claude Desktop** — add this to `claude_desktop_config.json` and restart the app:
@@ -63,14 +82,18 @@ claude mcp add eidolum -- uvx --from "git+https://github.com/nimrodryder/eidolum
 `uvx` caches the server. To pick up a newer version, run the same command once with
 `--refresh` added before `--from` (or run `uv cache clean`), then restart the app.
 
-No API key or account is needed. The server runs on your machine and calls Eidolum's public
-API (`https://api.eidolum.com`). Set `EIDOLUM_API_BASE` to point it elsewhere, for example at a
-local copy of the backend.
+The local server calls Eidolum's public API (`https://api.eidolum.com`). Set
+`EIDOLUM_API_BASE` to point it elsewhere, for example at a local copy of the backend.
 
 ## What it will and won't do
 
-- **Read-only.** It only sends `GET` requests to the public API. Every tool is marked
+- **Read-only.** It reads the public API with `GET` requests only. Every tool is marked
   `readOnlyHint` / non-destructive.
+- **Anonymous usage count.** Each tool call sends one small ping so we can see whether
+  anyone uses this: the tool's name, "hosted" or "local", and the AI app's name, which the
+  server reduces to a family such as `claude` or `cursor` (anything else becomes `other`).
+  Never your question, the tool's arguments or any id, and no IP address is stored. Turn it
+  off for a local install with the environment variable `EIDOLUM_MCP_USAGE=off`.
 - **Eidolum's own numbers only.** Accuracy, right / close / wrong counts, return above the
   S&P 500, rankings, and each call's direction and dates. It never returns market prices,
   price targets, quotes, headlines, third-party article links, or which data provider a call
@@ -122,6 +145,10 @@ every third-party field replaced by a placeholder so the tests can prove it gets
 Regenerate them with `python tests/make_fixtures.py`.
 
 To poke at it by hand: `npx @modelcontextprotocol/inspector eidolum-mcp`.
+
+Run the hosted version locally: `uvicorn eidolum_mcp.http_app:app --port 8000`, then
+connect a client to `http://localhost:8000/mcp`. On Vercel the project's root directory is
+`mcp/` and `app.py` is the entrypoint.
 
 ## Licence
 

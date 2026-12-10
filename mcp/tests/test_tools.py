@@ -55,8 +55,14 @@ class FakeAPI:
         )
 
 
-async def call(api: FakeAPI, tool: str, args: dict[str, Any] | None = None):
-    server = build_server(client_factory=api.client, today=lambda: TODAY)
+async def call(
+    api: FakeAPI,
+    tool: str,
+    args: dict[str, Any] | None = None,
+    **server_kwargs: Any,
+):
+    server_kwargs.setdefault("report_usage", False)
+    server = build_server(client_factory=api.client, today=lambda: TODAY, **server_kwargs)
     async with Client(server) as c:
         return await c.call_tool(tool, args or {})
 
@@ -126,6 +132,64 @@ async def test_only_get_requests_are_sent():
         "authorization" not in r.headers and "cookie" not in r.headers
         for r in api.requests
     )
+
+
+# ── anonymous usage ping ────────────────────────────────────────────────────
+
+
+def _pings(api: FakeAPI) -> list[dict[str, Any]]:
+    return [
+        json.loads(r.content)
+        for r in api.requests
+        if r.method == "POST" and r.url.path == "/api/mcp/usage"
+    ]
+
+
+async def test_usage_ping_is_one_small_post_per_tool_call():
+    api = FakeAPI({"/api/mcp/usage": (204, None)})
+    data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"},
+                    report_usage=True, mode="hosted"))
+    data(await call(api, "eidolum_overview", report_usage=True))
+    pings = _pings(api)
+    assert [p["tool"] for p in pings] == ["eidolum_get_forecaster", "eidolum_overview"]
+    assert [p["mode"] for p in pings] == ["hosted", "local"]
+    # Only these three fields: never the arguments or the question.
+    assert all(set(p) == {"tool", "mode", "client"} for p in pings)
+    assert "1106" not in json.dumps(pings)
+    # All data reads are still GET.
+    assert all(r.method == "GET" for r in api.requests if r.url.path != "/api/mcp/usage")
+
+
+async def test_usage_ping_failure_never_breaks_the_answer():
+    api = FakeAPI({"/api/mcp/usage": (500, {"detail": "boom"})})
+    out = data(await call(api, "eidolum_overview", report_usage=True))
+    assert out
+    assert len(_pings(api)) == 1
+
+
+async def test_usage_ping_off_by_env(monkeypatch):
+    monkeypatch.setenv("EIDOLUM_MCP_USAGE", "off")
+    api = FakeAPI({"/api/mcp/usage": (204, None)})
+    data(await call(api, "eidolum_overview", report_usage=None))
+    assert _pings(api) == []
+
+
+async def test_client_cache_returns_copies_and_expires():
+    api = FakeAPI()
+    c = EidolumClient(
+        base_url="https://api.test",
+        transport=httpx.MockTransport(api.handler),
+        cache_seconds=60,
+    )
+    a = await c.get("/api/homepage-stats")
+    a["mutated"] = True
+    b = await c.get("/api/homepage-stats")
+    assert "mutated" not in b
+    assert len(api.requests) == 1
+    c._cache_seconds = 0  # cache off: always fetches
+    await c.get("/api/homepage-stats")
+    assert len(api.requests) == 2
+    await c.aclose()
 
 
 # ── each tool ───────────────────────────────────────────────────────────────

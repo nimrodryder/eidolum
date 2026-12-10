@@ -124,7 +124,20 @@ def build_report(db, now: datetime | None = None) -> dict:
         checks.append(_check(f"מקור: {src}", not silent, detail + " (UTC)"))
 
     red = [c for c in checks if not c["ok"]]
-    return {"generated_at": now, "checks": checks, "red": red, "ok": not red}
+    info = []
+    # Info only (never red): is anyone using the AI-assistant plug-in?
+    try:
+        from services.mcp_usage import summary_line
+        line = summary_line(db, today)
+        if line:
+            info.append({"name": "שימוש בתוסף ה-AI", "detail": line})
+    except Exception as e:
+        log.warning(f"[HealthAlert] mcp usage read failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    return {"generated_at": now, "checks": checks, "red": red, "ok": not red, "info": info}
 
 
 def render(report: dict) -> tuple[str, str]:
@@ -133,9 +146,13 @@ def render(report: dict) -> tuple[str, str]:
     items = "".join(
         f'<li style="margin:6px 0"><b>{"✅" if c["ok"] else "🔴"} {escape(c["name"])}</b>: {escape(c["detail"])}</li>'
         for c in sorted(report["checks"], key=lambda c: c["ok"]))
+    info = "".join(
+        f'<li style="margin:6px 0"><b>ℹ️ {escape(i["name"])}</b>: {escape(i["detail"])}</li>'
+        for i in report.get("info", []))
     html = (f'<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">'
             f'<p>{"נמצאו בעיות שצריך לבדוק:" if n else "כל הבדיקות עברו."}</p>'
             f'<ul style="padding-right:18px">{items}</ul>'
+            + (f'<ul style="padding-right:18px">{info}</ul>' if info else '') +
             f'<p style="color:#888;font-size:12px">בדיקה יומית אוטומטית, '
             f'{report["generated_at"]:%Y-%m-%d %H:%M} UTC. רק קריאה, בלי שינויים.</p></div>')
     return subject, html
@@ -158,6 +175,8 @@ def run_health_alert(db, now: datetime | None = None, force_send: bool = False) 
     report = build_report(db, now)
     for c in report["checks"]:
         log.info(f"[HealthAlert] {'OK ' if c['ok'] else 'RED'} {c['name']}: {c['detail']}")
+    for i in report.get("info", []):
+        log.info(f"[HealthAlert] INFO {i['name']}: {i['detail']}")
     print(f"[HealthAlert] {len(report['red'])} red of {len(report['checks'])} checks", flush=True)
 
     weekday = (now or datetime.utcnow()).weekday()
@@ -188,5 +207,7 @@ if __name__ == "__main__":  # dry run: python -m jobs.health_alert
         r = build_report(_db)
         for c in r["checks"]:
             print(("OK  " if c["ok"] else "RED ") + c["name"] + ": " + c["detail"])
+        for i in r.get("info", []):
+            print("INFO " + i["name"] + ": " + i["detail"])
     finally:
         _db.close()
