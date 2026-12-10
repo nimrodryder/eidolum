@@ -18,6 +18,7 @@ goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zo
 > "Who has the best record on Tesla?"
 > "Show me the top YouTube forecasters for tech stocks."
 > "Which calls on AAPL are still open, and how have those people done before?"
+> "Which stock calls were proven right or wrong this week?"
 
 ## Tools
 
@@ -27,7 +28,8 @@ goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zo
 | `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
 | `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length, with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
-| `eidolum_overview` | What Eidolum tracks and how calls are scored, so the assistant can explain the numbers. |
+| `eidolum_recently_scored` | What was checked lately: calls whose time window just ended, how many were right / close / wrong per source, who had the most right calls in the period, and the latest checked calls. |
+| `eidolum_overview` | What Eidolum tracks, how calls are scored, and the date each source (Wall St, YouTube, X) is updated through. |
 
 Every result includes `eidolum_url` links so a reader can check the source page.
 
@@ -126,6 +128,15 @@ eidolum.com.
 - **still_active**: `false` means no new call in 30+ days while Eidolum's feed for that
   forecaster kept running. `"unknown"` means the feed itself paused, so silence says
   nothing about the forecaster.
+
+- **data_freshness**: for each source, the date of the newest call Eidolum has
+  (`updated_through`), how many calls arrived in the last 7 and 30 days, and
+  `thin_coverage_months`: months in the last year when Eidolum collected under a quarter
+  of that source's typical month. The assistant is told to repeat this, so a month Eidolum
+  did not collect is never presented as a quiet month.
+- **Checked lately** groups calls by the day their time window ended. Old calls reach
+  that day all the time, so there are new results every day even when few new calls
+  are being collected. A week of results says what just happened, not who is skilled.
 
 The server's instructions also tell the assistant to reach for these tools, before a web
 search, whenever a question is about whether an analyst, bank or influencer is any good.

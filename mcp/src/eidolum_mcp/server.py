@@ -45,6 +45,11 @@ When you answer:
 - Name a forecaster's firm only when a tool returns it. If you add one from
   your own knowledge, say it does not come from Eidolum.
 - Link the eidolum_url so the reader can check.
+- Data has dates. When a tool returns data_freshness, say what date each
+  source is updated through if the question is about recent calls, and repeat
+  any freshness_note: a month Eidolum did not collect is not a quiet month.
+- For "what happened lately / this week / who was just proven right or
+  wrong", use eidolum_recently_scored.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -400,6 +405,40 @@ def build_server(
         return _safe(shape.ticker_calls(body, limit, include_open))
 
     @mcp.tool(
+        name="eidolum_recently_scored",
+        title="What was checked lately",
+        annotations=READ_ONLY,
+    )
+    async def recently_scored(
+        ctx: Context,
+        days: Annotated[
+            int,
+            Field(ge=1, le=31, description="How many days back to look. 7 is one week."),
+        ] = 7,
+        source: Annotated[
+            Literal["wallst", "youtube", "x"] | None,
+            Field(description="Only one kind of forecaster. Leave empty for all."),
+        ] = None,
+        limit: Annotated[
+            int, Field(ge=1, le=30, description="How many forecasters and calls to list.")
+        ] = 10,
+    ) -> dict[str, Any]:
+        """Which stock calls just reached their deadline, and who turned out right or wrong.
+
+        Use this for "what happened this week", "who was just proven right",
+        "any results in lately", or to check how fresh Eidolum's data is. Returns
+        how many calls were checked in the period (right / close / wrong, per
+        source), the forecasters with the most right calls in it, the latest
+        checked calls, and for each source the date it is updated through. New
+        results arrive every day because old calls keep reaching the end of
+        their time window.
+        """
+        body = await _get(ctx, "/api/activity/scored-summary", {"days": days})
+        if not isinstance(body, dict):
+            raise ToolError("Eidolum returned an unexpected response.")
+        return _safe(shape.recently_checked(body, source, limit, today()))
+
+    @mcp.tool(
         name="eidolum_overview",
         title="What Eidolum tracks and how it scores",
         annotations=READ_ONLY,
@@ -407,10 +446,16 @@ def build_server(
     async def overview(ctx: Context) -> dict[str, Any]:
         """Explain what Eidolum is, how calls are scored, and how much it tracks.
 
-        Call this if you need to explain the numbers the other tools return.
+        Call this if you need to explain the numbers the other tools return, or
+        to see what date each source (Wall St, YouTube, X) is updated through.
         """
-        stats = await _get(ctx, "/api/homepage-stats")
-        return _safe(shape.overview(stats if isinstance(stats, dict) else {}))
+        stats, summary = await asyncio.gather(
+            _get(ctx, "/api/homepage-stats"),
+            _optional(_client(ctx), "/api/activity/scored-summary", {"days": 7}),
+        )
+        return _safe(
+            shape.overview(stats if isinstance(stats, dict) else {}, summary, today())
+        )
 
     return mcp
 

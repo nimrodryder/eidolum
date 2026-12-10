@@ -40,6 +40,7 @@ class FakeAPI:
             "/api/forecaster/1106/sectors": (200, fx("sectors")),
             "/api/asset/AAPL/consensus": (200, fx("consensus")),
             "/api/homepage-stats": (200, fx("homepage_stats")),
+            "/api/activity/scored-summary": (200, fx("scored_summary")),
         }
         self.routes.update(overrides or {})
 
@@ -100,7 +101,7 @@ def assert_no_leaks(out: dict[str, Any]) -> None:
         assert f'"{key}"' not in text
 
 
-async def test_lists_five_read_only_tools():
+async def test_lists_read_only_tools():
     server = build_server(client_factory=FakeAPI().client)
     async with Client(server) as c:
         tools = (await c.list_tools()).tools
@@ -109,6 +110,7 @@ async def test_lists_five_read_only_tools():
         "eidolum_get_forecaster",
         "eidolum_leaderboard",
         "eidolum_overview",
+        "eidolum_recently_scored",
         "eidolum_search_forecasters",
         "eidolum_ticker_calls",
     ]
@@ -125,6 +127,7 @@ async def test_only_get_requests_are_sent():
         ("eidolum_leaderboard", {}),
         ("eidolum_ticker_calls", {"ticker": "aapl"}),
         ("eidolum_overview", {}),
+        ("eidolum_recently_scored", {}),
     ]:
         data(await call(api, tool, args))
     assert api.requests and all(r.method == "GET" for r in api.requests)
@@ -572,6 +575,91 @@ async def test_overview():
     assert_no_leaks(out)
     assert out["forecasters_tracked"] == 5867 and out["calls_scored"] == 467769
     assert "months_of_data" not in out
+
+
+async def test_overview_says_what_date_each_source_is_updated_through():
+    out = data(await call(FakeAPI(), "eidolum_overview"))
+    fresh = {f["source"]: f for f in out["data_freshness"]}
+    assert set(fresh) == {"Wall St", "YouTube", "X"}
+    assert fresh["Wall St"]["updated_through"] == "2026-12-08"
+    assert fresh["Wall St"]["is_current"] is True
+    # a collection gap is spelled out instead of looking like a quiet period
+    assert fresh["Wall St"]["thin_coverage_months"] == ["2026-07 to 2026-11"]
+    assert "do not read silence" in fresh["Wall St"]["freshness_note"]
+    # X: newest call is 9 days old -> not current, and the note says so
+    assert fresh["X"]["is_current"] is False
+    assert "2026-11-30" in fresh["X"]["freshness_note"]
+
+
+async def test_overview_still_works_when_the_summary_endpoint_is_missing():
+    api = FakeAPI({"/api/activity/scored-summary": (404, {"detail": "Not found"})})
+    out = data(await call(api, "eidolum_overview"))
+    assert out["calls_scored"] == 467769 and "data_freshness" not in out
+
+
+# ── what was checked lately ─────────────────────────────────────────────────
+
+
+async def test_recently_scored_all_sources():
+    api = FakeAPI()
+    out = data(await call(api, "eidolum_recently_scored"))
+    assert_no_leaks(out)
+    assert api.requests[-1].url.params["days"] == "7"
+    assert out["period"] == {"from": "2026-12-02", "to": "2026-12-09", "days": 7}
+    assert out["checked"] == {
+        "calls_checked": 435, "right": 191, "close": 62, "wrong": 182, "accuracy_pct": 51.0
+    }
+    by = {r["source"]: r for r in out["by_source"]}
+    assert by["Wall St"]["calls_checked"] == 412
+    assert "Only 5 calls" in by["X"]["sample_warning"]
+    top = out["most_right_in_period"][0]
+    assert (top["name"], top["firm"], top["right"], top["overall_accuracy_pct"]) == (
+        "Nathan Race", "Piper Sandler", 7, 74.2
+    )
+    assert top["eidolum_url"] == "https://www.eidolum.com/forecaster/1106"
+    first = out["latest_checked_calls"][0]
+    assert first == {
+        "ticker": "NVDA", "company": "NVIDIA", "direction": "up", "result": "right",
+        "call_date": "2026-09-09", "check_date": "2026-12-08", "window_days": 90,
+        "forecaster": {"id": 1106, "name": "Nathan Race",
+                       "eidolum_url": "https://www.eidolum.com/forecaster/1106"},
+        "source": "Wall St", "eidolum_url": "https://www.eidolum.com/prediction/9001",
+    }
+    assert [c["result"] for c in out["latest_checked_calls"]] == ["right", "wrong", "close", "wrong"]
+    assert len(out["data_freshness"]) == 3
+    assert "small sample" in out["how_to_read"]
+
+
+async def test_recently_scored_one_source_and_limit():
+    out = data(await call(FakeAPI(), "eidolum_recently_scored",
+                          {"days": 14, "source": "youtube", "limit": 1}))
+    assert out["source"] == "YouTube" and "by_source" not in out
+    assert out["checked"]["calls_checked"] == 18
+    assert "Only 18 calls" in out["checked"]["sample_warning"]
+    assert [f["name"] for f in out["most_right_in_period"]] == ["The Swedish Investor"]
+    assert [c["ticker"] for c in out["latest_checked_calls"]] == ["TSLA"]
+
+
+async def test_recently_scored_rejects_bad_arguments():
+    api = FakeAPI()
+    for args in ({"days": 0}, {"days": 90}, {"source": "reddit"}, {"limit": 500}):
+        res = await call(api, "eidolum_recently_scored", args)
+        assert res.is_error, args
+    assert api.requests == []
+
+
+def test_freshness_thin_months_and_ranges():
+    assert shape._month_ranges(["2026-07", "2026-08", "2026-11", "2025-12", "2026-01"]) == [
+        "2025-12 to 2026-01", "2026-07 to 2026-08", "2026-11",
+    ]
+    steady = {"latest_call_date": "2026-12-09", "calls_last_7d": 5, "calls_last_30d": 20,
+              "monthly_calls": [{"month": f"2026-{m:02d}", "calls": 20} for m in range(1, 13)]}
+    row = shape.source_freshness("x", steady, TODAY)
+    assert row["is_current"] is True
+    assert "thin_coverage_months" not in row and "freshness_note" not in row
+    # a source that was always tiny has no "typical month" to compare with
+    tiny = {"latest_call_date": None, "monthly_calls": [{"month": "2026-11", "calls": 0}]}
+    assert shape.source_freshness("x", tiny, TODAY) == {"source": "X", "is_current": False}
 
 
 async def test_api_errors_become_tool_errors():

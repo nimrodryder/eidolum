@@ -27,6 +27,7 @@ TOOLS = frozenset({
     "eidolum_leaderboard",
     "eidolum_ticker_calls",
     "eidolum_overview",
+    "eidolum_recently_scored",
 })
 MODES = frozenset({"hosted", "local"})
 

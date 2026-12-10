@@ -631,10 +631,15 @@ def ticker_calls(
     )
 
 
-def overview(stats: dict[str, Any]) -> dict[str, Any]:
+def overview(
+    stats: dict[str, Any],
+    summary: dict[str, Any] | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
     """GET /api/homepage-stats plus a plain-language method summary."""
     return _drop_none(
         {
+            "data_freshness": freshness(summary, today) or None,
             "forecasters_tracked": num(stats.get("forecasters_tracked")),
             "calls_tracked": num(stats.get("total_predictions")),
             "calls_scored": num(stats.get("verified_predictions")),
@@ -652,6 +657,194 @@ def overview(stats: dict[str, Any]) -> dict[str, Any]:
             "note": DISCLAIMER,
         }
     )
+
+
+# ── what was checked lately, and how fresh each source is ───────────────────
+
+SOURCE_KEYS = {"wallst": "Wall St", "youtube": "YouTube", "x": "X"}
+
+# A month counts as thin when it holds under a quarter of a typical busy
+# month for that source (the third-busiest of the last 12).
+THIN_MONTH_SHARE = 0.25
+# A source is "current" when its newest call is at most this many days old
+# (covers a weekend plus a holiday for Wall St).
+CURRENT_WITHIN_DAYS = 4
+
+GAP_NOTE = (
+    "Eidolum collected few or no {label} calls in {months}. Calls made in those "
+    "months are mostly missing, so do not read silence there as no activity."
+)
+STALE_NOTE = (
+    "The newest {label} call Eidolum has is from {d}. Anything said after that "
+    "date is not in the data yet."
+)
+
+
+def _month_ranges(months: list[str]) -> list[str]:
+    """['2026-07','2026-08','2026-11'] -> ['2026-07 to 2026-08', '2026-11']."""
+    out: list[str] = []
+    start = prev = None
+    for m in sorted(months):
+        y, mo = int(m[:4]), int(m[5:7])
+        idx = y * 12 + mo
+        if prev is not None and idx == prev + 1:
+            prev = idx
+            end = m
+            continue
+        if start is not None:
+            out.append(start if start == end else f"{start} to {end}")
+        start = end = m
+        prev = idx
+    if start is not None:
+        out.append(start if start == end else f"{start} to {end}")
+    return out
+
+
+def source_freshness(key: str, raw: dict[str, Any], today: date | None) -> dict[str, Any]:
+    """One source's block of GET /api/activity/scored-summary `freshness`."""
+    label = SOURCE_KEYS[key]
+    latest = ev._parse_day(raw.get("latest_call_date"))
+    row: dict[str, Any] = {
+        "source": label,
+        "updated_through": latest.isoformat() if latest else None,
+        "new_calls_last_7_days": num(raw.get("calls_last_7d")),
+        "new_calls_last_30_days": num(raw.get("calls_last_30d")),
+    }
+    notes: list[str] = []
+    if latest and today:
+        age = (today - latest).days
+        row["is_current"] = age <= CURRENT_WITHIN_DAYS
+        if age > CURRENT_WITHIN_DAYS:
+            notes.append(STALE_NOTE.format(label=label, d=latest.isoformat()))
+    elif latest is None:
+        row["is_current"] = False
+
+    monthly = [
+        m
+        for m in (raw.get("monthly_calls") or [])
+        if isinstance(m, dict) and isinstance(m.get("month"), str)
+    ]
+    this_month = today.strftime("%Y-%m") if today else None
+    full = [m for m in monthly if m["month"] != this_month]  # current month is partial
+    counts = sorted((num(m.get("calls")) or 0 for m in full), reverse=True)
+    if len(counts) >= 3 and counts[2] > 0:
+        typical = counts[2]
+        thin = [
+            m["month"]
+            for m in full
+            if (num(m.get("calls")) or 0) < THIN_MONTH_SHARE * typical
+        ]
+        if thin:
+            ranges = _month_ranges(thin)
+            row["thin_coverage_months"] = ranges
+            notes.append(GAP_NOTE.format(label=label, months=", ".join(ranges)))
+    if notes:
+        row["freshness_note"] = " ".join(notes)
+    return _drop_none(row)
+
+
+def freshness(body: dict[str, Any] | None, today: date | None) -> list[dict[str, Any]]:
+    raw = (body or {}).get("freshness")
+    if not isinstance(raw, dict):
+        return []
+    return [
+        source_freshness(k, raw[k], today)
+        for k in SOURCE_KEYS
+        if isinstance(raw.get(k), dict)
+    ]
+
+
+def _tally(raw: dict[str, Any], warn: bool = True) -> dict[str, Any]:
+    scored = num(raw.get("scored")) or 0
+    out = {
+        "calls_checked": scored,
+        "right": num(raw.get("right")),
+        "close": num(raw.get("close")),
+        "wrong": num(raw.get("wrong")),
+        "accuracy_pct": num(raw.get("accuracy")),
+        "sample_warning": ev.sample_warning(int(scored)) if warn else None,
+    }
+    return _drop_none(out)
+
+
+def recently_checked(
+    body: dict[str, Any], source: str | None, limit: int, today: date | None
+) -> dict[str, Any]:
+    """GET /api/activity/scored-summary -> what was checked in the window."""
+    s = body.get("scored") if isinstance(body.get("scored"), dict) else {}
+    by_source = s.get("by_source") if isinstance(s.get("by_source"), dict) else {}
+    label = SOURCE_KEYS.get(source or "")
+
+    def keep(row: dict[str, Any]) -> bool:
+        return isinstance(row, dict) and (not source or row.get("source") == source)
+
+    forecasters = [
+        _drop_none(
+            {
+                "id": f.get("forecaster_id"),
+                "name": f.get("name"),
+                "firm": _text(f.get("firm")),
+                "source": SOURCE_KEYS.get(f.get("source")),
+                **_tally(f, warn=False),
+                "overall_accuracy_pct": num(f.get("overall_accuracy")),
+                "eidolum_url": forecaster_url(f.get("forecaster_id")),
+            }
+        )
+        for f in (s.get("forecasters") or [])
+        if keep(f)
+    ][:limit]
+
+    calls = [
+        _drop_none(
+            {
+                "ticker": c.get("ticker"),
+                "company": c.get("company_name"),
+                "direction": direction_label(c.get("direction")),
+                "result": result_label(c.get("outcome")),
+                "call_date": day(c.get("prediction_date")),
+                "check_date": day(c.get("evaluation_date")),
+                "window_days": num(c.get("window_days")),
+                "forecaster": _drop_none(
+                    {
+                        "id": c.get("forecaster_id"),
+                        "name": c.get("forecaster_name"),
+                        "eidolum_url": forecaster_url(c.get("forecaster_id")),
+                    }
+                ),
+                "source": SOURCE_KEYS.get(c.get("source")),
+                "eidolum_url": call_url(c.get("id")),
+            }
+        )
+        for c in (s.get("calls") or [])
+        if keep(c)
+    ][:limit]
+
+    totals = by_source.get(source, {}) if source else s
+    out = {
+        "period": _drop_none(
+            {"from": s.get("from"), "to": s.get("to"), "days": num(s.get("window_days"))}
+        ),
+        "source": label or "All sources",
+        "checked": _tally(totals if isinstance(totals, dict) else {}),
+        "by_source": None
+        if source
+        else [
+            {"source": SOURCE_KEYS[k], **_tally(by_source[k])}
+            for k in SOURCE_KEYS
+            if isinstance(by_source.get(k), dict)
+        ],
+        "most_right_in_period": forecasters,
+        "latest_checked_calls": calls,
+        "data_freshness": freshness(body, today),
+        "how_to_read": (
+            "These are calls whose time window ended in the period, so their result "
+            "became known then. One week is a small sample: it shows what just "
+            "happened, not who is skilled. Use eidolum_get_forecaster for a full record."
+        ),
+        "eidolum_url": site_url("/activity"),
+        "note": DISCLAIMER,
+    }
+    return _drop_none(out)
 
 
 # ── final guard ──────────────────────────────────────────────────────────────
