@@ -82,12 +82,31 @@ def ticker_known(db, ticker: str, crypto: set[str]) -> bool:
     return False
 
 
-def find_forecaster(db, *, channel_id: str, handle: str, link_id: int | None = None):
+# Profiles a named person may already have from the other creator collectors.
+CREATOR_PLATFORMS = ("youtube", "x", "newsletter", "bluesky")
+
+
+def find_forecaster(db, *, channel_id: str, handle: str, link_id: int | None = None,
+                    person_name: str | None = None):
+    """The profile to file a prediction under, or None when one must be
+    created. Order: explicit link from the seed file, this source's own
+    profile, then (only when `person_name` is given, i.e. the seed is marked
+    as a named person) the one creator profile with exactly that name, so a
+    person who is already followed on YouTube or X does not get a second
+    profile. Two or more profiles with that name are never guessed between."""
     Forecaster = _models().Forecaster
     if link_id:
         return db.get(Forecaster, int(link_id))
     f = db.query(Forecaster).filter(Forecaster.channel_id == channel_id).first()
-    return f or db.query(Forecaster).filter(Forecaster.handle == handle).first()
+    f = f or db.query(Forecaster).filter(Forecaster.handle == handle).first()
+    if f is None and person_name:
+        from sqlalchemy import func
+        same = (db.query(Forecaster)
+                .filter(func.lower(Forecaster.name) == person_name.strip().lower(),
+                        Forecaster.platform.in_(CREATOR_PLATFORMS)).limit(2).all())
+        if len(same) == 1:
+            f = same[0]
+    return f
 
 
 def create_forecaster(db, *, name: str, handle: str, channel_id: str,

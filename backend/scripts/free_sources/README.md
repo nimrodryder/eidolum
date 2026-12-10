@@ -46,6 +46,10 @@ One row per call in `predictions`, like an X row: ticker, direction, optional ta
 
 A newsletter call with no stated timeframe is given 365 days; a Bluesky post gets 90 days, like X.
 
+## One person, one profile
+
+A newsletter written by someone who already has a profile (from YouTube or X) is filed under that profile, not a new one. Either set `forecaster_id` on the feed in `seeds_newsletters.json`, or mark the feed `"person": true`: it is then matched to the one creator profile with exactly that name. Publication names and Bluesky display names are never matched by name.
+
 ## Running it
 
 From `backend/`:
