@@ -219,7 +219,7 @@ if dup_ids:
         cur.execute("SAVEPOINT uf")
         cur.execute("""DELETE FROM user_follows d USING UNNEST(%s::int[], %s::int[]) m(dup, keep)
                        WHERE d.forecaster_id = m.dup AND EXISTS (SELECT 1 FROM user_follows k
-                       WHERE k.forecaster_id = m.keep AND k.user_id = d.user_id)""", (keys, vals))
+                       WHERE k.forecaster_id = m.keep AND k.user_email = d.user_email)""", (keys, vals))
         cur.execute("RELEASE SAVEPOINT uf")
     except Exception as e:
         cur.execute("ROLLBACK TO SAVEPOINT uf"); print("user_follows dedupe skipped:", e)
