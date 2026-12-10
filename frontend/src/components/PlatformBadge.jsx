@@ -70,6 +70,9 @@ const PLATFORM_CONFIG = {
   twitter:       { Icon: FaXTwitter, iconColor: '#ffffff', label: 'X', bg: '#000000', text: '#ffffff', logoOnly: true },
   x:             { Icon: FaXTwitter, iconColor: '#ffffff', label: 'X', bg: '#000000', text: '#ffffff', logoOnly: true },
   reddit:        { Icon: FaReddit, iconColor: '#FF4500', label: 'Reddit', bg: '#FF4500', text: '#ffffff' },
+  // Investor newsletters / blogs and Bluesky posts (free-source collectors).
+  newsletter:    { Icon: null, label: 'Newsletter', bg: '#0f766e', text: '#ffffff' },
+  bluesky:       { Icon: null, label: 'Bluesky', bg: '#0b7bd6', text: '#ffffff' },
   congress:      { Icon: null, label: 'Congress', bg: '#6366f1', text: '#ffffff' },
   insider:       { Icon: null, label: 'Insider', bg: '#7c3aed', text: '#ffffff' },
   institutional: { Icon: null, label: 'Wall St', bg: '#3b82f6', text: '#ffffff' },
