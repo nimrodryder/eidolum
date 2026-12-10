@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.12.1 · 41 promises · 101 automated tests · no AI model is used to check anything
+Version 0.12.2 · 46 promises · 113 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -102,6 +102,25 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_get_forecaster_survives_missing_extras`](tests/test_tools.py), [`test_overview_still_works_when_the_summary_endpoint_is_missing`](tests/test_tools.py), [`test_check_call_works_before_the_new_endpoint_is_live`](tests/test_tools.py), [`test_watchlist_activity_missing_is_not_fatal`](tests/test_watchlist_compare.py), [`test_compare_falls_back_without_the_endpoint`](tests/test_watchlist_compare.py)
 - ✅ **Unknown names, unknown symbols and bad input get a message that says what to do next.**  
   Proved by: [`test_get_forecaster_not_found_is_actionable`](tests/test_tools.py), [`test_search_no_match_gives_hint`](tests/test_tools.py), [`test_ticker_unknown_and_invalid`](tests/test_tools.py), [`test_check_call_errors_are_actionable`](tests/test_tools.py), [`test_leaderboard_rejects_unknown_source`](tests/test_tools.py), [`test_recently_scored_rejects_bad_arguments`](tests/test_tools.py), [`test_watchlist_nothing_found_is_an_error`](tests/test_watchlist_compare.py), [`test_compare_same_forecaster_or_bad_sector`](tests/test_watchlist_compare.py)
+
+## Numbers are right
+
+- ✅ **A bank is found under the name people type ('J.P. Morgan', 'Citigroup'), and a named forecaster is the bank, not a company of the same name known only from insider filings.**  
+  Proved by: [`test_a_bank_is_found_under_the_spelling_people_type`](tests/test_tools.py), [`test_a_named_forecaster_is_the_bank_not_a_filing_of_the_same_name`](tests/test_tools.py), [`test_a_person_is_never_swapped_for_someone_with_the_same_first_name`](tests/test_tools.py)
+- ✅ **A stock is checked under the spelling Eidolum stores ('BTC-USD' as BTC, 'BRK/B' as BRK.B), so a forecaster's calls on it are not missed.**  
+  Proved by: [`test_call_check_finds_the_stock_under_its_stored_spelling`](tests/test_tools.py)
+
+## Does not overstate
+
+- ✅ **A narrower word than a sector ('oil', 'chips') is answered with the whole sector, and the answer and the card say so.**  
+  Proved by: [`test_leaderboard_says_when_a_word_is_narrower_than_the_sector`](tests/test_tools.py)
+
+## Fails safely
+
+- ✅ **A watchlist longer than 10 names is not an error: the first 10 are checked and the rest are named.**  
+  Proved by: [`test_watchlist_checks_ten_and_names_the_rest`](tests/test_tools.py)
+- ✅ **A full name with dots or an ampersand works where a profile is asked for, and an id or a period that cannot exist gets a plain message.**  
+  Proved by: [`test_profile_by_a_name_that_is_not_a_slug`](tests/test_tools.py), [`test_compare_with_an_id_that_does_not_exist_says_so`](tests/test_tools.py), [`test_leaderboard_period_before_the_first_year_is_an_error`](tests/test_tools.py)
 - ✅ **Input that tries to reach other addresses on the server is rejected.**  
   Proved by: [`test_get_forecaster_rejects_path_tricks`](tests/test_tools.py)
 - ✅ **The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.**  

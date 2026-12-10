@@ -27,8 +27,10 @@ def is_scored(call: dict[str, Any]) -> bool:
 
 
 def _plural(n: int, what: str) -> str:
-    # "scored calls" -> "scored call" for n == 1
-    return what if n != 1 else what.replace("calls", "call", 1)
+    # "scored calls" -> "scored call", "forecasters" -> "forecaster" for n == 1
+    if n != 1:
+        return what
+    return what.replace("calls", "call", 1) if "calls" in what else what.removesuffix("s")
 
 
 def sample_warning(
