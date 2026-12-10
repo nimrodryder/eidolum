@@ -189,6 +189,34 @@ _APIFY_KEEP: dict = {}   # paid transcripts not yet written back (char-budget de
 # long (persisted in the checkpoint), so the same few failures can't head the
 # newest-first queue on every loop and every restart.
 FETCH_COOLDOWN_HOURS = 6
+# ── Hybrid mode (2026-12-10) — env-gated ────────────────────────────────────
+# RECOVERY_TRANSCRIPT_SOURCE=hybrid: free captions straight from this machine's
+# home connection, VERY slowly (one video per RECOVERY_HOME_PACING seconds,
+# default 600 = 10 min, at most RECOVERY_HOME_DAILY_CAP per UTC day). The FIRST
+# YouTube block stops home fetching for a long, growing backoff (6h, 12h, 24h,
+# capped 48h; reset by the next good fetch) and the worker falls back to the
+# Apify actor (same daily cap + real-meter guard as apify mode) until then.
+# All home state (last fetch time, block-until, today's count) is persisted so
+# a restart can never burst. The 2026-12-08 home-IP ban came from ~1 fetch per
+# 8s; this is ~75x slower and never retries into a block.
+HYBRID_MODE = os.environ.get("RECOVERY_TRANSCRIPT_SOURCE", "").strip().lower() == "hybrid"
+try:
+    HOME_PACING = max(120.0, float(os.environ.get("RECOVERY_HOME_PACING", "600")))
+except ValueError:
+    HOME_PACING = 600.0
+try:
+    HOME_DAILY_CAP = int(os.environ.get("RECOVERY_HOME_DAILY_CAP", "150") or 0)
+except ValueError:
+    HOME_DAILY_CAP = 150
+HOME_BATCH = 3                     # small batches: classify every ~30 min
+HOME_BLOCK_BACKOFF_BASE = 6 * 3600
+HOME_BLOCK_BACKOFF_MAX = 48 * 3600
+HOME_STATE_FILE = os.path.expanduser(
+    os.environ.get("RECOVERY_HOME_STATE", "~/eidolum-ops/.yt_home_state.json"))
+if HYBRID_MODE:
+    for _k in _PROXY_ENV_VARS:
+        os.environ.pop(_k, None)
+    DIRECT_FETCH = False           # hybrid has its own (stricter) block handling
 if APIFY_MODE:
     for _k in _PROXY_ENV_VARS:
         os.environ.pop(_k, None)
@@ -282,6 +310,65 @@ def _daily_add(n: int) -> None:
     with open(tmp, "w") as f:
         json.dump(st, f)
     os.replace(tmp, DAILY_STATE_FILE)
+
+
+def _home_state() -> dict:
+    """Persisted home-fetch state; the daily count resets each UTC day."""
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    try:
+        with open(HOME_STATE_FILE) as f:
+            st = json.load(f)
+    except Exception:
+        st = {}
+    st.setdefault("last_fetch", 0.0)
+    st.setdefault("blocked_until", 0.0)
+    st.setdefault("backoff_n", 0)
+    st.setdefault("blocks_total", 0)
+    if st.get("day") != today:
+        st["day"], st["count"] = today, 0
+    return st
+
+
+def _home_save(st: dict) -> None:
+    os.makedirs(os.path.dirname(HOME_STATE_FILE) or ".", exist_ok=True)
+    tmp = HOME_STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, HOME_STATE_FILE)
+
+
+def _home_available() -> bool:
+    st = _home_state()
+    return time.time() >= st["blocked_until"] and (
+        not HOME_DAILY_CAP or st["count"] < HOME_DAILY_CAP)
+
+
+def _home_wait_seconds() -> float:
+    """Seconds until the next home fetch is allowed by the pacing."""
+    return max(0.0, _home_state()["last_fetch"] + HOME_PACING - time.time())
+
+
+def _home_record(status: str) -> bool:
+    """Record one home fetch. Returns True if it was a YouTube block, in
+    which case home fetching is switched off for the backoff window."""
+    st = _home_state()
+    st["last_fetch"] = time.time()
+    st["count"] += 1
+    blocked = _is_block_status(status)
+    if blocked:
+        pause = min(HOME_BLOCK_BACKOFF_BASE * (2 ** st["backoff_n"]), HOME_BLOCK_BACKOFF_MAX)
+        st["blocked_until"] = time.time() + pause
+        st["backoff_n"] += 1
+        st["blocks_total"] += 1
+        st["last_block_status"] = (status or "")[:160]
+        st["last_block_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+        _log(f"[recover] HOME BLOCKED by YouTube ({(status or '')[:90]}) — no home "
+             f"fetches for {pause / 3600:.0f}h, Apify fallback until then")
+    elif status and not status.startswith("error"):
+        st["backoff_n"] = 0
+        st["ok_total"] = st.get("ok_total", 0) + 1
+    _home_save(st)
+    return blocked
 
 
 def _apify_token() -> str:
@@ -1053,6 +1140,15 @@ def main() -> int:
              f"fetch) | daily cap={DAILY_VIDEO_CAP or 'none'} (used today "
              f"{_daily_used()}) | real-meter stop=${APIFY_MONTHLY_STOP} | "
              f"best channels={'ON' if BEST_CHANNELS else 'off'}")
+    if HYBRID_MODE:
+        _hs = _home_state()
+        _log(f"[recover] transcript source: HYBRID — home captions every "
+             f"{HOME_PACING:.0f}s (cap {HOME_DAILY_CAP or 'none'}/day, used today "
+             f"{_hs['count']}, blocked until "
+             f"{datetime.utcfromtimestamp(_hs['blocked_until']):%Y-%m-%d %H:%M} UTC), "
+             f"else Apify (cap {DAILY_VIDEO_CAP or 'none'}/day, used today "
+             f"{_daily_used()}, real-meter stop ${APIFY_MONTHLY_STOP}) | "
+             f"best channels={'ON' if BEST_CHANNELS else 'off'}")
     block_streak = 0
     block_backoffs = 0
 
@@ -1089,13 +1185,22 @@ def main() -> int:
         # Apify free-tier budget: daily video cap + real-meter guard. Checked
         # BEFORE the queue query; the DB connection is released while idling.
         lim_now = q_lim
-        if APIFY_MODE:
+        use_home = HYBRID_MODE and _home_available()
+        use_apify = APIFY_MODE or (HYBRID_MODE and not use_home)
+        if use_home:
+            lim_now = max(1, min(q_lim, HOME_BATCH,
+                                 (HOME_DAILY_CAP - _home_state()["count"])
+                                 if HOME_DAILY_CAP else HOME_BATCH))
+        if use_apify:
             if DAILY_VIDEO_CAP:
                 left = DAILY_VIDEO_CAP - _daily_used()
                 if left <= 0:
                     nxt = (datetime.utcnow() + timedelta(days=1)).replace(
                         hour=0, minute=5, second=0, microsecond=0)
                     wait = max(60, (nxt - datetime.utcnow()).total_seconds())
+                    if HYBRID_MODE:
+                        # Wake as soon as the home route is allowed again.
+                        wait = max(60, min(wait, _home_state()["blocked_until"] - time.time()))
                     _log(f"[recover] daily cap {DAILY_VIDEO_CAP} reached — idle "
                          f"until {nxt:%Y-%m-%d %H:%M} UTC ({wait / 3600:.1f}h)")
                     _release_db(db)
@@ -1192,7 +1297,7 @@ def main() -> int:
         _PRED_CACHE.clear()
         blocked_ids: set = set()
         block_pause = False
-        if APIFY_MODE:
+        if use_apify:
             # One actor run for the batch; the home IP is never used. Videos
             # deferred by the char budget keep their paid transcript in memory
             # (_APIFY_KEEP) so the next loop doesn't pay for them again.
@@ -1228,9 +1333,22 @@ def main() -> int:
                  f"{len(blocked_ids)} left queued | today {_daily_used()}/"
                  f"{DAILY_VIDEO_CAP or '-'}")
             save_checkpoint(cp)
-        for vid in ([] if APIFY_MODE else batch_ids):
+        for vid in ([] if use_apify else batch_ids):
             if _stop["flag"]:
                 break
+            if use_home:
+                # Persisted pacing: never faster than HOME_PACING, even
+                # across restarts. Release the DB connection while waiting.
+                _w = _home_wait_seconds()
+                if _w > 0:
+                    try:
+                        db.commit()
+                    except Exception:
+                        pass
+                    _release_db(db)
+                    _sleep_interruptible(_w)
+                    if _stop["flag"]:
+                        break
             try:
                 _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
             except Exception as e:
@@ -1240,6 +1358,15 @@ def main() -> int:
                     "segments": [], "words": None, "has_word_level": False,
                     "is_generated": False, "fetched_at": datetime.utcnow(),
                 }
+            if use_home:
+                _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
+                if _home_record(_st):
+                    # First block: stop home fetching now; the video stays
+                    # queued (not written back), the rest of the batch is
+                    # left for the Apify fallback on the next loop.
+                    blocked_ids.add(vid)
+                    by_id[vid]["cooldown_at"] = _now()
+                    break
             if DIRECT_FETCH:
                 _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
                 if _is_block_status(_st):
@@ -1276,7 +1403,9 @@ def main() -> int:
                     _log(f"[recover] transcript persist failed for {vid}: {_pe}")
             # Pace the live fetches — hammering YouTube back-to-back trips
             # Google's /sorry anti-bot block even through the proxy.
-            time.sleep(TRANSCRIPT_FETCH_PACING)
+            # (Home mode paces itself before each fetch, above.)
+            if not use_home:
+                time.sleep(TRANSCRIPT_FETCH_PACING)
 
         # Trim the batch to a char budget — classify only good transcripts.
         good: dict = {}
@@ -1363,7 +1492,7 @@ def main() -> int:
             vid for vid in batch_ids
             if (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") != "ok"
         ]
-        if DIRECT_FETCH or APIFY_MODE:
+        if DIRECT_FETCH or APIFY_MODE or HYBRID_MODE:
             # Never write back a blocked fetch, nor a video we never fetched
             # (batch cut short by a block pause) — both stay queued as-is.
             process_ids = [vid for vid in process_ids
