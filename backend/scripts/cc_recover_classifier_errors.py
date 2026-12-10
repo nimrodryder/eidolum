@@ -181,6 +181,13 @@ except ValueError:
 # BEST_CHANNEL_FRACTION by historical yield (predictions per transcribed video,
 # >= BEST_MIN_SAMPLE transcribed videos), re-ranked daily; Shorts excluded.
 BEST_CHANNELS = _env_on("RECOVERY_BEST_CHANNELS")
+# RECOVERY_EXTRA_CHANNELS="Name A,Name B": trial channels (channel_name as in
+# youtube_videos) that always pass the best-channels filter, whatever their
+# yield sample. Their videos are queued by scripts/pc_extra_channels.py with
+# transcript_status='queued_pc' (2026-12-10).
+EXTRA_CHANNELS = [c.strip() for c in os.environ.get("RECOVERY_EXTRA_CHANNELS", "").split(",")
+                  if c.strip()]
+QUEUED_PC_STATUS = "queued_pc"
 BEST_MIN_SAMPLE = 20
 BEST_CHANNEL_FRACTION = 1 / 3
 _BEST = {"day": None, "channels": []}
@@ -240,8 +247,9 @@ def _is_block_status(status: str) -> bool:
 def _queue_where_sql() -> str:
     if INCLUDE_PROXY_ERRORS:
         return ("(transcript_status = 'classifier_error' OR "
+                f"transcript_status = '{QUEUED_PC_STATUS}' OR "
                 "(transcript_status LIKE :pxprefix AND processed_at >= :pxsince)) ")
-    return "transcript_status = 'classifier_error' "
+    return f"transcript_status IN ('classifier_error', '{QUEUED_PC_STATUS}') "
 
 
 def _queue_params() -> dict:
@@ -266,9 +274,11 @@ def _best_channels(db) -> list:
     ), {"mn": BEST_MIN_SAMPLE}).fetchall()
     keep = max(1, int(len(rows) * BEST_CHANNEL_FRACTION))
     _BEST["channels"] = [r[0] for r in rows[:keep]]
+    _BEST["channels"] += [c for c in EXTRA_CHANNELS if c not in _BEST["channels"]]
     _BEST["day"] = today
     _log(f"[recover] best channels: top {keep}/{len(rows)} by preds/video "
-         f"(cutoff {rows[keep - 1][2]:.2f}): " + ", ".join(_BEST["channels"]))
+         f"(cutoff {rows[keep - 1][2]:.2f}) + {len(EXTRA_CHANNELS)} extra: "
+         + ", ".join(_BEST["channels"]))
     return _BEST["channels"]
 
 
