@@ -227,7 +227,8 @@ DEEP: list[tuple[str, dict[str, Any], bool | None]] = (
         ("eidolum_watchlist", {"forecasters": ["Goldman Sachs", "Morgan Stanley", "JP Morgan", "Citigroup",
                                                "Wells Fargo", "Barclays", "UBS", "Wedbush", "Needham",
                                                "Piper Sandler"], "days": 31}, True),
-        ("eidolum_watchlist", {"forecasters": ["a%d" % i for i in range(11)]}, False),
+        # More than 10 names: the first 10 are checked. Junk names may match nothing (an error).
+        ("eidolum_watchlist", {"forecasters": ["a%d" % i for i in range(11)]}, None),
         ("eidolum_watchlist", {"forecasters": ["99999999", "UBS"]}, True),
         ("eidolum_watchlist", {"forecasters": ["goldman", "morgan", "kevin"], "days": 14}, True),
         ("eidolum_watchlist", {"forecasters": ["UBS"], "days": 31}, True),

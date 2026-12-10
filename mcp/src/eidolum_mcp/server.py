@@ -235,7 +235,10 @@ def build_server(
             rows = [r for r in (got or []) if isinstance(r, dict)]
             if shape.good_name_match(q, rows):
                 return rows, q
-            if rows and first is None:
+            # Another spelling counts only when it finds a real name match;
+            # otherwise the answer is what the typed name found, even nothing
+            # ('a&b' must not turn into every name with "a b" inside it).
+            if first is None:
                 first = (rows, q)
         return first or ([], " ".join(typed.split()))
 

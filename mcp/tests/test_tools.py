@@ -1723,7 +1723,7 @@ async def test_watchlist_checks_ten_and_names_the_rest():
     rows = [{"id": 1106, "name": "Nathan Race", "platform": "institutional", "scored_predictions": 51}]
     api = FakeAPI({"/api/analysts": (200, rows)})
     out = data(await call(api, "eidolum_watchlist", {"forecasters": ["1106", "Nathan Race"]}))
-    assert len(out["forecasters"]) == 1
+    assert len(out["forecasters"]) == 1 and out["summary"].startswith("Across 1 followed forecaster ")
 
 
 def _name_api(listing: dict[str, list[dict[str, Any]]], seen: list[str] | None = None) -> FakeAPI:
@@ -1760,6 +1760,18 @@ async def test_a_bank_is_found_under_the_spelling_people_type():
     api = _name_api({"keybanc": [dict(_BANK, name="KeyBanc")]})
     out = data(await call(api, "eidolum_search_forecasters", {"query": "KeyBanc Capital Markets"}))
     assert out["matches"][0]["name"] == "KeyBanc" and out["searched_as"] == "keybanc"
+    api = _name_api({"stifel": [dict(_BANK, name="Stifel")]})
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "Stifel Nicolaus & Co."}))
+    assert out["forecaster"]["id"] == 1106
+    # Another spelling that finds only names with the letters inside them is no match.
+    inside = {"id": 8188, "name": "Linda Bolton", "platform": "institutional", "scored_predictions": 9}
+    out = data(await call(_name_api({"a b": [inside]}), "eidolum_search_forecasters", {"query": "a&b"}))
+    assert out["matches"] == [] and "searched_as" not in out
+    # A record typed by its exact name is that record, filing entity or not.
+    group = {"id": 8188, "name": "UBS Group AG", "platform": "insider", "scored_predictions": 42}
+    api = _name_api({"ubs group ag": [group], "ubs": [dict(_BANK, name="UBS")]})
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "UBS Group AG"}))
+    assert [m["id"] for m in out["matches"]] == [8188] and "searched_as" not in out
     # A name that is found as typed is asked once and says nothing about spelling.
     seen.clear()
     api = _name_api({"jp morgan": [_BANK]}, seen)

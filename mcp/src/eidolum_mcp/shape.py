@@ -362,6 +362,7 @@ _NAME_ALIASES = {
     "bofa securities": "b of a",
     "merrill lynch": "b of a",
     "td cowen": "cowen",
+    "stifel nicolaus": "stifel",
     "td securities": "td",
     "alliancebernstein": "bernstein",
     "sanford bernstein": "bernstein",
@@ -400,7 +401,8 @@ def name_queries(key: str, loose: bool = False) -> list[str]:
     words = plain.split()
     while len(words) > 1 and words[-1] in _FIRM_TAIL:
         words = words[:-1]
-    add(" ".join(words))
+    short = " ".join(words)
+    add(_NAME_ALIASES.get(short, short))
     if loose and len(words) > 1 and len(words[0]) >= 4:
         add(words[0])
     return out
@@ -413,9 +415,13 @@ def is_filing_entity(r: dict[str, Any]) -> bool:
 
 
 def good_name_match(key: str, rows: list[dict[str, Any]]) -> bool:
-    """Did the search find a forecaster (not just a filing entity) whose name
-    starts with what was typed?"""
-    return any(_name_rank(key, r) < 2 and not is_filing_entity(r) for r in rows)
+    """Did the search find what was asked for: a record with exactly that
+    name, or a forecaster (not just a filing entity) whose name starts with
+    it? 'UBS Group AG' typed in full is that record; 'Citigroup' is not
+    'CITIGROUP INC'."""
+    return any(
+        (rank := _name_rank(key, r)) == 0 or (rank < 2 and not is_filing_entity(r)) for r in rows
+    )
 
 
 def _name_rank(key: str, r: dict[str, Any]) -> int:
