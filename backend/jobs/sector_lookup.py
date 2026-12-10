@@ -106,6 +106,8 @@ TICKER_SECTOR_OVERRIDES: dict[str, str] = {
     "FTCI": "Technology",
     "NOVA": "Technology",
     "GEV": "Industrials",
+    # Drone maker; its stored profile says "Shell Companies".
+    "UMAC": "Industrials",
 }
 
 # Every override must be one of the 13 display buckets — fail loudly at
