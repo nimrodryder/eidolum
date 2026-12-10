@@ -34,6 +34,8 @@ goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zo
 | `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length and up or down calls (who is best at calling drops), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
 | `eidolum_check_call` | Someone just made a call on a stock: how did that same source do on that same stock before? Their checked record on the exact stock (and on calls in the same direction), on the stock's sector, and overall, plus how everyone else's calls on it split. |
+| `eidolum_watchlist` | What happened lately with the forecasters you follow (pass up to 10 names): for each, which calls just got a result (right / close / wrong) and which new calls they made in the period. |
+| `eidolum_compare` | Two forecasters side by side, optionally in one sector ("Goldman vs Morgan Stanley on chips"): accuracy, return vs the S&P 500, the always-up comparison, a head-to-head on the stocks both called, and who leads on each (or "about even" / "too few calls"). |
 | `eidolum_recently_scored` | What was checked lately: calls whose time window just ended, how many were right / close / wrong per source, who had the most right calls in the period, and the latest checked calls. |
 | `eidolum_overview` | What Eidolum tracks, how calls are scored, and the date each source (Wall St, YouTube, X) is updated through. |
 
@@ -42,8 +44,8 @@ Every result includes `eidolum_url` links so a reader can check the source page.
 ### Visual scorecard
 
 In apps that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
-(interactive cards inside the chat), `eidolum_get_forecaster` and `eidolum_check_call`
-also show a scorecard next to the assistant's answer:
+(interactive cards inside the chat), `eidolum_get_forecaster`, `eidolum_check_call`
+and `eidolum_compare` also show a scorecard next to the assistant's answer:
 
 <img src="docs/scorecard.png" alt="Scorecard: accuracy with right / close / wrong bars per period, return vs the S&P 500 and the always-up comparison" width="400">
 

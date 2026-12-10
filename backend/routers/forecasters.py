@@ -719,6 +719,55 @@ def get_forecaster_on_ticker(request: Request, forecaster_id: int, ticker: str,
     return forecaster_on_ticker(db, forecaster_id, ticker)
 
 
+@router.get("/forecaster/{forecaster_id}/activity")
+@limiter.limit("60/minute")
+def get_forecaster_activity(request: Request, forecaster_id: int,
+                            days: int = Query(7, ge=1, le=31),
+                            db: Session = Depends(get_db)):
+    """What happened lately with one forecaster: their calls that got a
+    result in the last `days` days, and the calls they made in that time.
+    Outcomes, directions and dates only."""
+    from services.forecaster_activity import forecaster_activity
+    if not db.execute(sql_text("SELECT 1 FROM forecasters WHERE id = :f"),
+                      {"f": forecaster_id}).first():
+        raise HTTPException(status_code=404, detail="Forecaster not found")
+    return forecaster_activity(db, forecaster_id, days, datetime.datetime.utcnow())
+
+
+_compare_cache: dict = {}
+_COMPARE_TTL_S = 600
+
+
+@router.get("/forecasters/compare")
+@limiter.limit("30/minute")
+def compare_two_forecasters(request: Request, a: int = Query(..., ge=1),
+                            b: int = Query(..., ge=1),
+                            sector: str | None = Query(None, max_length=60),
+                            db: Session = Depends(get_db)):
+    """Two forecasters side by side (optionally in one sector): right / close
+    / wrong, 13-week return of up calls above the S&P 500, the always-up
+    comparison, and a head-to-head on stocks both called. Cached 10 minutes."""
+    from services.forecaster_compare import compare_forecasters
+    if a == b:
+        raise HTTPException(status_code=400, detail="Pick two different forecasters")
+    found = {r[0] for r in db.execute(
+        sql_text("SELECT id FROM forecasters WHERE id IN (:a, :b)"), {"a": a, "b": b})}
+    if found != {a, b}:
+        raise HTTPException(status_code=404, detail="Forecaster not found")
+    sector = (sector or "").strip() or None
+    key = (a, b, sector)
+    hit = _compare_cache.get(key)
+    if hit and (_time.time() - hit[1]) < _COMPARE_TTL_S:
+        return hit[0]
+    value = compare_forecasters(db, a, b, sector)
+    if value is None:
+        raise HTTPException(status_code=404, detail="Not available")
+    if len(_compare_cache) > 500:
+        _compare_cache.clear()
+    _compare_cache[key] = (value, _time.time())
+    return value
+
+
 @router.get("/forecaster/{forecaster_id}/accuracy-chart")
 @limiter.limit("30/minute")
 def get_accuracy_chart(request: Request, forecaster_id: int, db: Session = Depends(get_db)):

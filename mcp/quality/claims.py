@@ -10,6 +10,7 @@ from __future__ import annotations
 T = "tests/test_tools.py"
 H = "tests/test_http_app.py"
 Q = "tests/test_quality.py"
+W = "tests/test_watchlist_compare.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -18,7 +19,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "No answer contains market prices, price targets, quotes, article links or the name of a data provider.",
         [(T, "test_search"), (T, "test_get_forecaster_by_id_and_slug"), (T, "test_leaderboard_filters_and_shape"),
          (T, "test_ticker_calls"), (T, "test_overview"), (T, "test_recently_scored_all_sources"),
-         (T, "test_check_call_by_id_reads_narrow_to_wide")],
+         (T, "test_check_call_by_id_reads_narrow_to_wide"),
+         (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector")],
     ),
     (
         "Never shares what it must not",
@@ -114,6 +116,21 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (T, "test_check_call_by_name_picks_exact_match_and_lists_the_rest")],
     ),
     (
+        "Does not overstate",
+        "A comparison names a leader only when both sides have at least 10 calls and the gap is clear; otherwise it says about even or too few calls.",
+        [(W, "test_compare_side_by_side_in_a_sector"), (W, "test_compare_about_even_and_too_few")],
+    ),
+    (
+        "Numbers are right",
+        "A watchlist reports, for each followed forecaster, the calls that got a result and the new calls in the period, and names the ones it could not find.",
+        [(W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_watchlist_ids_unknown_names_and_duplicates")],
+    ),
+    (
+        "Numbers are right",
+        "A comparison asks Eidolum for the same sector and the same two forecasters, and counts a head-to-head only on stocks both called.",
+        [(W, "test_compare_side_by_side_in_a_sector"), (W, "test_pick_match_prefers_exact_then_prefix")],
+    ),
+    (
         "Numbers are right",
         "On every tool's answer the counts add up, accuracy matches its counts, percentages and dates are well-formed, and links point to eidolum.com.",
         [(Q, "test_every_tool_answer_passes_the_rules_offline"), (Q, "test_rules_catch_a_broken_answer")],
@@ -128,14 +145,16 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "A missing optional section does not sink the rest of the answer.",
         [(T, "test_get_forecaster_survives_missing_extras"),
          (T, "test_overview_still_works_when_the_summary_endpoint_is_missing"),
-         (T, "test_check_call_works_before_the_new_endpoint_is_live")],
+         (T, "test_check_call_works_before_the_new_endpoint_is_live"),
+         (W, "test_watchlist_activity_missing_is_not_fatal"), (W, "test_compare_falls_back_without_the_endpoint")],
     ),
     (
         "Fails safely",
         "Unknown names, unknown symbols and bad input get a message that says what to do next.",
         [(T, "test_get_forecaster_not_found_is_actionable"), (T, "test_search_no_match_gives_hint"),
          (T, "test_ticker_unknown_and_invalid"), (T, "test_check_call_errors_are_actionable"),
-         (T, "test_leaderboard_rejects_unknown_source"), (T, "test_recently_scored_rejects_bad_arguments")],
+         (T, "test_leaderboard_rejects_unknown_source"), (T, "test_recently_scored_rejects_bad_arguments"),
+         (W, "test_watchlist_nothing_found_is_an_error"), (W, "test_compare_same_forecaster_or_bad_sector")],
     ),
     (
         "Fails safely",
@@ -149,8 +168,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Fails safely",
-        "The scorecard is offered on two tools only, and answers are the same with or without it.",
-        [(T, "test_scorecard_is_offered_on_two_tools_and_served_as_an_app_page"),
+        "The scorecard is offered on three tools only (profile, call check, compare), and answers are the same with or without it.",
+        [(T, "test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page"),
          (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
     ),
 ]

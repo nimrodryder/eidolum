@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.8.0 · 26 promises · 64 automated tests · no AI model is used to check anything
+Version 0.9.0 · 29 promises · 76 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -14,7 +14,7 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 ## Never shares what it must not
 
 - ✅ **No answer contains market prices, price targets, quotes, article links or the name of a data provider.**  
-  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py)
+  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py)
 - ✅ **A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.**  
   Proved by: [`test_guard_blocks`](tests/test_tools.py), [`test_guard_allows_eidolum_links`](tests/test_tools.py)
 - ✅ **It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.**  
@@ -57,6 +57,18 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_recently_scored_one_source_and_limit`](tests/test_tools.py)
 - ✅ **A call check reads from narrow to wide (this stock, its sector, everything) and picks the exact name when several match.**  
   Proved by: [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_check_call_by_name_picks_exact_match_and_lists_the_rest`](tests/test_tools.py)
+
+## Does not overstate
+
+- ✅ **A comparison names a leader only when both sides have at least 10 calls and the gap is clear; otherwise it says about even or too few calls.**  
+  Proved by: [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_compare_about_even_and_too_few`](tests/test_watchlist_compare.py)
+
+## Numbers are right
+
+- ✅ **A watchlist reports, for each followed forecaster, the calls that got a result and the new calls in the period, and names the ones it could not find.**  
+  Proved by: [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_watchlist_ids_unknown_names_and_duplicates`](tests/test_watchlist_compare.py)
+- ✅ **A comparison asks Eidolum for the same sector and the same two forecasters, and counts a head-to-head only on stocks both called.**  
+  Proved by: [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_pick_match_prefers_exact_then_prefix`](tests/test_watchlist_compare.py)
 - ✅ **On every tool's answer the counts add up, accuracy matches its counts, percentages and dates are well-formed, and links point to eidolum.com.**  
   Proved by: [`test_every_tool_answer_passes_the_rules_offline`](tests/test_quality.py), [`test_rules_catch_a_broken_answer`](tests/test_quality.py)
 
@@ -65,15 +77,15 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 - ✅ **When Eidolum's API has a problem, the assistant gets a readable message, not a crash.**  
   Proved by: [`test_api_errors_become_tool_errors`](tests/test_tools.py), [`test_a_failing_tool_is_reported_not_hidden`](tests/test_quality.py)
 - ✅ **A missing optional section does not sink the rest of the answer.**  
-  Proved by: [`test_get_forecaster_survives_missing_extras`](tests/test_tools.py), [`test_overview_still_works_when_the_summary_endpoint_is_missing`](tests/test_tools.py), [`test_check_call_works_before_the_new_endpoint_is_live`](tests/test_tools.py)
+  Proved by: [`test_get_forecaster_survives_missing_extras`](tests/test_tools.py), [`test_overview_still_works_when_the_summary_endpoint_is_missing`](tests/test_tools.py), [`test_check_call_works_before_the_new_endpoint_is_live`](tests/test_tools.py), [`test_watchlist_activity_missing_is_not_fatal`](tests/test_watchlist_compare.py), [`test_compare_falls_back_without_the_endpoint`](tests/test_watchlist_compare.py)
 - ✅ **Unknown names, unknown symbols and bad input get a message that says what to do next.**  
-  Proved by: [`test_get_forecaster_not_found_is_actionable`](tests/test_tools.py), [`test_search_no_match_gives_hint`](tests/test_tools.py), [`test_ticker_unknown_and_invalid`](tests/test_tools.py), [`test_check_call_errors_are_actionable`](tests/test_tools.py), [`test_leaderboard_rejects_unknown_source`](tests/test_tools.py), [`test_recently_scored_rejects_bad_arguments`](tests/test_tools.py)
+  Proved by: [`test_get_forecaster_not_found_is_actionable`](tests/test_tools.py), [`test_search_no_match_gives_hint`](tests/test_tools.py), [`test_ticker_unknown_and_invalid`](tests/test_tools.py), [`test_check_call_errors_are_actionable`](tests/test_tools.py), [`test_leaderboard_rejects_unknown_source`](tests/test_tools.py), [`test_recently_scored_rejects_bad_arguments`](tests/test_tools.py), [`test_watchlist_nothing_found_is_an_error`](tests/test_watchlist_compare.py), [`test_compare_same_forecaster_or_bad_sector`](tests/test_watchlist_compare.py)
 - ✅ **Input that tries to reach other addresses on the server is rejected.**  
   Proved by: [`test_get_forecaster_rejects_path_tricks`](tests/test_tools.py)
 - ✅ **The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.**  
   Proved by: [`test_hosted_app_end_to_end`](tests/test_http_app.py), [`test_client_cache_returns_copies_and_expires`](tests/test_tools.py)
-- ✅ **The scorecard is offered on two tools only, and answers are the same with or without it.**  
-  Proved by: [`test_scorecard_is_offered_on_two_tools_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
+- ✅ **The scorecard is offered on three tools only (profile, call check, compare), and answers are the same with or without it.**  
+  Proved by: [`test_scorecard_is_offered_on_three_tools_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
 
 ## Check it yourself
 

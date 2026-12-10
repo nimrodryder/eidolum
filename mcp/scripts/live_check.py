@@ -3,7 +3,7 @@
     python scripts/live_check.py            # against api.eidolum.com (read-only)
     python scripts/live_check.py --offline  # against the test fixtures
 
-Run weekly by .github/workflows/mcp-live-check.yml. It sends about 15 GET
+Run weekly by .github/workflows/mcp-live-check.yml. It sends about 35 GET
 requests, no usage pings, and uses no AI model. Prints a Markdown report and
 exits 1 if any rule is broken (rules: quality/invariants.py).
 """
@@ -59,6 +59,12 @@ async def run(client_factory: Any = None, ticker: str = "AAPL") -> tuple[list[di
         if top.get("id") is not None:
             await ask("eidolum_get_forecaster", {"forecaster": str(top["id"])})
             await ask("eidolum_check_call", {"forecaster": str(top["id"]), "ticker": ticker, "direction": "up"})
+        second = ((board or {}).get("rows") or [{}, {}])[1:2] or [{}]
+        if top.get("id") is not None and second[0].get("id") is not None:
+            pair = [str(top["id"]), str(second[0]["id"])]
+            await ask("eidolum_compare", {"first": pair[0], "second": pair[1]})
+            await ask("eidolum_compare", {"first": pair[0], "second": pair[1], "sector": "Technology"})
+            await ask("eidolum_watchlist", {"forecasters": pair})
         if top.get("name"):
             await ask("eidolum_search_forecasters", {"query": str(top["name"])[:40]})
         await ask("eidolum_ticker_calls", {"ticker": ticker})
