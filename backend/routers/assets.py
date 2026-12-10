@@ -5,7 +5,7 @@ from sqlalchemy import text as sql_text
 from database import get_db
 from models import Prediction, Forecaster, format_timestamp, get_youtube_timestamp_url
 from utils import append_youtube_timestamp
-from utils.ticker import ticker_is_known
+from utils.ticker import canonical_ticker, ticker_is_known
 from rate_limit import limiter
 from services.ticker_display import (
     resolve_ticker_display_name, resolve_ticker_display_sector,
@@ -66,7 +66,7 @@ def _empty_ticker_result(ticker: str, company_name: str = None) -> dict:
 def get_ticker_detail(request: Request, ticker: str, db: Session = Depends(get_db)):
     """Full ticker detail page data: current consensus, historical track record, predictions.
     Pure DB queries only — no external API calls. Wrapped in try/except for resilience."""
-    ticker = ticker.upper().strip()
+    ticker = canonical_ticker(ticker)
     if not ticker or len(ticker) > 10:
         return _empty_ticker_result(ticker)
 
@@ -371,7 +371,7 @@ def get_asset_consensus(
     ),
     top_limit: int = Query(5, ge=1, le=25),
 ):
-    ticker = ticker.upper().strip()
+    ticker = canonical_ticker(ticker)
     if not ticker_is_known(db, ticker):
         # Ship #13B Bug 12: don't render an empty "0 calls" asset page
         # for a path that was never a real ticker. Known means any of
@@ -404,6 +404,21 @@ def get_asset_consensus(
             db.rollback()
         except Exception:
             pass
+    # ETFs: the reference row carries the fund issuer's sector (SPY ->
+    # "Financial Services"), which says nothing about what the fund holds.
+    # Show no sector rather than a wrong one.
+    if _sector:
+        try:
+            _etf = db.execute(sql_text(
+                "SELECT is_etf FROM company_profiles WHERE ticker = :t"
+            ), {"t": ticker}).first()
+            if _etf and _etf[0]:
+                _sector = None
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
     if not _company:
         from ticker_lookup import TICKER_INFO
         _company = TICKER_INFO.get(ticker)
