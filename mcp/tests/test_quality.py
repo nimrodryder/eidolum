@@ -26,7 +26,7 @@ async def test_every_tool_answer_passes_the_rules_offline():
     assert [(r["tool"], r["problems"]) for r in rows if r["problems"]] == []
     assert [f["source"] for f in freshness] == ["Wall St", "YouTube", "X"]
     text = live_check.report(rows, freshness, "test fixtures")
-    assert "11 of 11 tool answers passed" in text and "Wall St: 2026-12-08" in text
+    assert "12 of 12 tool answers passed" in text and "Wall St: 2026-12-08" in text
     assert all(r.method == "GET" for r in api.requests)  # no usage pings from the check
 
 

@@ -2,8 +2,9 @@
 
 Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
-eidolum_get_forecaster, eidolum_check_call or eidolum_compare. Apps that do
-not support it ignore it; the tools answer exactly the same either way.
+eidolum_get_forecaster, eidolum_check_call, eidolum_compare,
+eidolum_ticker_calls or eidolum_leaderboard. Apps that do not support it
+ignore it; the tools answer exactly the same either way.
 
 The page is one self-contained file: no network requests, no external
 scripts, fonts or images. It only draws numbers that already passed the
@@ -59,6 +60,8 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .row .name { font-weight: 600; }
 .row .val { white-space: nowrap; }
 .row .val small { color: var(--ink2); font-size: 12px; }
+.row .val b { font-weight: 600; }
+.row .val b.up { color: var(--up); } .row .val b.down { color: var(--down); }
 .bar { display: flex; gap: 2px; height: 8px; margin: 6px 0 4px; }
 .bar i { display: block; border-radius: 4px; min-width: 3px; }
 .bar .r { background: var(--good); } .bar .c { background: var(--warn); } .bar .w { background: var(--bad); }
@@ -362,6 +365,72 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum"));
   }
 
+  // The leaderboard: the first five Wall St analysts in the order the server
+  // ranked them. The number on the right is the one the order rests on
+  // (13-week return against the S&P 500, or accuracy); the bar is accuracy.
+  var BOARD_ROWS = 5;
+  function boardRow(i, b, onReturn, down) {
+    var r = el("div", "row"), top = el("div", "top");
+    top.appendChild(el("span", "name", (i + 1) + ". " + b.name));
+    var ret = b.return_vs_sp500 || {};
+    var a = down ? ret.avg_13_week_lag_of_stock_vs_sp500_pct : ret.avg_13_week_return_above_sp500_pct;
+    var n = down ? ret.down_calls_measured : ret.up_calls_measured;
+    var val = el("span", "val");
+    if (onReturn && isNum(a)) {
+      // Down calls: the figure is how far the stock fell behind the index, so positive is good.
+      val.appendChild(el("b", a > 0 ? "up" : a < 0 ? "down" : "", down ? Math.abs(a).toFixed(1) + "%" : signed(a)));
+      val.appendChild(el("small", "", down ? (a < 0 ? " ahead of S&P 500" : " behind S&P 500") : " vs S&P 500"));
+    } else if (isNum(b.accuracy_pct) && b.scored_calls) {
+      val.appendChild(document.createTextNode(pct(b.accuracy_pct) + " "));
+      val.appendChild(el("small", "", "right"));
+    } else {
+      val.appendChild(el("small", "", "no checked calls"));
+    }
+    top.appendChild(val);
+    r.appendChild(top);
+    r.appendChild(row("", b, null).querySelector(".bar"));
+    var bits = [];
+    if (b.scored_calls) bits.push((onReturn ? pct(b.accuracy_pct) + " right on " : "") + calls(b.scored_calls, "checked calls"));
+    if (onReturn && isNum(a) && isNum(n)) bits.push("return from " + calls(n, down ? "down calls" : "up calls"));
+    else if (!onReturn && isNum(a)) bits.push(signed(a) + " vs S&P 500 on " + calls(n, down ? "down calls" : "up calls"));
+    var few = (onReturn && isNum(n) && n < 30) || (!onReturn && b.scored_calls < 30);
+    if (few) bits.push("\u26A0 few calls");
+    r.appendChild(el("div", "split", bits.join(" \u00B7 ")));
+    return { node: r, few: few };
+  }
+
+  function renderBoard(d) {
+    var f = d.filters || {}, per = d.period;
+    var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
+    var where = [f.sector ? f.sector + " stocks" : "All sectors"];
+    if (per) where.push(per.label || (per.from + " to " + per.to));
+    if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
+    if (down) where.push("down calls");
+    card.appendChild(header("Top Wall St analysts", where.join(" \u00B7 ")));
+    var listed = Array.isArray(d.wall_st_top) ? d.wall_st_top : [];
+    var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
+    if (best.length) card.appendChild(el("h2", "", onReturn
+      ? (down ? "Ranked by how far their down calls fell behind the S&P 500" : "Ranked by how far their up calls beat the S&P 500")
+      : "Ranked by share of calls right"));
+    var rows = el("div", "rows"), few = false;
+    best.forEach(function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; rows.appendChild(x.node); });
+    if (!best.length)
+      rows.appendChild(el("div", "partial", f.source === "youtube" || f.source === "x"
+        ? "This card lists Wall St analysts only. The full list is in the answer."
+        : "No Wall St analyst has enough checked calls for this view."));
+    card.appendChild(rows);
+    if (best.length) {
+      // Without a period the return covers the last 2 years and accuracy every checked call.
+      card.appendChild(el("div", "fine", "Wall St analysts only. " + (onReturn
+        ? "Each " + (down ? "down" : "up") + " call is measured over the same 13 weeks against the S&P 500. " +
+          (per ? "Counts results that came in during the period." : "Return: calls from the last 2 years. Accuracy: all their checked calls here.")
+        : "Accuracy is the share of checked calls that were right" + (per ? ", among calls checked in the period." : "."))));
+      var c = caution([few ? "Some of these rest on few calls: luck can explain a result like this." : null]);
+      if (c) card.appendChild(c);
+    }
+    card.appendChild(footer(d.eidolum_url, "Open the leaderboard on Eidolum"));
+  }
+
   function render(d) {
     while (card.firstChild) card.removeChild(card.firstChild);
     if (!d || typeof d !== "object") return;
@@ -370,6 +439,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);
       else if (d.ticker && d.call_counts) renderTicker(d);
+      else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);
     } catch (e) {
       while (card.firstChild) card.removeChild(card.firstChild);
     }

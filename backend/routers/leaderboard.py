@@ -1,7 +1,7 @@
 import datetime
 import json as _json_mod
 import time as _time
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text as sql_text
 from database import get_db
@@ -18,6 +18,9 @@ from feature_flags import is_insider_congress_sources_enabled
 from services.alpha_rank import (
     ALPHA_TABLE, ALPHA_WINDOW_DAYS, ALPHA_SHRINK_K, ALPHA_MIN_CALLS,
     shrunk_alpha_score_sql,
+)
+from services.leaderboard_period import (
+    BadPeriod, parse_period, period_fields, period_params, period_sql,
 )
 
 # yt_visible is the only user-facing visibility filter:
@@ -863,6 +866,15 @@ def _week_leaderboard_impl(db: Session) -> dict:
 
 # ── Filtered leaderboard cache: key = frozenset of params ─────────────────────
 _filtered_cache: dict[str, tuple] = {}  # cache_key -> (results, timestamp)
+# A date range makes the number of possible boards unbounded, so the cache
+# drops its oldest entries past this size instead of growing forever.
+FILTERED_CACHE_MAX = 400
+
+
+def _filtered_cache_put(key: str, results) -> None:
+    _filtered_cache[key] = (results, _time.time())
+    while len(_filtered_cache) > FILTERED_CACHE_MAX:
+        _filtered_cache.pop(min(_filtered_cache, key=lambda k: _filtered_cache[k][1]), None)
 FILTERED_CACHE_TTL = 600
 
 CALL_TYPE_MAP = {
@@ -959,8 +971,9 @@ def _leaderboard_filter_clauses(db: Session, sector=None, call_type=None, direct
 
 def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="accuracy",
                                  limit=100, min_predictions=35, direction=None, timeframe=None,
-                                 source=None) -> list:
-    """SQL-based filtered leaderboard. Returns ranked list."""
+                                 source=None, period=None) -> list:
+    """SQL-based filtered leaderboard. Returns ranked list. ``period`` (first
+    day, last day) keeps only calls checked in that stretch of time."""
     _built = _leaderboard_filter_clauses(
         db, sector=sector, call_type=call_type, direction=direction,
         timeframe=timeframe, source=source,
@@ -968,6 +981,9 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
     if _built is None:
         return []
     where_clauses, params, _is_alt_source = _built
+    if period:
+        where_clauses.append(period_sql("p.evaluation_date"))
+        params.update(period_params(period))
 
     where_sql = " AND ".join(where_clauses)
     params["min_preds"] = min_predictions
@@ -1053,6 +1069,7 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
             "sector_strengths": [],
             "hits": 0, "nears": 0, "misses": 0, "pending_count": 0,
             "bullish_count": 0, "bearish_count": 0, "neutral_count": 0,
+            **period_fields(period),
         })
 
     # Batch-fetch outcome + direction counts INSIDE the same slice as the
@@ -1068,6 +1085,9 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
             )
             if sort == "recent":
                 cnt_where.append("COALESCE(p.evaluated_at, p.evaluation_date) >= NOW() - INTERVAL '30 days'")
+            if period:
+                cnt_where.append(period_sql("p.evaluation_date"))
+                cnt_params.update(period_params(period))
             count_rows = db.execute(sql_text(f"""
                 SELECT p.forecaster_id, p.outcome, p.direction, COUNT(*) as cnt
                 FROM predictions p
@@ -1131,9 +1151,13 @@ _alpha_unavailable_until: float = 0
 
 def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100,
                              min_calls=None, direction=None, timeframe=None,
-                             source=None) -> list | None:
+                             source=None, period=None) -> list | None:
     """Alpha-ranked leaderboard. Returns a ranked list, or None when the alpha
-    ranking does not apply (neutral-direction filter, gated alt source)."""
+    ranking does not apply (neutral-direction filter, gated alt source).
+
+    ``period`` (first day, last day) replaces the default 2-year recency
+    window: the ranking uses calls whose 13-week window closed in the period,
+    and accuracy uses calls checked in it (services/leaderboard_period)."""
     if direction == "neutral":
         return None
     built = _leaderboard_filter_clauses(
@@ -1144,7 +1168,10 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
         return None
     where_clauses, params, _is_alt_source = built
     has_slice = bool(sector or call_type or timeframe or (direction and direction != "All")
-                     or (source and source != "all"))
+                     or (source and source != "all") or period)
+    checked_in_period = [period_sql("p.evaluation_date")] if period else []
+    if period:
+        params.update(period_params(period))
 
     # Bullish calls carry the signal. A bearish filter ranks on bearish calls
     # instead (alpha_13w is sign-flipped for them, so positive is still good).
@@ -1152,7 +1179,8 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
     alpha_where = list(where_clauses) + [
         f"p.direction = '{alpha_dir}'",
         "a.window_close <= CURRENT_DATE",
-        f"a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)}",
+        (period_sql("a.window_close") if period
+         else f"a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)}"),
     ]
     n_floor = max(int(min_calls or 0), ALPHA_MIN_CALLS)
     score_sql = shrunk_alpha_score_sql("AVG(a.alpha_13w)", "COUNT(*)", ALPHA_SHRINK_K)
@@ -1191,6 +1219,9 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
             timeframe=timeframe, source=source, scored_only=True,
         )
         acc_where, acc_params, _ = acc_built
+        acc_where = acc_where + checked_in_period
+        if period:
+            acc_params.update(period_params(period))
         for r in db.execute(sql_text(f"""
             SELECT p.forecaster_id, COUNT(*) AS total,
                    SUM(CASE WHEN p.outcome IN ('hit','correct') THEN 1 ELSE 0 END) AS hits,
@@ -1250,6 +1281,7 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
             "sector_strengths": [],
             "hits": 0, "nears": 0, "misses": 0, "pending_count": 0,
             "bullish_count": 0, "bearish_count": 0, "neutral_count": 0,
+            **period_fields(period),
         })
 
     # Outcome + direction counts for the pie charts. A sliced board counts
@@ -1258,7 +1290,7 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
     if results:
         try:
             if has_slice:
-                cnt_sql = " AND ".join(where_clauses)
+                cnt_sql = " AND ".join(where_clauses + checked_in_period)
                 cnt_params = dict(params)
             else:
                 cnt_sql = (
@@ -1301,7 +1333,7 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
 
 def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=100,
                               min_predictions=None, direction=None, timeframe=None,
-                              source=None) -> list | None:
+                              source=None, period=None) -> list | None:
     """Alpha board with the shared 10-minute cache. Returns None when the
     caller should fall back to the accuracy ranking: the alpha table is not
     available, the query failed, or the slice is too thin to rank by alpha."""
@@ -1311,7 +1343,7 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
     # (e.g. ?limit=5) used to fail it and always fell back to accuracy.
     # Callers slice the board to their own limit.
     limit = min(max(int(limit or 100), ALPHA_MIN_BOARD), 100)
-    cache_key = f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}"
+    cache_key = f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}|{period}"
     cached = _filtered_cache.get(cache_key)
     if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
         return cached[0]
@@ -1321,7 +1353,7 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
         results = _build_alpha_leaderboard(
             db, sector=sector, call_type=call_type, limit=limit,
             min_calls=min_predictions, direction=direction, timeframe=timeframe,
-            source=source,
+            source=source, period=period,
         )
     except Exception as e:
         # Most likely the prediction_alpha_13w table has not been created yet
@@ -1334,7 +1366,7 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
         return None
     if results is not None and len(results) < ALPHA_MIN_BOARD:
         results = None
-    _filtered_cache[cache_key] = (results, _time.time())
+    _filtered_cache_put(cache_key, results)
     return results
 
 
@@ -1355,12 +1387,20 @@ def get_leaderboard(
     timeframe: str = Query(None),
     source: str = Query(None),
     include_dormant: bool = Query(False),
+    date_from: str = Query(None, max_length=10),
+    date_to: str = Query(None, max_length=10),
 ):
     global _leaderboard_cache, _cache_time
 
     # "This Week" tab
     if tab == "week":
         return _week_leaderboard(db)
+
+    # Optional calendar period (e.g. one year). See services/leaderboard_period.
+    try:
+        period = parse_period(date_from, date_to, datetime.date.today())
+    except BadPeriod as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     # SHIP 2026-06-16 (Nimrod): the leaderboard shows EVERYONE — dormant
     # forecasters are no longer hidden on any view (default / filtered / source
@@ -1380,7 +1420,7 @@ def get_leaderboard(
         alpha_results = _alpha_leaderboard_cached(
             db, sector=sector, call_type=call_type, limit=limit,
             min_predictions=min_predictions, direction=direction,
-            timeframe=timeframe, source=source,
+            timeframe=timeframe, source=source, period=period,
         )
         if alpha_results:
             return _apply_dormancy(db, list(alpha_results), True)[:limit]
@@ -1388,9 +1428,9 @@ def get_leaderboard(
     sort = eff_sort
 
     # Any filter/sort beyond default -> use SQL-based filtered leaderboard
-    has_filter = sector or call_type or direction or timeframe or source or (sort and sort != "accuracy") or (min_predictions and min_predictions > 10)
+    has_filter = sector or call_type or direction or timeframe or source or period or (sort and sort != "accuracy") or (min_predictions and min_predictions > 10)
     if has_filter:
-        cache_key = f"{sector}|{call_type}|{sort}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}"
+        cache_key = f"{sector}|{call_type}|{sort}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}|{period}"
         # YouTube and X have too few forecasters to hide dormant ones — show all.
         _include_dormant = include_dormant or source in ("youtube", "x")
 
@@ -1398,20 +1438,20 @@ def get_leaderboard(
         if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
             return _apply_dormancy(db, list(cached[0]), _include_dormant)[:limit]
 
-        min_preds = min_predictions or (10 if sector or call_type or timeframe or source else 35)
+        min_preds = min_predictions or (10 if sector or call_type or timeframe or source or period else 35)
         results = _build_filtered_leaderboard(
             db, sector=sector, call_type=call_type, sort=sort or "accuracy",
             limit=limit, min_predictions=min_preds, direction=direction,
-            timeframe=timeframe, source=source,
+            timeframe=timeframe, source=source, period=period,
         )
         # Fallback: if "recent" returns empty, show top evaluated forecasters instead
         if not results and sort == "recent":
             results = _build_filtered_leaderboard(
                 db, sector=sector, call_type=call_type, sort="accuracy",
                 limit=limit, min_predictions=min_preds, direction=direction,
-                timeframe=timeframe, source=source,
+                timeframe=timeframe, source=source, period=period,
             )
-        _filtered_cache[cache_key] = (results, _time.time())
+        _filtered_cache_put(cache_key, results)
         return _apply_dormancy(db, list(results), _include_dormant)[:limit]
 
     # Periodic stats integrity check
