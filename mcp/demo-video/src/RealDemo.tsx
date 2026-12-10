@@ -12,7 +12,7 @@ import {C, SANS, Grid, Title, EndCard, useFonts} from './Demo';
 import {take} from './take';
 
 // Edit of a REAL screen recording of Claude Desktop using the Eidolum MCP server.
-// Rules: nothing Claude wrote is cut or changed. Only waiting is cut (the footer says so),
+// Rules: nothing Claude wrote is cut or changed. Only waiting is sped up (the footer says so, no on-screen speed label),
 // idle time before the question is trimmed, and the camera zooms/highlights.
 
 const FPS = 30;
@@ -150,7 +150,7 @@ const Footage: React.FC<{f: number}> = ({f}) => {
             );
           })}
         </div>
-        {rate > 1 || badge ? (
+        {badge ? (
           <div
             style={{
               position: 'absolute',

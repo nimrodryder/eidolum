@@ -5,11 +5,11 @@ using this MCP server, edited with [Remotion](https://www.remotion.dev).
 
 - `src/RealDemo.tsx`: the edit (title card, framed footage, zooms, highlights, step captions, end card).
 - `src/take.ts`: everything specific to one recording: which parts play at which speed, camera keyframes,
-  highlight boxes, captions and the blur boxes over the computer's name. Times are seconds in the recording,
+  highlight boxes, captions and the blur boxes over the timer and the computer's name. Times are seconds in the recording,
   positions are pixels in it.
 - `src/Demo.tsx`: shared styling, plus an earlier stylised version (composition `Demo`).
 
-Rules for the edit: only the wait while tools run may be cut or sped up (and the footer says so), idle time before the
+Rules for the edit: only the wait while tools run may be sped up (the footer says so), idle time before the
 question may be trimmed, and nothing Claude wrote is cut or changed.
 
 The raw recording is not in the repo (about 85 MB). To re-render, put it at `public/take.mp4`, then:
