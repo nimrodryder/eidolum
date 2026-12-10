@@ -14,13 +14,17 @@ The main feed is the one (predictions.verified_by, YouTube / X classifier
 versions grouped) that supplied most of the forecaster's calls; a few stray
 rows from another source can't decide the status.
 
-Coverage end is the end of the last week in which the feed delivered calls
-from at least COVERAGE_SHARE of its usual weekly number of forecasters (the
-median week over the last 3 years). The feed's very last call is not good
-enough: the Benzinga feed stopped naming analysts in mid-May 2026 but still
-trickled a few rows until June 22, and measured against June 22 the top
-analysts (last calls May 6-12) would still read as inactive. While a feed
-is live, coverage end is this week, so this is the old 30-day rule.
+Coverage end is when the feed's recently active forecasters went quiet:
+the median last-call date of the forecasters (on that main feed) whose
+last call falls within COHORT_DAYS of the feed's very last row. The very
+last row is not good enough: Benzinga stopped naming analysts around May
+11, 2026 but trickled rows until June 22, and measured against June 22 the
+top analysts (last calls May 6-12) still read as inactive. A weekly-volume
+cut-off (PR 60) failed the same way, because a June 18 batch was big
+enough to count as a normal week. The median is robust to that: half the
+cohort had to keep calling for it to move. While a feed is live, most of
+A feed with a row in the last LIVE_DAYS days is live, and its forecasters
+get the plain 30-day rule.
 Known limit: a YouTube channel we deliberately stopped collecting while the
 YouTube feed runs for others still shows as inactive after 30 days.
 """
@@ -29,10 +33,14 @@ from __future__ import annotations
 import datetime as _dt
 
 DORMANT_DAYS = 30
-# A week counts as normal coverage when it has calls from at least this share
-# of the feed's median weekly number of distinct forecasters.
-COVERAGE_SHARE = 0.25
-COVERAGE_LOOKBACK = "3 years"
+# Forecasters whose last call is within this many days of their feed's last
+# row form the "recently active" cohort; fewer than COHORT_MIN of them and
+# the feed's last row is used instead.
+COHORT_DAYS = 180
+COHORT_MIN = 20
+# A feed whose last row is this recent is live; its forecasters get the plain
+# 30-day rule.
+LIVE_DAYS = 7
 
 # SQL expression that groups verified_by values into feeds. Classifier
 # versions for one platform are one feed (a new YouTube classifier label
@@ -62,29 +70,29 @@ FEED_AWARE_DORMANCY_UPDATE_SQL = f"""
         FROM fv
         ORDER BY forecaster_id, n DESC, last_seen DESC, feed
     ),
-    wk AS (
-        SELECT feed, date_trunc('week', prediction_date) AS w,
-               COUNT(DISTINCT forecaster_id) AS k
-        FROM calls
-        WHERE prediction_date >= NOW() - INTERVAL '{COVERAGE_LOOKBACK}'
-        GROUP BY 1, 2
-    ),
-    med AS (
-        SELECT feed, percentile_cont(0.5) WITHIN GROUP (ORDER BY k) AS m
-        FROM wk GROUP BY feed
-    ),
-    coverage AS (
-        SELECT wk.feed, MAX(wk.w) + INTERVAL '7 days' AS coverage_end
-        FROM wk JOIN med ON med.feed = wk.feed
-        WHERE wk.k >= {COVERAGE_SHARE} * med.m
-        GROUP BY wk.feed
-    ),
     feed_last AS (
         SELECT feed, MAX(last_seen) AS last_seen FROM fv GROUP BY feed
     ),
+    cohort AS (
+        SELECT m.feed, fv.last_seen
+        FROM main_feed m
+        JOIN fv ON fv.forecaster_id = m.forecaster_id AND fv.feed = m.feed
+        JOIN feed_last fl ON fl.feed = m.feed
+        WHERE fv.last_seen >= fl.last_seen - INTERVAL '{COHORT_DAYS} days'
+    ),
+    coverage AS (
+        SELECT feed,
+               percentile_disc(0.5) WITHIN GROUP (ORDER BY last_seen) AS coverage_end
+        FROM cohort
+        GROUP BY feed
+        HAVING COUNT(*) >= {COHORT_MIN}
+    ),
     ref AS (
         SELECT m.forecaster_id,
-               COALESCE(c.coverage_end, fl.last_seen) AS ref_at
+               CASE WHEN fl.last_seen >= NOW() - INTERVAL '{LIVE_DAYS} days'
+                    THEN NOW()  -- live feed: plain 30-day rule
+                    ELSE COALESCE(c.coverage_end, fl.last_seen)
+               END AS ref_at
         FROM main_feed m
         JOIN feed_last fl ON fl.feed = m.feed
         LEFT JOIN coverage c ON c.feed = m.feed
