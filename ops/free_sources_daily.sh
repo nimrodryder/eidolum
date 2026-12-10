@@ -8,6 +8,8 @@
 #   echo 1 > ~/quantanalytics/.newsletter_scout_enabled
 #   echo 1 > ~/quantanalytics/.bluesky_scout_enabled
 # Turn one off again by writing 0, or remove the cron line.
+# Bluesky also needs a monitored contact address before it will write:
+#   echo you@example.com > ~/eidolum-ops/.free_sources_contact
 #
 # Suggested cron (WSL user crontab), once a day:
 #   40 6 * * * /bin/bash $HOME/eidolum-ops/free_sources_daily.sh
@@ -52,6 +54,11 @@ flock -n 9 || { echo "$(date -Is) another run holds the lock, skip" >> "$LOG"; e
   if [ -z "$DB_URL" ]; then echo "giving up for today: database unreachable"; exit 1; fi
 
   export DATABASE_PUBLIC_URL="$DB_URL"
+  # Contact address shown to feed hosts (one line in a local file, never in the repo).
+  if [ -z "${FREE_SOURCES_CONTACT:-}" ] && [ -s "$OPS/.free_sources_contact" ]; then
+    FREE_SOURCES_CONTACT="$(head -n1 "$OPS/.free_sources_contact" | tr -d '[:space:]')"
+  fi
+  export FREE_SOURCES_CONTACT="${FREE_SOURCES_CONTACT:-}"
   unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN   # claude -p must use the subscription
 
   cd "$SRC/backend" || { echo "no checkout at $SRC/backend"; exit 1; }

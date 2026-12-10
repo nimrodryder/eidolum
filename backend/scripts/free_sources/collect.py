@@ -535,6 +535,10 @@ def main(argv=None) -> int:
         common.log(f"[{args.cmd}] switch is OFF; refusing --live. Turn on with: "
                    f"echo 1 > {common.FLAG_DIR}/.{switch}_enabled")
         return 0
+    if args.live and args.cmd == "bluesky" and not os.environ.get("FREE_SOURCES_CONTACT", "").strip():
+        # Bluesky's developer guidelines ask for a monitored contact address.
+        common.log("[bluesky] FREE_SOURCES_CONTACT is not set; refusing --live")
+        return 0
     (run_newsletters if args.cmd == "newsletters" else run_bluesky)(args)
     return 0
 

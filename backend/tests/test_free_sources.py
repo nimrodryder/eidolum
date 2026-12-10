@@ -318,6 +318,24 @@ class TestSwitch(StateDir):
         finally:
             collect.run_newsletters = old
 
+    def test_bluesky_live_also_needs_a_contact_address(self):
+        common.FLAG_DIR.mkdir(parents=True)
+        (common.FLAG_DIR / ".bluesky_scout_enabled").write_text("1\n")
+        ran = []
+        old, old_env = collect.run_bluesky, os.environ.pop("FREE_SOURCES_CONTACT", None)
+        collect.run_bluesky = lambda args: ran.append(args)
+        try:
+            collect.main(["bluesky", "--live"])
+            self.assertEqual(ran, [])
+            os.environ["FREE_SOURCES_CONTACT"] = "contact@example.com"
+            collect.main(["bluesky", "--live"])
+            self.assertEqual(len(ran), 1)
+        finally:
+            collect.run_bluesky = old
+            os.environ.pop("FREE_SOURCES_CONTACT", None)
+            if old_env is not None:
+                os.environ["FREE_SOURCES_CONTACT"] = old_env
+
 
 def sqlite_db():
     from sqlalchemy import create_engine, text

@@ -72,7 +72,7 @@ Turn off: write `0` to `~/quantanalytics/.newsletter_scout_enabled` / `.bluesky_
 ## Keeping it polite
 
 - Only feeds and the documented API. One honest User-Agent (`EidolumFeedReader`), robots.txt respected, two seconds between requests to a host, conditional GET so an unchanged feed is one tiny request.
-- Set `FREE_SOURCES_CONTACT` to a monitored e-mail before going live; it is shown in the User-Agent so an author can ask to be left out.
+- Set `FREE_SOURCES_CONTACT` to a monitored e-mail before going live; it is shown in the User-Agent so an author can ask to be left out. Bluesky refuses `--live` without it. The daily wrapper reads it from `~/eidolum-ops/.free_sources_contact`.
 - Opt-out: `python3 -m scripts.free_sources.collect forget --forecaster-id N --commit` blanks the stored quotes and hides that author's rows; set `"enabled": false` on the feed (or remove the Bluesky account from the state file) so it is not read again.
 - Bluesky accounts that are programs, news wires or signal sellers are not followed.
 
