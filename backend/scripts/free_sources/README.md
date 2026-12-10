@@ -19,6 +19,16 @@ Looked at and not built:
 - **StockTwits.** Terms (revised 2026-07-10) forbid scraping or data-mining without written permission or an approved API.
 - **Reddit.** Free API is for non-commercial use.
 
+## What the first real run found (2026-12-10)
+
+One read-only run with the real model, nothing written to the database.
+
+- **Newsletters / blogs:** 40 feeds read, 38 articles reached the model, **2 accepted predictions**, both crypto. One of the two ("will grind up in price over the coming decade") had no number, target or horizon; such calls are now dropped in code (`no_anchor`). Five feeds were dead or empty and are switched off in the seed file. Paid newsletters publish only a teaser in the feed, so most of their posts never reach the model, and they should not: only the public feed is read.
+- **Bluesky:** 25 accounts looked at, **1 clears the bar** (short-term options trade ideas, about 7 accepted calls a week). The rest were bots relaying analyst targets, accounts under 100 followers, or people with fewer than two real calls.
+- **Cost:** 37 model calls, about 1.5M Haiku tokens, on the subscription.
+
+So expect a handful of predictions a week from both sources together, not hundreds. The same run showed three bugs, fixed here: an account found both by handle and by search was read twice; a post that lists several targets gave a different target on a re-run (the prompt now says to take the first); and double-encoded feed text ("bitcoinâ€™s") is repaired before it is stored.
+
 ## What counts as a prediction
 
 Two model passes, both Haiku:

@@ -55,6 +55,35 @@ class _Text(HTMLParser):
             self.buf.append(data)
 
 
+# UTF-8 text that was once read as Windows-1252 and saved again ("it’s"
+# arrives as "itâ€™s"). Some feeds are stored that way at the source.
+_MOJIBAKE_RE = re.compile(
+    "[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192"
+    "\u02c6\u02dc\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a"
+    "\u20ac\u2122]{1,3}")
+
+
+def _cp1252_byte(ch: str) -> bytes:
+    try:
+        return ch.encode("cp1252")
+    except UnicodeEncodeError:
+        return ch.encode("latin-1")        # the five bytes cp1252 leaves undefined
+
+
+def fix_mojibake(text: str) -> str:
+    """Repair double-encoded UTF-8, one character at a time. A run that
+    does not decode cleanly is left exactly as it was."""
+    if not text or not any(c in text for c in "\u00c2\u00c3\u00e2"):
+        return text
+
+    def repair(m):
+        try:
+            return b"".join(_cp1252_byte(c) for c in m.group(0)).decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return m.group(0)
+    return _MOJIBAKE_RE.sub(repair, text)
+
+
 def html_to_text(html: str) -> str:
     p = _Text()
     try:
@@ -63,7 +92,7 @@ def html_to_text(html: str) -> str:
     except Exception:
         pass
     p._flush()
-    return "\n\n".join(p.parts)
+    return fix_mojibake("\n\n".join(p.parts))
 
 
 def _local(tag: str) -> str:
@@ -150,7 +179,7 @@ def parse_feed(body: bytes) -> dict:
             continue
         items.append({
             "guid": guid, "url": link or (guid if guid.startswith("http") else ""),
-            "title": _child_text(n, "title"), "author": author,
+            "title": fix_mojibake(_child_text(n, "title")), "author": fix_mojibake(author),
             "published": parse_date(_child_text(n, "pubdate", "published",
                                                 "date", "updated")),
             "text": html_to_text(html),

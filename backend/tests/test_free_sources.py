@@ -339,7 +339,7 @@ class TestNewsletterRun(StateDir):
     EXTRACTED = [{"doc": 1, "ticker": "ACME", "direction": "bullish", "target_price": 150,
                   "horizon_days": 380, "quote": CALL},
                  {"doc": 1, "ticker": "ZZZZ", "direction": "bearish", "target_price": None,
-                  "horizon_days": None, "quote": FILLER[:70]}]
+                  "horizon_days": 90, "quote": FILLER[:70]}]
     VERDICTS = [{"id": 1, "valid": True, "reason": "forecast", "direction": "bullish"},
                 {"id": 2, "valid": True, "reason": "forecast", "direction": "bearish"}]
 
@@ -461,6 +461,60 @@ class TestBlueskyRun(StateDir):
         m = collect.probe_account(FakeFetcher({"getProfile": small, "getAuthorFeed": feed}),
                                   "ann.bsky.social", call=model([], []))
         self.assertFalse(m["would_promote"])
+
+    def test_an_account_named_by_handle_and_by_did_is_read_once(self):
+        prof = {"did": "did:plc:ann", "handle": "ann.bsky.social", "displayName": "Ann",
+                "description": "Investor", "followersCount": 900, "postsCount": 50}
+        fetcher = FakeFetcher({"getProfile": prof, "getAuthorFeed": {"feed": []}})
+        old = (collect.load_bluesky_seeds, collect.discover)
+        collect.load_bluesky_seeds = lambda: ["ann.bsky.social"]
+        collect.discover = lambda f, state, known: ["did:plc:ann", "did:plc:ann"]
+        try:
+            report = collect.run_bluesky(
+                SimpleNamespace(live=False, probe=True, discover=True),
+                call=model([], []), fetcher=fetcher)
+        finally:
+            collect.load_bluesky_seeds, collect.discover = old
+        self.assertEqual(report["summary"]["probed"], 1)
+        self.assertEqual(sum("getAuthorFeed" in u for u, _ in fetcher.asked), 1)
+
+
+class TestProbeFindings(unittest.TestCase):
+    """Things the first real run on live feeds showed."""
+
+    def test_double_encoded_feed_text_is_repaired(self):
+        good = "bitcoin’s price — “up” to €5, café"
+        bad = "".join(chr(b) if b in (0x81, 0x8D, 0x8F, 0x90, 0x9D)
+                      else bytes([b]).decode("cp1252") for b in good.encode("utf-8"))
+        self.assertNotEqual(bad, good)
+        self.assertEqual(feeds.fix_mojibake(bad), good)
+        self.assertEqual(feeds.fix_mojibake(good), good)
+        self.assertEqual(feeds.fix_mojibake("Señor Ãngel pays £5"), "Señor Ãngel pays £5")
+        self.assertEqual(feeds.html_to_text(f"<p>{bad}</p>"), good)
+
+    def test_a_call_with_no_number_target_or_horizon_is_dropped(self):
+        text = "I think bitcoin will grind up in price over the coming decade. " + CALL
+        docs = {1: {"id": 1, "text": text}}
+        vague = {"doc": 1, "ticker": "BTC", "direction": "bullish", "target_price": None,
+                 "horizon_days": None,
+                 "quote": "bitcoin will grind up in price over the coming decade"}
+        self.assertEqual(extract.clean_candidate(vague, docs), (None, "no_anchor"))
+        c, why = extract.clean_candidate({**vague, "horizon_days": 3650}, docs)
+        self.assertEqual((why, c["horizon_days"]), ("", 3650))
+        pct = {**vague, "ticker": "ACME", "quote": "about 50% above today's price"}
+        self.assertEqual(extract.clean_candidate(pct, docs)[1], "")
+
+    def test_article_screen_sees_tickers_in_brackets(self):
+        tail = " We expect about 40% upside over the next year."
+        self.assertTrue(collect.article_worth_reading("Alphabet (GOOGL) looks cheap." + tail))
+        self.assertTrue(collect.article_worth_reading("Nvidia's stock looks cheap." + tail))
+        self.assertFalse(collect.article_worth_reading("Rates may fall." + tail))
+
+    def test_feeds_that_failed_in_the_real_run_are_off(self):
+        hosts = {s["host"] for s in collect.load_newsletter_seeds()}
+        self.assertEqual(len(hosts), 35)
+        self.assertFalse(hosts & {"valuedegen.substack.com", "sprucepointcap.com",
+                                  "citronresearch.com", "pracap.com", "kerrisdalecap.com"})
 
 
 if __name__ == "__main__":

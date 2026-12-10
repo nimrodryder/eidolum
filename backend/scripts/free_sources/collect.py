@@ -76,7 +76,8 @@ BSKY_QUERIES_PER_RUN = 6
 
 _ASSET_RE = re.compile(
     r"\$[A-Z]{1,5}\b|\((?:NYSE|NASDAQ|Nasdaq|NYSEARCA|AMEX|OTC)[:\s]|\b(?:NYSE|NASDAQ):\s?[A-Z]"
-    r"|[Bb]itcoin|\bBTC\b|[Ee]thereum|\bETH\b|\b[A-Z]{2,5}\b(?= (?:stock|shares))")
+    r"|[Bb]itcoin|\bBTC\b|[Ee]thereum|\bETH\b|\b[A-Z]{2,5}\b(?= (?:stock|shares))"
+    r"|\((?:ticker:\s?)?[A-Z]{2,5}\)|\b(?:shares|stock) of [A-Z]|\b[A-Z][A-Za-z&.]+(?:'s|’s) (?:stock|shares)")
 _FORWARD_RE = re.compile(
     r"price target|target price|fair value|intrinsic value|worth|upside|downside|"
     r"undervalued|overvalued|\bwill\b|expect|by (?:20\d\d|year[- ]end|the end of)|"
@@ -199,7 +200,9 @@ def run_newsletters(args, call=None, fetcher=None, db=None) -> dict:
         keys_by_feed[seed["feed"]] = keys
         docs.extend(fdocs)
         common.log(f"[newsletters] {seed['name']}: status={st.get('status')} "
-                   f"items={st.get('items', 0)} to_model={st.get('to_model', 0)}")
+                   f"items={st.get('items', 0)} teasers={st.get('teasers', 0)} "
+                   f"no_call_words={st.get('no_call_words', 0)} "
+                   f"to_model={st.get('to_model', 0)}")
     held_back = set()
     if not probe and len(docs) > MAX_DOCS:
         # Over the per-run cap: the rest waits for the next run, so its feed
@@ -337,10 +340,20 @@ def run_bluesky(args, call=None, fetcher=None, db=None) -> dict:
             todo.append(h)
     if args.discover:
         todo += discover(fetcher, state, known=set())
-    probed = []
-    for actor in todo[:BSKY_MAX_PROBES]:
+    # A seed is named by handle and search names the same account by DID, so
+    # the handle is resolved first and each account is read once per run.
+    probed, done = [], set()
+    for actor in todo:
+        if len(probed) >= BSKY_MAX_PROBES:
+            break
+        if actor in done:
+            continue
         try:
-            m = probe_account(fetcher, actor, call=call)
+            did = actor if actor.startswith("did:") else bsky.profile(fetcher, actor)["did"]
+            if not did or did in done:
+                continue
+            done.update((actor, did))
+            m = probe_account(fetcher, did, call=call)
         except Exception as e:
             common.log(f"[bluesky] probe {actor} failed: {e}")
             continue

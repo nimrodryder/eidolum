@@ -142,6 +142,11 @@ def clean_candidate(raw: dict, docs_by_id: dict) -> tuple[dict | None, str]:
         horizon = None
     if horizon is not None and not (1 <= horizon <= 3650):
         horizon = None
+    # An anchor must be visible to code as well: a target, a horizon, or at
+    # least a number in the quote ("up 50%", "3x"). "Will grind higher over
+    # the coming decade" has none and cannot be scored.
+    if target is None and horizon is None and not re.search(r"\d", quote):
+        return None, "no_anchor"
     return ({"doc": doc["id"], "ticker": ticker, "direction": direction,
              "target_price": target, "horizon_days": horizon,
              "quote": quote[:MAX_QUOTE_CHARS],

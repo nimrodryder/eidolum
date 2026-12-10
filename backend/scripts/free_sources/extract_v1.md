@@ -33,6 +33,6 @@ At most 6 predictions per document and one per ticker (keep the most specific).
 
 Return JSON only, no prose, no code fences: an array with one object per prediction found, across all documents. Return [] if there are none.
 [{"doc": <document id>, "ticker": "<SYMBOL>", "direction": "bullish"|"bearish", "target_price": <number or null>, "horizon_days": <integer or null>, "quote": "<verbatim>"}]
-- target_price: the price per share / per coin, in US dollars, that the author expects the asset to reach. null when the anchor is a percentage, a multiple or only a timeframe.
+- target_price: the price per share / per coin, in US dollars, that the author expects the asset to reach. null when the anchor is a percentage, a multiple or only a timeframe. When the author lists several targets for one asset ("targets: 656, 662"), use the FIRST one listed, and no other.
 - horizon_days: the stated timeframe as days counted from the document's publication date ("by end of 2027" = days until then, "in 5 years" = 1825). null when no timeframe is stated.
 - quote: the sentence or two that make the call, copied character for character from the document, at most 280 characters. Do not paraphrase and do not stitch distant sentences together.
