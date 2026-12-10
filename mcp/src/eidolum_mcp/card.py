@@ -2,9 +2,15 @@
 
 Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
-eidolum_get_forecaster, eidolum_check_call, eidolum_compare,
-eidolum_ticker_calls or eidolum_leaderboard. Apps that do not support it
-ignore it; the tools answer exactly the same either way.
+a tool, and the page draws the card that fits that result: a forecaster's
+record, a call check, a comparison, a stock, the leaderboard, what was checked
+lately, a watchlist, search matches or the overview. Apps that do not support
+it ignore it; the tools answer exactly the same either way.
+
+Two kinds of card. A card for something the user named (a forecaster, a
+comparison, a watchlist, a search) shows what was asked, whatever its source.
+A card that picks names itself (leaderboard, stock, checked lately) lists
+Wall St analysts only.
 
 The page is one self-contained file: no network requests, no external
 scripts, fonts or images. It only draws numbers that already passed the
@@ -73,6 +79,7 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .split span + span { margin-left: 10px; }
 .partial { color: var(--ink2); font-size: 12px; margin-top: 2px; }
 .fine { color: var(--ink2); font-size: 12px; margin-top: 12px; }
+.lines { margin-top: 8px; display: grid; gap: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
 .tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .tile .label { color: var(--ink2); font-size: 12px; }
@@ -118,6 +125,14 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function signed(x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(1) + "%"; }
   function calls(n, what) { return n + " " + (n === 1 ? what.replace("calls", "call") : what); }
   function period(p) { return String(p || "").replace(/_/g, " "); }
+  function fmt(n) { return isNum(n) ? n.toLocaleString("en-US") : "n/a"; }
+  // A right / close / wrong block whose count is called calls_checked.
+  function tally(b) {
+    if (!b) return null;
+    return { scored_calls: isNum(b.scored_calls) ? b.scored_calls : b.calls_checked,
+             accuracy_pct: b.accuracy_pct, right: b.right, close: b.close, wrong: b.wrong };
+  }
+  function span(text) { return text ? " to " + text : ""; }
 
   function applyContext(ctx) {
     if (!ctx) return;
@@ -247,6 +262,13 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if ((acc.last_2_years || {}).coverage_note || (acc.last_12_months || {}).coverage_note)
       rows.appendChild(el("div", "partial", "+ Only their latest scored calls were counted, so each period has more."));
     card.appendChild(rows);
+    // "What are they best at?": up to three sectors with a real sample, best first.
+    var secs = (Array.isArray(d.sectors) ? d.sectors : []).filter(function (x) {
+      return x && x.sector && isNum(x.accuracy_pct) && x.scored_calls >= 10;
+    }).sort(function (a, b) { return b.accuracy_pct - a.accuracy_pct; }).slice(0, 3);
+    if (secs.length) card.appendChild(el("div", "fine", "Best sectors: " + secs.map(function (x) {
+      return x.sector + " " + pct(x.accuracy_pct) + " (" + calls(x.scored_calls, "calls") + ")";
+    }).join(" \u00B7 ")));
     var r = d.return_vs_sp500 || {};
     var key = r.last_2_years && isNum(r.last_2_years.avg_13_week_return_above_sp500_pct) ? "last_2_years" : "career";
     var t = tiles(r[key], key, d.vs_always_saying_up);
@@ -431,6 +453,140 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(footer(d.eidolum_url, "Open the leaderboard on Eidolum"));
   }
 
+  // A plain row: name left, a short value right, one grey line below.
+  function plainRow(name, value, small, line) {
+    var r = el("div", "row"), top = el("div", "top");
+    top.appendChild(el("span", "name", name));
+    var val = el("span", "val");
+    if (value) val.appendChild(document.createTextNode(value + (small ? " " : "")));
+    if (small) val.appendChild(el("small", "", small));
+    top.appendChild(val);
+    r.appendChild(top);
+    if (line) r.appendChild(el("div", "split", line));
+    return r;
+  }
+
+  // What was checked lately. The card picks names itself, so it stays with
+  // Wall St: the Wall St total, who had the most right calls, the latest results.
+  var RECENT_NAMES = 3, RECENT_CALLS = 4;
+  function renderRecent(d) {
+    var per = d.period || {}, wall = function (x) { return x && x.source === "Wall St"; };
+    card.appendChild(header("Checked in the last " + (isNum(per.days) ? per.days + (per.days === 1 ? " day" : " days") : "days"),
+      "Wall St calls whose result came in" + (per.from ? ", " + per.from + span(per.to) : "")));
+    var ws = Array.isArray(d.by_source) ? d.by_source.filter(wall)[0] : (d.source === "Wall St" ? d.checked : null);
+    if (!ws || !ws.calls_checked) {
+      var other = d.source && d.source !== "Wall St" && d.source !== "All sources";
+      card.appendChild(el("div", "partial", other
+        ? "This card lists Wall St calls only. The full list is in the answer."
+        : "No Wall St call got a result in this period."));
+      card.appendChild(footer(d.eidolum_url, "Open recent results on Eidolum"));
+      return;
+    }
+    var rows = el("div", "rows");
+    rows.appendChild(row("All Wall St calls checked", tally(ws)));
+    card.appendChild(rows);
+    var names = (Array.isArray(d.most_right_in_period) ? d.most_right_in_period : []).filter(wall).slice(0, RECENT_NAMES);
+    if (names.length) {
+      card.appendChild(el("h2", "", "Most right calls in the period"));
+      var list = el("div", "rows");
+      names.forEach(function (b) { list.appendChild(row(b.name + (b.firm ? " · " + b.firm : ""), tally(b))); });
+      card.appendChild(list);
+    }
+    var latest = (Array.isArray(d.latest_checked_calls) ? d.latest_checked_calls : []).filter(function (c) {
+      return wall(c) && c.ticker && c.result;
+    }).slice(0, RECENT_CALLS);
+    if (latest.length) {
+      card.appendChild(el("h2", "", "Latest results"));
+      var box = el("div", "lines");
+      latest.forEach(function (c) {
+        var line = el("div", "split"), dot = el("i", "dot");
+        dot.style.background = "var(--" + (c.result === "right" ? "good" : c.result === "close" ? "warn" : "bad") + ")";
+        line.appendChild(dot);
+        line.appendChild(document.createTextNode([c.ticker + " " + (c.direction || ""), c.result,
+          (c.forecaster || {}).name, c.check_date].filter(Boolean).join(" · ")));
+        box.appendChild(line);
+      });
+      card.appendChild(box);
+    }
+    card.appendChild(el("div", "fine", "A few days show what just happened, not who is skilled."));
+    card.appendChild(footer(d.eidolum_url, "Open recent results on Eidolum"));
+  }
+
+  // The forecasters the user follows: what got a result and what is new.
+  var WATCH_ROWS = 6;
+  function renderWatch(d) {
+    var per = d.period || {}, all = d.forecasters.filter(Boolean), shown = all.slice(0, WATCH_ROWS);
+    card.appendChild(header("Your watchlist", (per.from ? per.from + span(per.to) + " · " : "") +
+      all.length + (all.length === 1 ? " forecaster" : " forecasters")));
+    var rows = el("div", "rows");
+    shown.forEach(function (f) {
+      var fo = f.forecaster || {}, ch = f.checked, nw = f.new_calls;
+      var n = ch && isNum(ch.scored_calls) ? ch.scored_calls : 0, fresh = nw && isNum(nw.count) ? nw.count : 0;
+      var bits = [];
+      if (n) bits.push(ch.right + " right, " + ch.close + " close, " + ch.wrong + " wrong");
+      if (fresh) bits.push(calls(fresh, "new calls") + (isNum(nw.up) && isNum(nw.down) ? " (" + nw.up + " up, " + nw.down + " down)" : ""));
+      if (!n && !fresh) bits.push(fo.name ? (f.note || "Nothing new in this period.") : (f.note || "Not found on Eidolum."));
+      var r = plainRow((fo.name || String(f.asked_for || "Unknown")) + (fo.source ? " · " + fo.source : ""),
+        null, n ? calls(n, "calls") + " checked" : fresh ? "new calls only" : "", null);
+      if (n) r.appendChild(row("", tally(ch), null).querySelector(".bar"));
+      r.appendChild(el("div", "split", bits.join(" · ")));
+      rows.appendChild(r);
+    });
+    if (all.length > shown.length) rows.appendChild(el("div", "partial", "+ " + (all.length - shown.length) + " more in the answer."));
+    var missing = (Array.isArray(d.not_found) ? d.not_found : []).filter(function (x) { return typeof x === "string"; });
+    if (missing.length) rows.appendChild(el("div", "partial", "Not found on Eidolum: " + missing.join(", ") + "."));
+    card.appendChild(rows);
+    card.appendChild(el("div", "fine", "Checked = calls whose time window ended in the period. A few calls say nothing about skill."));
+    card.appendChild(footer());
+  }
+
+  // Search matches, shown only when the search is the answer ("which one did
+  // you mean?"). An exact name match is a step on the way to a profile, and a
+  // card for it would only sit above the profile card.
+  var SEARCH_ROWS = 5;
+  function renderSearch(d) {
+    var m = d.matches.filter(function (x) { return x && x.name; });
+    var q = String(d.query || "").trim().toLowerCase();
+    if (m.length < 2 || m.some(function (x) { return String(x.name).trim().toLowerCase() === q; })) return;
+    card.appendChild(header("Forecasters matching “" + String(d.query).trim() + "”", m.length + " found"));
+    var rows = el("div", "rows");
+    m.slice(0, SEARCH_ROWS).forEach(function (x) {
+      var n = isNum(x.scored_calls) ? x.scored_calls : 0;
+      rows.appendChild(plainRow(x.name, n && isNum(x.accuracy_pct) ? pct(x.accuracy_pct) : null,
+        n ? (isNum(x.accuracy_pct) ? "on " : "") + calls(n, "checked calls") : "no checked calls",
+        [x.source, x.firm, x.last_call_date ? "last call " + x.last_call_date : null,
+         n && n < 30 ? "\u26A0 few calls" : null].filter(Boolean).join(" · ")));
+    });
+    if (m.length > SEARCH_ROWS) rows.appendChild(el("div", "partial", "+ " + (m.length - SEARCH_ROWS) + " more in the answer."));
+    card.appendChild(rows);
+    card.appendChild(el("div", "fine", "Ask about one of them by name for the full record."));
+    card.appendChild(footer());
+  }
+
+  // What Eidolum tracks and the date each source is updated through.
+  function renderOverview(d) {
+    card.appendChild(header("What Eidolum tracks", "Public stock calls, each checked against what the stock did"));
+    var box = el("div", "tiles");
+    if (isNum(d.forecasters_tracked)) box.appendChild(tile("Forecasters tracked", fmt(d.forecasters_tracked)));
+    if (isNum(d.calls_scored)) box.appendChild(tile("Calls checked", fmt(d.calls_scored),
+      isNum(d.calls_tracked) ? "of " + fmt(d.calls_tracked) + " tracked" : null));
+    if (box.firstChild) card.appendChild(box);
+    var fresh = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source; });
+    if (fresh.length) {
+      card.appendChild(el("h2", "", "Data updated through"));
+      var rows = el("div", "rows");
+      fresh.forEach(function (f) {
+        rows.appendChild(plainRow(f.source, f.updated_through || "unknown", f.is_current === false ? "⚠ behind" : null,
+          isNum(f.new_calls_last_7_days) ? fmt(f.new_calls_last_7_days) + " new " + (f.new_calls_last_7_days === 1 ? "call" : "calls") + " in the last 7 days" : null));
+      });
+      card.appendChild(rows);
+      var thin = (fresh[0].thin_coverage_months || []).filter(function (x) { return typeof x === "string"; });
+      var c = caution([thin.length ? "Few or no calls were collected in " + thin.join(", ") + ". Silence there is not a quiet market." : null]);
+      if (c) card.appendChild(c);
+    }
+    card.appendChild(footer(d.eidolum_url, "How scoring works"));
+  }
+
   function render(d) {
     while (card.firstChild) card.removeChild(card.firstChild);
     if (!d || typeof d !== "object") return;
@@ -440,6 +596,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       else if (d.accuracy && d.forecaster) renderProfile(d);
       else if (d.ticker && d.call_counts) renderTicker(d);
       else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);
+      else if (d.period && d.checked && Array.isArray(d.latest_checked_calls)) renderRecent(d);
+      else if (d.period && Array.isArray(d.forecasters)) renderWatch(d);
+      else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);
+      else if (isNum(d.forecasters_tracked) && isNum(d.calls_tracked)) renderOverview(d);
     } catch (e) {
       while (card.firstChild) card.removeChild(card.firstChild);
     }

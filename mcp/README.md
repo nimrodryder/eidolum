@@ -53,9 +53,8 @@ Every result includes `eidolum_url` links so a reader can check the source page.
 ### Visual scorecard
 
 In apps that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
-(interactive cards inside the chat), `eidolum_get_forecaster`, `eidolum_check_call`,
-`eidolum_compare`, `eidolum_ticker_calls` and `eidolum_leaderboard` also show a
-scorecard next to the assistant's answer:
+(interactive cards inside the chat), every tool also shows a card next to the
+assistant's answer. A question about one forecaster gets the scorecard:
 
 <img src="docs/scorecard.png" alt="Scorecard: accuracy with right / close / wrong bars per period, return vs the S&P 500 and the always-up comparison" width="400">
 
@@ -75,17 +74,33 @@ first five Wall St analysts in the order the board ranked them:
 
 *Drawn from the repository's test data; the names are made up.*
 
+The other questions have a card too:
+
+| Question | Card |
+|---|---|
+| "What was checked this week?" | <img src="docs/checked-lately-card.png" alt="Checked lately card: all Wall St calls checked in the last 7 days with a right / close / wrong bar, the analysts with the most right calls and the latest results" width="300"> |
+| "What did the people I follow do this week?" | <img src="docs/watchlist-card.png" alt="Watchlist card: for each forecaster the calls checked in the period with a right / close / wrong bar and the new calls" width="300"> |
+| "Find Fischer" (several matches) | <img src="docs/search-card.png" alt="Search card: four forecasters matching a name, each with accuracy, number of checked calls, source and last call date" width="300"> |
+| "What is Eidolum? How fresh is the data?" | <img src="docs/overview-card.png" alt="Overview card: forecasters tracked, calls checked, and the date each source is updated through" width="300"> |
+
+*Drawn from the repository's test data; the names are made up.*
+
 - The card draws the same numbers the tool returns and nothing else. It is one
   self-contained page (`src/eidolum_mcp/card.py`): no network requests, no external
   scripts, fonts or images. A record under 10 calls is marked "too few to judge".
-- The stock card and the leaderboard card list Wall St analysts only. YouTube channels
-  and X accounts stay in the tool's answer with their source named, but are not ranked
-  on a card.
+- A card for something you named (a forecaster, a call check, a comparison, a watchlist,
+  a search) shows what you asked about, whatever its source. A card that picks names
+  itself (the stock card, the leaderboard card, "checked lately") lists Wall St analysts
+  only. YouTube channels and X accounts stay in the tool's answer with their source
+  named, but are not ranked on a card.
+- The search card appears only when the search is the answer: two or more matches and
+  none with exactly the asked name. A search that is a step on the way to a profile
+  shows no card, so two cards do not stack.
 - Where cards appear in Claude: according to Claude's documentation, on the web, in
   the desktop app and in the mobile apps for a connector added by URL, and in the
   desktop app for a local install. A local install reached from the phone through the
   desktop app answered in text only when we tried it (December 2026).
-- Its one button asks the app to open the forecaster's (or the stock's) page on eidolum.com.
+- A card's button asks the app to open the matching page on eidolum.com (the watchlist and search cards have no button).
 - Apps without MCP Apps support ignore the card; the tools answer the same either way.
 - Preview it without an AI app: `python scripts/preview_card.py card.html` and open the file.
 

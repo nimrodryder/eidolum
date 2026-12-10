@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.11.0 · 33 promises · 89 automated tests · no AI model is used to check anything
+Version 0.12.0 · 37 promises · 95 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -30,6 +30,14 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_ticker_rows_say_where_each_forecaster_comes_from`](tests/test_tools.py), [`test_stock_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_stock_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
 - ✅ **The leaderboard card lists Wall St analysts only, in the order the board ranked them.**  
   Proved by: [`test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_leaderboard_card_lists_wall_st_analysts_only`](tests/test_tools.py)
+- ✅ **The "checked lately" card shows Wall St results only: the total, the names and the latest calls.**  
+  Proved by: [`test_checked_lately_card_gets_wall_st_numbers_with_their_source`](tests/test_tools.py), [`test_checked_lately_card_lists_wall_st_only`](tests/test_tools.py)
+- ✅ **The search card appears only when the search is the answer, and flags a record that rests on few calls.**  
+  Proved by: [`test_search_card_gets_the_query_and_every_match`](tests/test_tools.py), [`test_search_card_shows_only_when_the_search_is_the_answer`](tests/test_tools.py)
+- ✅ **The watchlist card shows every name asked, including the ones with nothing new and the ones not found.**  
+  Proved by: [`test_watchlist_card_gets_counts_for_every_name_asked`](tests/test_watchlist_compare.py)
+- ✅ **The overview card marks a source that is behind and spells out months with little data.**  
+  Proved by: [`test_overview_card_draws_with_or_without_the_freshness_dates`](tests/test_tools.py)
 - ✅ **A leaderboard for one year or date range counts only that period, says so on every figure, and is never the 2-year board under another name.**  
   Proved by: [`test_leaderboard_for_one_year`](tests/test_tools.py), [`test_leaderboard_current_year_and_custom_dates`](tests/test_tools.py), [`test_leaderboard_never_passes_the_two_year_board_off_as_a_period`](tests/test_tools.py), [`test_leaderboard_refuses_a_bad_period_before_calling_the_api`](tests/test_tools.py), [`test_leaderboard_period_with_no_rows_says_why`](tests/test_tools.py)
 - ✅ **A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).**  
@@ -92,8 +100,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_get_forecaster_rejects_path_tricks`](tests/test_tools.py)
 - ✅ **The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.**  
   Proved by: [`test_hosted_app_end_to_end`](tests/test_http_app.py), [`test_client_cache_returns_copies_and_expires`](tests/test_tools.py)
-- ✅ **The scorecard is offered on five tools only (profile, call check, compare, stock, leaderboard), and answers are the same with or without it.**  
-  Proved by: [`test_scorecard_is_offered_on_five_tools_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
+- ✅ **Every tool offers a card, and answers are the same with or without it.**  
+  Proved by: [`test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
 
 ## Check it yourself
 
