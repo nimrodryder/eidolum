@@ -224,6 +224,35 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (W, "test_watchlist_nothing_found_is_an_error"), (W, "test_compare_same_forecaster_or_bad_sector")],
     ),
     (
+        "Numbers are right",
+        "A bank is found under the name people type ('J.P. Morgan', 'Citigroup'), and a named forecaster is the bank, not a company of the same name known only from insider filings.",
+        [(T, "test_a_bank_is_found_under_the_spelling_people_type"),
+         (T, "test_a_named_forecaster_is_the_bank_not_a_filing_of_the_same_name"),
+         (T, "test_a_person_is_never_swapped_for_someone_with_the_same_first_name")],
+    ),
+    (
+        "Numbers are right",
+        "A stock is checked under the spelling Eidolum stores ('BTC-USD' as BTC, 'BRK/B' as BRK.B), so a forecaster's calls on it are not missed.",
+        [(T, "test_call_check_finds_the_stock_under_its_stored_spelling")],
+    ),
+    (
+        "Does not overstate",
+        "A narrower word than a sector ('oil', 'chips') is answered with the whole sector, and the answer and the card say so.",
+        [(T, "test_leaderboard_says_when_a_word_is_narrower_than_the_sector")],
+    ),
+    (
+        "Fails safely",
+        "A watchlist longer than 10 names is not an error: the first 10 are checked and the rest are named.",
+        [(T, "test_watchlist_checks_ten_and_names_the_rest")],
+    ),
+    (
+        "Fails safely",
+        "A full name with dots or an ampersand works where a profile is asked for, and an id or a period that cannot exist gets a plain message.",
+        [(T, "test_profile_by_a_name_that_is_not_a_slug"),
+         (T, "test_compare_with_an_id_that_does_not_exist_says_so"),
+         (T, "test_leaderboard_period_before_the_first_year_is_an_error")],
+    ),
+    (
         "Fails safely",
         "Input that tries to reach other addresses on the server is rejected.",
         [(T, "test_get_forecaster_rejects_path_tricks")],

@@ -223,12 +223,68 @@ _SECTOR_ALIASES = {
     "cryptocurrency": "Crypto",
     "cryptocurrencies": "Crypto",
     "crypto assets": "Crypto",
+    # Everyday words for a part of a sector. Each is answered with the whole
+    # sector plus a note saying so (sector_scope_note).
+    "big tech": "Technology",
+    "hardware": "Technology",
+    "cloud": "Technology",
+    "cybersecurity": "Technology",
+    "ai": "Technology",
+    "artificial intelligence": "Technology",
+    "medical": "Healthcare",
+    "medical devices": "Healthcare",
+    "drug makers": "Healthcare",
+    "drugmakers": "Healthcare",
+    "pharmaceuticals": "Healthcare",
+    "biotechnology": "Healthcare",
+    "insurance": "Financial Services",
+    "insurers": "Financial Services",
+    "fintech": "Financial Services",
+    "asset managers": "Financial Services",
+    "oil": "Energy",
+    "oil gas": "Energy",
+    "gas": "Energy",
+    "retail": "Consumer Cyclical",
+    "retailers": "Consumer Cyclical",
+    "autos": "Consumer Cyclical",
+    "automakers": "Consumer Cyclical",
+    "cars": "Consumer Cyclical",
+    "ev": "Consumer Cyclical",
+    "evs": "Consumer Cyclical",
+    "electric vehicles": "Consumer Cyclical",
+    "travel": "Consumer Cyclical",
+    "restaurants": "Consumer Cyclical",
+    "food": "Consumer Defensive",
+    "beverages": "Consumer Defensive",
+    "defense": "Industrials",
+    "defence": "Industrials",
+    "aerospace": "Industrials",
+    "airlines": "Industrials",
+    "transport": "Industrials",
+    "transportation": "Industrials",
+    "internet": "Communication Services",
+    "social media": "Communication Services",
+    "streaming": "Communication Services",
+    "property": "Real Estate",
+    "power": "Utilities",
+    "electric utilities": "Utilities",
+    "mining": "Basic Materials",
+    "miners": "Basic Materials",
+    "metals": "Basic Materials",
+    "gold": "Basic Materials",
+    "gold miners": "Basic Materials",
+    "steel": "Basic Materials",
+    "chemicals": "Basic Materials",
+    "bitcoin": "Crypto",
+    "coins": "Crypto",
 }
 
 
 def _sector_key(raw: str) -> str:
     words = raw.replace("&", " ").replace("-", " ").replace("_", " ").lower().split()
-    return " ".join(w for w in words if w not in ("and", "sector", "stocks", "names"))
+    return " ".join(
+        w for w in words if w not in ("and", "the", "sector", "stocks", "stock", "names", "companies")
+    )
 
 
 def normalize_sector(raw: str) -> str | None:
@@ -248,7 +304,8 @@ def sector_scope_note(raw: str, sector: str) -> str | None:
         return None
     return (
         f"Eidolum groups stocks into 12 broad sectors, so '{raw.strip()}' is counted as "
-        f"{sector}, which also holds other kinds of companies."
+        f"{sector}, which also holds "
+        + ("other coins and crypto companies." if sector == "Crypto" else "other kinds of companies.")
     )
 
 
@@ -292,14 +349,83 @@ def activity(
 # ── per-endpoint shapers ─────────────────────────────────────────────────────
 
 
+# How people write a firm vs how Eidolum lists it.
+_NAME_ALIASES = {
+    "citigroup": "citi",
+    "citibank": "citi",
+    "citi group": "citi",
+    "jpmorgan": "jp morgan",
+    "jpm": "jp morgan",
+    "jpmorgan chase": "jp morgan",
+    "jp morgan chase": "jp morgan",
+    "bank of america merrill lynch": "b of a",
+    "bofa securities": "b of a",
+    "merrill lynch": "b of a",
+    "td cowen": "cowen",
+    "td securities": "td",
+    "alliancebernstein": "bernstein",
+    "sanford bernstein": "bernstein",
+}
+# Words a firm's name can end with that Eidolum's listing often leaves out.
+_FIRM_TAIL = frozenset(
+    "group inc corp corporation co company llc plc ltd lp ag sa nv securities capital "
+    "markets research partners holdings financial advisors and the".split()
+)
+
+
+def _plain_name(raw: str) -> str:
+    """Lower case, no dots or commas, single spaces: 'J.P. Morgan' -> 'jp morgan'."""
+    return " ".join(re.sub(r"[.,]", "", raw).replace("&", " ").lower().split())
+
+
+def name_queries(key: str, loose: bool = False) -> list[str]:
+    """What was typed, then other ways the same forecaster may be listed:
+    without dots ('J.P. Morgan' -> 'JP Morgan'), the usual short form of a
+    firm ('Citigroup' -> 'citi'), without its legal tail ('KeyBanc Capital
+    Markets' -> 'keybanc'). ``loose`` adds the first word alone, which is fine
+    for a list of candidates but not for picking one forecaster ('Dan Smith'
+    must not become some other Dan)."""
+    typed = " ".join(key.split())
+    plain = _plain_name(typed)
+    out = [typed]
+
+    def add(q: str) -> None:
+        if len(q) >= 2 and q.lower() not in (x.lower() for x in out):
+            out.append(q)
+
+    if plain != typed.lower():
+        add(plain)
+    if plain in _NAME_ALIASES:
+        add(_NAME_ALIASES[plain])
+    words = plain.split()
+    while len(words) > 1 and words[-1] in _FIRM_TAIL:
+        words = words[:-1]
+    add(" ".join(words))
+    if loose and len(words) > 1 and len(words[0]) >= 4:
+        add(words[0])
+    return out
+
+
+def is_filing_entity(r: dict[str, Any]) -> bool:
+    """A company or person known only from insider filings, not a forecaster
+    people quote. Same name as a bank's research arm more often than not."""
+    return str(r.get("platform") or "").lower() == "insider"
+
+
+def good_name_match(key: str, rows: list[dict[str, Any]]) -> bool:
+    """Did the search find a forecaster (not just a filing entity) whose name
+    starts with what was typed?"""
+    return any(_name_rank(key, r) < 2 and not is_filing_entity(r) for r in rows)
+
+
 def _name_rank(key: str, r: dict[str, Any]) -> int:
     """0 = the name is exactly what was typed, 1 = a word of the name or firm
     starts with it, 2 = it only appears inside a word or in the handle."""
-    k = key.strip().lower()
-    name = str(r.get("name") or "").strip().lower()
-    if name == k:
+    k = _plain_name(key)
+    name = _plain_name(str(r.get("name") or ""))
+    if name == k or name.replace(" ", "") == k.replace(" ", ""):
         return 0
-    text = name + " " + str(r.get("firm") or "").strip().lower()
+    text = name + " " + _plain_name(str(r.get("firm") or ""))
     return 1 if re.search(r"(?<![a-z0-9])" + re.escape(k), text) else 2
 
 
@@ -308,7 +434,7 @@ def by_name_match(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     inside words and handles ('ubs' finds 'Subsidiary' and a 'substack'
     handle); those stay, but after the names that start with what was typed.
     The API's own order (most scored calls first) is kept inside each group."""
-    return sorted(rows, key=lambda r: _name_rank(key, r))
+    return sorted(rows, key=lambda r: (_name_rank(key, r), is_filing_entity(r)))
 
 
 def close_name_matches(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -382,6 +508,10 @@ def board_period(
         )
     if start > end:
         raise ValueError("date_from must not be after date_to.")
+    if end < EARLIEST_PERIOD:
+        raise ValueError(
+            f"Eidolum has no calls from before {EARLIEST_PERIOD.year}. Ask for a later period."
+        )
     start = max(start, EARLIEST_PERIOD)
     out: dict[str, Any] = {"from": start.isoformat(), "to": min(end, today).isoformat()}
     if label:
@@ -1060,7 +1190,12 @@ def recently_checked(
         )
         for f in (s.get("forecasters") or [])
         if keep(f)
-    ][:limit]
+    ]
+    # "Most right" means most right calls: the API's order mixes in close calls.
+    forecasters = sorted(
+        forecasters,
+        key=lambda f: (-(f.get("right") or 0), -(f.get("accuracy_pct") or 0), f.get("calls_checked") or 0),
+    )[:limit]
 
     calls = [
         _drop_none(
@@ -1164,7 +1299,9 @@ def check_call(
     body = on_ticker if isinstance(on_ticker, dict) else {}
     rec = body.get("on_ticker") if isinstance(body.get("on_ticker"), dict) else None
     sector = _text(body.get("sector")) or _text((consensus or {}).get("sector"))
-    company = _text(body.get("company_name")) or _text((consensus or {}).get("company_name"))
+    # The stock page's name first, so this tool and the stock tool never
+    # name one symbol differently (BTC is Bitcoin on both).
+    company = _text((consensus or {}).get("company_name")) or _text(body.get("company_name"))
 
     # 1. this exact stock
     stock: dict[str, Any] | None = None
@@ -1287,12 +1424,14 @@ def check_call(
     if sector_block and sector_block.get("scored_calls"):
         parts.append(
             f"On {sector_block['sector']} stocks: {sector_block.get('accuracy_pct')}% accuracy "
-            f"on {int(sector_block['scored_calls'])} calls."
+            f"on {int(sector_block['scored_calls'])} "
+            f"{ev._plural(int(sector_block['scored_calls']), 'calls')}."
         )
     if overall_acc.get("scored_calls"):
         parts.append(
             f"Overall: {overall_acc['accuracy_pct']}% accuracy on "
-            f"{overall_acc['scored_calls']} scored calls."
+            f"{overall_acc['scored_calls']} scored "
+            f"{ev._plural(int(overall_acc['scored_calls']), 'calls')}."
         )
     if ret and ret.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(

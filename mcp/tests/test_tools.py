@@ -1584,7 +1584,10 @@ def test_search_card_shows_only_when_the_search_is_the_answer():
 
     # One match, or a match with exactly the asked name, is a step on the way
     # to a profile: no card, so it never sits on top of the profile card.
-    assert ("if (m.length < 2 || m.some(function (x) { return String(x.name).trim().toLowerCase() === q; })) return;"
+    # "The asked name" is what was typed or the spelling that found the matches
+    # ('J.P. Morgan' found as 'jp morgan' is the same name as 'JP Morgan').
+    assert "var asked = [plain(d.query), plain(d.searched_as)].filter(Boolean);" in CARD_HTML
+    assert ("if (m.length < 2 || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;"
             in CARD_HTML)
     assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
     # A record on few calls is flagged on the card too.
@@ -1641,3 +1644,169 @@ async def test_summary_flags_partial_two_year_count():
         None,
     )
     assert "470 calls (counted from their most recent scored calls only" in out
+
+
+# ── deep pass: odd spellings, limits and names ──────────────────────────────
+
+
+async def test_call_check_finds_the_stock_under_its_stored_spelling():
+    """'BTC-USD' and 'BRK/B' are stored as 'BTC' and 'BRK.B'. The call check
+    looks the stock up the way the stock tool does, not as typed."""
+    rec = {"forecaster_id": 1106, "ticker": "BTC", "calls": [],
+           "on_ticker": {"scored": 12, "right": 6, "close": 2, "wrong": 4, "accuracy": 58.3, "open": 1}}
+    api = FakeAPI({
+        "/api/asset/BTC/consensus": (200, dict(fx("consensus"), ticker="BTC")),
+        "/api/forecaster/1106/on-ticker/BTC": (200, rec),
+    })
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "btc-usd"}))
+    assert out["stock"]["ticker"] == "BTC" and out["on_this_stock"]["scored_calls"] == 12
+    api = FakeAPI({
+        "/api/asset/BRK.B/consensus": (200, dict(fx("consensus"), ticker="BRK.B")),
+        "/api/forecaster/1106/on-ticker/BRK.B": (200, dict(rec, ticker="BRK.B")),
+    })
+    for typed in ("BRK/B", "brk-b", "$BRK.B"):
+        out = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": typed}))
+        assert out["stock"]["ticker"] == "BRK.B" and out["on_this_stock"]["scored_calls"] == 12, typed
+
+
+async def test_profile_by_a_name_that_is_not_a_slug():
+    """A full name with dots or an ampersand is not a profile slug. It is
+    looked up by name, like the call check does, instead of being refused."""
+    rows = [{"id": 1106, "name": "N.R. Race & Co.", "platform": "institutional", "scored_predictions": 51},
+            {"id": 8188, "name": "N.R. Race Partners", "platform": "institutional", "scored_predictions": 9}]
+    api = FakeAPI({"/api/analysts": (200, rows)})
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "N.R. Race & Co."}))
+    assert out["forecaster"]["id"] == 1106 and "other_matches" not in out
+    # Part of a name picks the first name that starts with it and offers the other.
+    out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "N.R. Race"}))
+    assert out["forecaster"]["id"] == 1106
+    assert [m["id"] for m in out["other_matches"]] == [8188]
+    # A slug that matches nothing is tried as a name too; no match is still an error.
+    res = await call(FakeAPI({"/api/analysts": (200, [])}), "eidolum_get_forecaster", {"forecaster": "no such person"})
+    assert res.is_error and "eidolum_search_forecasters" in res.content[0].text
+
+
+async def test_leaderboard_says_when_a_word_is_narrower_than_the_sector():
+    """'chips' or 'oil' is answered with the whole sector, and the answer says so."""
+    out = data(await call(FakeAPI(), "eidolum_leaderboard", {"sector": "oil & gas"}))
+    assert out["filters"]["sector"] == "Energy" and "'oil & gas' is counted as Energy" in out["sector_note"]
+    out = data(await call(FakeAPI(), "eidolum_leaderboard", {"sector": "the tech sector"}))
+    assert out["filters"]["sector"] == "Technology" and "sector_note" not in out
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "caution([d.sector_note," in CARD_HTML
+
+
+async def test_leaderboard_period_before_the_first_year_is_an_error():
+    api = FakeAPI()
+    res = await call(api, "eidolum_leaderboard", {"date_from": "1990-01-01", "date_to": "1999-12-31"})
+    assert res.is_error and "before 2000" in res.content[0].text and api.requests == []
+
+
+async def test_compare_with_an_id_that_does_not_exist_says_so():
+    res = await call(FakeAPI(), "eidolum_compare", {"first": "1106", "second": "99999999"})
+    assert res.is_error and "No forecaster with id 99999999" in res.content[0].text
+
+
+async def test_watchlist_checks_ten_and_names_the_rest():
+    """More than 10 names is not an error: the first 10 are checked and the
+    rest are listed. Two spellings of one forecaster make one row."""
+    names = ["1106", " 1106 ", "8188"] + [f"nobody {i}" for i in range(11)]
+    api = FakeAPI({"/api/analysts": (200, [])})
+    out = data(await call(api, "eidolum_watchlist", {"forecasters": names}))
+    assert [f["forecaster"]["id"] for f in out["forecasters"]] == [1106, 8188]
+    assert len(out["not_found"]) == 8 and out["not_checked"] == ["nobody 8", "nobody 9", "nobody 10"]
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "nobody 10" in out["summary"] and "d.not_checked" in CARD_HTML
+    # The same forecaster by id and by name is one row.
+    rows = [{"id": 1106, "name": "Nathan Race", "platform": "institutional", "scored_predictions": 51}]
+    api = FakeAPI({"/api/analysts": (200, rows)})
+    out = data(await call(api, "eidolum_watchlist", {"forecasters": ["1106", "Nathan Race"]}))
+    assert len(out["forecasters"]) == 1
+
+
+def _name_api(listing: dict[str, list[dict[str, Any]]], seen: list[str] | None = None) -> FakeAPI:
+    """A search that answers each spelling with its own rows, like the live one."""
+
+    def route(request):
+        q = request.url.params["q"]
+        if seen is not None:
+            seen.append(q)
+        return 200, listing.get(q.lower(), [])
+
+    return FakeAPI({"/api/analysts": route})
+
+
+_BANK = {"id": 1106, "name": "JP Morgan", "platform": "institutional", "scored_predictions": 9000}
+_TRUST = {"id": 8188, "name": "J.P. Morgan Trust Co.", "platform": "insider", "scored_predictions": 1}
+_CITI = {"id": 1106, "name": "Citi", "platform": "institutional", "scored_predictions": 7000}
+_CITI_INC = {"id": 8188, "name": "CITIGROUP INC", "platform": "insider", "scored_predictions": 0}
+
+
+async def test_a_bank_is_found_under_the_spelling_people_type():
+    """'J.P. Morgan' and 'Citigroup' are listed as 'JP Morgan' and 'Citi'. As
+    typed, the search finds only a company known from insider filings. The
+    plug-in tries the other spellings before it settles for that."""
+    seen: list[str] = []
+    api = _name_api({"j.p. morgan": [_TRUST], "jp morgan": [_BANK, _TRUST]}, seen)
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "J.P. Morgan"}))
+    assert [m["id"] for m in out["matches"]] == [1106, 8188] and out["searched_as"] == "jp morgan"
+    assert seen == ["J.P. Morgan", "jp morgan"]
+    api = _name_api({"citigroup": [_CITI_INC], "citi": [_CITI_INC, _CITI]})
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "Citigroup"}))
+    assert out["matches"][0]["id"] == 1106 and out["searched_as"] == "citi"
+    # A firm's legal tail is dropped when the full name finds nothing.
+    api = _name_api({"keybanc": [dict(_BANK, name="KeyBanc")]})
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "KeyBanc Capital Markets"}))
+    assert out["matches"][0]["name"] == "KeyBanc" and out["searched_as"] == "keybanc"
+    # A name that is found as typed is asked once and says nothing about spelling.
+    seen.clear()
+    api = _name_api({"jp morgan": [_BANK]}, seen)
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "JP Morgan"}))
+    assert seen == ["JP Morgan"] and "searched_as" not in out
+
+
+async def test_a_named_forecaster_is_the_bank_not_a_filing_of_the_same_name():
+    """Call check, compare and watchlist pick the bank people mean."""
+    listing = {"citigroup": [_CITI_INC], "citi": [_CITI_INC, _CITI]}
+    out = data(await call(_name_api(listing), "eidolum_check_call", {"forecaster": "Citigroup", "ticker": "WAL"}))
+    assert out["forecaster"]["id"] == 1106
+    out = data(await call(_name_api(listing), "eidolum_watchlist", {"forecasters": ["Citigroup"]}))
+    assert [f["forecaster"]["id"] for f in out["forecasters"]] == [1106]
+    # The filing entity is still reachable by its id, and is the pick when it
+    # is the only thing by that name.
+    from eidolum_mcp.server import _pick_match
+
+    assert _pick_match("citigroup", [_CITI_INC])["id"] == 8188
+    assert _pick_match("citi", [_CITI_INC, _CITI])["id"] == 1106
+
+
+async def test_a_person_is_never_swapped_for_someone_with_the_same_first_name():
+    """The first word alone widens a search list, never the pick of one forecaster."""
+    seen: list[str] = []
+    other = {"id": 8188, "name": "Daniel Ives", "platform": "institutional", "scored_predictions": 300}
+    api = _name_api({"daniel": [other]}, seen)
+    res = await call(api, "eidolum_check_call", {"forecaster": "Daniel Smithson", "ticker": "WAL"})
+    assert res.is_error and "daniel" not in [q.lower() for q in seen]
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "Daniel Smithson"}))
+    assert [m["id"] for m in out["matches"]] == [8188] and out["searched_as"] == "daniel"
+
+
+def test_checked_lately_lists_who_was_right_most_first():
+    """'Most right' is most right calls, whatever order the API sends."""
+    rows = [
+        {"forecaster_id": 1, "name": "A", "source": "wallst", "scored": 6, "right": 2, "close": 4, "wrong": 0, "accuracy": 66.7},
+        {"forecaster_id": 2, "name": "B", "source": "wallst", "scored": 5, "right": 5, "close": 0, "wrong": 0, "accuracy": 100.0},
+        {"forecaster_id": 3, "name": "C", "source": "wallst", "scored": 9, "right": 5, "close": 0, "wrong": 4, "accuracy": 55.6},
+    ]
+    out = shape.recently_checked({"scored": {"forecasters": rows}}, None, 10, None)
+    assert [f["name"] for f in out["most_right_in_period"]] == ["B", "C", "A"]
+
+
+def test_a_lag_behind_the_market_is_not_a_bad_percentage():
+    """How far a stock lagged the S&P 500 is negative by design."""
+    from quality.invariants import problems
+
+    assert problems({"avg_13_week_lag_of_stock_vs_sp500_pct": -4.2}) == []
+    assert problems({"accuracy_pct": -4.2}) != []

@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+import os
 import pathlib
 import re
 import sys
@@ -372,11 +373,11 @@ def main() -> int:
 
         factory = FakeAPI().client
     args = sys.argv[1:]
-    # A branch can choose what the on-demand run in CI asks without touching
-    # the workflow: extra arguments in scripts/sweep_args.txt (not kept on main).
-    extra = pathlib.Path(__file__).with_name("sweep_args.txt")
-    if extra.exists():
-        args += extra.read_text().split()
+    # The on-demand run in CI picks a quarter of the deep set with its "deep"
+    # input (the whole set does not fit in one 10-minute job).
+    asked = os.environ.get("EIDOLUM_SWEEP_DEEP", "")
+    if re.fullmatch(r"[1-9]/[1-9]", asked):
+        args += ["--deep", "--part", asked]
     deep = "--deep" in args
     part = None
     if "--part" in args:
