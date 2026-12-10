@@ -63,6 +63,12 @@ flock -n 9 || { echo "$(date -Is) another scout run holds the lock — skip" >> 
   # hard stops against Apify's own usage meter.
   export X_SCOUT_INGEST_ONLY=1 X_SCOUT_MAX_ACCOUNTS=15 X_SCOUT_INGEST_DEPTH=20 \
          X_SCOUT_DAILY_CAP=0.10 X_SCOUT_REAL_RUN_CAP_USD=0.10 X_SCOUT_REAL_MONTHLY_STOP_USD=4.0
+  # 2026-12-10: apidojo's actor returns only free-plan placeholders, so use
+  # kaitoeasyapi's ($0.0001/tweet, works on the free plan), ask only for tweets
+  # since each account's last scan, skip replies, and scan the best accounts
+  # (by past checkable predictions) every day: tiers file in $OPS.
+  export X_SCOUT_ACTOR=kaitoeasyapi~twitter-scraper X_SCOUT_PER_TWEET_USD=0.0001 \
+         X_SCOUT_SKIP_REPLIES=1 X_SCOUT_TIERS_FILE="$OPS/x_account_tiers.json"
 
   cd "$QA/backend"
   python3 scripts/x_scout.py --live
