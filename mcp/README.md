@@ -103,6 +103,9 @@ The other questions have a card too:
 - A card's button asks the app to open the matching page on eidolum.com (the watchlist and search cards have no button).
 - Apps without MCP Apps support ignore the card; the tools answer the same either way.
 - Preview it without an AI app: `python scripts/preview_card.py card.html` and open the file.
+- See the cards real answers draw: run the "MCP live check" workflow by hand with `sweep` and
+  `answers` ticked (about 70 real questions, edge cases included; `scripts/live_sweep.py`), save
+  the log, then `python scripts/preview_card.py cards.html light --answers log.txt`.
 
 ## Install
 

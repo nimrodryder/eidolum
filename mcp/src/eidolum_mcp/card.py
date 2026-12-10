@@ -123,9 +123,11 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function isNum(x) { return typeof x === "number" && isFinite(x); }
   function pct(x) { return isNum(x) ? x.toFixed(1) + "%" : "n/a"; }
   function signed(x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(1) + "%"; }
-  function calls(n, what) { return n + " " + (n === 1 ? what.replace("calls", "call") : what); }
-  function period(p) { return String(p || "").replace(/_/g, " "); }
   function fmt(n) { return isNum(n) ? n.toLocaleString("en-US") : "n/a"; }
+  function calls(n, what) { return fmt(n) + " " + (n === 1 ? what.replace("calls", "call") : what); }
+  function period(p) { return String(p || "").replace(/_/g, " "); }
+  // "Technology stocks", but plain "Crypto".
+  function sectorLabel(s) { return /^crypto/i.test(s) ? "Crypto" : s + " stocks"; }
   // A right / close / wrong block whose count is called calls_checked.
   function tally(b) {
     if (!b) return null;
@@ -155,7 +157,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     } else if (n) {
       val.appendChild(document.createTextNode(pct(block.accuracy_pct) + " "));
       // A capped count is a floor, not the period's total: show it as "500+".
-      val.appendChild(el("small", "", "on " + (block.coverage_note ? n + "+ calls" : calls(n, "calls"))));
+      val.appendChild(el("small", "", "on " + (block.coverage_note ? fmt(n) + "+ calls" : calls(n, "calls"))));
     } else {
       val.appendChild(el("small", "", note || "no checked calls"));
     }
@@ -165,7 +167,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var hasSplit = n && isNum(block.right) && isNum(block.close) && isNum(block.wrong);
     if (hasSplit) {
       [["r", block.right, "right"], ["c", block.close, "close"], ["w", block.wrong, "wrong"]].forEach(function (p) {
-        if (p[1] > 0) { var s = el("i", p[0]); s.style.flex = p[1] + " 1 0"; s.title = p[1] + " " + p[2]; bar.appendChild(s); }
+        if (p[1] > 0) { var s = el("i", p[0]); s.style.flex = p[1] + " 1 0"; s.title = fmt(p[1]) + " " + p[2]; bar.appendChild(s); }
       });
       bar.setAttribute("role", "img");
       bar.setAttribute("aria-label", block.right + " right, " + block.close + " close, " + block.wrong + " wrong");
@@ -180,7 +182,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       var split = el("div", "split");
       [["good", block.right, "right"], ["warn", block.close, "close"], ["bad", block.wrong, "wrong"]].forEach(function (p) {
         var s = el("span"), d = el("i", "dot"); d.style.background = "var(--" + p[0] + ")";
-        s.appendChild(d); s.appendChild(document.createTextNode(p[1] + " " + p[2])); split.appendChild(s);
+        s.appendChild(d); s.appendChild(document.createTextNode(fmt(p[1]) + " " + p[2])); split.appendChild(s);
       });
       if (n < 10) split.appendChild(el("span", "", "\u26A0 too few to judge"));
       r.appendChild(split);
@@ -249,7 +251,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function renderProfile(d) {
     var f = d.forecaster || {}, acc = d.accuracy || {}, career = acc.career || {};
     card.appendChild(header(f.name || "Forecaster", who(f)));
-    if (career.scored_calls) {
+    // The big number needs a real record behind it: under 10 calls the row
+    // below shows the split with its "too few to judge" mark instead.
+    if (career.scored_calls >= 10) {
       var hero = el("div", "hero");
       hero.appendChild(el("b", "", pct(career.accuracy_pct)));
       hero.appendChild(el("span", "", "accuracy on " + calls(career.scored_calls, "scored calls")));
@@ -283,7 +287,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(header((f.name || "Forecaster") + " on " + (s.ticker || "this stock"),
       [s.company, who(f)].filter(Boolean).join(" · ")));
     var rows = el("div", "rows");
-    rows.appendChild(row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" : "not available"));
+    var open = here && isNum(here.open_calls) && here.open_calls > 0 ? ", " + fmt(here.open_calls) + " still open" : "";
+    rows.appendChild(row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + open : "not available"));
     if (here && here.same_direction_calls && here.scored_calls)
       rows.appendChild(row("Their " + here.same_direction_calls.direction + " calls on it", here.same_direction_calls));
     if (d.in_this_sector) rows.appendChild(row(d.in_this_sector.sector + " stocks", d.in_this_sector));
@@ -313,7 +318,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var A = d.compared[0] || {}, B = d.compared[1] || {}, fa = A.forecaster || {}, fb = B.forecaster || {};
     var leads = d.leads || {};
     card.appendChild(header((fa.name || "First") + " vs " + (fb.name || "Second"),
-      (d.sector ? d.sector + " stocks" : "All stocks")));
+      (d.sector ? sectorLabel(d.sector) : "All stocks")));
+    var none = !((A.accuracy || {}).scored_calls || (B.accuracy || {}).scored_calls);
     var cols = el("div", "cols");
     [A, B].forEach(function (S) {
       var f = S.forecaster || {}, acc = S.accuracy || {}, ret = S.return_vs_sp500 || {};
@@ -321,12 +327,15 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       c.appendChild(el("div", "who", f.name || ""));
       var m = who(f); if (m) c.appendChild(el("div", "meta", m));
       c.appendChild(el("div", "big", acc.scored_calls ? pct(acc.accuracy_pct) : "n/a"));
-      c.appendChild(el("div", "meta", acc.scored_calls ? "accuracy on " + calls(acc.scored_calls, "calls") : "no checked calls"));
+      c.appendChild(el("div", "meta", acc.scored_calls
+        ? "accuracy on " + calls(acc.scored_calls, "calls") + (acc.scored_calls < 10 ? " \u26A0 too few to judge" : "")
+        : "no checked calls"));
       c.appendChild(row("", acc, null).querySelector(".bar"));
       var a = ret.avg_13_week_return_above_sp500_pct;
       c.appendChild(el("div", "lbl", "Up calls vs S&P 500, 13 weeks"));
       c.appendChild(el("div", "big" + (isNum(a) ? (a > 0 ? " up" : a < 0 ? " down" : "") : ""), isNum(a) ? signed(a) : "n/a"));
-      if (isNum(ret.up_calls_measured)) c.appendChild(el("div", "meta", calls(ret.up_calls_measured, "up calls") + ", last 2 years"));
+      if (isNum(ret.up_calls_measured)) c.appendChild(el("div", "meta", ret.up_calls_measured
+        ? calls(ret.up_calls_measured, "up calls") + ", last 2 years" : "no measured up calls"));
       cols.appendChild(c);
     });
     card.appendChild(cols);
@@ -338,13 +347,18 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       rows.appendChild(row(fb.name || "Second", h.second));
       card.appendChild(rows);
     }
-    var lead = el("div", "split");
-    lead.style.marginTop = "12px";
-    lead.textContent = "Leads: accuracy " + (leads.accuracy || "n/a") + " · return " + (leads.return_vs_sp500 || "n/a") +
-      (leads.head_to_head_accuracy ? " · head-to-head " + leads.head_to_head_accuracy : "");
-    card.appendChild(lead);
-    var thin = [A, B].filter(function (S) { return ((S.accuracy || {}).scored_calls || 0) < 30; }).length
-      ? "At least one side rests on few calls: luck can explain a gap like this." : null;
+    if (!none) {
+      var lead = el("div", "split");
+      lead.style.marginTop = "12px";
+      lead.textContent = "Leads: accuracy " + (leads.accuracy || "n/a") + " · return " + (leads.return_vs_sp500 || "n/a") +
+        (leads.head_to_head_accuracy ? " · head-to-head " + leads.head_to_head_accuracy : "");
+      card.appendChild(lead);
+    }
+    // Nothing on either side is not "few calls": say there is nothing to compare.
+    var thin = none
+      ? "Neither has checked calls" + (d.sector ? " on " + sectorLabel(d.sector) : "") + ", so there is nothing to compare here."
+      : [A, B].filter(function (S) { return ((S.accuracy || {}).scored_calls || 0) < 30; }).length
+        ? "At least one side rests on few calls: luck can explain a gap like this." : null;
     var c = caution([thin, d.sector_note]);
     if (c) card.appendChild(c);
     var f = el("div", "footer"), btns = el("div", "btns");
@@ -424,12 +438,16 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function renderBoard(d) {
     var f = d.filters || {}, per = d.period;
     var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
-    var where = [f.sector ? f.sector + " stocks" : "All sectors"];
+    var where = [f.sector ? sectorLabel(f.sector) : "All sectors"];
     if (per) where.push(per.label || (per.from + " to " + per.to));
     if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
-    if (down) where.push("down calls");
+    // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
+    if (down || f.direction === "down") where.push("down calls");
     card.appendChild(header("Top Wall St analysts", where.join(" \u00B7 ")));
-    var listed = Array.isArray(d.wall_st_top) ? d.wall_st_top : [];
+    // A board asked for YouTube or X counts calls from that source only, so
+    // nobody on it is listed as a Wall St analyst, whatever the rows say.
+    var other = f.source === "youtube" || f.source === "x";
+    var listed = !other && Array.isArray(d.wall_st_top) ? d.wall_st_top : [];
     var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
     if (best.length) card.appendChild(el("h2", "", onReturn
       ? (down ? "Ranked by how far their down calls fell behind the S&P 500" : "Ranked by how far their up calls beat the S&P 500")
@@ -437,7 +455,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var rows = el("div", "rows"), few = false;
     best.forEach(function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; rows.appendChild(x.node); });
     if (!best.length)
-      rows.appendChild(el("div", "partial", f.source === "youtube" || f.source === "x"
+      rows.appendChild(el("div", "partial", other
         ? "This card lists Wall St analysts only. The full list is in the answer."
         : "No Wall St analyst has enough checked calls for this view."));
     card.appendChild(rows);
@@ -471,7 +489,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   var RECENT_NAMES = 3, RECENT_CALLS = 4;
   function renderRecent(d) {
     var per = d.period || {}, wall = function (x) { return x && x.source === "Wall St"; };
-    card.appendChild(header("Checked in the last " + (isNum(per.days) ? per.days + (per.days === 1 ? " day" : " days") : "days"),
+    card.appendChild(header("Checked in the last " + (isNum(per.days) ? (per.days === 1 ? "day" : per.days + " days") : "days"),
       "Wall St calls whose result came in" + (per.from ? ", " + per.from + span(per.to) : "")));
     var ws = Array.isArray(d.by_source) ? d.by_source.filter(wall)[0] : (d.source === "Wall St" ? d.checked : null);
     if (!ws || !ws.calls_checked) {
@@ -525,7 +543,11 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       var bits = [];
       if (n) bits.push(ch.right + " right, " + ch.close + " close, " + ch.wrong + " wrong");
       if (fresh) bits.push(calls(fresh, "new calls") + (isNum(nw.up) && isNum(nw.down) ? " (" + nw.up + " up, " + nw.down + " down)" : ""));
-      if (!n && !fresh) bits.push(fo.name ? (f.note || "Nothing new in this period.") : (f.note || "Not found on Eidolum."));
+      // A quiet row in a few words; a row with its own note (e.g. activity not available) keeps it.
+      var quiet = !f.note || /^Nothing checked/.test(f.note);
+      if (!n && !fresh) bits.push(!fo.name ? (f.note || "Not found on Eidolum.")
+        : quiet ? "Nothing checked, no new calls" + (f.last_call_date ? " \u00B7 last call " + f.last_call_date : "")
+        : f.note);
       var r = plainRow((fo.name || String(f.asked_for || "Unknown")) + (fo.source ? " · " + fo.source : ""),
         null, n ? calls(n, "calls") + " checked" : fresh ? "new calls only" : "", null);
       if (n) r.appendChild(row("", tally(ch), null).querySelector(".bar"));
@@ -601,7 +623,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);
       else if (isNum(d.forecasters_tracked) && isNum(d.calls_tracked)) renderOverview(d);
     } catch (e) {
+      // A card that cannot be drawn is left out; the answer in the chat is unaffected.
       while (card.firstChild) card.removeChild(card.firstChild);
+      if (window.console && console.error) console.error("Eidolum card: " + e);
     }
     reportSize();
   }

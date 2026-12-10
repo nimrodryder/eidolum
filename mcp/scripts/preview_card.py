@@ -5,8 +5,14 @@ in a sandboxed frame, answers its handshake and hands it real tool output
 (built from the test fixtures, so no network is needed).
 
     python scripts/preview_card.py out.html [light|dark]
+    python scripts/preview_card.py out.html light --answers sweep.out
 
-Open the file in a browser, or screenshot it with headless Chrome.
+With --answers the cards are drawn from real answers instead: the "ANSWER "
+lines that scripts/live_sweep.py --answers prints. Each frame's title says
+which question it answers.
+
+Open the file in a browser, or screenshot it with headless Chrome (a frame far
+below the window is not painted until it is scrolled into view).
 """
 
 from __future__ import annotations
@@ -38,6 +44,7 @@ window.opened = [];
 RESULTS.forEach((result) => {
   const f = document.createElement("iframe");
   f.setAttribute("sandbox", "allow-scripts");
+  if (result.label) f.title = result.label;
   f.srcdoc = CARD;
   document.getElementById("frames").appendChild(f);
   window.addEventListener("message", (e) => {
@@ -144,12 +151,35 @@ async def results() -> list[dict]:
     return out
 
 
+def from_answers(path: pathlib.Path) -> list[dict]:
+    """Tool results rebuilt from the ANSWER lines of scripts/live_sweep.py --answers."""
+    out = []
+    for line in path.read_text().splitlines():
+        if "ANSWER " not in line:
+            continue
+        row = json.loads(line.split("ANSWER ", 1)[1])
+        label = row["tool"] + " " + json.dumps(row.get("asked") or {})
+        if row.get("answer") is None:  # the tool answered with an error: the app hands the card that
+            out.append({"label": label, "isError": True,
+                        "content": [{"type": "text", "text": row.get("error") or "error"}]})
+        else:
+            out.append({"label": label, "structuredContent": row["answer"],
+                        "content": [{"type": "text", "text": json.dumps(row["answer"])}]})
+    return out
+
+
 def main() -> None:
-    target = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "card-preview.html")
-    theme = sys.argv[2] if len(sys.argv) > 2 else "dark"
+    args = sys.argv[1:]
+    answers = None
+    if "--answers" in args:
+        i = args.index("--answers")
+        answers = from_answers(pathlib.Path(args[i + 1]))
+        del args[i:i + 2]
+    target = pathlib.Path(args[0] if args else "card-preview.html")
+    theme = args[1] if len(args) > 1 else "dark"
     page = (
         HOST.replace("__CARD__", json.dumps(CARD_HTML).replace("</", "<\\/"))
-        .replace("__RESULTS__", json.dumps(asyncio.run(results())).replace("</", "<\\/"))
+        .replace("__RESULTS__", json.dumps(answers if answers is not None else asyncio.run(results())).replace("</", "<\\/"))
         .replace("__THEME__", html.escape(theme))
         .replace("__BG__", "#1b1d22" if theme == "dark" else "#f3f1ec")
     )
