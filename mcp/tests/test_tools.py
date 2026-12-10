@@ -1241,8 +1241,44 @@ async def test_ticker_rows_say_where_each_forecaster_comes_from():
     assert out["most_accurate_min_calls"] == 10
 
 
+async def test_stock_card_gets_five_wall_st_analysts_however_short_the_list():
+    """The card's analysts come from the whole ranked list, not from the first
+    `limit` rows: other sources near the top must not push analysts off it."""
+    api = FakeAPI({"/api/asset/NVDA/consensus": (200, _nvda_body())})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": "NVDA", "limit": 3}))
+    assert [b["name"] for b in out["most_accurate_on_this_ticker"]] == [
+        "Chip Channel", "Dana Whitfield", "Omar Reyes",
+    ]
+    wall_st = out["wall_st_most_accurate_on_this_ticker"]
+    assert [b["name"] for b in wall_st] == [
+        "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Priya Nair", "Tom Okafor",
+    ]
+    assert all(b["source"] == "Wall St" and b["scored_calls_on_this_ticker"] >= 10 for b in wall_st)
+    assert wall_st[0]["right"] + wall_st[0]["close"] + wall_st[0]["wrong"] == 40
+
+    # No Wall St analyst with a real record: an empty list, so the card says so.
+    body = _nvda_body()
+    body["top_accurate_forecasters"] = [
+        f for f in body["top_accurate_forecasters"] if f["source"] in ("youtube", "x")
+    ]
+    out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
+                          "eidolum_ticker_calls", {"ticker": "NVDA"}))
+    assert out["wall_st_most_accurate_on_this_ticker"] == []
+
+    # An API that does not say where rows come from: no Wall St list at all.
+    body = _nvda_body()
+    for f in body["top_accurate_forecasters"]:
+        f.pop("source")
+    out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
+                          "eidolum_ticker_calls", {"ticker": "NVDA"}))
+    assert "wall_st_most_accurate_on_this_ticker" not in out
+
+
 def test_stock_card_lists_wall_st_analysts_only():
     from eidolum_mcp.card import CARD_HTML
+
+    # It reads the Wall St list the tool prepared for it.
+    assert "d.wall_st_most_accurate_on_this_ticker" in CARD_HTML
 
     # The card keeps a row only when its source is Wall St, and shows at most five.
     assert 'b.source === "Wall St"' in CARD_HTML
