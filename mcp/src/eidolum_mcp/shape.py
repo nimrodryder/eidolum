@@ -155,6 +155,78 @@ def _text(raw: Any) -> str | None:
     return raw.strip() if isinstance(raw, str) and raw.strip() else None
 
 
+def accuracy_or_none(acc: Any, scored: Any) -> float | int | None:
+    """The API reports 0.0 accuracy for forecasters with no scored calls.
+    That reads as "always wrong", so show no accuracy at all instead."""
+    n = num(scored)
+    if n is not None and n <= 0:
+        return None
+    return num(acc)
+
+
+# The sector names the leaderboard filter accepts (exact, case-sensitive in
+# the API). Anything else silently returns an empty board, so names are
+# mapped here first: any case, GICS names and common short forms.
+SECTORS = (
+    "Technology",
+    "Healthcare",
+    "Financial Services",
+    "Energy",
+    "Consumer Cyclical",
+    "Consumer Defensive",
+    "Industrials",
+    "Communication Services",
+    "Real Estate",
+    "Utilities",
+    "Basic Materials",
+    "Crypto",
+)
+
+_SECTOR_ALIASES = {
+    **{s.lower(): s for s in SECTORS},
+    "tech": "Technology",
+    "information technology": "Technology",
+    "it": "Technology",
+    "semiconductors": "Technology",
+    "software": "Technology",
+    "health care": "Healthcare",
+    "health": "Healthcare",
+    "biotech": "Healthcare",
+    "pharma": "Healthcare",
+    "financials": "Financial Services",
+    "financial": "Financial Services",
+    "finance": "Financial Services",
+    "banks": "Financial Services",
+    "banking": "Financial Services",
+    "consumer discretionary": "Consumer Cyclical",
+    "discretionary": "Consumer Cyclical",
+    "consumer staples": "Consumer Defensive",
+    "staples": "Consumer Defensive",
+    "industrial": "Industrials",
+    "communication": "Communication Services",
+    "communications": "Communication Services",
+    "telecom": "Communication Services",
+    "telecommunications": "Communication Services",
+    "media": "Communication Services",
+    "realestate": "Real Estate",
+    "reits": "Real Estate",
+    "reit": "Real Estate",
+    "utility": "Utilities",
+    "materials": "Basic Materials",
+    "basic materials": "Basic Materials",
+    "cryptocurrency": "Crypto",
+    "cryptocurrencies": "Crypto",
+    "crypto assets": "Crypto",
+}
+
+
+def normalize_sector(raw: str) -> str | None:
+    """Map a sector name to the one the API filters on, or None if unknown."""
+    words = raw.replace("&", " ").replace("-", " ").replace("_", " ").lower().split()
+    key = " ".join(w for w in words if w not in ("and", "sector"))
+    return _SECTOR_ALIASES.get(key)
+
+
 INACTIVE_AFTER_DAYS = 30
 
 # Fewest scored calls on one ticker before a record is listed as "most accurate".
@@ -200,7 +272,9 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
     # the profile). Show it only when the API says it uses the site-wide
     # three-tier definition, so search and profile can never disagree.
     acc = (
-        num(r.get("accuracy")) if r.get("accuracy_basis") == "three_tier" else None
+        accuracy_or_none(r.get("accuracy"), r.get("scored_predictions"))
+        if r.get("accuracy_basis") == "three_tier"
+        else None
     )
     return _drop_none(
         {
@@ -211,7 +285,7 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
             "accuracy_pct": acc,
             "scored_calls": num(r.get("scored_predictions")),
             "sample_warning": ev.sample_warning(
-                num(r.get("scored_predictions")), "scored calls"
+                num(r.get("scored_predictions")), "scored calls", in_period=False
             ),
             "last_call_date": day(r.get("most_recent")),
             "eidolum_url": forecaster_url(r.get("id")),
@@ -225,7 +299,7 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
         _drop_none(
             {
                 "sector": s.get("sector"),
-                "accuracy_pct": num(s.get("accuracy")),
+                "accuracy_pct": accuracy_or_none(s.get("accuracy"), s.get("count")),
                 "scored_calls": num(s.get("count")),
             }
         )
@@ -245,14 +319,17 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
     alpha_calls = num(r.get("alpha_calls"))
     vs_sp500 = None
     if alpha_calls is not None:
-        vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
+        if r.get("alpha_direction") == "bearish":
+            vs_sp500 = down_return_block(num(r.get("alpha")), int(alpha_calls))
+        else:
+            vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
         if vs_sp500 is not None:
             vs_sp500["period"] = "last_2_years"
 
     warnings = [
         w
         for w in (
-            ev.sample_warning(scored, "scored calls"),
+            ev.sample_warning(scored, "scored calls", in_period=False),
             (vs_sp500 or {}).get("sample_warning"),
         )
         if w
@@ -266,7 +343,7 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
             "id": r.get("id"),
             "name": r.get("name"),
             "source": source_label(r.get("platform")),
-            "accuracy_pct": num(r.get("accuracy_rate")),
+            "accuracy_pct": accuracy_or_none(r.get("accuracy_rate"), scored),
             "scored_calls": scored,
             "right": right,
             "close": close,
@@ -280,6 +357,18 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
             "eidolum_url": forecaster_url(r.get("id")),
         }
     )
+
+
+def down_return_block(avg: float | None, n: int) -> dict[str, Any]:
+    """The 13-week figure for DOWN calls: how far the stock fell behind the
+    S&P 500 (the API flips the sign, so positive means the call was right)."""
+    out: dict[str, Any] = {"down_calls_measured": n}
+    if avg is not None and n:
+        out["avg_13_week_lag_of_stock_vs_sp500_pct"] = round(avg, 2)
+    warn = ev.sample_warning(n, "down calls")
+    if warn:
+        out["sample_warning"] = warn
+    return out
 
 
 def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> None:
@@ -307,6 +396,11 @@ def leaderboard_ranking(rows: list[dict[str, Any]], requested: str) -> str:
     if requested == "accuracy":
         return "accuracy (share of scored calls that were right)"
     if rows and all("alpha_calls" in r for r in rows):
+        if all(r.get("alpha_direction") == "bearish" for r in rows):
+            return (
+                "how far the stocks they called down fell behind the S&P 500 over 13 weeks, "
+                "on down calls from the last 2 years, with small samples pulled toward zero"
+            )
         return (
             "13-week return above the S&P 500 on up calls from the last 2 years, with small "
             "samples pulled toward zero so a few lucky calls cannot top the board"
@@ -349,7 +443,9 @@ def forecaster_profile(
             _drop_none(
                 {
                     "sector": s.get("sector"),
-                    "accuracy_pct": num(s.get("accuracy")),
+                    "accuracy_pct": accuracy_or_none(
+                        s.get("accuracy"), s.get("scored", s.get("count"))
+                    ),
                     "scored_calls": num(s.get("scored", s.get("count"))),
                     "sample_warning": ev.sample_warning(
                         num(s.get("scored", s.get("count"))), "scored calls"
@@ -401,7 +497,9 @@ HOW_TO_READ = {
     "return_vs_sp500": (
         "Each up call is measured over the same 13 weeks against the S&P 500; the number is "
         "the average gap in percentage points. It shows whether following the calls would "
-        "have beaten simply holding the index, which accuracy alone does not."
+        "have beaten simply holding the index, which accuracy alone does not. On a "
+        "down-call board the figure is how far the stocks they called down fell behind "
+        "the S&P 500 (positive = the call was right)."
     ),
     "vs_always_saying_up": (
         "Stocks rise more often than they fall, so being right on direction is easy in a "
@@ -437,8 +535,14 @@ def forecaster_summary(
         parts.append(f"{name} has no scored calls yet.")
     y2 = accuracy.get("last_2_years") or {}
     if y2.get("scored_calls"):
+        partial = (
+            " (counted from their most recent scored calls only, so it may miss some)"
+            if y2.get("coverage_note")
+            else ""
+        )
         parts.append(
-            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} calls."
+            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} "
+            f"calls{partial}."
         )
     r = returns or {}
     r2, rc = r.get("last_2_years") or {}, r.get("career") or {}
@@ -500,7 +604,9 @@ def _who(f: dict[str, Any] | None) -> dict[str, Any] | None:
             "id": f.get("id"),
             "name": f.get("name"),
             "firm": _text(f.get("firm")),
-            "overall_accuracy_pct": num(f.get("accuracy_rate")),
+            # No overall accuracy here: the API gives it without a call
+            # count (and as 0.0 when there is none), so a "100%" could rest
+            # on two calls. eidolum_get_forecaster has the sized record.
             "eidolum_url": forecaster_url(f.get("id")),
         }
     )
@@ -569,7 +675,13 @@ def ticker_calls(
     shrunk = bool(candidates) and all(
         f.get("ranking") == "shrunk_three_tier" for f in candidates
     )
-    if best:
+    total_calls = num(body.get("total_predictions"))
+    if total_calls == 0:
+        best_note = (
+            "Eidolum knows this symbol but has no calls on it yet, so there is no "
+            "record to report."
+        )
+    elif best:
         best_note = (
             f"Only forecasters with at least {MIN_TICKER_CALLS} scored calls on this ticker. "
             + (
