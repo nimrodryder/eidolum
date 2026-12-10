@@ -10,7 +10,7 @@ query those track records directly and link back to the evidence on eidolum.com.
 ![Eidolum MCP server demo: Claude Desktop answers "Using Eidolum, is UBS usually right?" with UBS's scored track record](docs/eidolum-mcp-demo.gif)
 
 [Watch in full quality (MP4, 19 s)](docs/eidolum-mcp-demo.mp4). A real screen recording of Claude Desktop with this
-server installed (10 Dec 2026). The ~30 s wait while Claude thinks and runs the tools is removed (a crossfade
+server installed (10 Dec 2026). The wait while Claude thinks and runs the tools is removed (a crossfade
 goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zooms and highlights were added with
 [Remotion](demo-video/).
 
