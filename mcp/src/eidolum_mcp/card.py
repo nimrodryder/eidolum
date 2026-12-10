@@ -338,7 +338,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var min = isNum(d.most_accurate_min_calls) ? d.most_accurate_min_calls : 10;
     card.appendChild(header(t, [d.company, d.sector].filter(Boolean).join(" \u00B7 ")));
     card.appendChild(el("h2", "", "Who was right most on " + t));
-    var listed = Array.isArray(d.most_accurate_on_this_ticker) ? d.most_accurate_on_this_ticker : [];
+    var listed = Array.isArray(d.wall_st_most_accurate_on_this_ticker) ? d.wall_st_most_accurate_on_this_ticker
+      : Array.isArray(d.most_accurate_on_this_ticker) ? d.most_accurate_on_this_ticker : [];
     var best = listed.filter(function (b) { return b && b.source === "Wall St" && b.name; }).slice(0, TICKER_ROWS);
     var rows = el("div", "rows");
     best.forEach(function (b, i) {

@@ -493,7 +493,9 @@ def build_server(
         opinion on a ticker. Returns the up / down split of calls, the latest
         checked calls (who made them and whether they were right), the
         forecasters with the best record on this ticker (only those with at
-        least 10 scored calls on it), and calls still open.
+        least 10 scored calls on it), the same ranking for Wall St analysts
+        only (`wall_st_most_accurate_on_this_ticker`, up to 5, which is what
+        the stock card shows), and calls still open.
         """
         sym = ticker.strip().upper().lstrip("$")
         if _SHARE_CLASS_SLASH_RE.match(sym):
