@@ -437,25 +437,32 @@ def _enrich_sector_strengths(results: list, db: Session):
         return
     fids = [int(r["id"]) for r in results]
     try:
+        # Same sector rule as the profile and the ?sector= filter
+        # (services/sector_filter): predictions.sector first, the ticker's
+        # reference row only when the call was never placed. Until
+        # 2026-12-10 this read ticker_sectors alone, so hand-corrected
+        # tickers (AEIS, LASR, ...) still showed their old sector here.
+        from services.sector_filter import (
+            EFFECTIVE_SECTOR_SQL, known_prediction_sectors,
+        )
         sector_rows = db.execute(sql_text(f"""
-            SELECT p.forecaster_id, ts.sector,
+            SELECT p.forecaster_id, {EFFECTIVE_SECTOR_SQL} AS eff_sector,
                    COUNT(*) as total,
                    SUM(CASE WHEN p.outcome IN ('hit','correct') THEN 1.0
                             WHEN p.outcome = 'near' THEN 0.5 ELSE 0 END) as score
             FROM predictions p
-            JOIN ticker_sectors ts ON ts.ticker = p.ticker
+            LEFT JOIN ticker_sectors ts ON ts.ticker = p.ticker
             WHERE p.forecaster_id = ANY(:fids)
               AND p.outcome IN ('hit','near','miss','correct','incorrect')
-              AND ts.sector IS NOT NULL AND ts.sector != '' AND ts.sector != 'Other'
               AND {_YT_VIS_P}{_HEDGED_P}
-            GROUP BY p.forecaster_id, ts.sector
-        """), {"fids": fids}).fetchall()
+            GROUP BY p.forecaster_id, eff_sector
+        """), {"fids": fids, "known_sectors": known_prediction_sectors(db)}).fetchall()
 
-        # ts.sector holds raw reference strings (SIC "AIRCRAFT ENGINES &
-        # ENGINE PARTS", GICS sub-industries, ...). Fold them into the
-        # display buckets BEFORE picking the top 3, so the leaderboard
-        # never shows a raw label and one sector is never split across
-        # several raw strings. Residual "Other" is dropped (as before).
+        # The raw value can still be a SIC/GICS string ("AIRCRAFT ENGINES
+        # & ENGINE PARTS"). Fold into the display buckets BEFORE picking
+        # the top 3, so the leaderboard never shows a raw label and one
+        # sector is never split across several raw strings. Residual
+        # "Other" is dropped (as before).
         from utils.sector import display_sector
         merged: dict = {}
         for row in sector_rows:
@@ -921,8 +928,13 @@ def _leaderboard_filter_clauses(db: Session, sector=None, call_type=None, direct
             where_clauses.append("p.source_type = 'congress'")
 
     if sector:
-        where_clauses.append("p.sector = :sector")
-        params["sector"] = sector
+        # Same sector rule as the profile and the sector chips
+        # (services/sector_filter): predictions.sector first, the
+        # ticker's reference sector when the call was never placed.
+        from services.sector_filter import sector_filter_sql
+        _sec_clause, _sec_params = sector_filter_sql(db, sector)
+        where_clauses.append(_sec_clause)
+        params.update(_sec_params)
     if call_type and call_type in CALL_TYPE_MAP:
         ct_val = CALL_TYPE_MAP[call_type]
         if ct_val:
@@ -1043,17 +1055,25 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
             "bullish_count": 0, "bearish_count": 0, "neutral_count": 0,
         })
 
-    # Batch-fetch outcome + direction counts
+    # Batch-fetch outcome + direction counts INSIDE the same slice as the
+    # ranking (sector, source, call type, ...). Until 2026-12-10 this
+    # counted the forecaster's whole career, so a Utilities board showed
+    # e.g. 120 scored calls next to 2,000 hits/misses.
     if results:
         fids = [r["id"] for r in results]
         try:
+            cnt_where, cnt_params, _ = _leaderboard_filter_clauses(
+                db, sector=sector, call_type=call_type, direction=direction,
+                timeframe=timeframe, source=source, scored_only=False,
+            )
+            if sort == "recent":
+                cnt_where.append("COALESCE(p.evaluated_at, p.evaluation_date) >= NOW() - INTERVAL '30 days'")
             count_rows = db.execute(sql_text(f"""
-                SELECT forecaster_id, outcome, direction, COUNT(*) as cnt
-                FROM predictions
-                WHERE forecaster_id = ANY(:fids)
-                  AND NOT (source_type = 'youtube' AND source_timestamp_seconds IS NULL){_HEDGED_NA_ALT if _is_alt_source else _HEDGED_NA}
-                GROUP BY forecaster_id, outcome, direction
-            """), {"fids": fids}).fetchall()
+                SELECT p.forecaster_id, p.outcome, p.direction, COUNT(*) as cnt
+                FROM predictions p
+                WHERE p.forecaster_id = ANY(:fids) AND {" AND ".join(cnt_where)}
+                GROUP BY p.forecaster_id, p.outcome, p.direction
+            """), {**cnt_params, "fids": fids}).fetchall()
             counts_by_fid = {}
             for row in count_rows:
                 fid = row[0]
@@ -1072,8 +1092,10 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
                 r.update({"hits": c.get("hits", 0), "nears": c.get("nears", 0), "misses": c.get("misses", 0),
                           "pending_count": c.get("pending", 0), "bullish_count": c.get("bullish", 0),
                           "bearish_count": c.get("bearish", 0), "neutral_count": c.get("neutral", 0)})
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[Leaderboard] Filtered counts query error: {e}")
+            try: db.rollback()
+            except Exception: pass
 
     # Batch-fetch primary source for each forecaster
     _enrich_primary_source(results, db)
@@ -1230,16 +1252,26 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
             "bullish_count": 0, "bearish_count": 0, "neutral_count": 0,
         })
 
-    # Outcome + direction counts for the pie charts (same query as the other boards).
+    # Outcome + direction counts for the pie charts. A sliced board counts
+    # inside the slice (same clauses as the ranking) so hits + nears +
+    # misses add up to scored_count; the full board counts everything.
     if results:
         try:
+            if has_slice:
+                cnt_sql = " AND ".join(where_clauses)
+                cnt_params = dict(params)
+            else:
+                cnt_sql = (
+                    "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+                    + (_HEDGED_P_ALT if _is_alt_source else _HEDGED_P)
+                )
+                cnt_params = {}
             count_rows = db.execute(sql_text(f"""
-                SELECT forecaster_id, outcome, direction, COUNT(*) as cnt
-                FROM predictions
-                WHERE forecaster_id = ANY(:fids)
-                  AND NOT (source_type = 'youtube' AND source_timestamp_seconds IS NULL){_HEDGED_NA_ALT if _is_alt_source else _HEDGED_NA}
-                GROUP BY forecaster_id, outcome, direction
-            """), {"fids": [r["id"] for r in results]}).fetchall()
+                SELECT p.forecaster_id, p.outcome, p.direction, COUNT(*) as cnt
+                FROM predictions p
+                WHERE p.forecaster_id = ANY(:fids) AND {cnt_sql}
+                GROUP BY p.forecaster_id, p.outcome, p.direction
+            """), {**cnt_params, "fids": [r["id"] for r in results]}).fetchall()
             counts_by_fid = {}
             for row in count_rows:
                 c = counts_by_fid.setdefault(row[0], {"hits": 0, "nears": 0, "misses": 0, "pending": 0, "bullish": 0, "bearish": 0, "neutral": 0})
@@ -1411,17 +1443,21 @@ def get_sectors(request: Request, db: Session = Depends(get_db)):
     NEC', ...) merge into their canonical bucket via the alias map, and
     anything unrecognized collapses into "Other". Stored sector values
     are never rewritten."""
+    # Sector per call = services/sector_filter rule (predictions.sector
+    # first, ticker reference row as fallback), the same rule as the
+    # leaderboard ?sector= filter, the chips and the profile.
+    from services.sector_filter import EFFECTIVE_SECTOR_SQL, known_prediction_sectors
+    known_params = {"known_sectors": known_prediction_sectors(db)}
     raw_rows = db.execute(sql_text(f"""
-        SELECT ts.sector, COUNT(*) as total,
+        SELECT {EFFECTIVE_SECTOR_SQL} AS eff_sector, COUNT(*) as total,
                SUM(CASE WHEN p.outcome IN ('hit','correct') THEN 1.0
                         WHEN p.outcome = 'near' THEN 0.5 ELSE 0 END) as score
         FROM predictions p
-        JOIN ticker_sectors ts ON ts.ticker = p.ticker
-        WHERE ts.sector IS NOT NULL AND ts.sector != ''
-          AND p.outcome IN ('hit','near','miss','correct','incorrect')
+        LEFT JOIN ticker_sectors ts ON ts.ticker = p.ticker
+        WHERE p.outcome IN ('hit','near','miss','correct','incorrect')
           AND {_YT_VIS_P}{_HEDGED_P}
-        GROUP BY ts.sector
-    """)).fetchall()
+        GROUP BY eff_sector
+    """), known_params).fetchall()
 
     from utils.sector import SECTOR_META, display_sector
 
@@ -1490,9 +1526,9 @@ def get_sectors(request: Request, db: Session = Depends(get_db)):
                        COUNT(*) as evaluated
                 FROM predictions p
                 JOIN forecasters f ON f.id = p.forecaster_id
-                JOIN ticker_sectors ts ON ts.ticker = p.ticker
+                LEFT JOIN ticker_sectors ts ON ts.ticker = p.ticker
                 JOIN (VALUES {values_clause}) AS m(raw_sector, canon)
-                  ON m.raw_sector = ts.sector
+                  ON m.raw_sector = {EFFECTIVE_SECTOR_SQL}
                 WHERE p.outcome IN ('hit','near','miss','correct','incorrect')
                   AND {_YT_VIS_P}{_HEDGED_P}
                 GROUP BY m.canon, f.id, f.name
@@ -1506,7 +1542,7 @@ def get_sectors(request: Request, db: Session = Depends(get_db)):
                      / (evaluated + :shrink_c) AS adjusted
             FROM per_f
             ORDER BY sector, adjusted DESC, evaluated DESC, id ASC
-        """), {**map_params, "min_scored": min_scored,
+        """), {**map_params, **known_params, "min_scored": min_scored,
                "shrink_c": shrink_c}).fetchall()
 
         # Group by sector and keep top 3
