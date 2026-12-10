@@ -5,3 +5,5 @@ tests/
 .venv/
 **/__pycache__/
 scripts/
+quality/
+QUALITY.md

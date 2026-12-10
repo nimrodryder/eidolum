@@ -1,5 +1,9 @@
 # Eidolum MCP server
 
+[![Tests](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml/badge.svg)](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml)
+[![Plug-in promises](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fnimrodryder%2Feidolum%2Fmain%2Fmcp%2Fquality%2Fbadge.json)](QUALITY.md)
+[![Weekly live check](https://github.com/nimrodryder/eidolum/actions/workflows/mcp-live-check.yml/badge.svg)](https://github.com/nimrodryder/eidolum/actions/workflows/mcp-live-check.yml)
+
 Ask your AI assistant whether a stock forecaster is usually right.
 
 [Eidolum](https://www.eidolum.com) collects public stock calls from Wall Street analysts,
@@ -164,6 +168,14 @@ eidolum.com.
 The server's instructions also tell the assistant to reach for these tools, before a web
 search, whenever a question is about whether an analyst, bank or influencer is any good.
 
+## Quality report
+
+[QUALITY.md](QUALITY.md) lists what this server promises (what it never shares, how it
+avoids overstating, that its numbers add up, how it fails) and the automated test behind
+each promise. The tests run on every change with no AI model involved, and a weekly live
+check asks every tool a real question on api.eidolum.com and tests the answers against
+fixed rules (`quality/invariants.py`).
+
 ## Develop
 
 ```bash
@@ -179,6 +191,9 @@ every third-party field replaced by a placeholder so the tests can prove it gets
 Regenerate them with `python tests/make_fixtures.py`.
 
 To poke at it by hand: `npx @modelcontextprotocol/inspector eidolum-mcp`.
+
+`QUALITY.md` is generated. After changing a test or a promise in `quality/claims.py`, run
+`python scripts/quality_report.py`; the test suite fails while the file is out of date.
 
 Run the hosted version locally: `uvicorn eidolum_mcp.http_app:app --port 8000`, then
 connect a client to `http://localhost:8000/mcp`. On Vercel the project's root directory is
