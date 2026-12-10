@@ -440,8 +440,11 @@ def forecaster_profile(
     calls_complete: bool,
     recent_limit: int,
     today: date,
+    exact_periods: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """GET /api/forecaster/{id} (+ /track-record, /sectors and scored-call pages)."""
+    """GET /api/forecaster/{id} (+ /track-record, /sectors, /accuracy-periods and
+    scored-call pages). ``exact_periods`` are the API's own period counts; a
+    period it does not cover falls back to counting the scored-call pages."""
     counts = p.get("prediction_counts") or {}
     fid = p.get("id")
     name = p.get("name") or "This forecaster"
@@ -456,6 +459,7 @@ def forecaster_profile(
     accuracy = {
         "career": career_acc,
         **ev.accuracy_by_period(scored_calls, today, calls_complete),
+        **(exact_periods or {}),
     }
 
     returns = ev.returns_by_period(track or {}, today)

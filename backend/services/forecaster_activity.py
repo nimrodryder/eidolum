@@ -9,11 +9,15 @@ this week with the analysts I follow?":
   new_calls  calls they made in the last N days (open or already scored),
              newest first
 
+Also powers GET /api/forecaster/{id}/accuracy-periods: exact right / close /
+wrong counts for the last 12 months and the last 2 years, so the plug-in does
+not have to estimate them from a capped page of the forecaster's latest calls.
+
 Read-only. Outcomes, directions and dates only: no prices, targets or quotes.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from routers._prediction_filters import hedged_filter_sql
 from sqlalchemy import text as sql_text
@@ -92,3 +96,36 @@ def forecaster_activity(db, forecaster_id: int, days: int, now) -> dict:
                       "calls": [_call(r) for r in new_calls]},
         "last_call_date": _iso(last.date()) if last is not None else None,
     }
+
+
+# (name, days). A call belongs to a period by the day its result came in.
+ACCURACY_PERIODS = (("last_12_months", 365), ("last_2_years", 730))
+
+
+def accuracy_periods(db, forecaster_id: int, now) -> dict:
+    """Exact right / close / wrong per period, counted over every scored call
+    (same visibility rules as the profile), not a page of the latest ones."""
+    today = now.date()
+    end = datetime.combine(today + timedelta(days=1), time.min)
+    params = {"fid": forecaster_id, "end": end}
+    cols = []
+    for i, (_, days) in enumerate(ACCURACY_PERIODS):
+        # The last `days` days up to and including today.
+        params[f"s{i}"] = datetime.combine(today - timedelta(days=days - 1), time.min)
+        in_period = f"p.evaluation_date >= :s{i}"
+        cols += [f"COUNT(*) FILTER (WHERE {in_period} AND p.outcome IN {_RIGHT})",
+                 f"COUNT(*) FILTER (WHERE {in_period} AND p.outcome = 'near')",
+                 f"COUNT(*) FILTER (WHERE {in_period} AND p.outcome IN {_WRONG})"]
+    widest = max(range(len(ACCURACY_PERIODS)), key=lambda i: ACCURACY_PERIODS[i][1])
+    row = db.execute(sql_text(f"""
+        SELECT {", ".join(cols)}
+        FROM predictions p
+        WHERE p.forecaster_id = :fid AND p.outcome IN {_SCORED}
+          AND p.evaluation_date >= :s{widest} AND p.evaluation_date < :end
+          AND {yt_visible_filter('p')}{hedged_filter_sql('p')}
+    """), params).first()
+    periods = {}
+    for i, (name, days) in enumerate(ACCURACY_PERIODS):
+        periods[name] = {"days": days, "from": _iso(params[f"s{i}"].date()),
+                         **_counts(*row[i * 3:i * 3 + 3])}
+    return {"forecaster_id": forecaster_id, "as_of": _iso(today), "periods": periods}
