@@ -15,12 +15,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import __version__, evidence, shape, usage
+from .card import CARD_HTML, CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
 INSTRUCTIONS = """\
@@ -48,6 +50,9 @@ When you answer:
 - Data has dates. When a tool returns data_freshness, say what date each
   source is updated through if the question is about recent calls, and repeat
   any freshness_note: a month Eidolum did not collect is not a quiet month.
+- Some apps show the user a visual scorecard next to your answer for
+  eidolum_get_forecaster and eidolum_check_call. You cannot tell whether it
+  appeared, so still state the key numbers in words.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
@@ -60,6 +65,11 @@ READ_ONLY = ToolAnnotations(
     idempotent_hint=True,
     open_world_hint=True,
 )
+
+# Tools that carry the visual scorecard (card.py). Apps that support MCP Apps
+# render it next to the answer; all others ignore this and behave as before.
+# The flat key is the older spelling some apps still read.
+CARD_META = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}
 
 _TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,14}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,120}$")
@@ -106,6 +116,16 @@ def build_server(
             if close_client:
                 await client.aclose()
 
+    apps = Apps()
+    apps.add_html_resource(
+        CARD_URI,
+        CARD_HTML,
+        name="eidolum_scorecard",
+        title="Eidolum scorecard",
+        description="A forecaster's checked track record as a card. Self-contained, makes no network requests.",
+        prefers_border=False,
+    )
+
     mcp: MCPServer[AppState] = MCPServer(
         "eidolum",
         title="Eidolum forecaster track records",
@@ -113,6 +133,7 @@ def build_server(
         website_url="https://www.eidolum.com",
         version=__version__,
         lifespan=lifespan,
+        extensions=[apps],
     )
 
     def _client(ctx: Context) -> EidolumClient:
@@ -196,6 +217,7 @@ def build_server(
         name="eidolum_get_forecaster",
         title="Is this forecaster usually right?",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def get_forecaster(
         forecaster: Annotated[
@@ -444,6 +466,7 @@ def build_server(
         name="eidolum_check_call",
         title="Should I trust this call?",
         annotations=READ_ONLY,
+        meta=CARD_META,
     )
     async def check_call(
         forecaster: Annotated[

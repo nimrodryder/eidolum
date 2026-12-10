@@ -59,6 +59,10 @@ async def test_hosted_app_end_to_end():
             assert not out["result"].get("isError"), out
             assert out["result"]["structuredContent"]
 
+        # The visual scorecard page is served by the hosted connector too.
+        card = await _rpc(http, "resources/read", {"uri": "ui://eidolum/scorecard.html"}, rid=5)
+        assert card["result"]["contents"][0]["mimeType"] == "text/html;profile=mcp-app"
+
         landing = await http.get("/")
         assert "https://mcp.test/mcp" in landing.text
         assert (await http.get("/healthz")).json()["ok"] is True

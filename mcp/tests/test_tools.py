@@ -948,3 +948,50 @@ async def test_check_call_errors_are_actionable():
         FakeAPI(), "eidolum_check_call", {"forecaster": "1106", "ticker": "AAPL", "direction": "sideways"}
     )
     assert r.is_error
+
+
+# ── visual scorecard (MCP Apps) ─────────────────────────────────────────────
+
+
+async def test_scorecard_is_offered_on_two_tools_and_served_as_an_app_page():
+    from eidolum_mcp.card import CARD_URI
+
+    server = build_server(client_factory=FakeAPI().client, report_usage=False)
+    async with Client(server) as c:
+        tools = {t.name: t for t in (await c.list_tools()).tools}
+        resources = (await c.list_resources()).resources
+        page = (await c.read_resource(CARD_URI)).contents[0]
+    with_card = sorted(n for n, t in tools.items() if t.meta)
+    assert with_card == ["eidolum_check_call", "eidolum_get_forecaster"]
+    for n in with_card:
+        assert tools[n].meta["ui"] == {"resourceUri": CARD_URI}
+        assert tools[n].meta["ui/resourceUri"] == CARD_URI  # older spelling
+    assert [str(r.uri) for r in resources] == [CARD_URI]
+    assert page.mime_type == "text/html;profile=mcp-app"
+    assert page.text.startswith("<!doctype html>")
+
+
+def test_scorecard_page_is_self_contained():
+    import re
+
+    from eidolum_mcp.card import CARD_HTML
+
+    # No network: nothing is loaded or sent anywhere. The only address in the
+    # page is eidolum.com, used to check a link before asking the app to open it.
+    urls = set(re.findall(r"https?://[^\s\"'<>)]+", CARD_HTML))
+    assert urls == {"https://www.eidolum.com"}
+    lowered = CARD_HTML.lower()
+    for banned in ("fetch(", "xmlhttprequest", "websocket", "<img", "<link", "src=", "@import",
+                   "url(", "innerhtml", "document.write", "eval(", "localstorage", "cookie"):
+        assert banned not in lowered, banned
+    # Opening a link goes through the host app, and only for eidolum.com.
+    assert "ui/open-link" in CARD_HTML and "url.indexOf(SITE + \"/\") === 0" in CARD_HTML
+    assert_no_leaks({"page": CARD_HTML.replace("https://www.eidolum.com", "")})
+
+
+async def test_tool_answers_are_the_same_with_or_without_the_scorecard():
+    # The card only draws what the tool already returned; the result carries
+    # both text (for the assistant) and structured data (for the card).
+    r = await call(FakeAPI(), "eidolum_get_forecaster", {"forecaster": "1106"})
+    assert r.structured_content["forecaster"]["id"] == 1106
+    assert json.loads(r.content[0].text) == r.structured_content

@@ -4,3 +4,4 @@ docs/
 tests/
 .venv/
 **/__pycache__/
+scripts/

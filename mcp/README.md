@@ -35,6 +35,23 @@ goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zo
 
 Every result includes `eidolum_url` links so a reader can check the source page.
 
+### Visual scorecard
+
+In apps that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
+(interactive cards inside the chat), `eidolum_get_forecaster` and `eidolum_check_call`
+also show a scorecard next to the assistant's answer:
+
+<img src="docs/scorecard.png" alt="Scorecard: accuracy with right / close / wrong bars per period, return vs the S&P 500 and the always-up comparison" width="400">
+
+*Drawn from the repository's test data.*
+
+- The card draws the same numbers the tool returns and nothing else. It is one
+  self-contained page (`src/eidolum_mcp/card.py`): no network requests, no external
+  scripts, fonts or images. A record under 10 calls is marked "too few to judge".
+- Its one button asks the app to open the forecaster's page on eidolum.com.
+- Apps without MCP Apps support ignore the card; the tools answer the same either way.
+- Preview it without an AI app: `python scripts/preview_card.py card.html` and open the file.
+
 ## Install
 
 ### Easiest: add it as a connector (nothing to install)
