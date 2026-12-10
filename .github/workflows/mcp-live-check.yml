@@ -41,8 +41,11 @@ jobs:
         run: |
           set -o pipefail
           python scripts/live_check.py | tee -a "$GITHUB_STEP_SUMMARY"
+      # Findings go to the run summary. The step may fail; the job (and the
+      # weekly badge) stays tied to the weekly questions above.
       - name: Wide sweep (on demand)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.sweep }}
+        continue-on-error: true
         run: |
           set -o pipefail
           python scripts/live_sweep.py ${{ inputs.answers && '--answers' || '' }} > sweep.out || code=$?
