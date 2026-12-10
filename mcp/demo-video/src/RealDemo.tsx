@@ -12,12 +12,12 @@ import {C, SANS, Grid, Title, EndCard, useFonts} from './Demo';
 import {take} from './take';
 
 // Edit of a REAL screen recording of Claude Desktop using the Eidolum MCP server.
-// Rules: nothing Claude wrote is cut or changed. Only waiting is sped up (and labelled),
+// Rules: nothing Claude wrote is cut or changed. Only waiting is cut (the footer says so),
 // idle time before the question is trimmed, and the camera zooms/highlights.
 
 const FPS = 30;
-const TITLE = 100; // frames of title card
-const OUTRO = 165; // frames of end card
+const TITLE = 54; // frames of title card (its animation runs at 2x)
+const OUTRO = 96; // frames of end card (its animation runs at 1.6x)
 const K = 1600 / take.srcW;
 const FRAME = {x: 160, y: 118, w: 1600, h: Math.round(take.srcH * K)};
 
@@ -239,10 +239,10 @@ export const RealDemo: React.FC = () => {
   return (
     <AbsoluteFill>
       <Grid />
-      {f < TITLE ? <Title f={f} end={TITLE} /> : null}
+      {f < TITLE ? <Title f={f * 2} end={TITLE * 2} /> : null}
       <Footage f={f} />
       <Caption f={f} />
-      <EndCard f={f} start={FOOT_END - 6} />
+      <EndCard f={FOOT_END - 6 + (f - FOOT_END + 6) * 1.6} start={FOOT_END - 6} />
     </AbsoluteFill>
   );
 };
