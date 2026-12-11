@@ -52,8 +52,14 @@ jobs:
           echo "$out" | grep -q '"serverInfo"'
 
       - name: Install mcp-publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          # Release asset names carry the version, so match by pattern.
+          gh release download --repo modelcontextprotocol/registry \
+            --pattern 'mcp-publisher_*linux_amd64.tar.gz' --output publisher.tar.gz
+          tar xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher --version || ./mcp-publisher --help | head -3
 
       - name: Validate server.json
         run: ./mcp-publisher validate
