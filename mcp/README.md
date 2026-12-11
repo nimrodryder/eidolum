@@ -195,6 +195,13 @@ Every tool output is built from an allowlist of fields and then checked by a gua
 (`shape.assert_safe`) that rejects any forbidden field or any link that is not on
 eidolum.com.
 
+## Privacy
+
+The plug-in needs no account or sign-in and stores nothing about you. The only thing it
+sends is the anonymous per-call count described above (tool name, hosted or local, AI app
+family). Full policy: [eidolum.com/privacy](https://www.eidolum.com/privacy#ai-plugin),
+section 9. Questions: open an issue on this repository.
+
 ## How the numbers work
 
 - A call is **right**, **close** or **wrong** once its time window ends.
@@ -266,3 +273,5 @@ connect a client to `http://localhost:8000/mcp`. On Vercel the project's root di
 ## Licence
 
 See [LICENSE](../LICENSE) at the repository root.
+
+<!-- mcp-name: io.github.nimrodryder/eidolum -->
