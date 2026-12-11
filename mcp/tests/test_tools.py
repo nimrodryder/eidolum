@@ -844,7 +844,10 @@ async def test_ticker_best_list_needs_ten_calls_and_asks_api_for_it():
     assert (best[0]["right"], best[0]["close"], best[0]["wrong"]) == (27, 4, 9)
     assert "lucky streak" in out["most_accurate_note"]
     q = api.requests[-1].url.params
-    assert q["top_min_scored"] == "10" and q["top_limit"] == "25"
+    # The API applies its own minimum now; an older API without top_min_used
+    # still gets the 10-call filter here (Tiny Bank's 4 calls are left out).
+    assert "top_min_scored" not in q and q["top_limit"] == "25"
+    assert out["most_accurate_min_calls"] == 10
 
 
 async def test_search_shows_accuracy_only_when_three_tier():
@@ -1070,8 +1073,9 @@ async def test_check_call_by_id_reads_narrow_to_wide():
     here = out["on_this_stock"]
     assert (here["scored_calls"], here["right"], here["close"], here["wrong"]) == (12, 8, 1, 3)
     assert here["accuracy_pct"] == 70.8
-    assert here["evidence"] == "thin"
-    assert "small sample" in here["sample_warning"]
+    # 12 calls on one stock passes the stock threshold of 10: no caution.
+    assert here["evidence"] == "solid"
+    assert "sample_warning" not in here
     assert here["same_direction_calls"]["direction"] == "up"
     assert here["same_direction_calls"]["scored_calls"] == 10
     assert here["down_calls"]["scored_calls"] == 2
@@ -1094,7 +1098,8 @@ async def test_check_call_by_id_reads_narrow_to_wide():
     s = out["summary"]
     assert "On WAL, Nathan Race has 12 checked calls: 8 right, 1 close, 3 wrong (70.8% accuracy)." in s
     assert "Of those, 10 were up calls" in s
-    assert "too few calls to show skill" in s
+    # 12 calls on one stock clears the stock threshold of 10.
+    assert "too few calls to show skill" not in s
     assert "Overall: " in s and "S&P 500" in s
     assert "buy" not in s.lower() and "sell" not in s.lower()
     # no consensus for WAL in the fake API: the answer still stands
@@ -1935,3 +1940,66 @@ async def test_period_accuracy_note_names_the_minimum_used():
     out = data(await call(FakeAPI({"/api/leaderboard": (200, body)}), "eidolum_leaderboard",
                           {"year": 2025, "sort": "accuracy"}))
     assert "at least 30 checked calls in the period" in out["filter_note"]
+
+
+# ── one stock: 10 calls, 5 on a thinly covered stock (December 2026) ────────
+
+
+async def test_ticker_list_follows_the_api_step_down_to_five():
+    body = fx("consensus")
+    body["top_min_used"] = 5
+    body["top_min_note"] = ("Few forecasters have 10+ checked calls on NVDA, "
+                            "so this list includes records with 5+.")
+    body["top_accurate_forecasters"] = [
+        {"id": 1, "name": "Tiny Bank", "ticker_accuracy": 100, "ticker_predictions": 4},
+        {"id": 2, "name": "Short Record", "ticker_accuracy": 71.4, "ticker_predictions": 7,
+         "ticker_right": 5, "ticker_close": 0, "ticker_wrong": 2, "ranking": "shrunk_three_tier"},
+    ]
+    out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
+                          "eidolum_ticker_calls", {"ticker": "NVDA"}))
+    assert_no_leaks(out)
+    assert [b["name"] for b in out["most_accurate_on_this_ticker"]] == ["Short Record"]
+    assert out["most_accurate_min_calls"] == 5
+    assert "5+" in out["most_accurate_list_note"] and "5+" in out["most_accurate_note"]
+    assert "small sample" in out["most_accurate_on_this_ticker"][0]["sample_warning"]
+    # Never below 5, whatever an API says.
+    body["top_min_used"] = 2
+    out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
+                          "eidolum_ticker_calls", {"ticker": "NVDA"}))
+    assert out["most_accurate_min_calls"] == 5
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "caution([d.most_accurate_list_note," in CARD_HTML
+
+
+def test_one_stock_uses_the_stock_thresholds():
+    from eidolum_mcp import evidence as ev
+
+    assert ev.stock_sample_warning(12) is None
+    assert "small sample" in ev.stock_sample_warning(7)
+    assert "far too few" in ev.stock_sample_warning(3)
+    assert shape._evidence_level(4) == "anecdote"
+    assert shape._evidence_level(7) == "thin"
+    assert shape._evidence_level(10) == "solid"
+
+
+async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_percent():
+    on_ticker = fx("on_ticker")
+    on_ticker["on_ticker"].update({"right": 2, "close": 0, "wrong": 1,
+                                   "up": {"right": 2, "close": 0, "wrong": 1},
+                                   "down": {"right": 0, "close": 0, "wrong": 0}})
+    api = FakeAPI({"/api/forecaster/1106/on-ticker/WAL": (200, on_ticker)})
+    out = data(await call(api, "eidolum_check_call",
+                          {"forecaster": "1106", "ticker": "WAL", "direction": "up"}))
+    here = out["on_this_stock"]
+    assert (here["scored_calls"], here["right"]) == (3, 2)
+    assert "accuracy_pct" not in here and "accuracy_pct" not in here["same_direction_calls"]
+    assert "far too few" in here["sample_warning"]
+    first = out["summary"].split("wrong")[0]
+    assert "2 right, 0 close, 1 wrong." in out["summary"] and "%" not in first
+    from eidolum_mcp.card import CARD_HTML
+
+    # The card says "2 of 3 right" and lists the sector and all stocks first.
+    assert '" of " + fmt(n) + " "' in CARD_HTML
+    check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
+    assert check.index('row("All stocks"') < check.index('row("On "')

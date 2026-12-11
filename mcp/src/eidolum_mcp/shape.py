@@ -355,6 +355,18 @@ INACTIVE_AFTER_DAYS = 30
 
 # Fewest scored calls on one ticker before a record is listed as "most accurate".
 MIN_TICKER_CALLS = 10
+# The API steps the stock list down to 5 when fewer than 3 forecasters have
+# 10 calls on the stock; never lower than this.
+MIN_TICKER_CALLS_FLOOR = 5
+
+
+def ticker_min_calls(body: Any) -> int:
+    """The minimum the stock list used: the API's top_min_used (10, or 5 on a
+    thinly covered stock), 10 from an older API that does not say."""
+    used = num(body.get("top_min_used")) if isinstance(body, dict) else None
+    if used is None:
+        return MIN_TICKER_CALLS
+    return max(int(used), MIN_TICKER_CALLS_FLOOR)
 # Rows on the stock card, which lists Wall St analysts only.
 WALL_ST_TICKER_ROWS = 5
 
@@ -985,11 +997,13 @@ def ticker_calls(
     candidates = [
         f for f in (body.get("top_accurate_forecasters") or []) if isinstance(f, dict)
     ]
+    min_calls = ticker_min_calls(body)
+    list_note = _text(body.get("top_min_note")) if min_calls < MIN_TICKER_CALLS else None
     ranked = []
     left_out = 0
     for f in candidates:
         n = num(f.get("ticker_predictions"))
-        if n is None or n < MIN_TICKER_CALLS:
+        if n is None or n < min_calls:
             left_out += 1
             continue
         right, close, wrong = (
@@ -1010,7 +1024,7 @@ def ticker_calls(
                     "right": right if split_ok else None,
                     "close": close if split_ok else None,
                     "wrong": wrong if split_ok else None,
-                    "sample_warning": ev.sample_warning(n, "scored calls on this ticker"),
+                    "sample_warning": ev.stock_sample_warning(n, "scored calls on this ticker"),
                     "eidolum_url": forecaster_url(f.get("id")),
                 }
             )
@@ -1036,7 +1050,8 @@ def ticker_calls(
         )
     elif best:
         best_note = (
-            f"Only forecasters with at least {MIN_TICKER_CALLS} scored calls on this ticker. "
+            f"Only forecasters with at least {min_calls} scored calls on this ticker. "
+            + (f"{list_note} " if list_note else "")
             + (
                 "Ordered so that a short lucky streak cannot outrank a long record; "
                 "the accuracy shown is the plain figure."
@@ -1046,7 +1061,7 @@ def ticker_calls(
         )
     else:
         best_note = (
-            f"No forecaster in Eidolum's list has {MIN_TICKER_CALLS} or more scored calls "
+            f"No forecaster in Eidolum's list has {min_calls} or more scored calls "
             "on this ticker, so nobody can be called most accurate on it. Do not present "
             "smaller records as a ranking; use eidolum_leaderboard (e.g. by sector) instead."
         )
@@ -1089,7 +1104,8 @@ def ticker_calls(
             ),
             "recent_checked_calls": checked,
             "most_accurate_on_this_ticker": best,
-            "most_accurate_min_calls": MIN_TICKER_CALLS,
+            "most_accurate_min_calls": min_calls,
+            "most_accurate_list_note": list_note,
             "wall_st_most_accurate_on_this_ticker": wall_st,
             "most_accurate_note": best_note,
             "open_calls": open_calls,
@@ -1331,11 +1347,12 @@ CHECK_CALL_HOW_TO_READ = (
 
 
 def _evidence_level(n: int) -> str:
+    """How much a record on ONE stock says (stock thresholds: 5 and 10)."""
     if n == 0:
         return "none"
-    if n < ev.VERY_SMALL_SAMPLE:
+    if n < ev.STOCK_VERY_SMALL_SAMPLE:
         return "anecdote"
-    if n < ev.SMALL_SAMPLE:
+    if n < ev.STOCK_SMALL_SAMPLE:
         return "thin"
     return "solid"
 
@@ -1400,6 +1417,14 @@ def check_call(
                 if isinstance(c, dict)
             ],
         }
+        for block in (stock, stock["up_calls"], stock["down_calls"]):
+            if 0 < block["scored_calls"] < ev.STOCK_VERY_SMALL_SAMPLE:
+                block.pop("accuracy_pct", None)
+            # One stock is judged on the stock thresholds (5 / 10), not 10 / 30.
+            warn = ev.stock_sample_warning(block["scored_calls"], "scored calls on this stock")
+            block.pop("sample_warning", None)
+            if warn and block["scored_calls"]:
+                block["sample_warning"] = warn
         if direction in ("up", "down"):
             same_way = {"direction": direction, **stock[f"{direction}_calls"]}
             stock["same_direction_calls"] = same_way
@@ -1446,7 +1471,7 @@ def check_call(
             f
             for f in (consensus.get("top_accurate_forecasters") or [])
             if isinstance(f, dict)
-            and (num(f.get("ticker_predictions")) or 0) >= MIN_TICKER_CALLS
+            and (num(f.get("ticker_predictions")) or 0) >= ticker_min_calls(consensus)
         ]
         for i, f in enumerate(ranked, 1):
             if f.get("id") == fid:
@@ -1474,10 +1499,14 @@ def check_call(
             + " There is no record on this stock to judge."
         )
     else:
+        # Under 5 calls a percentage says nothing: counts only.
+        pct_txt = (
+            f" ({stock['accuracy_pct']}% accuracy)" if stock.get("accuracy_pct") is not None else ""
+        )
         parts.append(
             f"On {ticker}, {name} has {stock['scored_calls']} checked "
             f"{ev._plural(stock['scored_calls'], 'calls')}: {stock['right']} right, "
-            f"{stock['close']} close, {stock['wrong']} wrong ({stock['accuracy_pct']}% accuracy)."
+            f"{stock['close']} close, {stock['wrong']} wrong{pct_txt}."
         )
         if same_way is not None:
             if same_way["scored_calls"]:
@@ -1488,7 +1517,7 @@ def check_call(
                 )
             else:
                 parts.append(f"None of those were {direction} calls.")
-        if stock["scored_calls"] < ev.SMALL_SAMPLE:
+        if stock["scored_calls"] < ev.STOCK_SMALL_SAMPLE:
             parts.append("That is too few calls to show skill on this stock.")
     if sector_block and sector_block.get("scored_calls"):
         parts.append(

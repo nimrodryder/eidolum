@@ -1069,11 +1069,10 @@ async def _consensus(client: EidolumClient, sym: str) -> tuple[Any, str]:
     body, used = None, sym
     for candidate in _ticker_candidates(sym):
         try:
-            # Ask for a deep enough list to fill the rows that pass the
-            # 10-call minimum (older API versions ignore these params).
+            # A deep list; the API applies its own minimum (10 calls on the
+            # stock, 5 when few reach 10) and says which in top_min_used.
             found = await client.get(
-                f"/api/asset/{candidate}/consensus",
-                {"top_min_scored": shape.MIN_TICKER_CALLS, "top_limit": 25},
+                f"/api/asset/{candidate}/consensus", {"top_limit": 25}
             )
         except NotFound:
             continue

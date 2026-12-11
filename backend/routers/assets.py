@@ -366,8 +366,9 @@ def get_asset_consensus(
     db: Session = Depends(get_db),
     days: int = Query(90, description="Look-back window in days"),
     top_min_scored: int = Query(
-        3, ge=1, le=100,
-        description="Minimum scored calls on this ticker to appear in top_accurate_forecasters.",
+        None, ge=1, le=100,
+        description="Minimum scored calls on this ticker to appear in top_accurate_forecasters. "
+                    "Default: 10, or 5 when fewer than 3 forecasters reach 10 (top_min_used says which).",
     ),
     top_limit: int = Query(5, ge=1, le=25),
 ):
@@ -502,7 +503,9 @@ def get_asset_consensus(
     # plus compute_forecaster_stats loading each forecaster's entire history).
     needed_fids = {p.forecaster_id for p in recent_scored_preds}
     needed_fids |= {p.forecaster_id for p in pending_preds}
-    needed_fids |= {r[0] for r in fc_stat_rows if r[1] >= top_min_scored}
+    from services.ticker_ranking import STOCK_MIN_STEPS
+    _floor = top_min_scored or STOCK_MIN_STEPS[-1]
+    needed_fids |= {r[0] for r in fc_stat_rows if r[1] >= _floor}
     fc_map = {}
     if needed_fids:
         for f in db.query(Forecaster).filter(Forecaster.id.in_(needed_fids)).all():
@@ -551,16 +554,17 @@ def get_asset_consensus(
     # sector/theme lists instead: three-tier accuracy pulled toward the
     # ticker's average by C pseudo-calls, so small samples cannot top the
     # list. The response shows the raw accuracy + call count only.
-    from services.ticker_ranking import rank_ticker_forecasters
     try:
         from feature_flags import get_theme_sector_shrinkage_c
         _shrink_c = get_theme_sector_shrinkage_c(db)
     except Exception:
         _shrink_c = 20
-    ranked = rank_ticker_forecasters(
+    # 10 checked calls on the stock first (decided 2026-12-11); 5 only when
+    # fewer than 3 forecasters reach 10, never lower. An asked minimum is used as is.
+    from services.ticker_ranking import rank_with_stock_minimum
+    ranked, top_min_used, top_min_note = rank_with_stock_minimum(
         [(r[0], r[1], r[2], r[3]) for r in fc_stat_rows],
-        min_scored=top_min_scored,
-        shrink_c=_shrink_c,
+        ticker=ticker, asked=top_min_scored, shrink_c=_shrink_c,
     )
     # Source of each listed forecaster's calls on this ticker (wallst /
     # youtube / x), so a client can show analysts only.
@@ -638,6 +642,8 @@ def get_asset_consensus(
         "pending_count": pending_count,
         "recent_predictions": recent,
         "top_accurate_forecasters": top,
+        "top_min_used": top_min_used,
+        "top_min_note": top_min_note,
         "pending_predictions": pending_list,
         "bulls": bulls_list,
         "bears": bears_list,

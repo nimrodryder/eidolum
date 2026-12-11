@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.12.4 · 50 promises · 120 automated tests · no AI model is used to check anything
+Version 0.12.5 · 51 promises · 123 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -26,8 +26,10 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 ## Does not overstate
 
-- ✅ **The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.**  
-  Proved by: [`test_ticker_rows_say_where_each_forecaster_comes_from`](tests/test_tools.py), [`test_stock_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_stock_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
+- ✅ **On one stock, a record under 10 checked calls carries a caution and a record under 5 shows counts only ("2 of 3 right"), no percentage. The check card leads with the sector and overall records.**  
+  Proved by: [`test_one_stock_uses_the_stock_thresholds`](tests/test_tools.py), [`test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_percent`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py)
+- ✅ **The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock (5 or more on a thinly covered stock, which the card says).**  
+  Proved by: [`test_ticker_rows_say_where_each_forecaster_comes_from`](tests/test_tools.py), [`test_stock_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_stock_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py), [`test_ticker_list_follows_the_api_step_down_to_five`](tests/test_tools.py)
 - ✅ **A filtered most-accurate list counts only forecasters with 30 or more checked calls there. When fewer than 10 reach that, it says how far it went down (20 or 10).**  
   Proved by: [`test_accuracy_list_says_which_minimum_it_used`](tests/test_tools.py), [`test_accuracy_list_can_ask_for_short_records`](tests/test_tools.py), [`test_period_accuracy_note_names_the_minimum_used`](tests/test_tools.py)
 - ✅ **The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.**  
