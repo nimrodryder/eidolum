@@ -49,9 +49,9 @@ def sample_warning(
         where = " in this period" if in_period else " yet"
         return f"No {what}{where}, so there is nothing to judge."
     if n < VERY_SMALL_SAMPLE:
-        return f"Only {n} {what}: far too few to judge skill. Treat this as anecdote."
+        return f"Only {n} {what}: far too few to judge skill."
     if n < SMALL_SAMPLE:
-        return f"Only {n} {what}: a small sample. Luck can easily explain a number like this."
+        return f"Only {n} {what}: a small sample, so read this number with caution."
     return None
 
 
@@ -64,9 +64,9 @@ def stock_sample_warning(n: float | None, what: str = "calls on this stock") -> 
     if n == 0:
         return f"No {what} yet, so there is nothing to judge."
     if n < STOCK_VERY_SMALL_SAMPLE:
-        return f"Only {n} {what}: far too few to judge skill. Treat this as anecdote."
+        return f"Only {n} {what}: far too few to judge skill."
     if n < STOCK_SMALL_SAMPLE:
-        return f"Only {n} {what}: a small sample. Luck can easily explain a number like this."
+        return f"Only {n} {what}: a small sample, so read this number with caution."
     return None
 
 

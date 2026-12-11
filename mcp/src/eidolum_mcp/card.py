@@ -367,7 +367,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var thin = none
       ? "Neither has checked calls" + (d.sector ? " on " + sectorLabel(d.sector) : "") + ", so there is nothing to compare here."
       : [A, B].filter(function (S) { return ((S.accuracy || {}).scored_calls || 0) < 30; }).length
-        ? "At least one side rests on few calls: luck can explain a gap like this." : null;
+        ? "Small sample: at least one side has fewer than 30 checked calls, so the gap may not hold." : null;
     var c = caution([thin, d.sector_note]);
     if (c) card.appendChild(c);
     var f = el("div", "footer"), btns = el("div", "btns");
@@ -409,10 +409,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       box.appendChild(tile("Said up", pct(cc.up_pct), isNum(cc.down_pct) ? pct(cc.down_pct) + " said down" : null));
     if (box.firstChild) card.appendChild(box);
     if (best.length) {
-      card.appendChild(el("div", "fine", "Wall St analysts with " + min + " or more checked calls on " + t + ". A long record outranks a short lucky streak."));
+      card.appendChild(el("div", "fine", "Wall St analysts with " + min + " or more checked calls on " + t + ". Longer records count for more than short streaks."));
       // A thinly covered stock lists records from 5 calls: say so.
       var few = best.some(function (b) { return isNum(b.scored_calls_on_this_ticker) && b.scored_calls_on_this_ticker < 10; });
-      var c = caution([d.most_accurate_list_note, few ? "Some of these rest on few calls on " + t + ": luck can explain a result like this." : null]);
+      var c = caution([d.most_accurate_list_note, few ? "Small sample: some of these have fewer than 10 checked calls on " + t + "." : null]);
       if (c) card.appendChild(c);
     }
     card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum"));
@@ -447,7 +447,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (onReturn && isNum(a) && isNum(n)) bits.push("return from " + calls(n, down ? "down calls" : "up calls"));
     else if (!onReturn && isNum(a)) bits.push(signed(a) + " vs S&P 500 on " + calls(n, down ? "down calls" : "up calls"));
     var few = (onReturn && isNum(n) && n < 30) || (!onReturn && b.scored_calls < 30);
-    if (few) bits.push("\u26A0 few calls");
+    if (few) bits.push("\u26A0 small sample");
     r.appendChild(el("div", "split", bits.join(" \u00B7 ")));
     return { node: r, few: few };
   }
@@ -467,7 +467,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var listed = !other && Array.isArray(d.wall_st_top) ? d.wall_st_top : [];
     var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
     if (best.length) card.appendChild(el("h2", "", onReturn
-      ? (down ? "Ranked by how far their down calls fell behind the S&P 500" : "Ranked by how far their up calls beat the S&P 500")
+      ? (down ? "Ranked by how far their down calls fell behind the S&P 500, adjusted for number of calls" : "Ranked by how far their up calls beat the S&P 500, adjusted for number of calls")
       : "Ranked by share of calls right"));
     var rows = el("div", "rows"), few = false;
     best.forEach(function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; rows.appendChild(x.node); });
@@ -484,7 +484,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         : "Accuracy is the share of checked calls that were right" + (per ? ", among calls checked in the period." : "."))));
       // A narrower word than the sector ("chips" on the Technology board) comes first.
       // A list that went below 30 checked calls says so (the API's own sentence).
-      var c = caution([d.sector_note, d.list_note, few ? "Some of these rest on few calls: luck can explain a result like this." : null]);
+      var c = caution([d.sector_note, d.list_note, few ? "Small sample: some of these rest on fewer than 30 calls." : null]);
       if (c) card.appendChild(c);
     }
     card.appendChild(footer(d.eidolum_url, "Open the leaderboard on Eidolum"));
@@ -580,7 +580,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var later = (Array.isArray(d.not_checked) ? d.not_checked : []).filter(function (x) { return typeof x === "string"; });
     if (later.length) rows.appendChild(el("div", "partial", "Not checked this time (10 at once): " + later.join(", ") + "."));
     card.appendChild(rows);
-    card.appendChild(el("div", "fine", "Checked = calls whose time window ended in the period. A few calls say nothing about skill."));
+    card.appendChild(el("div", "fine", "Checked = calls whose time window ended in the period. A handful of calls says little about skill."));
     card.appendChild(footer());
   }
 
@@ -602,7 +602,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       rows.appendChild(plainRow(x.name, n && isNum(x.accuracy_pct) ? pct(x.accuracy_pct) : null,
         n ? (isNum(x.accuracy_pct) ? "on " : "") + calls(n, "calls") : "no checked calls",
         [x.source, x.firm, x.last_call_date ? "last call " + x.last_call_date : null,
-         n && n < 30 ? "\u26A0 few calls" : null].filter(Boolean).join(" · ")));
+         n && n < 30 ? "\u26A0 small sample" : null].filter(Boolean).join(" · ")));
     });
     if (m.length > SEARCH_ROWS) rows.appendChild(el("div", "partial", "+ " + (m.length - SEARCH_ROWS) + " more in the answer."));
     card.appendChild(rows);
