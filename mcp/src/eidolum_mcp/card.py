@@ -53,7 +53,7 @@ CARD_HTML = r"""<!doctype html>
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
 body { font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--ink); }
-#card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 560px; }
+#card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 560px; overflow-wrap: anywhere; }
 #card:empty { display: none; }
 .brand { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
 h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -290,16 +290,18 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var rows = el("div", "rows");
     var open = here && isNum(here.open_calls) && here.open_calls > 0 ? ", " + fmt(here.open_calls) + " still open" : "";
     rows.appendChild(row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + open : "not available"));
-    if (here && here.same_direction_calls && here.scored_calls)
-      rows.appendChild(row("Their " + here.same_direction_calls.direction + " calls on it", here.same_direction_calls));
-    if (d.in_this_sector) rows.appendChild(row(d.in_this_sector.sector + " stocks", d.in_this_sector));
+    var same = here && here.scored_calls ? here.same_direction_calls : null;
+    if (same && typeof same.direction === "string" && same.direction)
+      rows.appendChild(row("Their " + same.direction + " calls on it", same));
+    var sec = d.in_this_sector;
+    if (sec && typeof sec.sector === "string" && sec.sector) rows.appendChild(row(sectorLabel(sec.sector), sec));
     if (o.accuracy) rows.appendChild(row("All stocks", o.accuracy));
     card.appendChild(rows);
     var ret = o.return_vs_sp500;
     var t = tiles(ret, ret && ret.period, o.vs_always_saying_up);
     if (t) card.appendChild(t);
     var thin = here && here.scored_calls > 0 && here.evidence !== "solid"
-      ? "Only " + calls(here.scored_calls, "checked calls") + " on " + s.ticker + ": too few to show skill on this stock."
+      ? "Only " + calls(here.scored_calls, "checked calls") + " on " + (s.ticker || "this stock") + ": too few to show skill on this stock."
       : null;
     var c = caution([thin, (o.accuracy || {}).sample_warning]);
     if (c) card.appendChild(c);
@@ -443,7 +445,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var f = d.filters || {}, per = d.period;
     var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
     var where = [f.sector ? sectorLabel(f.sector) : "All sectors"];
-    if (per) where.push(per.label || (per.from + " to " + per.to));
+    if (per && (per.label || (per.from && per.to))) where.push(per.label || (per.from + " to " + per.to));
     if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
     // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
     if (down || f.direction === "down") where.push("down calls");
@@ -508,7 +510,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var rows = el("div", "rows");
     rows.appendChild(row("All Wall St calls checked", tally(ws)));
     card.appendChild(rows);
-    var names = (Array.isArray(d.most_right_in_period) ? d.most_right_in_period : []).filter(wall).slice(0, RECENT_NAMES);
+    var names = (Array.isArray(d.most_right_in_period) ? d.most_right_in_period : []).filter(function (b) { return wall(b) && b.name; }).slice(0, RECENT_NAMES);
     if (names.length) {
       card.appendChild(el("h2", "", "Most right calls in the period"));
       var list = el("div", "rows");
@@ -613,7 +615,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
           isNum(f.new_calls_last_7_days) ? fmt(f.new_calls_last_7_days) + " new " + (f.new_calls_last_7_days === 1 ? "call" : "calls") + " in the last 7 days" : null));
       });
       card.appendChild(rows);
-      var thin = (fresh[0].thin_coverage_months || []).filter(function (x) { return typeof x === "string"; });
+      var thin = (Array.isArray(fresh[0].thin_coverage_months) ? fresh[0].thin_coverage_months : []).filter(function (x) { return typeof x === "string"; });
       var c = caution([thin.length ? "Few or no calls were collected in " + thin.join(", ") + ". Silence there is not a quiet market." : null]);
       if (c) card.appendChild(c);
     }

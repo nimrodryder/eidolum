@@ -570,7 +570,7 @@ def build_server(
             "rows": out_rows,
             "wall_st_top": shape.wall_st_board(all_rows, source),
             "how_to_read": shape.HOW_TO_READ,
-            "eidolum_url": shape.site_url("/leaderboard"),
+            "eidolum_url": shape.board_url(source, sector_name, timeframe, direction, sort),
             "note": shape.DISCLAIMER,
         }
         if period and out_rows:

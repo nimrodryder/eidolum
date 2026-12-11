@@ -253,6 +253,22 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (T, "test_leaderboard_period_before_the_first_year_is_an_error")],
     ),
     (
+        "Numbers are right",
+        "One fact reads the same in every tool: a sector has one spelling, and a board for a past period does not claim that nobody has open calls.",
+        [(T, "test_a_sector_is_spelled_one_way_in_every_tool"),
+         (T, "test_period_board_does_not_claim_nobody_has_open_calls")],
+    ),
+    (
+        "Numbers are right",
+        "The leaderboard link opens the site's board with the same filters switched on.",
+        [(T, "test_leaderboard_link_opens_the_same_board_on_the_site")],
+    ),
+    (
+        "Fails safely",
+        "A card with a missing field leaves that line out; it never prints \"undefined\", and a long name wraps inside the card.",
+        [(T, "test_card_never_prints_a_missing_value")],
+    ),
+    (
         "Fails safely",
         "Input that tries to reach other addresses on the server is rejected.",
         [(T, "test_get_forecaster_rejects_path_tricks")],
