@@ -18,12 +18,19 @@ from typing import Annotated, Any, Literal
 from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import Icon, ToolAnnotations
 from pydantic import Field
 
 from . import __version__, evidence, shape, usage
 from .card import CARD_HTML, CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
+
+# The plug-in's icon, served by the Eidolum website. Apps that show server
+# icons (and the MCP Registry entry in server.json) use these.
+ICONS = [
+    Icon(src="https://www.eidolum.com/plugin-icon-512.png", mime_type="image/png", sizes=["512x512"]),
+    Icon(src="https://www.eidolum.com/plugin-icon.svg", mime_type="image/svg+xml", sizes=["any"]),
+]
 
 INSTRUCTIONS = """\
 Eidolum is a database of public stock calls (Wall Street analysts and banks,
@@ -189,6 +196,7 @@ def build_server(
         title="Eidolum forecaster track records",
         instructions=INSTRUCTIONS,
         website_url="https://www.eidolum.com",
+        icons=ICONS,
         version=__version__,
         lifespan=lifespan,
         extensions=[apps],
