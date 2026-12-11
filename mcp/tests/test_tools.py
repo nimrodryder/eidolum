@@ -1564,7 +1564,7 @@ def test_checked_lately_card_lists_wall_st_only():
     # One rule for the total, the names and the latest results.
     assert 'wall = function (x) { return x && x.source === "Wall St"; }' in CARD_HTML
     assert "d.by_source.filter(wall)[0]" in CARD_HTML
-    assert ".filter(wall).slice(0, RECENT_NAMES)" in CARD_HTML
+    assert "return wall(b) && b.name; }).slice(0, RECENT_NAMES)" in CARD_HTML
     assert "return wall(c) && c.ticker && c.result;" in CARD_HTML
     # Asked for YouTube or X alone, the card says so instead of ranking them.
     assert "This card lists Wall St calls only. The full list is in the answer." in CARD_HTML
@@ -1829,3 +1829,59 @@ def test_stock_card_says_hold_when_every_call_was_a_hold():
 
     assert 'tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls")' in CARD_HTML
     assert "if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)" in CARD_HTML
+
+
+# --- Round 3: the same fact reads the same in every tool -------------------
+
+
+async def test_period_board_does_not_claim_nobody_has_open_calls():
+    """In a period the API counts only calls checked inside it, so its
+    open-call count is always 0. The 2-year board keeps the real count."""
+    seen: list = []
+    in_year = data(await call(_board_api(seen), "eidolum_leaderboard", {"year": 2025, "limit": 3}))
+    assert in_year["rows"] and all("open_calls" not in r for r in in_year["rows"])
+    plain = data(await call(_board_api(seen), "eidolum_leaderboard", {"limit": 3}))
+    assert [r["open_calls"] for r in plain["rows"]] == [3, 3, 3]
+
+
+async def test_a_sector_is_spelled_one_way_in_every_tool():
+    """The stock page says "Cryptocurrency" where the rest of the API says
+    "Crypto": the stock tool and the call check must name one sector."""
+    coin = {**fx("consensus"), "ticker": "BTC", "company_name": "Bitcoin", "sector": "Cryptocurrency"}
+    api = FakeAPI({
+        "/api/asset/BTC/consensus": (200, coin),
+        "/api/forecaster/1106/on-ticker/BTC": (200, {**fx("on_ticker"), "ticker": "BTC", "sector": None}),
+    })
+    stock = data(await call(api, "eidolum_ticker_calls", {"ticker": "BTC"}))
+    check = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "BTC"}))
+    assert stock["sector"] == "Crypto" and check["stock"]["sector"] == "Crypto"
+    assert shape.sector_label("technology") == "Technology"
+    # A name that is not one of Eidolum's sectors is passed through, not guessed.
+    assert shape.sector_label("AIRCRAFT ENGINES & ENGINE PARTS") == "AIRCRAFT ENGINES & ENGINE PARTS"
+    assert shape.sector_label(None) is None and shape.sector_label("  ") is None
+
+
+async def test_leaderboard_link_opens_the_same_board_on_the_site():
+    out = data(await call(FakeAPI(), "eidolum_leaderboard", {
+        "source": "wallst", "sector": "chips", "timeframe": "long", "direction": "down", "sort": "accuracy"}))
+    assert out["eidolum_url"] == (
+        "https://www.eidolum.com/leaderboard"
+        "?metric=hit_rate&source=wallst&sector=Technology&direction=bearish&timeframe=long")
+    shape.assert_safe(out)
+    plain = data(await call(FakeAPI(), "eidolum_leaderboard", {}))
+    assert plain["eidolum_url"] == "https://www.eidolum.com/leaderboard"
+    assert shape.board_url(sector="Real Estate") == "https://www.eidolum.com/leaderboard?sector=Real+Estate"
+
+
+def test_card_never_prints_a_missing_value():
+    """Found by drawing 4,154 damaged copies of real answers: a missing
+    field leaves its line out instead of printing "undefined" or "null"."""
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'typeof same.direction === "string" && same.direction' in CARD_HTML
+    assert 'typeof sec.sector === "string" && sec.sector' in CARD_HTML
+    assert '(s.ticker || "this stock") + ": too few' in CARD_HTML
+    assert "per.label || (per.from && per.to)" in CARD_HTML
+    assert "Array.isArray(fresh[0].thin_coverage_months)" in CARD_HTML
+    # A long name with no spaces wraps inside the card instead of widening it.
+    assert "max-width: 560px; overflow-wrap: anywhere; }" in CARD_HTML
