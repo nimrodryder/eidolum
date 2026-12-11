@@ -1,0 +1,71 @@
+name: Publish plug-in to the MCP Registry
+
+# Lists the hosted Eidolum plug-in in the official MCP Registry
+# (registry.modelcontextprotocol.io), which Smithery, PulseMCP, Glama and
+# others read from. Run by hand only (Actions -> this workflow -> Run workflow).
+# Sign-in is GitHub OIDC: no secret or token is needed, and the name in
+# mcp/server.json must start with io.github.nimrodryder/.
+#
+# Before publishing, the job checks that the hosted URL in server.json answers
+# an MCP "initialize" call, so a listing never points at a dead address.
+# Re-run after a version bump: copy the new version from mcp/pyproject.toml
+# into mcp/server.json first (the registry refuses to publish the same version twice).
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only validate server.json and check the URL, don't publish"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # GitHub OIDC sign-in to the registry
+      contents: read
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Versions match
+        run: |
+          py=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
+          js=$(jq -r .version server.json)
+          echo "pyproject $py, server.json $js"
+          test "$py" = "$js"
+
+      - name: Hosted URL answers
+        run: |
+          url=$(jq -r '.remotes[0].url' server.json)
+          body='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"registry-preflight","version":"1"}}}'
+          out=$(curl -sS --max-time 30 -X POST "$url" \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' -d "$body")
+          echo "$out" | head -c 400; echo
+          echo "$out" | grep -q '"serverInfo"'
+
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+
+      - name: Validate server.json
+        run: ./mcp-publisher validate
+
+      - name: Sign in (GitHub OIDC)
+        if: ${{ !inputs.dry_run }}
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        run: ./mcp-publisher publish
+
+      - name: Show the listing
+        if: ${{ !inputs.dry_run }}
+        run: curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.nimrodryder/eidolum" | head -c 1500

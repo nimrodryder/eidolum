@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nimrodryder/eidolum",
+  "title": "Eidolum",
+  "description": "Is that stock forecaster usually right? Scored track records of Wall St analysts and finfluencers.",
+  "websiteUrl": "https://www.eidolum.com",
+  "repository": {
+    "url": "https://github.com/nimrodryder/eidolum",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "0.12.4",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://eidolum-mcp.vercel.app/mcp"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ export default function Privacy() {
     <div>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <h1 className="font-bold text-2xl sm:text-3xl mb-2">Privacy Policy</h1>
-        <p className="text-text-secondary text-xs mb-8">Last updated: June 10, 2026</p>
+        <p className="text-text-secondary text-xs mb-8">Last updated: December 11, 2026</p>
 
         <section className="mb-8">
           <p className="text-text-secondary text-sm leading-relaxed">
@@ -182,8 +182,35 @@ export default function Privacy() {
           </p>
         </section>
 
+        <section id="ai-plugin" className="mb-8">
+          <h2 className="font-bold text-lg mb-3">9. AI-assistant plug-in (MCP server)</h2>
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
+            Eidolum offers a read-only plug-in that lets AI assistants such as Claude look up
+            forecasters' public track records. It works the same whether you add it by URL
+            (https://eidolum-mcp.vercel.app/mcp) or run it on your own computer.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
+            <strong>What it collects.</strong> For each tool call the plug-in sends us one
+            anonymous count: the tool's name, whether it ran hosted or locally, and the AI
+            app's family (for example "claude" or "cursor"; anything else becomes "other").
+            We never receive or store your question, the tool's inputs, your name, an account
+            id or your IP address with that count. It needs no sign-in and holds no account data.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
+            <strong>How it is used and kept.</strong> The counts are added up per day, only to
+            see whether people use the plug-in and which tools help. They are not shared or
+            sold. The hosted version keeps public answers in memory for up to 5 minutes to stay
+            fast. Our hosting providers keep their standard short-lived request logs.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed">
+            <strong>Turning it off.</strong> A local install stops sending counts when the
+            environment variable EIDOLUM_MCP_USAGE is set to "off". The plug-in's code is public at{' '}
+            <a href="https://github.com/nimrodryder/eidolum/tree/main/mcp" className="text-accent">github.com/nimrodryder/eidolum</a>.
+          </p>
+        </section>
+
         <section className="mb-8">
-          <h2 className="font-bold text-lg mb-3">9. Children</h2>
+          <h2 className="font-bold text-lg mb-3">10. Children</h2>
           <p className="text-sm text-text-secondary leading-relaxed">
             The Service is not directed to children under 13 and we do not knowingly
             collect personal data from them. If you believe a child has provided us
@@ -194,7 +221,7 @@ export default function Privacy() {
         </section>
 
         <section className="mb-8">
-          <h2 className="font-bold text-lg mb-3">10. Changes to this policy</h2>
+          <h2 className="font-bold text-lg mb-3">11. Changes to this policy</h2>
           <p className="text-sm text-text-secondary leading-relaxed">
             We may update this policy. Material changes will be announced on the
             Service or via email. The "Last updated" date above always reflects the
@@ -203,7 +230,7 @@ export default function Privacy() {
         </section>
 
         <section>
-          <h2 className="font-bold text-lg mb-3">11. Contact</h2>
+          <h2 className="font-bold text-lg mb-3">12. Contact</h2>
           <p className="text-sm text-text-secondary leading-relaxed">
             Privacy questions and general inquiries:{' '}
             <a href="mailto:nimrodryder@gmail.com" className="text-accent">nimrodryder@gmail.com</a>.
