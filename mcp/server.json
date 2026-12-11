@@ -4,12 +4,28 @@
   "title": "Eidolum",
   "description": "Is that stock forecaster usually right? Scored track records of Wall St analysts and finfluencers.",
   "websiteUrl": "https://www.eidolum.com",
+  "icons": [
+    {
+      "src": "https://www.eidolum.com/plugin-icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    },
+    {
+      "src": "https://www.eidolum.com/plugin-icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/nimrodryder/eidolum",
     "source": "github",
     "subfolder": "mcp"
   },
-  "version": "0.12.4",
+  "version": "0.12.6",
   "remotes": [
     {
       "type": "streamable-http",

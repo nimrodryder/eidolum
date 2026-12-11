@@ -42,6 +42,9 @@ LANDING = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eidolum MCP connector</title>
+<link rel="icon" type="image/svg+xml" href="https://www.eidolum.com/plugin-icon.svg">
+<link rel="icon" type="image/png" sizes="512x512" href="https://www.eidolum.com/plugin-icon-512.png">
+<link rel="apple-touch-icon" href="https://www.eidolum.com/plugin-icon-512.png">
 <style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;
 line-height:1.55;color:#e8e6e1;background:#0d0f13}a{color:#D4A843}code{background:#1c1f26;
 padding:2px 6px;border-radius:4px}</style></head><body>
