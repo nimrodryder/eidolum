@@ -47,6 +47,11 @@ async def test_hosted_app_end_to_end():
             "clientInfo": {"name": "claude-ai", "version": "1"},
         })
         assert init["result"]["serverInfo"]["name"] == "eidolum"
+        icons = init["result"]["serverInfo"]["icons"]
+        assert [i["src"] for i in icons] == [
+            "https://www.eidolum.com/plugin-icon-512.png",
+            "https://www.eidolum.com/plugin-icon.svg",
+        ]
 
         tools = await _rpc(http, "tools/list", rid=2)
         names = {t["name"] for t in tools["result"]["tools"]}
