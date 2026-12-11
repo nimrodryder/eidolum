@@ -111,7 +111,28 @@ The other questions have a card too:
 
 ## Install
 
-### Run it on your own machine
+### Easiest: add it by URL (nothing to install)
+
+Connector URL:
+
+```
+https://eidolum-mcp.vercel.app/mcp
+```
+
+**Claude** (web, desktop and the phone apps): Settings → Connectors → **Add custom connector**,
+paste the URL, save. Connectors added on the web or desktop also work in the phone apps,
+and the scorecards show there too. No account, API key or sign-in.
+
+**Claude Code:** `claude mcp add --transport http eidolum https://eidolum-mcp.vercel.app/mcp`
+
+**ChatGPT, Cursor, VS Code and other apps:** add a remote MCP server of type "HTTP" /
+"Streamable HTTP" with the same URL.
+
+The hosted server answers with the same tools as the local one and keeps successful
+answers for up to 5 minutes. Opening `https://eidolum-mcp.vercel.app/` in a browser shows a
+short page with these steps; `/healthz` shows the running version.
+
+### Or run it on your own machine
 
 You need [uv](https://docs.astral.sh/uv/) (it fetches Python and the dependencies for you).
 
@@ -146,18 +167,12 @@ claude mcp add eidolum -- uvx --from "git+https://github.com/nimrodryder/eidolum
 The local server calls Eidolum's public API (`https://api.eidolum.com`). Set
 `EIDOLUM_API_BASE` to point it elsewhere, for example at a local copy of the backend.
 
-### As a connector by URL (not live yet)
+### Host your own copy
 
-The same server can run as a hosted connector, so there is nothing to install and the
-cards also show in the phone apps. **It is not deployed yet**: the address planned for it,
-`https://eidolum-mcp.vercel.app/mcp`, does not answer. Until it does, use the local
-install above.
-
-To host it yourself, deploy the `mcp/` folder (entry point `app.py`, code in
+Deploy the `mcp/` folder (entry point `app.py`, code in
 `src/eidolum_mcp/http_app.py`) to any Python host, then add its `/mcp` address in your AI
 app as a server of type "HTTP" / "Streamable HTTP" (in Claude: Settings → Connectors →
-**Add custom connector**). No account, API key or sign-in. The hosted server keeps
-successful answers for up to 5 minutes.
+**Add custom connector**).
 
 ## What it will and won't do
 
