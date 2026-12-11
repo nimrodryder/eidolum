@@ -2440,8 +2440,15 @@ def main():
                 db.close()
         except Exception as e:
             log.error(f"[STOCKTWITS] Job failed: {e}", exc_info=True)
-    print("[Worker] Registering StockTwits scraper job...", flush=True)
-    sched.add_job(_standalone("stocktwits_scraper", _stocktwits_scraper), "interval", hours=6, id="stocktwits_scraper", next_run_time=datetime.utcnow(), misfire_grace_time=300, executor='default')
+    # OFF unless STOCKTWITS_ENABLED=1 (2026-12-11, Nimrod): each run costs
+    # ~$0.10 of the free Apify credit (~$12/month at 4 runs a day, plus one
+    # per deploy), which the X scout and the analyst feed need, and
+    # StockTwits' terms forbid scraping without permission.
+    if os.getenv("STOCKTWITS_ENABLED", "").strip() == "1":
+        print("[Worker] Registering StockTwits scraper job...", flush=True)
+        sched.add_job(_standalone("stocktwits_scraper", _stocktwits_scraper), "interval", hours=6, id="stocktwits_scraper", next_run_time=datetime.utcnow(), misfire_grace_time=300, executor='default')
+    else:
+        print("[Worker] StockTwits scraper off (set STOCKTWITS_ENABLED=1 to run it)", flush=True)
 
     # Logo processor — fill missing logos daily (never reprocess/delete existing)
     def _process_logos():
