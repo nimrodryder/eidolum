@@ -27,6 +27,17 @@ def _accuracy(correct: int, total: int, near: int = 0) -> float:
     return round((correct + 0.5 * near) / total * 100, 1) if total > 0 else 0
 
 
+def _last_call(cached, newest_row):
+    """The forecaster's last call date, as the profile and the leaderboard
+    show it: forecasters.last_prediction_at, which the stats refresh fills
+    from the calls the site shows. The newest row of any kind is used only
+    until that refresh has reached the forecaster; taken first, it named a
+    date from a call the site hides, so search said "last call this week"
+    for a forecaster whose profile said "inactive since June"."""
+    best = cached or newest_row
+    return best.isoformat() if best else None
+
+
 # ── GET /api/analysts ─────────────────────────────────────────────────────────
 
 
@@ -45,7 +56,8 @@ _ANALYST_SORTS = {
         "           / NULLIF(agg.scored, 0) END) "
         "DESC NULLS LAST, f.id ASC"
     ),
-    "recent": "agg.last_pred DESC NULLS LAST, f.id ASC",
+    # Same date the row shows (see _last_call).
+    "recent": "COALESCE(f.last_prediction_at, agg.last_pred) DESC NULLS LAST, f.id ASC",
 }
 
 
@@ -102,7 +114,7 @@ def list_analysts(
             WITH page AS (
                 SELECT f.id, f.name, f.handle, f.platform,
                        f.total_predictions, f.correct_predictions,
-                       f.accuracy_score, f.firm
+                       f.accuracy_score, f.firm, f.last_prediction_at
                 FROM forecasters f
                 {where}
                 ORDER BY f.total_predictions DESC NULLS LAST, f.id ASC
@@ -115,7 +127,7 @@ def list_analysts(
                    COALESCE(ag.correct, 0) AS correct,
                    lp.last_pred,
                    COALESCE(ag.near, 0) AS near,
-                   page.accuracy_score, page.firm
+                   page.accuracy_score, page.firm, page.last_prediction_at
             FROM page
             LEFT JOIN LATERAL (
                 SELECT MAX(p.prediction_date) AS last_pred
@@ -149,7 +161,7 @@ def list_analysts(
                    COALESCE(agg.correct, 0) AS correct,
                    agg.last_pred,
                    COALESCE(agg.near, 0) AS near,
-                   f.accuracy_score, f.firm
+                   f.accuracy_score, f.firm, f.last_prediction_at
             FROM forecasters f
             LEFT JOIN (
                 SELECT forecaster_id,
@@ -198,7 +210,7 @@ def list_analysts(
             "accuracy": accuracy,
             "accuracy_basis": "three_tier",
             "firm": r[12] or None,
-            "most_recent": r[9].isoformat() if r[9] else None,
+            "most_recent": _last_call(r[13], r[9]),
         })
 
     return JSONResponse(content=results, headers={"X-Total-Count": str(total)})
