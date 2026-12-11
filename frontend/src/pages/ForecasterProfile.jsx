@@ -37,6 +37,8 @@ import {
   getForecasterTrackRecord,
 } from '../api';
 import useCommentCounts from '../hooks/useCommentCounts';
+import useRecordLabels from '../hooks/useRecordLabels';
+import LockTag from '../components/LockTag';
 import DisclosureCard from '../components/DisclosureCard';
 import { annotateContext, ExplainerLine, ratingChangeLabel } from '../utils/predictionExplainer';
 import { formatDate } from '../utils/formatDate';
@@ -156,6 +158,10 @@ export default function ForecasterProfile() {
   const commentCounts = useCommentCounts(
     [...(data?.predictions || []), ...extraPreds].map(p => p.id || p.prediction_id),
     'analyst'
+  );
+  // "Locked" / "Fixed" tag per call (locked record, /record page).
+  const lockLabels = useRecordLabels(
+    [...(data?.predictions || []), ...extraPreds].map(p => p.id)
   );
   // Map forecaster platform to platformId for routing
   const PLATFORM_ID_MAP = { youtube: 'youtube', x: 'twitter', reddit: 'reddit', congress: 'congress', institutional: 'institutional' };
@@ -983,6 +989,7 @@ export default function ForecasterProfile() {
                 prediction={p}
                 forecaster={data}
                 commentCount={commentCounts ? (commentCounts[p.id || p.prediction_id] ?? 0) : null}
+                lockLabel={lockLabels[p.id]}
               />
             </div>
           ))}
@@ -1009,7 +1016,7 @@ export default function ForecasterProfile() {
               </thead>
               <tbody>
                 {displayedPredictions.map((p) => (
-                  <PredictionRow key={p.id} p={p} forecaster={data} />
+                  <PredictionRow key={p.id} p={p} forecaster={data} lockLabel={lockLabels[p.id]} />
                 ))}
               </tbody>
             </table>
@@ -1458,7 +1465,7 @@ function _regimeMissText(rt, instrument) {
 }
 
 
-function PredictionRow({ p, forecaster: fc }) {
+function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
   const [expanded, setExpanded] = useState(false);
   const evalDate = p.evaluation_date || p.resolution_date;
   // Prefer source_verbatim_quote (Ship #9 transcript-matched real words) over
@@ -1477,6 +1484,7 @@ function PredictionRow({ p, forecaster: fc }) {
         <td className="px-3 py-3">
           <div className="text-sm text-text-secondary font-mono whitespace-nowrap">{formatDate(p.prediction_date)}</div>
           <span className="text-muted text-[10px] font-mono">{horizonLabel}</span>
+          {lockLabel && <div><LockTag label={lockLabel} /></div>}
         </td>
         <td className="px-3 py-3">
           <div className="flex items-center gap-1.5">
