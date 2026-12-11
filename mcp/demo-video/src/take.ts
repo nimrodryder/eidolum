@@ -88,7 +88,8 @@ export const take: Take = {
 // at 30 fps looked jerky, so the finished page is shown as one still image stitched from the recording's own frames
 // (scripts/stitch_page.py) and scrolled smoothly; rendered at 60 fps.
 export const takeMeta: Take = {
-  file: 'take_meta.mp4',
+  // 2x Lanczos upscales (+ light sharpening) of the recording and the stitched page, so zoomed-in text stays crisp
+  file: 'take_meta_2x.mp4',
   srcW: 1920,
   srcH: 1008,
   footer:
@@ -96,48 +97,52 @@ export const takeMeta: Take = {
   segments: [
     {a: 14.2, b: 17.0, rate: 1}, // paste the question, send
     // the wait while Claude thinks and calls the tools is removed: crossfade straight to the scorecard
-    {a: 31.2, b: 47.2, rate: 1, xfade: 14, page: 'page_meta.png'},
+    {a: 31.2, b: 47.9, rate: 1, xfade: 14, page: 'page_meta_2x.png'},
   ],
+  // The camera tours the finished answer at its own steady pace: 1.1 s moves, then it holds on each key point
+  // (1.6 s per highlighted line). Page scroll and camera move together on the same easing.
   vscroll: [
     [31.2, 0],
-    [34.0, 0],
-    [35.8, 450],
-    [39.2, 450],
-    [40.8, 1000],
-    [43.8, 1000],
-    [45.2, 1492],
-    [47.2, 1492],
+    [31.5, 0],
+    [32.6, 129], // stop 1: card, "On META"
+    [35.0, 129],
+    [36.1, 646], // stop 2: "All stocks" and the S&P tile
+    [39.3, 646],
+    [40.4, 1190], // stop 3: the answer, "Lately" and "Overall"
+    [43.6, 1190],
+    [44.7, 1474], // stop 4: bottom line and the link
+    [47.9, 1474],
   ],
   zooms: [
     {t: 14.2, fx: 920, fy: 560, s: 1.2},
     {t: 17.0, fx: 920, fy: 560, s: 1.2},
     {t: 31.2, fx: 920, fy: 560, s: 1.2},
-    {t: 31.4, fx: 920, fy: 560, s: 1.2},
-    {t: 32.4, fx: 800, fy: 560, s: 1.45},
-    {t: 34.0, fx: 800, fy: 560, s: 1.45},
-    {t: 35.8, fx: 800, fy: 470, s: 1.45},
-    {t: 39.2, fx: 800, fy: 470, s: 1.45},
-    {t: 40.8, fx: 920, fy: 470, s: 1.3},
-    {t: 43.8, fx: 920, fy: 470, s: 1.3},
-    {t: 45.2, fx: 920, fy: 430, s: 1.35},
-    {t: 47.2, fx: 920, fy: 430, s: 1.35},
+    {t: 31.5, fx: 920, fy: 560, s: 1.2},
+    {t: 32.6, fx: 800, fy: 466, s: 1.85},
+    {t: 35.0, fx: 800, fy: 466, s: 1.85},
+    {t: 36.1, fx: 800, fy: 466, s: 1.85},
+    {t: 39.3, fx: 800, fy: 466, s: 1.85},
+    {t: 40.4, fx: 922, fy: 466, s: 1.5},
+    {t: 43.6, fx: 922, fy: 466, s: 1.5},
+    {t: 44.7, fx: 922, fy: 466, s: 1.5},
+    {t: 47.9, fx: 922, fy: 466, s: 1.5},
   ],
   // hide the user's first name in the greeting
   blurs: [{a: 0, b: 16.55, x: 1076, y: 520, w: 206, h: 72}],
   highlights: [
-    {a: 32.2, b: 34.0, x: 314, y: 614, w: 976, h: 106, doc: true}, // On META 68.6% on 35 calls
-    {a: 36.0, b: 37.6, x: 314, y: 950, w: 976, h: 104, doc: true}, // All stocks 49.2% on 318
-    {a: 37.6, b: 39.2, x: 322, y: 1078, w: 474, h: 158, doc: true}, // up calls vs S&P -6.8%
-    {a: 41.0, b: 42.4, x: 350, y: 1522, w: 1180, h: 80, doc: true}, // Lately: last 4 wrong
-    {a: 42.4, b: 43.8, x: 350, y: 1606, w: 1180, h: 116, doc: true}, // Overall
-    {a: 45.2, b: 46.1, x: 296, y: 1804, w: 1250, h: 78, doc: true}, // Bottom line
-    {a: 46.1, b: 47.2, x: 296, y: 1994, w: 290, h: 42, doc: true}, // Full record on Eidolum
+    {a: 32.8, b: 34.9, x: 314, y: 614, w: 976, h: 106, doc: true}, // On META 68.6% on 35 calls
+    {a: 36.2, b: 37.7, x: 314, y: 950, w: 976, h: 104, doc: true}, // All stocks 49.2% on 318
+    {a: 37.7, b: 39.2, x: 322, y: 1078, w: 474, h: 158, doc: true}, // up calls vs S&P -6.8%
+    {a: 40.5, b: 42.0, x: 350, y: 1522, w: 1180, h: 80, doc: true}, // Lately: last 4 wrong
+    {a: 42.0, b: 43.5, x: 350, y: 1606, w: 1180, h: 116, doc: true}, // Overall
+    {a: 44.8, b: 46.3, x: 296, y: 1804, w: 1250, h: 78, doc: true}, // Bottom line
+    {a: 46.3, b: 47.9, x: 296, y: 1994, w: 290, h: 42, doc: true}, // Full record on Eidolum
   ],
   captions: [
     {a: 14.2, b: 17.0, num: '1', text: 'Ask about a real analyst call'},
-    {a: 31.2, b: 35.8, num: '2', text: "Eidolum's scorecard shows up in the chat"},
-    {a: 35.8, b: 39.4, num: '3', text: 'Strong on META, weaker on everything else'},
-    {a: 39.4, b: 45.2, num: '4', text: 'Claude answers from the checked record'},
-    {a: 45.2, b: 47.2, num: '✓', text: 'With a link to the evidence on eidolum.com'},
+    {a: 31.2, b: 36.1, num: '2', text: "Eidolum's scorecard shows up in the chat"},
+    {a: 36.1, b: 39.3, num: '3', text: 'Strong on META, weaker on everything else'},
+    {a: 39.3, b: 44.7, num: '4', text: 'Claude answers from the checked record'},
+    {a: 44.7, b: 47.9, num: '✓', text: 'With a link to the evidence on eidolum.com'},
   ],
 };
