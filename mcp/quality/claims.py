@@ -259,11 +259,12 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
-        "A portfolio check says, for each holding, who has the best checked record on it (10+ calls on the stock, 5+ flagged) and the newest call each of them made on it, with dates. It never scores the portfolio or says what to buy, sell or hold, says a past record on a stock does not predict the next call, and names the holdings Eidolum has no data on.",
+        "A portfolio check says, for each holding, who has the best checked record on it (10+ calls on the stock, 5+ flagged) and the newest call each of them made on it, with dates. Analysts who called the stock in the last year come first, and a newest call over a year old is shown as \"no call since\". It never scores the portfolio or says what to buy, sell or hold, says a past record on a stock does not predict the next call, and names the holdings Eidolum has no data on.",
         [(P, "test_portfolio_check_one_answer_per_holding"),
          (P, "test_portfolio_check_never_grades_or_advises"),
          (P, "test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api"),
-         (P, "test_ticker_calls_rows_carry_the_newest_call_too")],
+         (P, "test_ticker_calls_rows_carry_the_newest_call_too"),
+         (P, "test_portfolio_check_says_when_the_newest_call_is_years_old")],
     ),
     (
         "Does not overstate",

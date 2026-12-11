@@ -2070,7 +2070,10 @@ PORTFOLIO_HOW_TO_READ = (
     "buy / sell / hold view, a score for the portfolio, or 'the experts expect this stock "
     "to rise / fall'. Say plainly which holdings Eidolum has no data on. Give the dates: "
     "a call made months ago may be outdated, and data_freshness says how far each source "
-    "is updated."
+    "is updated. Wall St names come with whoever called the stock in the last year first "
+    "(best_wall_st_record_overall is the best record of all when that person has not). "
+    "When over_a_year_ago is true, say the person has made no call on the stock since "
+    "that date: their record is old and says nothing about now."
 )
 
 NOT_IN_EIDOLUM_NOTE = (
@@ -2099,9 +2102,32 @@ def _compact_ranked(r: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+# A newest call older than this is shown as "no call on it since ...": the
+# person may no longer cover the stock, and the call says little about now.
+OLD_CALL_DAYS = 365
+
+
+def _mark_old_calls(h: dict[str, Any], today: date | None) -> None:
+    if today is None:
+        return
+    cutoff = today - timedelta(days=OLD_CALL_DAYS)
+    for key in ("most_accurate_wall_st", "most_accurate_other_sources"):
+        for r in h.get(key) or []:
+            lc = r.get("latest_call_on_this_ticker")
+            d = ev._parse_day((lc or {}).get("call_date"))
+            if lc and d:
+                lc["over_a_year_ago"] = d < cutoff
+
+
 def _said(lc: dict[str, Any] | None, ticker: str) -> str:
     if not lc:
         return ""
+    if lc.get("over_a_year_ago"):
+        return (
+            f"; no call on {ticker} since {lc.get('call_date')} (then {lc.get('direction') or 'a call'}"
+            + (f", turned out {lc['result']}" if lc.get("result") and not lc.get("is_open") else "")
+            + ")"
+        )
     bits = f"; newest call on {ticker}: {lc.get('direction') or 'a call'} on {lc.get('call_date')}"
     if lc.get("is_open"):
         return bits + (f", still open (checked on {lc['check_date']})" if lc.get("check_date") else ", still open")
@@ -2121,8 +2147,28 @@ def _record_words(r: dict[str, Any]) -> str:
     return f"{who}, {acc}% on {int(n)} checked calls" if acc is not None else f"{who}, {int(n)} checked calls"
 
 
+def _recent_first(rows: list[dict[str, Any]], today: date | None) -> list[dict[str, Any]]:
+    """Analysts who called the stock in the last year first, each group in the
+    ranking's order. The best record often belongs to someone who stopped
+    covering the stock years ago (live: AAPL's best record, last call 2019);
+    a holder wants the best record among the people still calling it."""
+    if today is None:
+        return rows
+    cutoff = today - timedelta(days=OLD_CALL_DAYS)
+
+    def recent(r: dict[str, Any]) -> bool:
+        d = ev._parse_day((r.get("latest_call_on_this_ticker") or {}).get("call_date"))
+        return bool(d and d >= cutoff)
+
+    return [r for r in rows if recent(r)] + [r for r in rows if not recent(r)]
+
+
 def portfolio_holding(
-    asked: str, sym: str | None, body: Any, error: str | None = None
+    asked: str,
+    sym: str | None,
+    body: Any,
+    error: str | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
     """One holding of a portfolio check, from GET /api/asset/{ticker}/consensus."""
     label = sym or asked.strip()
@@ -2143,9 +2189,23 @@ def portfolio_holding(
     full = ticker_calls(body, 25, include_open=False)
     t = full.get("ticker") or sym
     ranked = full.get("most_accurate_on_this_ticker") or []
-    wall = [_compact_ranked(r) for r in (full.get("wall_st_most_accurate_on_this_ticker") or [])][
-        :PORTFOLIO_WALL_ST_ROWS
-    ]
+    # Every ranked Wall St analyst (not only the stock card's five), so one
+    # who still calls the stock can come first.
+    all_wall = (
+        [r for r in ranked if r.get("source") == "Wall St"]
+        if full.get("wall_st_most_accurate_on_this_ticker") is not None
+        else []
+    )
+    for r in all_wall:
+        lc = r.get("latest_call_on_this_ticker")
+        d = ev._parse_day((lc or {}).get("call_date"))
+        if lc and d and today:
+            lc["over_a_year_ago"] = d < today - timedelta(days=OLD_CALL_DAYS)
+    ordered = _recent_first(all_wall, today)
+    wall = [_compact_ranked(r) for r in ordered][:PORTFOLIO_WALL_ST_ROWS]
+    best_overall = (
+        _compact_ranked(all_wall[0]) if all_wall and ordered and ordered[0] is not all_wall[0] else None
+    )
     others = [
         _compact_ranked(r) for r in ranked if r.get("source") and r.get("source") != "Wall St"
     ][:PORTFOLIO_OTHER_ROWS]
@@ -2191,6 +2251,12 @@ def portfolio_holding(
             "newest_checked_call_date": max(dates) if dates else None,
             "newest_open_call_date": max(open_dates) if open_dates else None,
             "most_accurate_wall_st": wall or None,
+            # Shown first: the best record among analysts who called it in the
+            # last year, when there is one; else the best record of all.
+            "wall_st_order": (
+                "called_it_in_the_last_year_first" if wall and today else None
+            ),
+            "best_wall_st_record_overall": best_overall,
             "most_accurate_other_sources": others or None,
             "min_calls_used": min_calls if ranked else None,
             "eidolum_url": full.get("eidolum_url"),
@@ -2205,10 +2271,18 @@ def _holding_line(h: dict[str, Any]) -> str:
     wall = h.get("most_accurate_wall_st") or []
     if wall:
         top = wall[0]
-        line = f"{t}: best Wall St record on it is {_record_words(top)}"
+        recent = not (top.get("latest_call_on_this_ticker") or {}).get("over_a_year_ago", False)
+        line = f"{t}: best Wall St record on it" + (
+            " among analysts who called it in the last year" if recent and h.get("wall_st_order") else ""
+        ) + f" is {_record_words(top)}"
         line += _said(top.get("latest_call_on_this_ticker"), t)
         if cov == "thin":
             line += " (small sample)"
+        old_best = h.get("best_wall_st_record_overall")
+        if old_best:
+            line += f". Best record of all: {_record_words(old_best)}" + _said(
+                old_best.get("latest_call_on_this_ticker"), t
+            )
     else:
         line = f"{t}: {h.get('coverage_note')}"
         oth = h.get("most_accurate_other_sources") or []
@@ -2230,6 +2304,7 @@ def portfolio(
     counts: dict[str, int] = {}
     for h in holdings:
         counts[h["coverage"]] = counts.get(h["coverage"], 0) + 1
+        _mark_old_calls(h, today)
     no_data = [h["ticker"] for h in holdings if h["coverage"] in ("not_in_eidolum", "not_a_symbol")]
     parts = [f"Checked {len(holdings)} {ev._plural(len(holdings), 'holdings')}"]
     if counts.get("solid"):

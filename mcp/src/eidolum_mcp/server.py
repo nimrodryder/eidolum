@@ -754,7 +754,7 @@ def build_server(
                     body, _ = await _consensus(client, sym)
                 except EidolumAPIError as e:
                     return shape.portfolio_holding(key, sym, None, error=str(e))
-            return shape.portfolio_holding(key, sym, body)
+            return shape.portfolio_holding(key, sym, body, today=today())
 
         holdings, summary = await asyncio.gather(
             asyncio.gather(*(one(k, s) for k, s in picked)),
