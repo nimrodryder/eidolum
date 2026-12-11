@@ -14,6 +14,10 @@ from typing import Any
 
 SMALL_SAMPLE = 30
 VERY_SMALL_SAMPLE = 10
+# One stock: few forecasters ever make 30 calls on a single stock, so the
+# caution starts below 10 and a record below 5 is shown as counts, no % (2026-12-11).
+STOCK_SMALL_SAMPLE = 10
+STOCK_VERY_SMALL_SAMPLE = 5
 
 _SCORE = {"hit": 1.0, "correct": 1.0, "near": 0.5, "miss": 0.0, "incorrect": 0.0}
 
@@ -47,6 +51,21 @@ def sample_warning(
     if n < VERY_SMALL_SAMPLE:
         return f"Only {n} {what}: far too few to judge skill. Treat this as anecdote."
     if n < SMALL_SAMPLE:
+        return f"Only {n} {what}: a small sample. Luck can easily explain a number like this."
+    return None
+
+
+def stock_sample_warning(n: float | None, what: str = "calls on this stock") -> str | None:
+    """Like sample_warning, for a record on one stock (thresholds 5 and 10)."""
+    if n is None:
+        return None
+    n = int(n)
+    what = _plural(n, what)
+    if n == 0:
+        return f"No {what} yet, so there is nothing to judge."
+    if n < STOCK_VERY_SMALL_SAMPLE:
+        return f"Only {n} {what}: far too few to judge skill. Treat this as anecdote."
+    if n < STOCK_SMALL_SAMPLE:
         return f"Only {n} {what}: a small sample. Luck can easily explain a number like this."
     return None
 

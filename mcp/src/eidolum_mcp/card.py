@@ -155,6 +155,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var val = el("span", "val");
     if (n && bare) {
       val.appendChild(el("small", "", calls(n, "calls")));
+    } else if (n && (n < 5 || !isNum(block.accuracy_pct)) && isNum(block.right)) {
+      // Under 5 calls a percentage says nothing: "2 of 3 right".
+      val.appendChild(document.createTextNode(fmt(block.right) + " of " + fmt(n) + " "));
+      val.appendChild(el("small", "", "right"));
     } else if (n) {
       val.appendChild(document.createTextNode(pct(block.accuracy_pct) + " "));
       // A capped count is a floor, not the period's total: show it as "500+".
@@ -287,15 +291,17 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var f = d.forecaster || {}, s = d.stock || {}, here = d.on_this_stock, o = d.overall || {};
     card.appendChild(header((f.name || "Forecaster") + " on " + (s.ticker || "this stock"),
       [s.company, who(f)].filter(Boolean).join(" · ")));
+    // The sector and overall records rest on many more calls, so they come
+    // first; the record on this one stock is the supporting fact below them.
     var rows = el("div", "rows");
+    var sec = d.in_this_sector;
+    if (sec && typeof sec.sector === "string" && sec.sector) rows.appendChild(row(sectorLabel(sec.sector), sec));
+    if (o.accuracy) rows.appendChild(row("All stocks", o.accuracy));
     var open = here && isNum(here.open_calls) && here.open_calls > 0 ? ", " + fmt(here.open_calls) + " still open" : "";
     rows.appendChild(row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + open : "not available"));
     var same = here && here.scored_calls ? here.same_direction_calls : null;
     if (same && typeof same.direction === "string" && same.direction)
       rows.appendChild(row("Their " + same.direction + " calls on it", same));
-    var sec = d.in_this_sector;
-    if (sec && typeof sec.sector === "string" && sec.sector) rows.appendChild(row(sectorLabel(sec.sector), sec));
-    if (o.accuracy) rows.appendChild(row("All stocks", o.accuracy));
     card.appendChild(rows);
     var ret = o.return_vs_sp500;
     var t = tiles(ret, ret && ret.period, o.vs_always_saying_up);
@@ -402,8 +408,13 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     else if (isNum(cc.up_pct))
       box.appendChild(tile("Said up", pct(cc.up_pct), isNum(cc.down_pct) ? pct(cc.down_pct) + " said down" : null));
     if (box.firstChild) card.appendChild(box);
-    if (best.length)
+    if (best.length) {
       card.appendChild(el("div", "fine", "Wall St analysts with " + min + " or more checked calls on " + t + ". A long record outranks a short lucky streak."));
+      // A thinly covered stock lists records from 5 calls: say so.
+      var few = best.some(function (b) { return isNum(b.scored_calls_on_this_ticker) && b.scored_calls_on_this_ticker < 10; });
+      var c = caution([d.most_accurate_list_note, few ? "Some of these rest on few calls on " + t + ": luck can explain a result like this." : null]);
+      if (c) card.appendChild(c);
+    }
     card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum"));
   }
 
