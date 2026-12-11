@@ -252,7 +252,10 @@ export default function Leaderboard() {
     if (direction !== 'All') params.direction = direction;
     if (timeframe !== 'all') params.timeframe = timeframe;
     if (source !== 'all') params.source = source;
-    if (minPreds !== 30) params.min_predictions = minPreds;
+    // Accuracy lists: 30 is the server's default (with its own step-down), so
+    // it is only sent when it differs. The other rankings get the choice as
+    // is; 30 there also steps down to 20 / 10 on a thin board.
+    if (params.sort === 'accuracy' ? minPreds !== 30 : activeTab !== 'recent') params.min_predictions = minPreds;
     if (showDormant) params.include_dormant = 'true';
     return params;
   }
@@ -488,6 +491,11 @@ export default function Leaderboard() {
               )}
             </div>
           </div>
+
+            {/* A thin board that went below the chosen minimum says so. */}
+            {!loading && activeTab !== 'week' && data[0]?.min_calls_note && (
+              <p className="text-xs text-muted px-1 pb-2 leading-relaxed">{data[0].min_calls_note}</p>
+            )}
 
             {/* Loading */}
             {loading ? (
