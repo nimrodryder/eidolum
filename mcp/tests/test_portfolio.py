@@ -83,7 +83,8 @@ async def test_portfolio_check_one_answer_per_holding():
     dana, omar = nv["most_accurate_wall_st"][:2]
     assert dana["latest_call_on_this_ticker"] == {
         "direction": "up", "call_date": "2026-05-06", "result": "open", "check_date": "2027-05-06",
-        "is_open": True, "eidolum_url": "https://www.eidolum.com/prediction/9001"}
+        "is_open": True, "eidolum_url": "https://www.eidolum.com/prediction/9001",
+        "over_a_year_ago": False}
     assert omar["latest_call_on_this_ticker"]["result"] == "right"
     assert omar["latest_call_on_this_ticker"]["is_open"] is False
 
@@ -164,3 +165,31 @@ def test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only():
     assert "h.most_accurate_wall_st" in CARD_HTML
     assert "most_accurate_other_sources" not in CARD_HTML  # names it picks are Wall St only
     assert "var PORTFOLIO_ROWS = 15;" in CARD_HTML
+
+
+async def test_portfolio_check_says_when_the_newest_call_is_years_old():
+    """The best record on a stock can belong to someone who stopped calling it
+    years ago (live: Raymond James on AAPL, last call 2019). Say so."""
+    body = _with_latest(_nvda_body())
+    for f in body["top_accurate_forecasters"]:
+        if f["id"] == 2:
+            f["latest_call"].update(prediction_date="2019-07-18T00:00:00",
+                                    evaluation_date="2019-10-16T00:00:00", outcome="hit")
+    out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
+                          "eidolum_portfolio_check", {"tickers": ["NVDA"]}))
+    h = out["holdings"][0]
+    # Whoever called it in the last year comes first; the best record of all is kept and named.
+    assert [r["name"] for r in h["most_accurate_wall_st"]] == ["Omar Reyes", "Dana Whitfield", "Lena Fischer"]
+    omar, dana = h["most_accurate_wall_st"][:2]
+    assert dana["latest_call_on_this_ticker"]["over_a_year_ago"] is True
+    assert omar["latest_call_on_this_ticker"]["over_a_year_ago"] is False
+    assert h["best_wall_st_record_overall"]["name"] == "Dana Whitfield"
+    assert h["wall_st_order"] == "called_it_in_the_last_year_first"
+    assert "among analysts who called it in the last year is Omar Reyes" in out["summary"]
+    assert "Best record of all: Dana Whitfield (Northbank), 27 of 40 checked calls right; " \
+           "no call on NVDA since 2019-07-18 (then up, turned out right)" in out["summary"]
+    assert "over_a_year_ago" in out["how_to_read"]
+
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "if (lc.over_a_year_ago)" in CARD_HTML and "No call on it since" in CARD_HTML

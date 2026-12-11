@@ -643,6 +643,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function newestCall(lc) {
     if (!lc || !lc.call_date) return null;
     var d = String(lc.call_date).replace(/-/g, "‑");
+    if (lc.over_a_year_ago)
+      return "⚠ No call on it since " + String(lc.call_date).slice(0, 4) + " (then " + (DIR[lc.direction] || "a call") +
+        (lc.result && !lc.is_open ? ", " + lc.result : "") + ")";
     var what = "Newest call: " + (DIR[lc.direction] || "a call") + " on " + d;
     if (lc.is_open) return what + " · still open";
     return what + (lc.result ? " · turned out " + lc.result : "");
@@ -690,7 +693,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var later = (Array.isArray(d.not_checked) ? d.not_checked : []).filter(function (x) { return typeof x === "string"; });
     if (later.length) rows.appendChild(el("div", "partial", "Not checked this time (15 at once): " + later.join(", ") + "."));
     card.appendChild(rows);
-    card.appendChild(el("div", "fine", "Under each stock: the Wall St analyst with the best checked record on it (10+ checked calls on the stock, 5+ where marked) and the newest call they made on it. A good past record on a stock does not make the next call on it more likely to be right."));
+    card.appendChild(el("div", "fine", "Under each stock: the Wall St analyst with the best checked record on it (10+ checked calls on the stock, 5+ where marked), among those who called it in the last year when there are any, and the newest call they made on it. A good past record on a stock does not make the next call on it more likely to be right."));
     var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source === "Wall St"; })[0];
     var c = caution([
       ws && ws.is_current === false && ws.updated_through ? "Wall St calls are updated through " + ws.updated_through + ": anything said after that is not in yet." : null,
