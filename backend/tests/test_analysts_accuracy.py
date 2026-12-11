@@ -51,6 +51,16 @@ class TestListAnalystsAccuracy(unittest.TestCase):
                     "INSERT INTO predictions (forecaster_id, outcome, prediction_date) "
                     "VALUES (2, :o, '2026-05-11 14:00:00')"
                 ), {"o": o})
+            # 3: bigger record that only contains "ubs" inside a word
+            c.execute(text(
+                "INSERT INTO forecasters VALUES (3, 'Hubstone Capital', NULL, 'institutional', "
+                "NULL, 20000, 9000, 45.0, '2026-06-01 00:00:00')"
+            ))
+            # 4: "ubs" at the start of a later word
+            c.execute(text(
+                "INSERT INTO forecasters VALUES (4, 'Group UBS Securities', NULL, 'institutional', "
+                "NULL, 15000, 7000, 46.0, '2026-06-01 00:00:00')"
+            ))
         self.Session = sessionmaker(bind=self.engine)
 
     def _call(self, **kw):
@@ -89,12 +99,19 @@ class TestListAnalystsAccuracy(unittest.TestCase):
             self.assertEqual(rows[2]["most_recent"], "2026-05-11T14:00:00", sort)
 
     def test_recent_sort_follows_the_date_shown(self):
-        rows = self._call(sort="recent")
-        self.assertEqual(list(rows), [1, 2])  # 2026-06-03 before 2026-05-11
+        rows = self._call(sort="recent", platform="institutional")
+        self.assertEqual([i for i in rows if i in (1, 2)], [1, 2])  # 06-03 before 05-11
 
     def test_search(self):
-        rows = self._call(q="ubs")
-        self.assertEqual(list(rows), [1])
+        # Whole name, then a word start, then inside a word, whatever the
+        # volume (live finding 2026-12-10: search matched inside words).
+        for sort in ("volume", "accuracy", "recent"):
+            rows = self._call(q="ubs", sort=sort)
+            self.assertEqual(list(rows), [1, 4, 3], sort)
+
+    def test_search_name_start(self):
+        rows = self._call(q="tim")
+        self.assertEqual(list(rows), [2])
 
 
 if __name__ == "__main__":
