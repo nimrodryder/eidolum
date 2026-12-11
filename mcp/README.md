@@ -218,7 +218,9 @@ section 9. Questions: open an issue on this repository.
   the same evidence as 94% on 500.
 
 - **Most accurate on a ticker** lists only forecasters with at least 10 scored calls on
-  that stock. A 3-for-3 record is luck, not a ranking.
+  that stock (5 on a stock where fewer than 3 reach 10, and the answer says so). A
+  3-for-3 record is luck, not a ranking. A record on one stock gets a caution under 10
+  calls and shows counts only ("2 of 3 right") under 5.
 - **Most accurate in a sector, source, call length or period** (`sort: "accuracy"` with a
   filter) lists only forecasters with at least 30 checked calls there. When fewer than 10
   reach that, the list goes down to 20, then 10, and says so in `list_note`. Pass

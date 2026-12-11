@@ -18,6 +18,12 @@ from __future__ import annotations
 from typing import Iterable
 
 
+# "Most accurate on this stock": 10 checked calls on the stock, or 5 when
+# fewer than STOCK_STEP_DOWN_BELOW forecasters reach 10 (decided 2026-12-11).
+STOCK_MIN_STEPS = (10, 5)
+STOCK_STEP_DOWN_BELOW = 3
+
+
 def three_tier_accuracy(right: int, close: int, scored: int) -> float:
     return round((right + 0.5 * close) / scored * 100, 1) if scored > 0 else 0.0
 
@@ -56,6 +62,29 @@ def rank_ticker_forecasters(
         })
     out.sort(key=lambda r: (-r["_adjusted"], -r["scored"], r["forecaster_id"]))
     return out
+
+
+def rank_with_stock_minimum(
+    stats: Iterable[tuple[int, int, int, int]],
+    ticker: str,
+    asked: int | None = None,
+    shrink_c: int = 20,
+) -> tuple[list[dict], int, str | None]:
+    """Rank with the stock minimum: 10 checked calls, or 5 when fewer than
+    STOCK_STEP_DOWN_BELOW forecasters reach 10. ``asked`` (a caller's own
+    minimum) is used as is. Returns (ranked, minimum used, note or None)."""
+    stats = list(stats)
+    ranked: list[dict] = []
+    used = asked or STOCK_MIN_STEPS[0]
+    for used in ((asked,) if asked else STOCK_MIN_STEPS):
+        ranked = rank_ticker_forecasters(stats, min_scored=used, shrink_c=shrink_c)
+        if len(ranked) >= STOCK_STEP_DOWN_BELOW:
+            break
+    note = None
+    if not asked and used < STOCK_MIN_STEPS[0] and ranked:
+        note = (f"Few forecasters have {STOCK_MIN_STEPS[0]}+ checked calls on {ticker}, "
+                f"so this list includes records with {used}+.")
+    return ranked, used, note
 
 
 _SCORED_SQL = "('hit', 'correct', 'near', 'miss', 'incorrect')"

@@ -198,6 +198,8 @@ export default function TickerDetail() {
                 <span className="font-mono text-positive">({(stats.top_forecaster.accuracy || stats.top_forecaster.ticker_accuracy).toFixed(0).replace(/^-0$/, "0")}%)</span>
               )}
               <span className="text-muted">{pluralize(evaluated, 'call')}</span>
+              {/* The API lists 10+ calls on the stock, or 5+ when few reach 10. */}
+              {evaluated < 10 && <span className="text-muted">· few calls, could be luck</span>}
             </div>
           );
         })()}

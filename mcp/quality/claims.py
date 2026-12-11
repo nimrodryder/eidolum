@@ -45,11 +45,19 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
-        "The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.",
+        "On one stock, a record under 10 checked calls carries a caution and a record under 5 shows counts only (\"2 of 3 right\"), no percentage. The check card leads with the sector and overall records.",
+        [(T, "test_one_stock_uses_the_stock_thresholds"),
+         (T, "test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_percent"),
+         (T, "test_check_call_by_id_reads_narrow_to_wide")],
+    ),
+    (
+        "Does not overstate",
+        "The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock (5 or more on a thinly covered stock, which the card says).",
         [(T, "test_ticker_rows_say_where_each_forecaster_comes_from"),
          (T, "test_stock_card_gets_five_wall_st_analysts_however_short_the_list"),
          (T, "test_stock_card_lists_wall_st_analysts_only"),
-         (T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it")],
+         (T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it"),
+         (T, "test_ticker_list_follows_the_api_step_down_to_five")],
     ),
     (
         "Does not overstate",

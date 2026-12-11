@@ -48,8 +48,13 @@ def _walk(node: Any, path: str, found: list[str]) -> None:
             if abs(acc - expect) > 0.11:
                 found.append(f"{path}: accuracy {acc}% does not match its counts ({expect}%)")
         warned = node.get("sample_warning") or node.get("sample_warnings")
-        if "scored_calls" in node and "accuracy_pct" in node and total < evidence.SMALL_SAMPLE and not warned:
+        # A record on one stock is judged on the stock thresholds (5 / 10).
+        one_stock = ".on_this_stock" in path
+        small = evidence.STOCK_SMALL_SAMPLE if one_stock else evidence.SMALL_SAMPLE
+        if "scored_calls" in node and "accuracy_pct" in node and total < small and not warned:
             found.append(f"{path}: {total} calls with no small-sample warning")
+        if one_stock and 0 < total < evidence.STOCK_VERY_SMALL_SAMPLE and "accuracy_pct" in node:
+            found.append(f"{path}: a percentage on {total} calls (counts only under 5)")
 
     for key, value in node.items():
         here = f"{path}.{key}"
