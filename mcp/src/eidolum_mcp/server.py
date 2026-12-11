@@ -81,6 +81,14 @@ When you answer:
   calls there. If it returns list_note, it had to go lower: repeat the note.
 - If a tool returns other_matches, the name was ambiguous: say which
   forecaster you used and that others with similar names exist.
+- When the user shares a portfolio (a screenshot, photo or list of their
+  holdings), read the ticker symbols and call eidolum_portfolio_check once
+  with all of them. Report who has the best checked record on each holding
+  and what that person said last, with dates. Never grade the portfolio,
+  never say what to buy, sell or hold, and never present the calls as "the
+  experts expect this stock to rise / fall": a good past record on one stock
+  does not make the next call on it more likely to be right. Name the
+  holdings Eidolum has no data on.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -140,6 +148,10 @@ MAX_BASELINE_ROWS = 10
 LOCAL_CACHE_SECONDS = 120.0
 # Forecasters one watchlist question looks up (two to three requests each).
 WATCHLIST_MAX = 10
+# Stock pages a portfolio check fetches at the same time. Keeps one check
+# well inside the API's per-address limit (60 stock pages a minute), which
+# the hosted connector shares with everyone using it.
+PORTFOLIO_PARALLEL = 4
 
 
 @dataclass
@@ -685,6 +697,72 @@ def build_server(
         if out.get("ticker") and out["ticker"] != sym:
             out["looked_up_as"] = out["ticker"]
         return _safe(out)
+
+    @mcp.tool(
+        name="eidolum_portfolio_check",
+        title="Who said what about my holdings?",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def portfolio_check(
+        tickers: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=40)]],
+            Field(
+                min_length=1,
+                max_length=60,
+                description="The symbols of the holdings, e.g. ['NVDA', 'AAPL', 'SPY'], read from "
+                "the user's portfolio screenshot or list. Pass ticker symbols, not company names. "
+                f"The first {shape.PORTFOLIO_MAX} are checked.",
+            ),
+        ],
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """A whole portfolio at once: for each holding, who has the best checked record on it and what they said last.
+
+        Use this when the user shares a screenshot, photo or list of their
+        portfolio, holdings or watch list of stocks and asks what experts or
+        analysts said about them, who to listen to on them, or how the calls on
+        them turned out. Call it ONCE with every symbol instead of calling
+        eidolum_ticker_calls per stock. For each holding it returns the Wall St
+        analysts with the best checked record on that stock (10+ checked calls,
+        or 5+ on a thinly covered stock), their right / close / wrong counts, the
+        newest call each of them made on it (direction, date, open or its
+        result), the up / down split of all calls on it, and a plain note when
+        Eidolum has no data (index funds and non-US listings are often missing).
+        It reports who said what and how earlier calls ended; it does not rate
+        the portfolio or say what to buy or sell.
+        """
+        seen: list[tuple[str, str | None]] = []
+        for raw in tickers:
+            if not raw.strip():
+                continue
+            sym = _symbol(raw)
+            key = sym or raw.strip().upper()
+            if key not in (k for k, _ in seen):
+                seen.append((key, sym))
+        if not seen:
+            raise ToolError("Pass at least one ticker symbol, e.g. ['AAPL', 'NVDA'].")
+        picked, left_out = seen[: shape.PORTFOLIO_MAX], [k for k, _ in seen[shape.PORTFOLIO_MAX:]]
+        client = _client(ctx)
+        gate = asyncio.Semaphore(PORTFOLIO_PARALLEL)
+
+        async def one(key: str, sym: str | None) -> dict[str, Any]:
+            if sym is None:
+                return shape.portfolio_holding(key, None, None)
+            async with gate:
+                try:
+                    body, _ = await _consensus(client, sym)
+                except EidolumAPIError as e:
+                    return shape.portfolio_holding(key, sym, None, error=str(e))
+            return shape.portfolio_holding(key, sym, body)
+
+        holdings, summary = await asyncio.gather(
+            asyncio.gather(*(one(k, s) for k, s in picked)),
+            _optional(client, "/api/activity/scored-summary", {"days": 7}),
+        )
+        if all(h["coverage"] == "could_not_load" for h in holdings):
+            raise ToolError(holdings[0].get("coverage_note") or "Eidolum could not be reached.")
+        return _safe(shape.portfolio(list(holdings), left_out, summary, today()))
 
     @mcp.tool(
         name="eidolum_recently_scored",

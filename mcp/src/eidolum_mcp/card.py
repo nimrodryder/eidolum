@@ -3,13 +3,13 @@
 Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
 a tool, and the page draws the card that fits that result: a forecaster's
-record, a call check, a comparison, a stock, the leaderboard, what was checked
-lately, a watchlist, search matches or the overview. Apps that do not support
+record, a call check, a comparison, a stock, a portfolio, the leaderboard, what was
+checked lately, a watchlist, search matches or the overview. Apps that do not support
 it ignore it; the tools answer exactly the same either way.
 
 Two kinds of card. A card for something the user named (a forecaster, a
 comparison, a watchlist, a search) shows what was asked, whatever its source.
-A card that picks names itself (leaderboard, stock, checked lately) lists
+A card that picks names itself (leaderboard, stock, portfolio, checked lately) lists
 Wall St analysts only.
 
 The page is one self-contained file: no network requests, no external
@@ -634,6 +634,72 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(footer(d.eidolum_url, "How scoring works"));
   }
 
+  // A portfolio: one row per holding with the Wall St analyst who has the
+  // best checked record on it and that analyst's newest call on it. The card
+  // picks the names itself, so it lists Wall St analysts only; holdings with
+  // no ranked analyst or no Eidolum data say so in a few words.
+  var PORTFOLIO_ROWS = 15;
+  var DIR = { up: "up", down: "down", neutral: "hold" };
+  function newestCall(lc) {
+    if (!lc || !lc.call_date) return null;
+    var d = String(lc.call_date).replace(/-/g, "‑");
+    var what = "Newest call: " + (DIR[lc.direction] || "a call") + " on " + d;
+    if (lc.is_open) return what + " · still open";
+    return what + (lc.result ? " · turned out " + lc.result : "");
+  }
+  function renderPortfolio(d) {
+    var all = d.holdings.filter(function (h) { return h && h.ticker; });
+    var p = d.portfolio || {};
+    card.appendChild(header("Your holdings on Eidolum",
+      all.length + (all.length === 1 ? " holding" : " holdings") + " · who called them, and how it went"));
+    var rows = el("div", "rows"), missing = [], few = false;
+    all.slice(0, PORTFOLIO_ROWS).forEach(function (h) {
+      var cov = h.coverage, t = String(h.ticker);
+      if (cov === "not_in_eidolum" || cov === "not_a_symbol") { missing.push(t); return; }
+      var cc = h.call_counts || {};
+      var said = isNum(cc.up_pct) && isNum(cc.total) && cc.total > 0
+        ? Math.round(cc.up_pct) + "% of " + calls(cc.total, "calls") + " said up" : null;
+      var wall = (Array.isArray(h.most_accurate_wall_st) ? h.most_accurate_wall_st : [])
+        .filter(function (b) { return b && b.source === "Wall St" && b.name; });
+      var r = el("div", "row"), top = el("div", "top");
+      top.appendChild(el("span", "name", t));
+      if (said) top.appendChild(el("span", "val", "")).appendChild(el("small", "", said));
+      r.appendChild(top);
+      if (cov === "could_not_load") {
+        r.appendChild(el("div", "split", "Could not be loaded this time. Ask again in a minute."));
+      } else if (!wall.length) {
+        r.appendChild(el("div", "split", cov === "no_wall_st"
+          ? "No Wall St analyst has enough checked calls on it to rank."
+          : "Too few checked calls on it to rank anyone."));
+      } else {
+        var b = wall[0], n = b.scored_calls_on_this_ticker;
+        var who = row(b.name + (b.firm ? " · " + b.firm : ""), {
+          scored_calls: n, accuracy_pct: b.accuracy_on_this_ticker_pct,
+          right: b.right, close: b.close, wrong: b.wrong
+        });
+        who.querySelector(".name").style.fontWeight = "400";
+        r.appendChild(who);
+        var nc = newestCall(b.latest_call_on_this_ticker);
+        if (nc) r.appendChild(el("div", "split", nc));
+        if (isNum(n) && n < 10) few = true;
+      }
+      rows.appendChild(r);
+    });
+    if (all.length > PORTFOLIO_ROWS) rows.appendChild(el("div", "partial", "+ " + (all.length - PORTFOLIO_ROWS) + " more in the answer."));
+    if (missing.length) rows.appendChild(el("div", "partial", "No Eidolum data: " + missing.join(", ") + " (index funds and shares listed outside the US are often missing)."));
+    var later = (Array.isArray(d.not_checked) ? d.not_checked : []).filter(function (x) { return typeof x === "string"; });
+    if (later.length) rows.appendChild(el("div", "partial", "Not checked this time (15 at once): " + later.join(", ") + "."));
+    card.appendChild(rows);
+    card.appendChild(el("div", "fine", "Under each stock: the Wall St analyst with the best checked record on it (10+ checked calls on the stock, 5+ where marked) and the newest call they made on it. A good past record on a stock does not make the next call on it more likely to be right."));
+    var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source === "Wall St"; })[0];
+    var c = caution([
+      ws && ws.is_current === false && ws.updated_through ? "Wall St calls are updated through " + ws.updated_through + ": anything said after that is not in yet." : null,
+      few ? "Small sample: some of these records rest on fewer than 10 checked calls on the stock." : null
+    ]);
+    if (c) card.appendChild(c);
+    card.appendChild(footer());
+  }
+
   function render(d) {
     while (card.firstChild) card.removeChild(card.firstChild);
     if (!d || typeof d !== "object") return;
@@ -641,6 +707,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);
       else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);
+      else if (Array.isArray(d.holdings) && d.portfolio) renderPortfolio(d);
       else if (d.ticker && d.call_counts) renderTicker(d);
       else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);
       else if (d.period && d.checked && Array.isArray(d.latest_checked_calls)) renderRecent(d);

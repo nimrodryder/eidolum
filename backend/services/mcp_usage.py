@@ -31,6 +31,7 @@ TOOLS = frozenset({
     "eidolum_check_call",
     "eidolum_watchlist",
     "eidolum_compare",
+    "eidolum_portfolio_check",
 })
 MODES = frozenset({"hosted", "local"})
 

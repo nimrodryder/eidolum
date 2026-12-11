@@ -117,3 +117,49 @@ def ticker_forecaster_sources(db, ticker: str, forecaster_ids: list[int]) -> dic
     except Exception:
         return {}
     return {int(r[0]): r[1] for r in rows if r[1]}
+
+
+def ticker_latest_calls(db, ticker: str, forecaster_ids: list[int]) -> dict[int, dict]:
+    """Each listed forecaster's newest call on this ticker, open or checked:
+    {forecaster_id: {prediction_id, direction, prediction_date,
+    evaluation_date, outcome}}.
+
+    Pairs "most accurate on this stock" with "what did they say last", so a
+    portfolio check can show both. Same visibility as the stock page counts
+    (ambiguous-symbol and weak-basket rows hidden). Runs in a savepoint and
+    returns {} on any error, so it can never break the page that calls it.
+    """
+    ids = sorted({int(i) for i in forecaster_ids})
+    if not ids:
+        return {}
+    from sqlalchemy import text as sql_text
+
+    from routers._prediction_filters import ambiguous_symbol_filter_sql, weak_basket_filter_sql
+    hide = ambiguous_symbol_filter_sql("p") + weak_basket_filter_sql("p")
+    try:
+        with db.begin_nested():
+            rows = db.execute(sql_text(f"""
+                SELECT DISTINCT ON (p.forecaster_id)
+                       p.forecaster_id, p.id, p.direction, p.prediction_date,
+                       p.evaluation_date, p.outcome
+                FROM predictions p
+                WHERE p.ticker = :t AND p.forecaster_id = ANY(:ids)
+                  AND p.prediction_date IS NOT NULL{hide}
+                ORDER BY p.forecaster_id, p.prediction_date DESC, p.id DESC
+            """), {"t": ticker, "ids": ids}).fetchall()
+    except Exception:
+        return {}
+
+    def _iso(v):
+        return v.isoformat() if hasattr(v, "isoformat") else (str(v) if v else None)
+
+    return {
+        int(r[0]): {
+            "prediction_id": int(r[1]),
+            "direction": r[2],
+            "prediction_date": _iso(r[3]),
+            "evaluation_date": _iso(r[4]),
+            "outcome": r[5],
+        }
+        for r in rows
+    }

@@ -571,6 +571,11 @@ def get_asset_consensus(
     from services.ticker_ranking import ticker_forecaster_sources
     top_sources = ticker_forecaster_sources(
         db, ticker, [r["forecaster_id"] for r in ranked[: max(top_limit * 2, 50)]])
+    # Each listed forecaster's newest call on this ticker (open or checked),
+    # so a client can pair "best record here" with "what they said last".
+    from services.ticker_ranking import ticker_latest_calls
+    top_latest = ticker_latest_calls(
+        db, ticker, [r["forecaster_id"] for r in ranked[: top_limit * 2]])
     top = []
     for r in ranked:
         f = fc_map.get(r["forecaster_id"])
@@ -588,6 +593,7 @@ def get_asset_consensus(
             "ticker_close": r["close"],
             "ticker_wrong": r["scored"] - r["right"] - r["close"],
             "ranking": "shrunk_three_tier",
+            "latest_call": top_latest.get(f.id),
         })
         if len(top) >= top_limit:
             break
