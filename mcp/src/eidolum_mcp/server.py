@@ -70,6 +70,8 @@ When you answer:
   eidolum_compare. Report both measures and the head-to-head; if a lead is
   "about even" or "too few calls", say that rather than picking a winner.
   Repeat any sector_note (e.g. "chips" is counted as all of Technology).
+- A filtered "most accurate" list counts only forecasters with 30+ checked
+  calls there. If it returns list_note, it had to go lower: repeat the note.
 - If a tool returns other_matches, the name was ambiguous: say which
   forecaster you used and that others with similar names exist.
 """
@@ -470,6 +472,18 @@ def build_server(
                 description="Last day of a custom period, YYYY-MM-DD (default: today). Not with year.",
             ),
         ] = None,
+        min_calls: Annotated[
+            int | None,
+            Field(
+                ge=10,
+                le=500,
+                description="Only with sort='accuracy' and a filter (source, sector, "
+                "timeframe or period): the fewest checked calls a forecaster needs. Leave "
+                "it out for Eidolum's default: 30, or 20 / 10 when fewer than 10 "
+                "forecasters reach 30. Pass 10 only when the user asks to include "
+                "short records.",
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Who are the best stock forecasters? Ranked list of analysts, YouTubers and X accounts.
 
@@ -510,6 +524,8 @@ def build_server(
             params["direction"] = "bearish"
         if sort == "accuracy":
             params["sort"] = "accuracy"
+            if min_calls:
+                params["min_predictions"] = min_calls
         rows = await _get(ctx, "/api/leaderboard", params)
         if isinstance(rows, dict):  # e.g. an info object instead of a list
             rows = rows.get("leaderboard") or rows.get("results") or []
@@ -573,6 +589,12 @@ def build_server(
             "eidolum_url": shape.board_url(source, sector_name, timeframe, direction, sort),
             "note": shape.DISCLAIMER,
         }
+        # Filtered accuracy lists say which minimum of checked calls they used
+        # (30 by default, fewer only when the list would be short).
+        floor = shape.board_min_calls(fetched)
+        if floor is not None:
+            out["min_checked_calls"] = floor
+            out["list_note"] = shape.board_min_calls_note(fetched)
         if period and out_rows:
             by_return = out["ranked_on"] != "accuracy"
             out["filter_note"] = (
@@ -582,7 +604,8 @@ def build_server(
                     "A forecaster needs at least 10 calls with a 13-week result in the "
                     "period to be listed, so a row can show fewer than 10 checked calls."
                     if by_return
-                    else "A forecaster needs at least 10 checked calls in the period to be listed."
+                    else f"A forecaster needs at least {floor or min_calls or 10} checked "
+                    "calls in the period to be listed."
                 )
             )
         elif filtered and out_rows:

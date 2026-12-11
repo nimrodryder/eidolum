@@ -177,11 +177,13 @@ export default function Leaderboard() {
   const [timeframe, setTimeframe] = useState(() => searchParams.get('timeframe') || 'all');
   const [source, setSource] = useState(() => searchParams.get('source') || 'all');
   const [minPreds, setMinPreds] = useState(() => {
-    // 250+/500+ removed from the dropdown; fall back to 10 if the URL
-    // still carries an old min_preds so the select stays in sync.
-    const allowed = [10, 25, 50, 100];
+    // 30 is the server's own minimum on filtered accuracy lists (it steps
+    // down to 20, then 10, when fewer than 10 names pass), so 30 sends
+    // nothing; 10 asks for the short records explicitly. An old or unknown
+    // min_preds in the URL falls back to 30 so the select stays in sync.
+    const allowed = [10, 30, 50, 100];
     const fromUrl = Number(searchParams.get('min_preds'));
-    return allowed.includes(fromUrl) ? fromUrl : 10;
+    return allowed.includes(fromUrl) ? fromUrl : 30;
   });
   // Toggle button removed; URL ?dormant=true bookmarks still honored as a read.
   const [showDormant] = useState(() => searchParams.get('dormant') === 'true');
@@ -198,7 +200,7 @@ export default function Leaderboard() {
     if (metric !== 'alpha') next.metric = metric;
     if (timeframe !== 'all') next.timeframe = timeframe;
     if (source !== 'all') next.source = source;
-    if (minPreds !== 10) next.min_preds = String(minPreds);
+    if (minPreds !== 30) next.min_preds = String(minPreds);
     if (showDormant) next.dormant = 'true';
     setSearchParams(next, { replace: true });
   }, [activeTab, sector, direction, metric, timeframe, source, minPreds, showDormant, setSearchParams]);
@@ -250,7 +252,7 @@ export default function Leaderboard() {
     if (direction !== 'All') params.direction = direction;
     if (timeframe !== 'all') params.timeframe = timeframe;
     if (source !== 'all') params.source = source;
-    if (minPreds > 10) params.min_predictions = minPreds;
+    if (minPreds !== 30) params.min_predictions = minPreds;
     if (showDormant) params.include_dormant = 'true';
     return params;
   }
@@ -274,7 +276,7 @@ export default function Leaderboard() {
           const arr = Array.isArray(result) ? result : [];
           setData(arr);
           if (arr.length === 0) {
-            const hasFilter = sector !== 'All' || direction !== 'All' || timeframe !== 'all' || source !== 'all' || minPreds > 10;
+            const hasFilter = sector !== 'All' || direction !== 'All' || timeframe !== 'all' || source !== 'all' || minPreds !== 30;
             setEmptyMessage(hasFilter
               ? "The market hasn\u2019t graded anyone in this category. Yet. Try broadening your selection."
               : 'The leaderboard is still being written \u2014 the market is scoring calls as we speak.');
@@ -384,7 +386,7 @@ export default function Leaderboard() {
                     onChange={(e) => setMinPreds(Number(e.target.value))}
                     className="appearance-none bg-surface border border-border rounded-lg px-3 py-1.5 pr-8 text-sm text-text-primary focus:outline-none focus:border-accent/50 cursor-pointer"
                   >
-                    {[10, 25, 50, 100].map(n => (
+                    {[10, 30, 50, 100].map(n => (
                       <option key={n} value={n}>{n}+ calls</option>
                     ))}
                   </select>

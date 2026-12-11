@@ -53,6 +53,13 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
+        "A filtered most-accurate list counts only forecasters with 30 or more checked calls there. When fewer than 10 reach that, it says how far it went down (20 or 10).",
+        [(T, "test_accuracy_list_says_which_minimum_it_used"),
+         (T, "test_accuracy_list_can_ask_for_short_records"),
+         (T, "test_period_accuracy_note_names_the_minimum_used")],
+    ),
+    (
+        "Does not overstate",
         "The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.",
         [(T, "test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list"),
          (T, "test_leaderboard_card_lists_wall_st_analysts_only"),
