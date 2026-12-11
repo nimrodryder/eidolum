@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from . import evidence as ev
 from .client import SITE_BASE
@@ -104,6 +104,30 @@ def forecaster_url(forecaster_id: int | None) -> str | None:
         if forecaster_id is not None
         else None
     )
+
+
+def board_url(
+    source: str | None = None,
+    sector: str | None = None,
+    timeframe: str | None = None,
+    direction: str | None = None,
+    sort: str | None = None,
+) -> str:
+    """The site's leaderboard with the same filters switched on, so the page
+    that opens shows the board the answer is about. The site has no period
+    filter: a period board links to the same filters over the last 2 years."""
+    params: list[tuple[str, str]] = []
+    if sort == "accuracy":
+        params.append(("metric", "hit_rate"))
+    if source and source != "all":
+        params.append(("source", source))
+    if sector:
+        params.append(("sector", sector))
+    if direction == "down":
+        params.append(("direction", "bearish"))
+    if timeframe and timeframe != "any":
+        params.append(("timeframe", timeframe))
+    return site_url("/leaderboard" + ("?" + urlencode(params) if params else ""))
 
 
 def ticker_url(ticker: str) -> str:
@@ -290,6 +314,24 @@ def _sector_key(raw: str) -> str:
 def normalize_sector(raw: str) -> str | None:
     """Map a sector name to the one the API filters on, or None if unknown."""
     return _SECTOR_ALIASES.get(_sector_key(raw))
+
+
+# Spellings of one sector that different API endpoints return.
+_SECTOR_LABELS = {
+    **{s.lower(): s for s in SECTORS},
+    "cryptocurrency": "Crypto",
+    "cryptocurrencies": "Crypto",
+}
+
+
+def sector_label(raw: Any) -> str | None:
+    """A sector name from the API, spelled the same way in every tool (the
+    stock page says "Cryptocurrency" where the rest of the API says "Crypto").
+    A name that is not one of Eidolum's sectors is passed through."""
+    text = _text(raw)
+    if text is None:
+        return None
+    return _SECTOR_LABELS.get(text.lower(), text)
 
 
 def sector_scope_note(raw: str, sector: str) -> str | None:
@@ -538,7 +580,7 @@ def leaderboard_row(
     sectors = [
         _drop_none(
             {
-                "sector": s.get("sector"),
+                "sector": sector_label(s.get("sector")),
                 "accuracy_pct": accuracy_or_none(s.get("accuracy"), s.get("count")),
                 "scored_calls": num(s.get("count")),
             }
@@ -591,7 +633,9 @@ def leaderboard_row(
             "close": close,
             "wrong": wrong,
             "return_vs_sp500": vs_sp500,
-            "open_calls": num(r.get("pending_count")),
+            # In a period the API counts only calls checked inside it, so its
+            # open-call count is always 0: leave it out rather than say "none open".
+            "open_calls": None if period else num(r.get("pending_count")),
             **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
             "last_call_date": day(r.get("last_prediction_at")),
             "best_sectors": sectors or None,
@@ -869,7 +913,7 @@ def prediction_row(c: dict[str, Any]) -> dict[str, Any]:
             "check_date": day(c.get("evaluation_date")),
             "window_days": num(c.get("window_days")),
             "result": result_label(c.get("outcome")),
-            "sector": c.get("sector"),
+            "sector": sector_label(c.get("sector")),
             "eidolum_url": call_url(pid),
         }
     )
@@ -1010,7 +1054,7 @@ def ticker_calls(
         {
             "ticker": ticker,
             "company": body.get("company_name"),
-            "sector": body.get("sector"),
+            "sector": sector_label(body.get("sector")),
             "eidolum_url": ticker_url(ticker) if ticker else None,
             "call_counts": _drop_none(
                 {
@@ -1304,7 +1348,7 @@ def check_call(
     ticker = ticker.upper()
     body = on_ticker if isinstance(on_ticker, dict) else {}
     rec = body.get("on_ticker") if isinstance(body.get("on_ticker"), dict) else None
-    sector = _text(body.get("sector")) or _text((consensus or {}).get("sector"))
+    sector = sector_label(body.get("sector")) or sector_label((consensus or {}).get("sector"))
     # The stock page's name first, so this tool and the stock tool never
     # name one symbol differently (BTC is Bitcoin on both).
     company = _text((consensus or {}).get("company_name")) or _text(body.get("company_name"))

@@ -111,24 +111,7 @@ The other questions have a card too:
 
 ## Install
 
-### Easiest: add it as a connector (nothing to install)
-
-Paste this URL into your AI app:
-
-```
-https://eidolum-mcp.vercel.app/mcp
-```
-
-- **Claude** (web, desktop app, phone): Settings → Connectors → **Add custom connector** →
-  name it `Eidolum`, paste the URL, Add. It then shows up in every Claude app you use.
-- **ChatGPT** (developer mode), **Cursor**, **VS Code**, **Windsurf** and other apps that
-  support remote MCP servers: add a server of type "HTTP" / "Streamable HTTP" with the same URL.
-- **Claude Code:** `claude mcp add --transport http eidolum https://eidolum-mcp.vercel.app/mcp`
-
-No account, API key or sign-in. The hosted server runs the same code as the local one
-(`src/eidolum_mcp/http_app.py`), keeps successful answers for up to 5 minutes, and is free.
-
-### Or run it on your own machine
+### Run it on your own machine
 
 You need [uv](https://docs.astral.sh/uv/) (it fetches Python and the dependencies for you).
 
@@ -162,6 +145,19 @@ claude mcp add eidolum -- uvx --from "git+https://github.com/nimrodryder/eidolum
 
 The local server calls Eidolum's public API (`https://api.eidolum.com`). Set
 `EIDOLUM_API_BASE` to point it elsewhere, for example at a local copy of the backend.
+
+### As a connector by URL (not live yet)
+
+The same server can run as a hosted connector, so there is nothing to install and the
+cards also show in the phone apps. **It is not deployed yet**: the address planned for it,
+`https://eidolum-mcp.vercel.app/mcp`, does not answer. Until it does, use the local
+install above.
+
+To host it yourself, deploy the `mcp/` folder (entry point `app.py`, code in
+`src/eidolum_mcp/http_app.py`) to any Python host, then add its `/mcp` address in your AI
+app as a server of type "HTTP" / "Streamable HTTP" (in Claude: Settings → Connectors →
+**Add custom connector**). No account, API key or sign-in. The hosted server keeps
+successful answers for up to 5 minutes.
 
 ## What it will and won't do
 
