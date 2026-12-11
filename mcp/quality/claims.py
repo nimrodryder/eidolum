@@ -121,7 +121,7 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
-        "A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).",
+        "A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: too few to judge).",
         [(T, "test_small_sample_is_flagged_in_summary"), (T, "test_sample_warning_grammar")],
     ),
     (
