@@ -33,7 +33,8 @@ def _tally(rows):
 
 
 def forecaster_on_ticker(db, forecaster_id: int, ticker: str) -> dict:
-    ticker = ticker.upper()
+    from utils.ticker import canonical_ticker
+    ticker = canonical_ticker(ticker)
     rows = db.execute(sql_text(f"""
         SELECT p.id, p.direction, p.outcome, p.prediction_date, p.evaluation_date,
                p.window_days, p.sector

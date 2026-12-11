@@ -30,6 +30,8 @@ class TestSqlOnPostgres(unittest.TestCase):
         self.engine = create_engine(os.environ["TEST_PG_URL"])
         with self.engine.begin() as c:
             c.execute(text("DROP TABLE IF EXISTS predictions, forecasters, ticker_sectors"))
+            c.execute(text("CREATE TABLE forecasters (id int PRIMARY KEY, name text)"))
+            c.execute(text("INSERT INTO forecasters VALUES (7, 'UBS')"))
             c.execute(text("CREATE TABLE ticker_sectors (ticker text PRIMARY KEY, company_name text, sector text)"))
             c.execute(text(
                 "CREATE TABLE predictions (id serial PRIMARY KEY, forecaster_id int, ticker text, "
@@ -91,6 +93,25 @@ class TestSqlOnPostgres(unittest.TestCase):
         self.assertEqual(out["calls"], [])
         self.assertIsNone(out["sector"])
         self.assertIsNone(out["on_ticker"]["last_call_date"])
+
+    def _endpoint(self, fid, ticker):
+        from routers.forecasters import get_forecaster_on_ticker
+        fn = getattr(get_forecaster_on_ticker, "__wrapped__", get_forecaster_on_ticker)
+        return fn(request=None, forecaster_id=fid, ticker=ticker, db=self.db)
+
+    def test_unknown_symbol_is_404_not_zeros(self):
+        """Live finding 2026-12-10: a made-up symbol answered 200 with zeros."""
+        from fastapi import HTTPException
+        self._add(7, "AAPL", "bullish", "hit")
+        with self.assertRaises(HTTPException) as e:
+            self._endpoint(7, "ZZQX")
+        self.assertEqual(e.exception.status_code, 404)
+        # Known symbols still answer, also with no calls from this forecaster
+        # (NVDA has a reference row) and under another spelling of a class.
+        self.assertEqual(self._endpoint(7, "NVDA")["on_ticker"]["total_calls"], 0)
+        self.assertEqual(self._endpoint(7, "aapl")["on_ticker"]["total_calls"], 1)
+        self._add(7, "BRK.B", "bullish", "hit")
+        self.assertEqual(self._endpoint(7, "BRK-B")["ticker"], "BRK.B")
 
 
 if __name__ == "__main__":
