@@ -32,6 +32,7 @@ from mcp import Client  # noqa: E402
 from eidolum_mcp.card import CARD_HTML  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
 from tests.test_tools import TODAY, FakeAPI, _board_api, _nvda_body, fx  # noqa: E402
+from tests.test_portfolio import _fund_body, _thin_body, _with_latest  # noqa: E402
 from tests.test_watchlist_compare import act_call, profile  # noqa: E402
 
 HOST = """<!doctype html><meta charset="utf-8"><title>Eidolum scorecard preview</title>
@@ -144,7 +145,12 @@ async def results() -> list[dict]:
             ("eidolum_watchlist", {"forecasters": ["2101", "2103", "2105"]}),
             ("eidolum_search_forecasters", {"query": "fischer"}),
             ("eidolum_overview", {}),
+            ("eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY", "LUMI.TA", "VOO"]}),
         ):
+            if tool == "eidolum_portfolio_check":
+                api.routes["/api/asset/NVDA/consensus"] = (200, _with_latest(_nvda_body()))
+                api.routes["/api/asset/SOFI/consensus"] = (200, _thin_body("SOFI"))
+                api.routes["/api/asset/SPY/consensus"] = (200, _fund_body())
             r = await c.call_tool(tool, args)
             out.append({"content": [{"type": "text", "text": json.dumps(r.structured_content)}],
                         "structuredContent": r.structured_content})

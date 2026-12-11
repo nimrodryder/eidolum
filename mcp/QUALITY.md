@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.12.7 · 51 promises · 123 automated tests · no AI model is used to check anything
+Version 0.13.0 · 54 promises · 130 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -14,7 +14,7 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 ## Never shares what it must not
 
 - ✅ **No answer contains market prices, price targets, quotes, article links or the name of a data provider.**  
-  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py)
+  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py)
 - ✅ **A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.**  
   Proved by: [`test_guard_blocks`](tests/test_tools.py), [`test_guard_allows_eidolum_links`](tests/test_tools.py)
 - ✅ **It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.**  
@@ -118,9 +118,15 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 - ✅ **A narrower word than a sector ('oil', 'chips') is answered with the whole sector, and the answer and the card say so.**  
   Proved by: [`test_leaderboard_says_when_a_word_is_narrower_than_the_sector`](tests/test_tools.py)
+- ✅ **A portfolio check says, for each holding, who has the best checked record on it (10+ calls on the stock, 5+ flagged) and the newest call each of them made on it, with dates. It never scores the portfolio or says what to buy, sell or hold, says a past record on a stock does not predict the next call, and names the holdings Eidolum has no data on.**  
+  Proved by: [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_portfolio_check_never_grades_or_advises`](tests/test_portfolio.py), [`test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api`](tests/test_portfolio.py), [`test_ticker_calls_rows_carry_the_newest_call_too`](tests/test_portfolio.py)
+- ✅ **The portfolio card lists Wall St analysts only, one per holding, and lists holdings without data instead of leaving them out.**  
+  Proved by: [`test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only`](tests/test_portfolio.py)
 
 ## Fails safely
 
+- ✅ **A portfolio check looks up at most 15 holdings with one stock page each, names the ones left out, and one holding that fails or is not a symbol does not sink the rest.**  
+  Proved by: [`test_portfolio_check_caps_holdings_and_keeps_going_when_one_fails`](tests/test_portfolio.py), [`test_portfolio_check_company_names_and_garbage`](tests/test_portfolio.py)
 - ✅ **A watchlist longer than 10 names is not an error: the first 10 are checked and the rest are named.**  
   Proved by: [`test_watchlist_checks_ten_and_names_the_rest`](tests/test_tools.py)
 - ✅ **A full name with dots or an ampersand works where a profile is asked for, and an id or a period that cannot exist gets a plain message.**  

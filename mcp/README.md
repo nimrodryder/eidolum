@@ -42,6 +42,7 @@ over the same page.
 | `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
 | `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length, up or down calls (who is best at calling drops) and one calendar year or date range ("who was best in tech in 2025?"), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
+| `eidolum_portfolio_check` | A whole portfolio at once (paste a screenshot of your holdings and ask "what did the experts say about my stocks?"): for up to 15 holdings, the Wall St analysts with the best checked record on each stock, how their calls on it ended, the newest call each of them made on it with its date, the up / down split, and a plain note for holdings Eidolum has no data on. Who said what, not a rating of the portfolio. |
 | `eidolum_check_call` | Someone just made a call on a stock: how did that same source do on that same stock before? Their checked record on the exact stock (and on calls in the same direction), on the stock's sector, and overall, plus how everyone else's calls on it split. |
 | `eidolum_watchlist` | What happened lately with the forecasters you follow (pass up to 10 names): for each, which calls just got a result (right / close / wrong) and which new calls they made in the period. |
 | `eidolum_compare` | Two forecasters side by side, optionally in one sector ("Goldman vs Morgan Stanley on chips"): accuracy, return vs the S&P 500, the always-up comparison, a head-to-head on the stocks both called, and who leads on each (or "about even" / "too few calls"). |
@@ -78,6 +79,7 @@ The other questions have a card too:
 
 | Question | Card |
 |---|---|
+| "What did the experts say about my stocks?" (portfolio screenshot) | <img src="docs/portfolio-card.png" alt="Portfolio card: for each holding the Wall St analyst with the best checked record on it, a right / close / wrong bar and their newest call on it, plus the holdings without data" width="300"> |
 | "What was checked this week?" | <img src="docs/checked-lately-card.png" alt="Checked lately card: all Wall St calls checked in the last 7 days with a right / close / wrong bar, the analysts with the most right calls and the latest results" width="300"> |
 | "What did the people I follow do this week?" | <img src="docs/watchlist-card.png" alt="Watchlist card: for each forecaster the calls checked in the period with a right / close / wrong bar and the new calls" width="300"> |
 | "Find Fischer" (several matches) | <img src="docs/search-card.png" alt="Search card: four forecasters matching a name, each with accuracy, number of checked calls, source and last call date" width="300"> |
@@ -90,7 +92,7 @@ The other questions have a card too:
   scripts, fonts or images. A record under 10 calls is marked "too few to judge".
 - A card for something you named (a forecaster, a call check, a comparison, a watchlist,
   a search) shows what you asked about, whatever its source. A card that picks names
-  itself (the stock card, the leaderboard card, "checked lately") lists Wall St analysts
+  itself (the stock card, the portfolio card, the leaderboard card, "checked lately") lists Wall St analysts
   only. YouTube channels and X accounts stay in the tool's answer with their source
   named, but are not ranked on a card.
 - The search card appears only when the search is the answer: two or more matches and

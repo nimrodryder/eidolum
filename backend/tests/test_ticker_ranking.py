@@ -109,3 +109,61 @@ class TestForecasterSourcesOnPostgres(unittest.TestCase):
             c.execute(self.text("ALTER TABLE predictions DROP COLUMN verified_by"))
         self.assertEqual(ticker_forecaster_sources(self.db, "NVDA", [1]), {})
         self.assertEqual(self.db.execute(self.text("SELECT 1")).scalar(), 1)
+
+
+@unittest.skipUnless(os.environ.get("TEST_PG_URL"), "TEST_PG_URL not set")
+class TestLatestCallsOnPostgres(unittest.TestCase):
+    """Each listed forecaster's newest call on one ticker (real Postgres)."""
+
+    def setUp(self):
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import sessionmaker
+
+        self.text = text
+        self.engine = create_engine(os.environ["TEST_PG_URL"])
+        with self.engine.begin() as c:
+            c.execute(text("DROP TABLE IF EXISTS predictions"))
+            c.execute(text(
+                "CREATE TABLE predictions (id serial PRIMARY KEY, forecaster_id int, ticker text, "
+                "direction text, prediction_date timestamp, evaluation_date timestamp, outcome text, "
+                "is_ambiguous_symbol boolean, is_weak_basket_call boolean)"))
+        self.db = sessionmaker(bind=self.engine)()
+
+    def tearDown(self):
+        self.db.close()
+        with self.engine.begin() as c:
+            c.execute(self.text("DROP TABLE IF EXISTS predictions"))
+
+    def _add(self, fid, ticker, day, direction="bullish", outcome="hit", ambiguous=None):
+        with self.engine.begin() as c:
+            c.execute(self.text(
+                "INSERT INTO predictions (forecaster_id, ticker, direction, prediction_date, "
+                "evaluation_date, outcome, is_ambiguous_symbol) "
+                "VALUES (:f, :t, :d, :p, CAST(:p AS timestamp) + interval '90 days', :o, :a)"),
+                {"f": fid, "t": ticker, "d": direction, "p": day, "o": outcome, "a": ambiguous})
+
+    def test_newest_call_per_forecaster_open_or_checked(self):
+        from services.ticker_ranking import ticker_latest_calls
+
+        self._add(1, "NVDA", "2026-01-05", "bullish", "hit")
+        self._add(1, "NVDA", "2026-05-06", "bearish", "pending")      # newest for 1: open
+        self._add(1, "AAPL", "2026-11-01", "bullish", "pending")      # another ticker
+        self._add(2, "NVDA", "2025-03-01", "bullish", "miss")
+        self._add(2, "NVDA", "2026-06-01", "bullish", "pending", ambiguous=True)  # hidden row
+        self._add(3, "NVDA", "2026-02-02", "bearish", "near")
+
+        out = ticker_latest_calls(self.db, "NVDA", [1, 2, 3, 99])
+        self.assertEqual(set(out), {1, 2, 3})
+        self.assertEqual((out[1]["direction"], out[1]["outcome"]), ("bearish", "pending"))
+        self.assertTrue(out[1]["prediction_date"].startswith("2026-05-06"))
+        self.assertTrue(out[2]["prediction_date"].startswith("2025-03-01"))
+        self.assertEqual(out[3]["outcome"], "near")
+        self.assertEqual(ticker_latest_calls(self.db, "NVDA", []), {})
+
+    def test_an_error_returns_nothing_and_leaves_the_session_usable(self):
+        from services.ticker_ranking import ticker_latest_calls
+
+        with self.engine.begin() as c:
+            c.execute(self.text("ALTER TABLE predictions DROP COLUMN direction"))
+        self.assertEqual(ticker_latest_calls(self.db, "NVDA", [1]), {})
+        self.assertEqual(self.db.execute(self.text("SELECT 1")).scalar(), 1)

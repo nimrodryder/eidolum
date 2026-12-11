@@ -966,6 +966,50 @@ def _who(f: dict[str, Any] | None) -> dict[str, Any] | None:
     )
 
 
+def _newest_listed_call(fid: Any, body: dict[str, Any]) -> dict[str, Any] | None:
+    """A forecaster's newest call among the ones the stock page lists (open
+    calls and the latest checked ones). Fallback for an API that does not
+    send latest_call with each ranked forecaster."""
+    best = None
+    for key in ("pending_predictions", "recent_predictions"):
+        for c in body.get(key) or []:
+            if not isinstance(c, dict) or (c.get("forecaster") or {}).get("id") != fid:
+                continue
+            d = c.get("prediction_date")
+            if isinstance(d, str) and (best is None or d > best.get("prediction_date", "")):
+                best = {
+                    "prediction_id": c.get("id", c.get("prediction_id")),
+                    "direction": c.get("direction"),
+                    "prediction_date": d,
+                    "evaluation_date": c.get("evaluation_date"),
+                    "outcome": c.get("outcome") or ("pending" if key == "pending_predictions" else None),
+                }
+    return best
+
+
+def latest_call_block(f: dict[str, Any], body: dict[str, Any]) -> dict[str, Any] | None:
+    """The forecaster's newest call on this stock, open or checked: direction,
+    dates and, once checked, the result. What they said, not a forecast."""
+    raw = f.get("latest_call")
+    if not isinstance(raw, dict):
+        raw = _newest_listed_call(f.get("id"), body)
+    if not isinstance(raw, dict) or not day(raw.get("prediction_date")):
+        return None
+    result = result_label(raw.get("outcome"))
+    is_open = result == "open"
+    return _drop_none(
+        {
+            "direction": direction_label(raw.get("direction")),
+            "call_date": day(raw.get("prediction_date")),
+            "result": result,
+            # An open call is checked on this date; a checked one was checked then.
+            "check_date": day(raw.get("evaluation_date")),
+            "is_open": is_open,
+            "eidolum_url": call_url(raw.get("prediction_id")),
+        }
+    )
+
+
 def ticker_calls(
     body: dict[str, Any], limit: int, include_open: bool
 ) -> dict[str, Any]:
@@ -1025,6 +1069,9 @@ def ticker_calls(
                     "close": close if split_ok else None,
                     "wrong": wrong if split_ok else None,
                     "sample_warning": ev.stock_sample_warning(n, "scored calls on this ticker"),
+                    # Their newest call on this stock (open or checked), so
+                    # "best record here" comes with "what they said last".
+                    "latest_call_on_this_ticker": latest_call_block(f, body),
                     "eidolum_url": forecaster_url(f.get("id")),
                 }
             )
@@ -2002,3 +2049,227 @@ def assert_safe(obj: Any, path: str = "$") -> None:
         and not (obj == SITE_BASE or obj.startswith(SITE_BASE + "/"))
     ):
         raise UnsafeOutput(f"non-Eidolum link at {path}")
+
+
+# ── portfolio check: who said what about each holding ───────────────────────
+
+# Holdings one portfolio check looks up (one stock-page request each).
+PORTFOLIO_MAX = 15
+# Ranked names per holding: Wall St first (what the card shows), then the
+# best of YouTube / X when there are any.
+PORTFOLIO_WALL_ST_ROWS = 3
+PORTFOLIO_OTHER_ROWS = 2
+
+PORTFOLIO_HOW_TO_READ = (
+    "For each holding: the forecasters with the best checked record on that stock "
+    "(10+ checked calls on it, or 5+ on a thinly covered stock, which is flagged), how "
+    "their calls on it ended, and the newest call each of them made on it, with its date. "
+    "This says who said what and how their earlier calls on the stock turned out. It is "
+    "not a forecast: Eidolum's own test found that a good record on one stock does not "
+    "make that person's next call on it more likely to be right. Do not turn it into a "
+    "buy / sell / hold view, a score for the portfolio, or 'the experts expect this stock "
+    "to rise / fall'. Say plainly which holdings Eidolum has no data on. Give the dates: "
+    "a call made months ago may be outdated, and data_freshness says how far each source "
+    "is updated."
+)
+
+NOT_IN_EIDOLUM_NOTE = (
+    "Eidolum has no calls on {t}. It covers mainly US-listed stocks: index funds, mutual "
+    "funds and shares listed outside the US are often missing. If this is a company name, "
+    "pass the ticker symbol instead."
+)
+TASE_NOTE = "Eidolum does not cover shares listed in Tel Aviv, so there is nothing on {t}."
+
+
+def _is_tase(sym: str) -> bool:
+    return sym.endswith(".TA") or sym.isdigit()
+
+
+def _compact_ranked(r: dict[str, Any]) -> dict[str, Any]:
+    keep = (
+        "id", "name", "firm", "source", "accuracy_on_this_ticker_pct",
+        "scored_calls_on_this_ticker", "right", "close", "wrong", "sample_warning",
+        "latest_call_on_this_ticker", "eidolum_url",
+    )
+    row = {k: r[k] for k in keep if k in r}
+    n = num(row.get("scored_calls_on_this_ticker"))
+    # Under 5 calls a percentage says nothing (the stock rule): counts only.
+    if n is not None and n < ev.STOCK_VERY_SMALL_SAMPLE:
+        row.pop("accuracy_on_this_ticker_pct", None)
+    return row
+
+
+def _said(lc: dict[str, Any] | None, ticker: str) -> str:
+    if not lc:
+        return ""
+    bits = f"; newest call on {ticker}: {lc.get('direction') or 'a call'} on {lc.get('call_date')}"
+    if lc.get("is_open"):
+        return bits + (f", still open (checked on {lc['check_date']})" if lc.get("check_date") else ", still open")
+    return bits + (f", turned out {lc['result']}" if lc.get("result") else "")
+
+
+def _record_words(r: dict[str, Any]) -> str:
+    n, right = num(r.get("scored_calls_on_this_ticker")), num(r.get("right"))
+    who = r.get("name") or "?"
+    if r.get("firm"):
+        who += f" ({r['firm']})"
+    if n is None:
+        return who
+    if right is not None:
+        return f"{who}, {int(right)} of {int(n)} checked calls right"
+    acc = num(r.get("accuracy_on_this_ticker_pct"))
+    return f"{who}, {acc}% on {int(n)} checked calls" if acc is not None else f"{who}, {int(n)} checked calls"
+
+
+def portfolio_holding(
+    asked: str, sym: str | None, body: Any, error: str | None = None
+) -> dict[str, Any]:
+    """One holding of a portfolio check, from GET /api/asset/{ticker}/consensus."""
+    label = sym or asked.strip()
+    if sym is None:
+        return {
+            "ticker": label,
+            "coverage": "not_a_symbol",
+            "coverage_note": f"'{label}' is not a ticker symbol. Pass symbols such as 'AAPL'.",
+        }
+    if error:
+        return {"ticker": sym, "coverage": "could_not_load", "coverage_note": error}
+    if not isinstance(body, dict) or not num(body.get("total_predictions")):
+        return {
+            "ticker": sym,
+            "coverage": "not_in_eidolum",
+            "coverage_note": (TASE_NOTE if _is_tase(sym) else NOT_IN_EIDOLUM_NOTE).format(t=sym),
+        }
+    full = ticker_calls(body, 25, include_open=False)
+    t = full.get("ticker") or sym
+    ranked = full.get("most_accurate_on_this_ticker") or []
+    wall = [_compact_ranked(r) for r in (full.get("wall_st_most_accurate_on_this_ticker") or [])][
+        :PORTFOLIO_WALL_ST_ROWS
+    ]
+    others = [
+        _compact_ranked(r) for r in ranked if r.get("source") and r.get("source") != "Wall St"
+    ][:PORTFOLIO_OTHER_ROWS]
+    min_calls = full.get("most_accurate_min_calls") or MIN_TICKER_CALLS
+
+    if wall:
+        coverage = "thin" if min_calls < MIN_TICKER_CALLS else "solid"
+        note = (
+            full.get("most_accurate_list_note")
+            or f"Only {min_calls}+ checked calls per person on {t}: a small sample."
+        ) if coverage == "thin" else None
+    elif ranked:
+        coverage = "no_wall_st"
+        note = (
+            f"No Wall St analyst has {min_calls} or more checked calls on {t}; only YouTube / X "
+            "records reach that."
+        )
+    else:
+        coverage = "no_ranked_forecasters"
+        note = (
+            f"Eidolum has calls on {t}, but nobody has {MIN_TICKER_CALLS_FLOOR} or more checked "
+            "calls on it, so nobody's record on it can be shown."
+        )
+
+    dates = [c.get("call_date") for c in full.get("recent_checked_calls") or [] if c.get("call_date")]
+    open_dates = [
+        day(c.get("prediction_date"))
+        for c in body.get("pending_predictions") or []
+        if isinstance(c, dict) and day(c.get("prediction_date"))
+    ]
+    cc = full.get("call_counts") or {}
+    return _drop_none(
+        {
+            "ticker": t,
+            "asked_as": sym if sym != t else None,
+            "company": full.get("company"),
+            "sector": full.get("sector"),
+            "coverage": coverage,
+            "coverage_note": note,
+            "call_counts": _drop_none(
+                {k: cc.get(k) for k in ("total", "up_pct", "down_pct", "neutral_pct", "open")}
+            ) or None,
+            "newest_checked_call_date": max(dates) if dates else None,
+            "newest_open_call_date": max(open_dates) if open_dates else None,
+            "most_accurate_wall_st": wall or None,
+            "most_accurate_other_sources": others or None,
+            "min_calls_used": min_calls if ranked else None,
+            "eidolum_url": full.get("eidolum_url"),
+        }
+    )
+
+
+def _holding_line(h: dict[str, Any]) -> str:
+    t, cov = h.get("ticker"), h.get("coverage")
+    if cov in ("not_in_eidolum", "not_a_symbol", "could_not_load"):
+        return f"{t}: {h.get('coverage_note')}"
+    wall = h.get("most_accurate_wall_st") or []
+    if wall:
+        top = wall[0]
+        line = f"{t}: best Wall St record on it is {_record_words(top)}"
+        line += _said(top.get("latest_call_on_this_ticker"), t)
+        if cov == "thin":
+            line += " (small sample)"
+    else:
+        line = f"{t}: {h.get('coverage_note')}"
+        oth = h.get("most_accurate_other_sources") or []
+        if oth:
+            line += f" Best other record: {_record_words(oth[0])} ({oth[0].get('source')})"
+            line += _said(oth[0].get("latest_call_on_this_ticker"), t)
+    cc = h.get("call_counts") or {}
+    if num(cc.get("up_pct")) is not None and num(cc.get("total")):
+        line += f". {cc['up_pct']}% of the {int(cc['total'])} calls on it said up"
+    return line + "."
+
+
+def portfolio(
+    holdings: list[dict[str, Any]],
+    not_checked: list[str],
+    summary_body: dict[str, Any] | None,
+    today: date | None,
+) -> dict[str, Any]:
+    counts: dict[str, int] = {}
+    for h in holdings:
+        counts[h["coverage"]] = counts.get(h["coverage"], 0) + 1
+    no_data = [h["ticker"] for h in holdings if h["coverage"] in ("not_in_eidolum", "not_a_symbol")]
+    parts = [f"Checked {len(holdings)} {ev._plural(len(holdings), 'holdings')}"]
+    if counts.get("solid"):
+        parts.append(f"{counts['solid']} with Wall St analysts who have 10+ checked calls on the stock")
+    if counts.get("thin"):
+        parts.append(f"{counts['thin']} with thinner Wall St records (5 to 9 calls)")
+    if counts.get("no_wall_st"):
+        parts.append(f"{counts['no_wall_st']} with no ranked Wall St analyst")
+    if counts.get("no_ranked_forecasters"):
+        parts.append(f"{counts['no_ranked_forecasters']} with too few checked calls to rank anyone")
+    if no_data:
+        parts.append(f"{len(no_data)} not in Eidolum ({', '.join(no_data)})")
+    if counts.get("could_not_load"):
+        parts.append(f"{counts['could_not_load']} could not be loaded this time")
+    head = parts[0] + ": " + "; ".join(parts[1:]) + "." if len(parts) > 1 else parts[0] + "."
+    lines = [_holding_line(h) for h in holdings]
+    if not_checked:
+        lines.append(
+            f"Only the first {PORTFOLIO_MAX} holdings were checked; ask again for: "
+            + ", ".join(not_checked) + "."
+        )
+    fresh = freshness(summary_body, today)
+    return _drop_none(
+        {
+            "portfolio": _drop_none(
+                {
+                    "holdings_checked": len(holdings),
+                    "solid": counts.get("solid"),
+                    "thin": counts.get("thin"),
+                    "no_wall_st": counts.get("no_wall_st"),
+                    "no_ranked_forecasters": counts.get("no_ranked_forecasters"),
+                    "not_in_eidolum": len(no_data) or None,
+                    "could_not_load": counts.get("could_not_load"),
+                }
+            ),
+            "summary": " ".join([head, *lines]),
+            "holdings": holdings,
+            "not_checked": not_checked or None,
+            "data_freshness": fresh or None,
+            "how_to_read": PORTFOLIO_HOW_TO_READ,
+            "note": DISCLAIMER,
+        }
+    )
