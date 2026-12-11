@@ -2653,6 +2653,30 @@ def main():
         executor='maintenance',
     )
 
+    # Recheck the whole locked record (which locked calls changed or were
+    # removed since locking). Read-only on predictions; writes one summary
+    # row (homepage_data_cache id 28) that the site's "Locked" labels and
+    # /record page read. Runs after the first lock_record pass.
+    def _verify_record():
+        try:
+            from jobs.verify_record import run_verify_record
+            db = BgSessionLocal()
+            try:
+                run_verify_record(db)
+            finally:
+                db.close()
+        except Exception as e:
+            log.error(f"[verify_record] {e}")
+    sched.add_job(
+        _standalone("verify_record", _verify_record),
+        "interval", hours=12,
+        id="verify_record",
+        max_instances=1, coalesce=True,
+        next_run_time=t0 + timedelta(minutes=17),
+        misfire_grace_time=300,
+        executor='maintenance',
+    )
+
     # 13-week alpha per call — fills prediction_alpha_13w from price_bars so
     # the leaderboard can rank by alpha (services/alpha_rank.py). Reads local
     # tables only (no external API), idempotent, and independent of

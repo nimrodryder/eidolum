@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.13.0 · 54 promises · 130 automated tests · no AI model is used to check anything
+Version 0.13.1 · 54 promises · 131 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -118,8 +118,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 - ✅ **A narrower word than a sector ('oil', 'chips') is answered with the whole sector, and the answer and the card say so.**  
   Proved by: [`test_leaderboard_says_when_a_word_is_narrower_than_the_sector`](tests/test_tools.py)
-- ✅ **A portfolio check says, for each holding, who has the best checked record on it (10+ calls on the stock, 5+ flagged) and the newest call each of them made on it, with dates. It never scores the portfolio or says what to buy, sell or hold, says a past record on a stock does not predict the next call, and names the holdings Eidolum has no data on.**  
-  Proved by: [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_portfolio_check_never_grades_or_advises`](tests/test_portfolio.py), [`test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api`](tests/test_portfolio.py), [`test_ticker_calls_rows_carry_the_newest_call_too`](tests/test_portfolio.py)
+- ✅ **A portfolio check says, for each holding, who has the best checked record on it (10+ calls on the stock, 5+ flagged) and the newest call each of them made on it, with dates. Analysts who called the stock in the last year come first, and a newest call over a year old is shown as "no call since". It never scores the portfolio or says what to buy, sell or hold, says a past record on a stock does not predict the next call, and names the holdings Eidolum has no data on.**  
+  Proved by: [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_portfolio_check_never_grades_or_advises`](tests/test_portfolio.py), [`test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api`](tests/test_portfolio.py), [`test_ticker_calls_rows_carry_the_newest_call_too`](tests/test_portfolio.py), [`test_portfolio_check_says_when_the_newest_call_is_years_old`](tests/test_portfolio.py)
 - ✅ **The portfolio card lists Wall St analysts only, one per holding, and lists holdings without data instead of leaving them out.**  
   Proved by: [`test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only`](tests/test_portfolio.py)
 

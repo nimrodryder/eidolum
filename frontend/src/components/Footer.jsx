@@ -53,6 +53,7 @@ export default function Footer() {
               redirects there). /platforms shows the data sources we track. */}
           <Column title="Trust">
             <FLink to="/how-it-works">How It Works</FLink>
+            <FLink to="/record">Locked record</FLink>
             {SHOW_INVESTOR_LINK && <FLink to="/investor">Investor Scorecard</FLink>}
             {SHOW_PLATFORM_PAGES && <FLink to="/platforms">Platforms</FLink>}
             <FLink to="/terms">Terms</FLink>

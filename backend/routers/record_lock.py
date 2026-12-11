@@ -107,3 +107,94 @@ def get_record_proof(request: Request, batch_no: int, db: Session = Depends(get_
         media_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="eidolum-batch-{batch_no}.ots"'},
     )
+
+
+# ── Site-facing summary + per-call labels ──────────────────────────────────
+# /record/status feeds the public /record page; /record/labels feeds the
+# small "Locked" / "Corrected" tag next to each call. Both read the lock
+# table's 150-odd rows plus the daily verification summary
+# (services/record_verify.py); neither touches the predictions table.
+
+_summary_cache: dict = {}
+_SUMMARY_TTL = 600
+
+
+def _summary(db: Session) -> dict:
+    hit = _summary_cache.get("s")
+    if hit and (_time.time() - hit[1]) < _SUMMARY_TTL:
+        return hit[0]
+    from services.record_corrections import CORRECTIONS, explained_calls
+    from services.record_verify import load_verification
+    out = {"available": False}
+    try:
+        r = db.execute(sql_text(f"""
+            SELECT COUNT(*), COALESCE(SUM(n_calls), 0), MIN(from_id), MAX(to_id),
+                   MIN(locked_at), MAX(locked_at),
+                   COUNT(anchor), MIN(batch_no) FILTER (WHERE anchor IS NOT NULL)
+            FROM {LOCK_TABLE}
+        """)).fetchone()
+    except Exception as e:
+        print(f"[RecordLock] status unavailable: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        r = None
+    if r is not None and r[0]:
+        ver = load_verification(db) or {}
+        changed = [int(i) for i in ver.get("changed_ids") or []]
+        deleted = [int(i) for i in ver.get("deleted_ids") or []]
+        out = {
+            "available": True,
+            "batches": int(r[0]),
+            "calls_locked": int(r[1]),
+            "from_id": int(r[2]),
+            "locked_through_id": int(r[3]),
+            "first_locked_at": r[4].isoformat() if r[4] else None,
+            "last_locked_at": r[5].isoformat() if r[5] else None,
+            "batches_stamped": int(r[6]),
+            "first_stamped_batch": int(r[7]) if r[7] is not None else None,
+            "verified_at": ver.get("verified_at"),
+            "changed": len(changed),
+            "deleted": len(deleted),
+            "broken_batches": ver.get("broken_batches") or [],
+            "corrections": CORRECTIONS,
+            "explained": explained_calls(),
+            "_changed": set(changed),
+            "_deleted": set(deleted),
+        }
+    _summary_cache["s"] = (out, _time.time())
+    return out
+
+
+@router.get("/record/status")
+@limiter.limit("60/minute")
+def get_record_status(request: Request, db: Session = Depends(get_db)):
+    """How much of the record is locked, when, and what changed after."""
+    s = _summary(db)
+    return {k: v for k, v in s.items() if not k.startswith("_")}
+
+
+def label_for(s: dict, pid: int) -> str | None:
+    """'locked', 'corrected' (changed or removed after locking) or None (not locked yet)."""
+    if not s.get("available") or pid < s["from_id"] or pid > s["locked_through_id"]:
+        return None
+    if pid in s["_changed"] or pid in s["_deleted"]:
+        return "corrected"
+    return "locked"
+
+
+@router.get("/record/labels")
+@limiter.limit("120/minute")
+def get_record_labels(request: Request, ids: str = "", db: Session = Depends(get_db)):
+    """?ids=1,2,3 (up to 200) -> {"1": "locked", "2": "corrected"}; ids not locked yet are left out."""
+    s = _summary(db)
+    out = {}
+    for part in ids.split(",")[:200]:
+        part = part.strip()
+        if not part.isdigit():
+            continue
+        lab = label_for(s, int(part))
+        if lab:
+            out[part] = lab
+    return {"labels": out, "verified_at": s.get("verified_at")}
