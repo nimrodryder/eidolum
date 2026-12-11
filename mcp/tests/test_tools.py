@@ -815,7 +815,7 @@ def test_sample_warning_grammar():
 
     assert (
         sample_warning(1, "scored calls")
-        == "Only 1 scored call: far too few to judge skill. Treat this as anecdote."
+        == "Only 1 scored call: far too few to judge skill."
     )
     assert sample_warning(1, "up/down calls").startswith("Only 1 up/down call:")
     assert sample_warning(40) is None
@@ -842,7 +842,7 @@ async def test_ticker_best_list_needs_ten_calls_and_asks_api_for_it():
     assert [b["name"] for b in best] == ["Timothy Arcuri"]  # limit respected
     assert best[0]["firm"] == "UBS"
     assert (best[0]["right"], best[0]["close"], best[0]["wrong"]) == (27, 4, 9)
-    assert "lucky streak" in out["most_accurate_note"]
+    assert "short streak" in out["most_accurate_note"]
     q = api.requests[-1].url.params
     # The API applies its own minimum now; an older API without top_min_used
     # still gets the 10-call filter here (Tiny Bank's 4 calls are left out).
@@ -1596,7 +1596,7 @@ def test_search_card_shows_only_when_the_search_is_the_answer():
             in CARD_HTML)
     assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
     # A record on few calls is flagged on the card too.
-    assert 'n && n < 30 ? "\\u26A0 few calls" : null' in CARD_HTML
+    assert 'n && n < 30 ? "\\u26A0 small sample" : null' in CARD_HTML
 
 
 async def test_overview_card_draws_with_or_without_the_freshness_dates():

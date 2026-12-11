@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.12.6 · 51 promises · 123 automated tests · no AI model is used to check anything
+Version 0.12.7 · 51 promises · 123 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -50,7 +50,7 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_overview_card_draws_with_or_without_the_freshness_dates`](tests/test_tools.py)
 - ✅ **A leaderboard for one year or date range counts only that period, says so on every figure, and is never the 2-year board under another name.**  
   Proved by: [`test_leaderboard_for_one_year`](tests/test_tools.py), [`test_leaderboard_current_year_and_custom_dates`](tests/test_tools.py), [`test_leaderboard_never_passes_the_two_year_board_off_as_a_period`](tests/test_tools.py), [`test_leaderboard_refuses_a_bad_period_before_calling_the_api`](tests/test_tools.py), [`test_leaderboard_period_with_no_rows_says_why`](tests/test_tools.py)
-- ✅ **A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).**  
+- ✅ **A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: too few to judge).**  
   Proved by: [`test_small_sample_is_flagged_in_summary`](tests/test_tools.py), [`test_sample_warning_grammar`](tests/test_tools.py)
 - ✅ **A count for the last 12 months or 2 years is the full count. If only the latest calls could be counted, the answer and the card say how many.**  
   Proved by: [`test_periods_use_the_api_exact_counts_not_a_capped_page`](tests/test_tools.py), [`test_capped_period_says_how_many_calls_it_counted`](tests/test_tools.py), [`test_card_flags_a_capped_period`](tests/test_tools.py)

@@ -704,7 +704,7 @@ def leaderboard_ranking(
             )
         return (
             f"13-week return above the S&P 500 on up calls {when}, with small "
-            "samples pulled toward zero so a few lucky calls cannot top the board"
+            "samples pulled toward zero so a handful of calls cannot top the board"
         )
     return "accuracy (the market-beating ranking was not available for this view)"
 
@@ -1053,7 +1053,7 @@ def ticker_calls(
             f"Only forecasters with at least {min_calls} scored calls on this ticker. "
             + (f"{list_note} " if list_note else "")
             + (
-                "Ordered so that a short lucky streak cannot outrank a long record; "
+                "Ordered so that a short streak cannot outrank a long record; "
                 "the accuracy shown is the plain figure."
                 if shrunk
                 else "Ordered by accuracy on this ticker."
