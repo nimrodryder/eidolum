@@ -216,6 +216,20 @@ class TestProcessRow(unittest.TestCase):
         out = self._process(self.ROW, [datetime(2026, 7, 1), datetime(2026, 7, 1), datetime(2026, 9, 1)])
         self.assertEqual([s for s, _ in out], ["insert", "dup_in_batch", "insert"])
 
+    def test_share_class_is_stored_under_the_one_house_spelling(self):
+        """BRK-B and BRK.B are one stock: the row, and the duplicate check
+        inside one batch, use the dotted spelling the rest of the site uses."""
+        rows = [{**self.ROW, "ticker": "brk-b", "exchange": "NYSE"},
+                {**self.ROW, "ticker": "BRK.B", "exchange": "NYSE", "ratingId": 124}]
+        db = MagicMock()
+        db.execute.return_value.first.return_value = None
+        seen, stats = set(), {"firm_matched": set(), "firm_new": set()}
+        with patch("jobs.prediction_validator.prediction_exists_cross_scraper", return_value=False):
+            out = [af.process(r, db, False, datetime(2026, 7, 1), seen, stats) for r in rows]
+        self.assertEqual(out[0][0], "insert")
+        self.assertEqual(out[0][1]["ticker"], "BRK.B")
+        self.assertEqual(out[1][0], "dup_in_batch")
+
     def test_skips_quant_services_foreign_listings_and_untracked_actions(self):
         cases = [({"brokerage": "Weiss Ratings"}, "quant_rating_service"),
                  ({"exchange": "LON"}, "non_us_exchange"),

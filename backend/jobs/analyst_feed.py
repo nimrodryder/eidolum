@@ -215,7 +215,10 @@ def process(row, db, live, pred_date, seen, stats):
     from jobs.massive_benzinga import (_get_direction, _get_call_type, SKIP_ACTIONS,
                                        _get_sector_safe, _is_stale_reassigned_safe)
 
-    ticker = (row.get("ticker") or "").strip().upper()
+    # One spelling per stock (BRK-B -> BRK.B), as everywhere else, so the
+    # in-batch duplicate key and the sector lookup see the stored symbol.
+    from utils.ticker import canonical_ticker
+    ticker = canonical_ticker(row.get("ticker"))
     firm = (row.get("brokerage") or "").strip()
     analyst = (row.get("analyst") or "").strip()
     mb_action = (row.get("action") or "").strip().lower()
