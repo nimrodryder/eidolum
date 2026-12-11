@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.12.3 · 49 promises · 117 automated tests · no AI model is used to check anything
+Version 0.12.4 · 50 promises · 120 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -28,6 +28,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 - ✅ **The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.**  
   Proved by: [`test_ticker_rows_say_where_each_forecaster_comes_from`](tests/test_tools.py), [`test_stock_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_stock_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_ticker_best_list_needs_ten_calls_and_asks_api_for_it`](tests/test_tools.py)
+- ✅ **A filtered most-accurate list counts only forecasters with 30 or more checked calls there. When fewer than 10 reach that, it says how far it went down (20 or 10).**  
+  Proved by: [`test_accuracy_list_says_which_minimum_it_used`](tests/test_tools.py), [`test_accuracy_list_can_ask_for_short_records`](tests/test_tools.py), [`test_period_accuracy_note_names_the_minimum_used`](tests/test_tools.py)
 - ✅ **The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.**  
   Proved by: [`test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list`](tests/test_tools.py), [`test_leaderboard_card_lists_wall_st_analysts_only`](tests/test_tools.py), [`test_leaderboard_card_names_nobody_on_a_youtube_or_x_board`](tests/test_tools.py), [`test_leaderboard_card_says_down_calls_whatever_the_ranking`](tests/test_tools.py)
 - ✅ **No big headline number on fewer than 10 calls, and a comparison with no calls on either side says there is nothing to compare.**  

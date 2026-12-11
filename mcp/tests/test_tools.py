@@ -1885,3 +1885,53 @@ def test_card_never_prints_a_missing_value():
     assert "Array.isArray(fresh[0].thin_coverage_months)" in CARD_HTML
     # A long name with no spaces wraps inside the card instead of widening it.
     assert "max-width: 560px; overflow-wrap: anywhere; }" in CARD_HTML
+
+
+# ── 30 checked calls on filtered accuracy lists (December 2026) ─────────────
+
+
+async def test_accuracy_list_says_which_minimum_it_used():
+    """A filtered accuracy list counts forecasters with 30+ checked calls; when
+    fewer than 10 reach that, the API goes to 20 or 10 and says so. The answer
+    carries the minimum and the API's sentence, and the card shows it."""
+    seen: list = []
+    rows = [{**r, "min_calls": 20, "min_calls_note": "Few forecasters have 30+ checked "
+             "calls here, so this list includes records with 20+."} for r in fx("leaderboard")]
+    api = FakeAPI({"/api/leaderboard": lambda req: (seen.append(dict(req.url.params)) or 200, rows)})
+    out = data(await call(api, "eidolum_leaderboard", {"sector": "energy", "sort": "accuracy"}))
+    assert_no_leaks(out)
+    assert out["min_checked_calls"] == 20 and "20+" in out["list_note"]
+    assert "min_predictions" not in seen[0]
+
+    # A full list at 30 has no note; an older API without the field adds neither.
+    full = [{**r, "min_calls": 30, "min_calls_note": None} for r in fx("leaderboard")]
+    out = data(await call(FakeAPI({"/api/leaderboard": (200, full)}), "eidolum_leaderboard",
+                          {"sector": "tech", "sort": "accuracy"}))
+    assert out["min_checked_calls"] == 30 and "list_note" not in out
+    out = data(await call(FakeAPI({"/api/leaderboard": (200, fx("leaderboard"))}),
+                          "eidolum_leaderboard", {"sector": "tech", "sort": "accuracy"}))
+    assert "min_checked_calls" not in out and "list_note" not in out
+
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "caution([d.sector_note, d.list_note," in CARD_HTML
+
+
+async def test_accuracy_list_can_ask_for_short_records():
+    seen: list = []
+    api = FakeAPI({"/api/leaderboard": lambda req: (seen.append(dict(req.url.params)) or 200,
+                                                    fx("leaderboard"))})
+    await call(api, "eidolum_leaderboard", {"sector": "tech", "sort": "accuracy", "min_calls": 10})
+    assert seen[-1]["min_predictions"] == "10"
+    # The market-beating ranking has its own minimum: the parameter is not sent.
+    await call(api, "eidolum_leaderboard", {"sector": "tech", "min_calls": 10})
+    assert "min_predictions" not in seen[-1]
+    res = await call(api, "eidolum_leaderboard", {"min_calls": 5})
+    assert res.is_error
+
+
+async def test_period_accuracy_note_names_the_minimum_used():
+    body = [{**r, "min_calls": 30, "min_calls_note": None} for r in _board_body(("2025-01-01", "2025-12-31"))]
+    out = data(await call(FakeAPI({"/api/leaderboard": (200, body)}), "eidolum_leaderboard",
+                          {"year": 2025, "sort": "accuracy"}))
+    assert "at least 30 checked calls in the period" in out["filter_note"]

@@ -331,8 +331,11 @@ export default function ExpertsSimple() {
           </div>
         ) : (
           <>
+            {rows[0]?.min_calls_note && (
+              <p className="text-xs text-muted mt-5 leading-relaxed">{rows[0].min_calls_note}</p>
+            )}
             {rows.length > 0 && (
-              <div className="flex justify-end text-xs text-muted mt-5 pb-1 pr-1">{shownMetric.col}</div>
+              <div className={`flex justify-end text-xs text-muted ${rows[0]?.min_calls_note ? 'mt-2' : 'mt-5'} pb-1 pr-1`}>{shownMetric.col}</div>
             )}
             <div className={`border-t border-border ${rows.length === 0 ? 'mt-5' : ''}`}>
               {rows.length === 0 ? (
