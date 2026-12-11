@@ -92,11 +92,27 @@ def list_analysts(
             "(LOWER(f.name) LIKE :pattern ESCAPE '\\' "
             "OR LOWER(COALESCE(f.handle, '')) LIKE :pattern ESCAPE '\\')"
         )
-        params["pattern"] = f"%{_like_escape(q.strip().lower())}%"
+        qq = _like_escape(q.strip().lower())
+        params["pattern"] = f"%{qq}%"
+        params["q_exact"] = q.strip().lower()
+        params["q_prefix"] = f"{qq}%"
+        params["q_word"] = f"% {qq}%"
     if platform:
         clauses.append("f.platform = :platform")
         params["platform"] = platform
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    # A search lists whole-name and name-start matches before matches
+    # inside a word: "ubs" puts UBS ahead of a bigger record that merely
+    # contains the letters. Volume (or the chosen sort) orders within each
+    # tier, so the list still holds every substring match.
+    relevance = ""
+    if q.strip():
+        relevance = (
+            "CASE WHEN LOWER({a}name) = :q_exact OR LOWER(COALESCE({a}handle, '')) = :q_exact THEN 0 "
+            "WHEN LOWER({a}name) LIKE :q_prefix ESCAPE '\\' "
+            "OR LOWER(COALESCE({a}handle, '')) LIKE :q_prefix ESCAPE '\\' THEN 1 "
+            "WHEN LOWER({a}name) LIKE :q_word ESCAPE '\\' THEN 2 ELSE 3 END, "
+        )
     order_by = _ANALYST_SORTS.get(sort, _ANALYST_SORTS["volume"])
 
     total = db.execute(sql_text(
@@ -117,7 +133,7 @@ def list_analysts(
                        f.accuracy_score, f.firm, f.last_prediction_at
                 FROM forecasters f
                 {where}
-                ORDER BY f.total_predictions DESC NULLS LAST, f.id ASC
+                ORDER BY {relevance.format(a="f.")}f.total_predictions DESC NULLS LAST, f.id ASC
                 LIMIT :limit OFFSET :offset
             )
             SELECT page.id, page.name, page.handle, page.platform,
@@ -145,7 +161,7 @@ def list_analysts(
                 WHERE p.forecaster_id = page.id
                   AND COALESCE(page.total_predictions, 0) = 0
             ) ag ON true
-            ORDER BY page.total_predictions DESC NULLS LAST, page.id ASC
+            ORDER BY {relevance.format(a="page.")}page.total_predictions DESC NULLS LAST, page.id ASC
         """), params).fetchall()
     else:
         # FULL-AGGREGATE PATH: 'accuracy' needs per-forecaster prediction
@@ -174,7 +190,7 @@ def list_analysts(
                 GROUP BY forecaster_id
             ) agg ON agg.forecaster_id = f.id
             {where}
-            ORDER BY {order_by}
+            ORDER BY {relevance.format(a="f.")}{order_by}
             LIMIT :limit OFFSET :offset
         """), params).fetchall()
 

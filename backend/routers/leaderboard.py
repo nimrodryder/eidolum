@@ -969,6 +969,29 @@ def _leaderboard_filter_clauses(db: Session, sector=None, call_type=None, direct
     return where_clauses, params, _is_alt_source
 
 
+# Filtered "most accurate" lists (a sector, source, timeframe, call type or
+# period, sorted by accuracy) list a forecaster only with 30+ checked calls in
+# the slice. Under 30, a high score is too often luck: in the 2026-12-11 test,
+# records with 10-29 calls filled 8-10 of the top 10 places in most slices.
+# A list with fewer than ACCURACY_STEP_DOWN_BELOW names steps down to 20, then
+# 10, and every row says which minimum was used. An explicit min_predictions
+# (e.g. 10) is used as asked.
+ACCURACY_MIN_STEPS = (30, 20, 10)
+ACCURACY_STEP_DOWN_BELOW = 10
+
+
+def _mark_min_calls(results: list, min_calls: int) -> None:
+    note = None
+    if min_calls < ACCURACY_MIN_STEPS[0]:
+        note = (
+            f"Few forecasters have {ACCURACY_MIN_STEPS[0]}+ checked calls here, "
+            f"so this list includes records with {min_calls}+."
+        )
+    for r in results:
+        r["min_calls"] = min_calls
+        r["min_calls_note"] = note
+
+
 def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="accuracy",
                                  limit=100, min_predictions=35, direction=None, timeframe=None,
                                  source=None, period=None) -> list:
@@ -1438,12 +1461,25 @@ def get_leaderboard(
         if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
             return _apply_dormancy(db, list(cached[0]), _include_dormant)[:limit]
 
-        min_preds = min_predictions or (10 if sector or call_type or timeframe or source or period else 35)
-        results = _build_filtered_leaderboard(
-            db, sector=sector, call_type=call_type, sort=sort or "accuracy",
-            limit=limit, min_predictions=min_preds, direction=direction,
-            timeframe=timeframe, source=source, period=period,
-        )
+        sliced = bool(sector or call_type or timeframe or source or period)
+        if min_predictions:
+            steps = (min_predictions,)
+        elif sliced and (sort or "accuracy") == "accuracy":
+            # "Most accurate" lists on a slice: 30 checked calls first, fewer
+            # only when the list would be too short (see ACCURACY_MIN_STEPS).
+            steps = ACCURACY_MIN_STEPS
+        else:
+            steps = (10 if sliced else 35,)
+        for min_preds in steps:
+            results = _build_filtered_leaderboard(
+                db, sector=sector, call_type=call_type, sort=sort or "accuracy",
+                limit=limit, min_predictions=min_preds, direction=direction,
+                timeframe=timeframe, source=source, period=period,
+            )
+            if len(results) >= ACCURACY_STEP_DOWN_BELOW:
+                break
+        if steps == ACCURACY_MIN_STEPS:
+            _mark_min_calls(results, min_preds)
         # Fallback: if "recent" returns empty, show top evaluated forecasters instead
         if not results and sort == "recent":
             results = _build_filtered_leaderboard(

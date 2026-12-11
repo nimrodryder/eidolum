@@ -10,7 +10,10 @@ recordings of Claude Desktop using this MCP server, edited with [Remotion](https
   positions are pixels in it. Boxes marked `doc: true` follow the page as it scrolls.
 - META take: the answer was complete while it was scrolled by hand, and the 30 fps hand scroll looked jerky. So
   `scripts/stitch_page.py` rebuilds the finished page as one tall image from the recording's own frames (no pixel is
-  redrawn), and the edit scrolls it smoothly (`vscroll` keyframes) and renders at 60 fps.
+  redrawn), and the edit tours it at its own steady pace (`vscroll` keyframes: 1.1 s moves, then a hold on each key point), rendered
+  at 60 fps. For a sharp image the recording and the page are upscaled 2x (Lanczos + light unsharp) before the edit:
+  `ffmpeg -t 17.6 -i public/take_meta.mp4 -vf "scale=3840:2160:flags=lanczos,unsharp=5:5:0.7" -crf 10 public/take_meta_2x.mp4`
+  and the same with Pillow for the three PNGs (`*_2x.png`). Render with `--scale=2` (4K), then scale to 1080p with Lanczos.
 - `src/Demo.tsx`: shared styling, plus an earlier stylised version (composition `Demo`).
 
 Rules for the edit: the wait while Claude thinks and runs the tools may be removed (the footer says so), idle time before the
