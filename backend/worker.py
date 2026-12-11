@@ -356,6 +356,26 @@ def _health_alert():
     except Exception as e:
         log.error(f"[health_alert] {e}", exc_info=True)
 
+def _analyst_feed_daily():
+    """Wall St rating changes (MarketBeat via Apify). OFF unless ANALYST_FEED_MODE has 'daily'."""
+    try:
+        from jobs.analyst_feed import run_daily
+        db = BgSessionLocal()
+        try: log.info(f"[analyst_feed] daily: {run_daily(db)}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[analyst_feed] daily: {e}", exc_info=True)
+
+def _analyst_feed_backfill():
+    """Slow fill of the Jun-Dec 2026 hole. OFF unless ANALYST_FEED_MODE has 'backfill'."""
+    try:
+        from jobs.analyst_feed import run_backfill
+        db = BgSessionLocal()
+        try: log.info(f"[analyst_feed] backfill: {run_backfill(db)}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[analyst_feed] backfill: {e}", exc_info=True)
+
 def _weekly_digest():
     try:
         from jobs.weekly_digest import run_weekly_digest
@@ -2860,6 +2880,15 @@ def main():
     # Daily data-health email (read-only). 05:30 UTC, after the 02:00 price job.
     sched.add_job(_health_alert, "cron", hour=5, minute=30, timezone="UTC", id="health_alert",
                   misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
+    # Analyst ratings feed (moved off the laptop cron). Both jobs return at once
+    # unless ANALYST_FEED_MODE enables them. Daily: after the US close, with a
+    # second slot as a retry (the job itself runs at most once per trading day).
+    sched.add_job(_analyst_feed_daily, "cron", day_of_week="mon-fri", hour="21,23", minute=45,
+                  timezone="UTC", id="analyst_feed_daily", misfire_grace_time=3600,
+                  max_instances=1, coalesce=True, executor='maintenance')
+    sched.add_job(_analyst_feed_backfill, "cron", hour=6, minute=10, timezone="UTC",
+                  id="analyst_feed_backfill", misfire_grace_time=3600,
+                  max_instances=1, coalesce=True, executor='maintenance')
     sched.add_job(_watchdog, "interval", minutes=5, id="watchdog", executor='default')
 
     # Benzinga historical backfill — runs as daemon thread (forward + reverse)
