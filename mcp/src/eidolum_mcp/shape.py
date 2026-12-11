@@ -705,6 +705,25 @@ def board_ranked_on(rows: list[dict[str, Any]], requested: str) -> str:
     return "accuracy"
 
 
+def board_min_calls(rows: list[dict[str, Any]]) -> int | None:
+    """The fewest checked calls a filtered accuracy list asked of each
+    forecaster, when the API says (older API versions do not)."""
+    for r in rows:
+        n = num(r.get("min_calls"))
+        if n is not None and n > 0:
+            return int(n)
+    return None
+
+
+def board_min_calls_note(rows: list[dict[str, Any]]) -> str | None:
+    """The API's sentence for a list that went below 30 checked calls."""
+    for r in rows:
+        note = r.get("min_calls_note")
+        if isinstance(note, str) and note.strip():
+            return note.strip()[:200]
+    return None
+
+
 def wall_st_board(rows: list[dict[str, Any]], source: str = "all") -> list[dict[str, Any]] | None:
     """The same ranking, Wall St analysts only, for the leaderboard card.
     Taken from every fetched row, not only the ones the answer lists. None

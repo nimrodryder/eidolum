@@ -472,7 +472,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
           (per ? "Counts results that came in during the period." : "Return: calls from the last 2 years. Accuracy: all their checked calls here.")
         : "Accuracy is the share of checked calls that were right" + (per ? ", among calls checked in the period." : "."))));
       // A narrower word than the sector ("chips" on the Technology board) comes first.
-      var c = caution([d.sector_note, few ? "Some of these rest on few calls: luck can explain a result like this." : null]);
+      // A list that went below 30 checked calls says so (the API's own sentence).
+      var c = caution([d.sector_note, d.list_note, few ? "Some of these rest on few calls: luck can explain a result like this." : null]);
       if (c) card.appendChild(c);
     }
     card.appendChild(footer(d.eidolum_url, "Open the leaderboard on Eidolum"));

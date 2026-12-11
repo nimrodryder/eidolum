@@ -212,6 +212,10 @@ eidolum.com.
 
 - **Most accurate on a ticker** lists only forecasters with at least 10 scored calls on
   that stock. A 3-for-3 record is luck, not a ranking.
+- **Most accurate in a sector, source, call length or period** (`sort: "accuracy"` with a
+  filter) lists only forecasters with at least 30 checked calls there. When fewer than 10
+  reach that, the list goes down to 20, then 10, and says so in `list_note`. Pass
+  `min_calls: 10` to include the short records on purpose.
 - **still_active**: `false` means no new call in 30+ days while Eidolum's feed for that
   forecaster kept running. `"unknown"` means the feed itself paused, so silence says
   nothing about the forecaster.
