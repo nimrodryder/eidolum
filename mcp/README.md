@@ -1,5 +1,9 @@
 # Eidolum MCP server
 
+[![Tests](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml/badge.svg)](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml)
+[![Plug-in promises](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fnimrodryder%2Feidolum%2Fmain%2Fmcp%2Fquality%2Fbadge.json)](QUALITY.md)
+[![Weekly live check](https://github.com/nimrodryder/eidolum/actions/workflows/mcp-live-check.yml/badge.svg)](https://github.com/nimrodryder/eidolum/actions/workflows/mcp-live-check.yml)
+
 Ask your AI assistant whether a stock forecaster is usually right.
 
 [Eidolum](https://www.eidolum.com) collects public stock calls from Wall Street analysts,
@@ -14,10 +18,21 @@ server installed (10 Dec 2026). The wait while Claude thinks and runs the tools 
 goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zooms and highlights were added with
 [Remotion](demo-video/).
 
-> "Is Mark Miller usually right?"
+**Check a call before you act on it.** Someone says buy: has that analyst been right on that stock before? The scorecard
+shows up right in the chat:
+
+![Eidolum MCP server demo: Claude Desktop answers "UBS analyst Stephen Ju says buy META. Should I trust him?" with an Eidolum scorecard and a short verdict](docs/eidolum-mcp-demo-meta.gif)
+
+[Watch in full quality (MP4, 60 fps, 23 s)](docs/eidolum-mcp-demo-meta.mp4). Same rules: a real recording (10 Dec 2026),
+the wait removed, nothing Claude wrote changed. The hand scroll through the finished answer was replaced by a smooth one
+over the same page.
+
+> "Is Goldman Sachs usually right?"
 > "Who has the best record on Tesla?"
 > "Show me the top YouTube forecasters for tech stocks."
 > "Which calls on AAPL are still open, and how have those people done before?"
+> "Which stock calls were proven right or wrong this week?"
+> "Morgan Stanley just upgraded NVDA. How did their earlier NVDA calls turn out?"
 
 ## Tools
 
@@ -25,13 +40,78 @@ goes straight to the answer); nothing Claude wrote is cut or changed. Titles, zo
 | --- | --- |
 | `eidolum_search_forecasters` | Find a forecaster by name or handle. Returns id, source, firm (when Eidolum has it), accuracy and number of scored calls. |
 | `eidolum_get_forecaster` | Is this person usually right? Accuracy and 13-week return vs the S&P 500 side by side, for the last 12 months, last 2 years and whole career; a comparison with always saying "up"; sample sizes; best sectors; latest calls. |
-| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector and call length, with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
+| `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length, up or down calls (who is best at calling drops) and one calendar year or date range ("who was best in tech in 2025?"), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
-| `eidolum_overview` | What Eidolum tracks and how calls are scored, so the assistant can explain the numbers. |
+| `eidolum_check_call` | Someone just made a call on a stock: how did that same source do on that same stock before? Their checked record on the exact stock (and on calls in the same direction), on the stock's sector, and overall, plus how everyone else's calls on it split. |
+| `eidolum_watchlist` | What happened lately with the forecasters you follow (pass up to 10 names): for each, which calls just got a result (right / close / wrong) and which new calls they made in the period. |
+| `eidolum_compare` | Two forecasters side by side, optionally in one sector ("Goldman vs Morgan Stanley on chips"): accuracy, return vs the S&P 500, the always-up comparison, a head-to-head on the stocks both called, and who leads on each (or "about even" / "too few calls"). |
+| `eidolum_recently_scored` | What was checked lately: calls whose time window just ended, how many were right / close / wrong per source, who had the most right calls in the period, and the latest checked calls. |
+| `eidolum_overview` | What Eidolum tracks, how calls are scored, and the date each source (Wall St, YouTube, X) is updated through. |
 
 Every result includes `eidolum_url` links so a reader can check the source page.
 
+### Visual scorecard
+
+In apps that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
+(interactive cards inside the chat), every tool also shows a card next to the
+assistant's answer. A question about one forecaster gets the scorecard:
+
+<img src="docs/scorecard.png" alt="Scorecard: accuracy with right / close / wrong bars per period, return vs the S&P 500 and the always-up comparison" width="400">
+
+*Drawn from the repository's test data.*
+
+For a stock ("who was right most on NVDA?") the card ranks up to five Wall St
+analysts with 10 or more checked calls on it:
+
+<img src="docs/stock-card.png" alt="Stock card: five analysts ranked on one stock, each with a right / close / wrong bar, plus how many calls Eidolum tracks on it" width="400">
+
+*Drawn from the repository's test data; the names are made up.*
+
+For a leaderboard question ("who was best in tech last year?") the card shows the
+first five Wall St analysts in the order the board ranked them:
+
+<img src="docs/leaderboard-card.png" alt="Leaderboard card: five analysts ranked by how far their up calls beat the S&P 500 in 2025, each with a right / close / wrong bar" width="400">
+
+*Drawn from the repository's test data; the names are made up.*
+
+The other questions have a card too:
+
+| Question | Card |
+|---|---|
+| "What was checked this week?" | <img src="docs/checked-lately-card.png" alt="Checked lately card: all Wall St calls checked in the last 7 days with a right / close / wrong bar, the analysts with the most right calls and the latest results" width="300"> |
+| "What did the people I follow do this week?" | <img src="docs/watchlist-card.png" alt="Watchlist card: for each forecaster the calls checked in the period with a right / close / wrong bar and the new calls" width="300"> |
+| "Find Fischer" (several matches) | <img src="docs/search-card.png" alt="Search card: four forecasters matching a name, each with accuracy, number of checked calls, source and last call date" width="300"> |
+| "What is Eidolum? How fresh is the data?" | <img src="docs/overview-card.png" alt="Overview card: forecasters tracked, calls checked, and the date each source is updated through" width="300"> |
+
+*Drawn from the repository's test data; the names are made up.*
+
+- The card draws the same numbers the tool returns and nothing else. It is one
+  self-contained page (`src/eidolum_mcp/card.py`): no network requests, no external
+  scripts, fonts or images. A record under 10 calls is marked "too few to judge".
+- A card for something you named (a forecaster, a call check, a comparison, a watchlist,
+  a search) shows what you asked about, whatever its source. A card that picks names
+  itself (the stock card, the leaderboard card, "checked lately") lists Wall St analysts
+  only. YouTube channels and X accounts stay in the tool's answer with their source
+  named, but are not ranked on a card.
+- The search card appears only when the search is the answer: two or more matches and
+  none with exactly the asked name. A search that is a step on the way to a profile
+  shows no card, so two cards do not stack.
+- Where cards appear in Claude: according to Claude's documentation, on the web, in
+  the desktop app and in the mobile apps for a connector added by URL, and in the
+  desktop app for a local install. A local install reached from the phone through the
+  desktop app answered in text only when we tried it (December 2026).
+- A card's button asks the app to open the matching page on eidolum.com (the watchlist and search cards have no button).
+- Apps without MCP Apps support ignore the card; the tools answer the same either way.
+- Preview it without an AI app: `python scripts/preview_card.py card.html` and open the file.
+- See the cards real answers draw: run the "MCP live check" workflow by hand with `sweep` and
+  `answers` ticked (about 70 real questions, edge cases included; `scripts/live_sweep.py`), save
+  the log, then `python scripts/preview_card.py cards.html light --answers log.txt`.
+  The `deep` choice asks a quarter of a larger set instead (about 220 more questions: odd
+  spellings of names and symbols, every sector word, periods, list limits), four runs for all of it.
+
 ## Install
+
+### Run it on your own machine
 
 You need [uv](https://docs.astral.sh/uv/) (it fetches Python and the dependencies for you).
 
@@ -63,14 +143,31 @@ claude mcp add eidolum -- uvx --from "git+https://github.com/nimrodryder/eidolum
 `uvx` caches the server. To pick up a newer version, run the same command once with
 `--refresh` added before `--from` (or run `uv cache clean`), then restart the app.
 
-No API key or account is needed. The server runs on your machine and calls Eidolum's public
-API (`https://api.eidolum.com`). Set `EIDOLUM_API_BASE` to point it elsewhere, for example at a
-local copy of the backend.
+The local server calls Eidolum's public API (`https://api.eidolum.com`). Set
+`EIDOLUM_API_BASE` to point it elsewhere, for example at a local copy of the backend.
+
+### As a connector by URL (not live yet)
+
+The same server can run as a hosted connector, so there is nothing to install and the
+cards also show in the phone apps. **It is not deployed yet**: the address planned for it,
+`https://eidolum-mcp.vercel.app/mcp`, does not answer. Until it does, use the local
+install above.
+
+To host it yourself, deploy the `mcp/` folder (entry point `app.py`, code in
+`src/eidolum_mcp/http_app.py`) to any Python host, then add its `/mcp` address in your AI
+app as a server of type "HTTP" / "Streamable HTTP" (in Claude: Settings → Connectors →
+**Add custom connector**). No account, API key or sign-in. The hosted server keeps
+successful answers for up to 5 minutes.
 
 ## What it will and won't do
 
-- **Read-only.** It only sends `GET` requests to the public API. Every tool is marked
+- **Read-only.** It reads the public API with `GET` requests only. Every tool is marked
   `readOnlyHint` / non-destructive.
+- **Anonymous usage count.** Each tool call sends one small ping so we can see whether
+  anyone uses this: the tool's name, "hosted" or "local", and the AI app's name, which the
+  server reduces to a family such as `claude` or `cursor` (anything else becomes `other`).
+  Never your question, the tool's arguments or any id, and no IP address is stored. Turn it
+  off for a local install with the environment variable `EIDOLUM_MCP_USAGE=off`.
 - **Eidolum's own numbers only.** Accuracy, right / close / wrong counts, return above the
   S&P 500, rankings, and each call's direction and dates. It never returns market prices,
   price targets, quotes, headlines, third-party article links, or which data provider a call
@@ -104,8 +201,29 @@ eidolum.com.
   forecaster kept running. `"unknown"` means the feed itself paused, so silence says
   nothing about the forecaster.
 
+- **data_freshness**: for each source, the date of the newest call Eidolum has
+  (`updated_through`), how many calls arrived in the last 7 and 30 days, and
+  `thin_coverage_months`: months in the last year when Eidolum collected under a quarter
+  of that source's typical month. The assistant is told to repeat this, so a month Eidolum
+  did not collect is never presented as a quiet month.
+- **Checked lately** groups calls by the day their time window ended. Old calls reach
+  that day all the time, so there are new results every day even when few new calls
+  are being collected. A week of results says what just happened, not who is skilled.
+- **Check a call** reads from narrow to wide: the record on the exact stock is the most
+  relevant but usually rests on very few calls (`evidence`: none, anecdote under 10,
+  thin under 30, solid from 30), so the sector and overall records come with it. It
+  reports past results only; it never says whether the new call will be right.
+
 The server's instructions also tell the assistant to reach for these tools, before a web
 search, whenever a question is about whether an analyst, bank or influencer is any good.
+
+## Quality report
+
+[QUALITY.md](QUALITY.md) lists what this server promises (what it never shares, how it
+avoids overstating, that its numbers add up, how it fails) and the automated test behind
+each promise. The tests run on every change with no AI model involved, and a weekly live
+check asks every tool a real question on api.eidolum.com and tests the answers against
+fixed rules (`quality/invariants.py`).
 
 ## Develop
 
@@ -122,6 +240,13 @@ every third-party field replaced by a placeholder so the tests can prove it gets
 Regenerate them with `python tests/make_fixtures.py`.
 
 To poke at it by hand: `npx @modelcontextprotocol/inspector eidolum-mcp`.
+
+`QUALITY.md` is generated. After changing a test or a promise in `quality/claims.py`, run
+`python scripts/quality_report.py`; the test suite fails while the file is out of date.
+
+Run the hosted version locally: `uvicorn eidolum_mcp.http_app:app --port 8000`, then
+connect a client to `http://localhost:8000/mcp`. On Vercel the project's root directory is
+`mcp/` and `app.py` is the entrypoint.
 
 ## Licence
 

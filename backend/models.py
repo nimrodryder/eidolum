@@ -1,6 +1,6 @@
 import datetime
 from sqlalchemy import Column, Integer, BigInteger, SmallInteger, String, Float, DateTime, Date, ForeignKey, Text, Numeric, Boolean, JSON, UniqueConstraint, CheckConstraint, func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, validates
 from database import Base
 
 
@@ -486,6 +486,16 @@ class Prediction(Base):
 
     forecaster = relationship("Forecaster", back_populates="predictions")
     video = relationship("Video", back_populates="predictions")
+
+    @validates("ticker")
+    def _canonical_ticker(self, _key, value):
+        # One spelling per stock (BRK-B -> BRK.B), whatever the source
+        # wrote. Every scraper inserts through this model, so this is the
+        # single guard that stops the same stock being stored twice.
+        if not value:
+            return value
+        from utils.ticker import canonical_ticker
+        return canonical_ticker(value)
 
 
 class ActivityFeedItem(Base):

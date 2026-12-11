@@ -1,0 +1,292 @@
+"""What the plug-in promises, and the automated tests that prove each promise.
+
+scripts/quality_report.py turns this list into QUALITY.md. A promise with no
+passing test cannot be listed: the report generator checks that every test
+named here exists, and CI fails if any of them fails.
+"""
+
+from __future__ import annotations
+
+T = "tests/test_tools.py"
+H = "tests/test_http_app.py"
+Q = "tests/test_quality.py"
+W = "tests/test_watchlist_compare.py"
+
+# (group, promise, [(file, test function), ...])
+CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
+    (
+        "Never shares what it must not",
+        "No answer contains market prices, price targets, quotes, article links or the name of a data provider.",
+        [(T, "test_search"), (T, "test_get_forecaster_by_id_and_slug"), (T, "test_leaderboard_filters_and_shape"),
+         (T, "test_ticker_calls"), (T, "test_overview"), (T, "test_recently_scored_all_sources"),
+         (T, "test_check_call_by_id_reads_narrow_to_wide"),
+         (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector")],
+    ),
+    (
+        "Never shares what it must not",
+        "A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.",
+        [(T, "test_guard_blocks"), (T, "test_guard_allows_eidolum_links")],
+    ),
+    (
+        "Never shares what it must not",
+        "It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.",
+        [(T, "test_only_get_requests_are_sent"), (T, "test_lists_read_only_tools")],
+    ),
+    (
+        "Never shares what it must not",
+        "The usage count is one anonymous ping per tool call, can be switched off, and can never break an answer.",
+        [(T, "test_usage_ping_is_one_small_post_per_tool_call"), (T, "test_usage_ping_off_by_env"),
+         (T, "test_usage_ping_failure_never_breaks_the_answer")],
+    ),
+    (
+        "Never shares what it must not",
+        "The visual scorecard makes no network requests and loads nothing from outside.",
+        [(T, "test_scorecard_page_is_self_contained")],
+    ),
+    (
+        "Does not overstate",
+        "The stock card ranks Wall St analysts only, and only those with 10 or more checked calls on the stock.",
+        [(T, "test_ticker_rows_say_where_each_forecaster_comes_from"),
+         (T, "test_stock_card_gets_five_wall_st_analysts_however_short_the_list"),
+         (T, "test_stock_card_lists_wall_st_analysts_only"),
+         (T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it")],
+    ),
+    (
+        "Does not overstate",
+        "The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.",
+        [(T, "test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list"),
+         (T, "test_leaderboard_card_lists_wall_st_analysts_only"),
+         (T, "test_leaderboard_card_names_nobody_on_a_youtube_or_x_board"),
+         (T, "test_leaderboard_card_says_down_calls_whatever_the_ranking")],
+    ),
+    (
+        "Does not overstate",
+        "No big headline number on fewer than 10 calls, and a comparison with no calls on either side says there is nothing to compare.",
+        [(T, "test_cards_do_not_overstate_thin_or_missing_records")],
+    ),
+    (
+        "Does not overstate",
+        "A call check on a symbol nobody ever called is an error, not an answer about a stock that may not exist.",
+        [(T, "test_check_call_on_a_symbol_nobody_called_is_an_error")],
+    ),
+    (
+        "Does not overstate",
+        "A search lists the names that start with what was typed before matches found inside a word or a handle.",
+        [(T, "test_search_puts_real_name_matches_first")],
+    ),
+    (
+        "Does not overstate",
+        "The \"checked lately\" card shows Wall St results only: the total, the names and the latest calls.",
+        [(T, "test_checked_lately_card_gets_wall_st_numbers_with_their_source"),
+         (T, "test_checked_lately_card_lists_wall_st_only")],
+    ),
+    (
+        "Does not overstate",
+        "The search card appears only when the search is the answer, and flags a record that rests on few calls.",
+        [(T, "test_search_card_gets_the_query_and_every_match"),
+         (T, "test_search_card_shows_only_when_the_search_is_the_answer")],
+    ),
+    (
+        "Does not overstate",
+        "The watchlist card shows every name asked, including the ones with nothing new and the ones not found.",
+        [(W, "test_watchlist_card_gets_counts_for_every_name_asked")],
+    ),
+    (
+        "Does not overstate",
+        "The overview card marks a source that is behind and spells out months with little data.",
+        [(T, "test_overview_card_draws_with_or_without_the_freshness_dates")],
+    ),
+    (
+        "Does not overstate",
+        "A leaderboard for one year or date range counts only that period, says so on every figure, and is never the 2-year board under another name.",
+        [(T, "test_leaderboard_for_one_year"), (T, "test_leaderboard_current_year_and_custom_dates"),
+         (T, "test_leaderboard_never_passes_the_two_year_board_off_as_a_period"),
+         (T, "test_leaderboard_refuses_a_bad_period_before_calling_the_api"),
+         (T, "test_leaderboard_period_with_no_rows_says_why")],
+    ),
+    (
+        "Does not overstate",
+        "A number that rests on few calls is flagged in plain words (under 30 calls: small sample; under 10: anecdote).",
+        [(T, "test_small_sample_is_flagged_in_summary"), (T, "test_sample_warning_grammar")],
+    ),
+    (
+        "Does not overstate",
+        "A count for the last 12 months or 2 years is the full count. If only the latest calls could be counted, the answer and the card say how many.",
+        [(T, "test_periods_use_the_api_exact_counts_not_a_capped_page"),
+         (T, "test_capped_period_says_how_many_calls_it_counted"), (T, "test_card_flags_a_capped_period")],
+    ),
+    (
+        "Does not overstate",
+        "Nobody is called most accurate on a stock with fewer than 10 scored calls on it.",
+        [(T, "test_ticker_best_list_needs_ten_calls_and_asks_api_for_it")],
+    ),
+    (
+        "Does not overstate",
+        "A forecaster is never called inactive when it was Eidolum's own data feed that paused.",
+        [(T, "test_activity_states"), (T, "test_leaderboard_feed_gap_is_not_inactive")],
+    ),
+    (
+        "Does not overstate",
+        "Every source carries the date it is updated through, and months Eidolum did not collect are reported as gaps, not as quiet months.",
+        [(T, "test_overview_says_what_date_each_source_is_updated_through"), (T, "test_freshness_thin_months_and_ranges")],
+    ),
+    (
+        "Does not overstate",
+        "Right / close / wrong counts are shown only when they add up to the total.",
+        [(T, "test_leaderboard_hides_split_that_does_not_add_up")],
+    ),
+    (
+        "Does not overstate",
+        "Search shows an accuracy figure only when it uses the same definition as the full profile.",
+        [(T, "test_search_shows_accuracy_only_when_three_tier")],
+    ),
+    (
+        "Does not overstate",
+        "Accuracy comes together with return against the S&P 500 and with the comparison to always saying up.",
+        [(T, "test_get_forecaster_by_id_and_slug"), (T, "test_leaderboard_market_board_rows")],
+    ),
+    (
+        "Does not overstate",
+        "A call check says so when there is no record on the stock, and never words its summary as buy or sell advice.",
+        [(T, "test_check_call_no_record_on_the_stock_says_so"), (T, "test_check_call_by_id_reads_narrow_to_wide")],
+    ),
+    (
+        "Does not overstate",
+        "A firm name is shown only when it comes from Eidolum's own record.",
+        [(T, "test_profile_shows_firm_when_present")],
+    ),
+    (
+        "Numbers are right",
+        "Accuracy for the last 12 months, the last 2 years and the whole career is counted from the calls themselves.",
+        [(T, "test_get_forecaster_by_id_and_slug"), (T, "test_pages_back_far_enough_and_reports_coverage"),
+         (T, "test_paging_stops_at_first_open_call")],
+    ),
+    (
+        "Numbers are right",
+        "The 12-month return against the S&P 500 is given only when every call needed for it is available.",
+        [(T, "test_twelve_month_return_when_series_has_every_call")],
+    ),
+    (
+        "Numbers are right",
+        "Leaderboard filters reach Eidolum exactly as asked, and the default view adds none.",
+        [(T, "test_leaderboard_filters_and_shape"), (T, "test_leaderboard_default_sends_no_filters")],
+    ),
+    (
+        "Numbers are right",
+        "Checked-lately totals are right per source and per forecaster.",
+        [(T, "test_recently_scored_all_sources"), (T, "test_recently_scored_one_source_and_limit")],
+    ),
+    (
+        "Numbers are right",
+        "A call check reads from narrow to wide (this stock, its sector, everything) and picks the exact name when several match.",
+        [(T, "test_check_call_by_id_reads_narrow_to_wide"),
+         (T, "test_check_call_by_name_picks_exact_match_and_lists_the_rest")],
+    ),
+    (
+        "Does not overstate",
+        "A comparison names a leader only when both sides have at least 10 calls and the gap is clear; otherwise it says about even or too few calls.",
+        [(W, "test_compare_side_by_side_in_a_sector"), (W, "test_compare_about_even_and_too_few")],
+    ),
+    (
+        "Numbers are right",
+        "A watchlist reports, for each followed forecaster, the calls that got a result and the new calls in the period, and names the ones it could not find.",
+        [(W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_watchlist_ids_unknown_names_and_duplicates")],
+    ),
+    (
+        "Numbers are right",
+        "A comparison asks Eidolum for the same sector and the same two forecasters, and counts a head-to-head only on stocks both called.",
+        [(W, "test_compare_side_by_side_in_a_sector"), (W, "test_pick_match_prefers_exact_then_prefix")],
+    ),
+    (
+        "Numbers are right",
+        "On every tool's answer the counts add up, accuracy matches its counts, percentages and dates are well-formed, and links point to eidolum.com.",
+        [(Q, "test_every_tool_answer_passes_the_rules_offline"), (Q, "test_rules_catch_a_broken_answer")],
+    ),
+    (
+        "Fails safely",
+        "When Eidolum's API has a problem, the assistant gets a readable message, not a crash.",
+        [(T, "test_api_errors_become_tool_errors"), (Q, "test_a_failing_tool_is_reported_not_hidden")],
+    ),
+    (
+        "Fails safely",
+        "A missing optional section does not sink the rest of the answer.",
+        [(T, "test_get_forecaster_survives_missing_extras"),
+         (T, "test_overview_still_works_when_the_summary_endpoint_is_missing"),
+         (T, "test_check_call_works_before_the_new_endpoint_is_live"),
+         (W, "test_watchlist_activity_missing_is_not_fatal"), (W, "test_compare_falls_back_without_the_endpoint")],
+    ),
+    (
+        "Fails safely",
+        "Unknown names, unknown symbols and bad input get a message that says what to do next.",
+        [(T, "test_get_forecaster_not_found_is_actionable"), (T, "test_search_no_match_gives_hint"),
+         (T, "test_ticker_unknown_and_invalid"), (T, "test_check_call_errors_are_actionable"),
+         (T, "test_leaderboard_rejects_unknown_source"), (T, "test_recently_scored_rejects_bad_arguments"),
+         (W, "test_watchlist_nothing_found_is_an_error"), (W, "test_compare_same_forecaster_or_bad_sector")],
+    ),
+    (
+        "Numbers are right",
+        "A bank is found under the name people type ('J.P. Morgan', 'Citigroup'), and a named forecaster is the bank, not a company of the same name known only from insider filings.",
+        [(T, "test_a_bank_is_found_under_the_spelling_people_type"),
+         (T, "test_a_named_forecaster_is_the_bank_not_a_filing_of_the_same_name"),
+         (T, "test_a_person_is_never_swapped_for_someone_with_the_same_first_name")],
+    ),
+    (
+        "Numbers are right",
+        "A stock is checked under the spelling Eidolum stores ('BTC-USD' as BTC, 'BRK/B' as BRK.B), so a forecaster's calls on it are not missed.",
+        [(T, "test_call_check_finds_the_stock_under_its_stored_spelling")],
+    ),
+    (
+        "Does not overstate",
+        "A narrower word than a sector ('oil', 'chips') is answered with the whole sector, and the answer and the card say so.",
+        [(T, "test_leaderboard_says_when_a_word_is_narrower_than_the_sector")],
+    ),
+    (
+        "Fails safely",
+        "A watchlist longer than 10 names is not an error: the first 10 are checked and the rest are named.",
+        [(T, "test_watchlist_checks_ten_and_names_the_rest")],
+    ),
+    (
+        "Fails safely",
+        "A full name with dots or an ampersand works where a profile is asked for, and an id or a period that cannot exist gets a plain message.",
+        [(T, "test_profile_by_a_name_that_is_not_a_slug"),
+         (T, "test_compare_with_an_id_that_does_not_exist_says_so"),
+         (T, "test_leaderboard_period_before_the_first_year_is_an_error")],
+    ),
+    (
+        "Numbers are right",
+        "One fact reads the same in every tool: a sector has one spelling, and a board for a past period does not claim that nobody has open calls.",
+        [(T, "test_a_sector_is_spelled_one_way_in_every_tool"),
+         (T, "test_period_board_does_not_claim_nobody_has_open_calls")],
+    ),
+    (
+        "Numbers are right",
+        "The leaderboard link opens the site's board with the same filters switched on.",
+        [(T, "test_leaderboard_link_opens_the_same_board_on_the_site")],
+    ),
+    (
+        "Fails safely",
+        "A card with a missing field leaves that line out; it never prints \"undefined\", and a long name wraps inside the card.",
+        [(T, "test_card_never_prints_a_missing_value")],
+    ),
+    (
+        "Fails safely",
+        "Input that tries to reach other addresses on the server is rejected.",
+        [(T, "test_get_forecaster_rejects_path_tricks")],
+    ),
+    (
+        "Fails safely",
+        "The hosted connector works end to end and reuses answers for a few minutes instead of asking Eidolum again.",
+        [(H, "test_hosted_app_end_to_end"), (T, "test_client_cache_returns_copies_and_expires")],
+    ),
+    (
+        "Fails safely",
+        "When Eidolum's server gives up on a slow query, the plug-in asks once more before reporting an error.",
+        [(T, "test_one_retry_when_the_api_times_out_on_its_side")],
+    ),
+    (
+        "Fails safely",
+        "Every tool offers a card, and answers are the same with or without it.",
+        [(T, "test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page"),
+         (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
+    ),
+]

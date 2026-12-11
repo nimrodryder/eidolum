@@ -1,0 +1,61 @@
+name: MCP live check
+
+# Once a week: ask every plug-in tool a real question on api.eidolum.com and
+# test the answers against fixed rules (mcp/quality/invariants.py).
+# Read-only, about 15 GET requests, no AI model, no secrets.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      sweep:
+        description: "Also run the wide sweep (about 70 questions, edge cases included)"
+        type: boolean
+        default: false
+      answers:
+        description: "Print every sweep answer in the log (to preview the cards it draws)"
+        type: boolean
+        default: false
+      deep:
+        description: "Sweep the deep set instead (about 220 more questions), one quarter per run"
+        type: choice
+        options: ["off", "1/4", "2/4", "3/4", "4/4"]
+        default: "off"
+
+permissions:
+  contents: read
+
+jobs:
+  live-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp
+    env:
+      EIDOLUM_MCP_USAGE: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -e ".[test]"
+      - name: Ask every tool a real question
+        run: |
+          set -o pipefail
+          python scripts/live_check.py | tee -a "$GITHUB_STEP_SUMMARY"
+      # Findings go to the run summary. The step may fail; the job (and the
+      # weekly badge) stays tied to the weekly questions above.
+      - name: Wide sweep (on demand)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.sweep }}
+        continue-on-error: true
+        env:
+          EIDOLUM_SWEEP_DEEP: ${{ inputs.deep }}
+        run: |
+          set -o pipefail
+          python scripts/live_sweep.py ${{ inputs.answers && '--answers' || '' }} > sweep.out || code=$?
+          grep -v '^ANSWER ' sweep.out | tee -a "$GITHUB_STEP_SUMMARY"
+          grep '^ANSWER ' sweep.out || true
+          exit ${code:-0}

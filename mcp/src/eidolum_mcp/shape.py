@@ -15,9 +15,10 @@ API passes through untouched. The rules:
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from . import evidence as ev
 from .client import SITE_BASE
@@ -105,6 +106,30 @@ def forecaster_url(forecaster_id: int | None) -> str | None:
     )
 
 
+def board_url(
+    source: str | None = None,
+    sector: str | None = None,
+    timeframe: str | None = None,
+    direction: str | None = None,
+    sort: str | None = None,
+) -> str:
+    """The site's leaderboard with the same filters switched on, so the page
+    that opens shows the board the answer is about. The site has no period
+    filter: a period board links to the same filters over the last 2 years."""
+    params: list[tuple[str, str]] = []
+    if sort == "accuracy":
+        params.append(("metric", "hit_rate"))
+    if source and source != "all":
+        params.append(("source", source))
+    if sector:
+        params.append(("sector", sector))
+    if direction == "down":
+        params.append(("direction", "bearish"))
+    if timeframe and timeframe != "any":
+        params.append(("timeframe", timeframe))
+    return site_url("/leaderboard" + ("?" + urlencode(params) if params else ""))
+
+
 def ticker_url(ticker: str) -> str:
     return site_url(f"/asset/{quote(ticker.upper(), safe='')}")
 
@@ -155,10 +180,183 @@ def _text(raw: Any) -> str | None:
     return raw.strip() if isinstance(raw, str) and raw.strip() else None
 
 
+def accuracy_or_none(acc: Any, scored: Any) -> float | int | None:
+    """The API reports 0.0 accuracy for forecasters with no scored calls.
+    That reads as "always wrong", so show no accuracy at all instead."""
+    n = num(scored)
+    if n is not None and n <= 0:
+        return None
+    return num(acc)
+
+
+# The sector names the leaderboard filter accepts (exact, case-sensitive in
+# the API). Anything else silently returns an empty board, so names are
+# mapped here first: any case, GICS names and common short forms.
+SECTORS = (
+    "Technology",
+    "Healthcare",
+    "Financial Services",
+    "Energy",
+    "Consumer Cyclical",
+    "Consumer Defensive",
+    "Industrials",
+    "Communication Services",
+    "Real Estate",
+    "Utilities",
+    "Basic Materials",
+    "Crypto",
+)
+
+_SECTOR_ALIASES = {
+    **{s.lower(): s for s in SECTORS},
+    "tech": "Technology",
+    "information technology": "Technology",
+    "it": "Technology",
+    "semiconductors": "Technology",
+    "software": "Technology",
+    "health care": "Healthcare",
+    "health": "Healthcare",
+    "biotech": "Healthcare",
+    "pharma": "Healthcare",
+    "financials": "Financial Services",
+    "financial": "Financial Services",
+    "finance": "Financial Services",
+    "banks": "Financial Services",
+    "banking": "Financial Services",
+    "consumer discretionary": "Consumer Cyclical",
+    "discretionary": "Consumer Cyclical",
+    "consumer staples": "Consumer Defensive",
+    "staples": "Consumer Defensive",
+    "industrial": "Industrials",
+    "communication": "Communication Services",
+    "communications": "Communication Services",
+    "telecom": "Communication Services",
+    "telecommunications": "Communication Services",
+    "media": "Communication Services",
+    "realestate": "Real Estate",
+    "reits": "Real Estate",
+    "reit": "Real Estate",
+    "utility": "Utilities",
+    "materials": "Basic Materials",
+    "basic materials": "Basic Materials",
+    "chips": "Technology",
+    "chip": "Technology",
+    "chipmakers": "Technology",
+    "semis": "Technology",
+    "semiconductor": "Technology",
+    "cryptocurrency": "Crypto",
+    "cryptocurrencies": "Crypto",
+    "crypto assets": "Crypto",
+    # Everyday words for a part of a sector. Each is answered with the whole
+    # sector plus a note saying so (sector_scope_note).
+    "big tech": "Technology",
+    "hardware": "Technology",
+    "cloud": "Technology",
+    "cybersecurity": "Technology",
+    "ai": "Technology",
+    "artificial intelligence": "Technology",
+    "medical": "Healthcare",
+    "medical devices": "Healthcare",
+    "drug makers": "Healthcare",
+    "drugmakers": "Healthcare",
+    "pharmaceuticals": "Healthcare",
+    "biotechnology": "Healthcare",
+    "insurance": "Financial Services",
+    "insurers": "Financial Services",
+    "fintech": "Financial Services",
+    "asset managers": "Financial Services",
+    "oil": "Energy",
+    "oil gas": "Energy",
+    "gas": "Energy",
+    "retail": "Consumer Cyclical",
+    "retailers": "Consumer Cyclical",
+    "autos": "Consumer Cyclical",
+    "automakers": "Consumer Cyclical",
+    "cars": "Consumer Cyclical",
+    "ev": "Consumer Cyclical",
+    "evs": "Consumer Cyclical",
+    "electric vehicles": "Consumer Cyclical",
+    "travel": "Consumer Cyclical",
+    "restaurants": "Consumer Cyclical",
+    "food": "Consumer Defensive",
+    "beverages": "Consumer Defensive",
+    "defense": "Industrials",
+    "defence": "Industrials",
+    "aerospace": "Industrials",
+    "airlines": "Industrials",
+    "transport": "Industrials",
+    "transportation": "Industrials",
+    "internet": "Communication Services",
+    "social media": "Communication Services",
+    "streaming": "Communication Services",
+    "property": "Real Estate",
+    "power": "Utilities",
+    "electric utilities": "Utilities",
+    "mining": "Basic Materials",
+    "miners": "Basic Materials",
+    "metals": "Basic Materials",
+    "gold": "Basic Materials",
+    "gold miners": "Basic Materials",
+    "steel": "Basic Materials",
+    "chemicals": "Basic Materials",
+    "bitcoin": "Crypto",
+    "coins": "Crypto",
+}
+
+
+def _sector_key(raw: str) -> str:
+    words = raw.replace("&", " ").replace("-", " ").replace("_", " ").lower().split()
+    return " ".join(
+        w for w in words if w not in ("and", "the", "sector", "stocks", "stock", "names", "companies")
+    )
+
+
+def normalize_sector(raw: str) -> str | None:
+    """Map a sector name to the one the API filters on, or None if unknown."""
+    return _SECTOR_ALIASES.get(_sector_key(raw))
+
+
+# Spellings of one sector that different API endpoints return.
+_SECTOR_LABELS = {
+    **{s.lower(): s for s in SECTORS},
+    "cryptocurrency": "Crypto",
+    "cryptocurrencies": "Crypto",
+}
+
+
+def sector_label(raw: Any) -> str | None:
+    """A sector name from the API, spelled the same way in every tool (the
+    stock page says "Cryptocurrency" where the rest of the API says "Crypto").
+    A name that is not one of Eidolum's sectors is passed through."""
+    text = _text(raw)
+    if text is None:
+        return None
+    return _SECTOR_LABELS.get(text.lower(), text)
+
+
+def sector_scope_note(raw: str, sector: str) -> str | None:
+    """Say so when the user's word ('chips') is narrower than the sector used."""
+    key = _sector_key(raw)
+    if key in (sector.lower(), "it", "tech", "health", "health care", "financials",
+               "financial", "finance", "industrial", "utility", "materials",
+               "communication", "communications", "consumer discretionary",
+               "discretionary", "consumer staples", "staples", "realestate",
+               "information technology", "cryptocurrency", "cryptocurrencies",
+               "crypto assets", "basic materials"):
+        return None
+    return (
+        f"Eidolum groups stocks into 12 broad sectors, so '{raw.strip()}' is counted as "
+        f"{sector}, which also holds "
+        + ("other coins and crypto companies." if sector == "Crypto" else "other kinds of companies.")
+    )
+
+
 INACTIVE_AFTER_DAYS = 30
 
 # Fewest scored calls on one ticker before a record is listed as "most accurate".
 MIN_TICKER_CALLS = 10
+# Rows on the stock card, which lists Wall St analysts only.
+WALL_ST_TICKER_ROWS = 5
 
 FEED_GAP_NOTE = (
     "No new calls recorded since {d}, but Eidolum's feed for this forecaster "
@@ -193,6 +391,106 @@ def activity(
 # ── per-endpoint shapers ─────────────────────────────────────────────────────
 
 
+# How people write a firm vs how Eidolum lists it.
+_NAME_ALIASES = {
+    "citigroup": "citi",
+    "citibank": "citi",
+    "citi group": "citi",
+    "jpmorgan": "jp morgan",
+    "jpm": "jp morgan",
+    "jpmorgan chase": "jp morgan",
+    "jp morgan chase": "jp morgan",
+    "bank of america merrill lynch": "b of a",
+    "bofa securities": "b of a",
+    "merrill lynch": "b of a",
+    "td cowen": "cowen",
+    "stifel nicolaus": "stifel",
+    "td securities": "td",
+    "alliancebernstein": "bernstein",
+    "sanford bernstein": "bernstein",
+}
+# Words a firm's name can end with that Eidolum's listing often leaves out.
+_FIRM_TAIL = frozenset(
+    "group inc corp corporation co company llc plc ltd lp ag sa nv securities capital "
+    "markets research partners holdings financial advisors and the".split()
+)
+
+
+def _plain_name(raw: str) -> str:
+    """Lower case, no dots or commas, single spaces: 'J.P. Morgan' -> 'jp morgan'."""
+    return " ".join(re.sub(r"[.,]", "", raw).replace("&", " ").lower().split())
+
+
+def name_queries(key: str, loose: bool = False) -> list[str]:
+    """What was typed, then other ways the same forecaster may be listed:
+    without dots ('J.P. Morgan' -> 'JP Morgan'), the usual short form of a
+    firm ('Citigroup' -> 'citi'), without its legal tail ('KeyBanc Capital
+    Markets' -> 'keybanc'). ``loose`` adds the first word alone, which is fine
+    for a list of candidates but not for picking one forecaster ('Dan Smith'
+    must not become some other Dan)."""
+    typed = " ".join(key.split())
+    plain = _plain_name(typed)
+    out = [typed]
+
+    def add(q: str) -> None:
+        if len(q) >= 2 and q.lower() not in (x.lower() for x in out):
+            out.append(q)
+
+    if plain != typed.lower():
+        add(plain)
+    if plain in _NAME_ALIASES:
+        add(_NAME_ALIASES[plain])
+    words = plain.split()
+    while len(words) > 1 and words[-1] in _FIRM_TAIL:
+        words = words[:-1]
+    short = " ".join(words)
+    add(_NAME_ALIASES.get(short, short))
+    if loose and len(words) > 1 and len(words[0]) >= 4:
+        add(words[0])
+    return out
+
+
+def is_filing_entity(r: dict[str, Any]) -> bool:
+    """A company or person known only from insider filings, not a forecaster
+    people quote. Same name as a bank's research arm more often than not."""
+    return str(r.get("platform") or "").lower() == "insider"
+
+
+def good_name_match(key: str, rows: list[dict[str, Any]]) -> bool:
+    """Did the search find what was asked for: a record with exactly that
+    name, or a forecaster (not just a filing entity) whose name starts with
+    it? 'UBS Group AG' typed in full is that record; 'Citigroup' is not
+    'CITIGROUP INC'."""
+    return any(
+        (rank := _name_rank(key, r)) == 0 or (rank < 2 and not is_filing_entity(r)) for r in rows
+    )
+
+
+def _name_rank(key: str, r: dict[str, Any]) -> int:
+    """0 = the name is exactly what was typed, 1 = a word of the name or firm
+    starts with it, 2 = it only appears inside a word or in the handle."""
+    k = _plain_name(key)
+    name = _plain_name(str(r.get("name") or ""))
+    if name == k or name.replace(" ", "") == k.replace(" ", ""):
+        return 0
+    text = name + " " + _plain_name(str(r.get("firm") or ""))
+    return 1 if re.search(r"(?<![a-z0-9])" + re.escape(k), text) else 2
+
+
+def by_name_match(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Search matches with the real name matches first. The API also matches
+    inside words and handles ('ubs' finds 'Subsidiary' and a 'substack'
+    handle); those stay, but after the names that start with what was typed.
+    The API's own order (most scored calls first) is kept inside each group."""
+    return sorted(rows, key=lambda r: (_name_rank(key, r), is_filing_entity(r)))
+
+
+def close_name_matches(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows worth offering as "did you mean": a word of the name or firm
+    starts with what was typed."""
+    return [r for r in rows if _name_rank(key, r) < 2]
+
+
 def search_row(r: dict[str, Any]) -> dict[str, Any]:
     """One row of GET /api/analysts?q=."""
     # On this endpoint total_predictions is the scored count, same as scored_predictions.
@@ -200,7 +498,9 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
     # the profile). Show it only when the API says it uses the site-wide
     # three-tier definition, so search and profile can never disagree.
     acc = (
-        num(r.get("accuracy")) if r.get("accuracy_basis") == "three_tier" else None
+        accuracy_or_none(r.get("accuracy"), r.get("scored_predictions"))
+        if r.get("accuracy_basis") == "three_tier"
+        else None
     )
     return _drop_none(
         {
@@ -211,7 +511,7 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
             "accuracy_pct": acc,
             "scored_calls": num(r.get("scored_predictions")),
             "sample_warning": ev.sample_warning(
-                num(r.get("scored_predictions")), "scored calls"
+                num(r.get("scored_predictions")), "scored calls", in_period=False
             ),
             "last_call_date": day(r.get("most_recent")),
             "eidolum_url": forecaster_url(r.get("id")),
@@ -219,13 +519,69 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, Any]:
-    """One row of GET /api/leaderboard."""
+# Rows on the leaderboard card, which lists Wall St analysts only.
+WALL_ST_BOARD_ROWS = 5
+# Rows asked from the API so the card can fill up even when other sources
+# hold many of the first places.
+BOARD_FETCH_ROWS = 25
+EARLIEST_PERIOD = date(2000, 1, 1)
+
+
+def board_period(
+    year: int | None, date_from: str | None, date_to: str | None, today: date
+) -> dict[str, Any] | None:
+    """The period a leaderboard question asks about, or None. Raises ValueError
+    with a sentence the assistant can act on."""
+    if year is None and not date_from and not date_to:
+        return None
+    if year is not None and (date_from or date_to):
+        raise ValueError("Pass either year or date_from/date_to, not both.")
+
+    def parse(raw: str, name: str) -> date:
+        try:
+            return date.fromisoformat(raw.strip())
+        except ValueError:
+            raise ValueError(f"{name} must be a date like 2025-01-31.") from None
+
+    if year is not None:
+        start, end, label = date(year, 1, 1), date(year, 12, 31), str(year)
+    else:
+        start = parse(date_from, "date_from") if date_from else EARLIEST_PERIOD
+        end = parse(date_to, "date_to") if date_to else today
+        label = None
+    if start > today:
+        raise ValueError(
+            f"That period has not started yet (today is {today.isoformat()}). "
+            "Eidolum only has calls that were already checked."
+        )
+    if start > end:
+        raise ValueError("date_from must not be after date_to.")
+    if end < EARLIEST_PERIOD:
+        raise ValueError(
+            f"Eidolum has no calls from before {EARLIEST_PERIOD.year}. Ask for a later period."
+        )
+    start = max(start, EARLIEST_PERIOD)
+    out: dict[str, Any] = {"from": start.isoformat(), "to": min(end, today).isoformat()}
+    if label:
+        out["label"] = label + (" so far" if end > today else "")
+    out["what_it_covers"] = (
+        "Accuracy counts calls that were checked in this period. The return vs the "
+        "S&P 500 counts calls whose 13-week result came in during this period. A call "
+        "made near the end of the period is counted in the next one."
+    )
+    return out
+
+
+def leaderboard_row(
+    r: dict[str, Any], today: date | None = None, period: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """One row of GET /api/leaderboard. ``period`` is the asked period, when
+    the board was limited to one."""
     sectors = [
         _drop_none(
             {
-                "sector": s.get("sector"),
-                "accuracy_pct": num(s.get("accuracy")),
+                "sector": sector_label(s.get("sector")),
+                "accuracy_pct": accuracy_or_none(s.get("accuracy"), s.get("count")),
                 "scored_calls": num(s.get("count")),
             }
         )
@@ -245,14 +601,19 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
     alpha_calls = num(r.get("alpha_calls"))
     vs_sp500 = None
     if alpha_calls is not None:
-        vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
+        if r.get("alpha_direction") == "bearish":
+            vs_sp500 = down_return_block(num(r.get("alpha")), int(alpha_calls))
+        else:
+            vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
         if vs_sp500 is not None:
-            vs_sp500["period"] = "last_2_years"
+            vs_sp500["period"] = (
+                f"{period['from']} to {period['to']}" if period else "last_2_years"
+            )
 
     warnings = [
         w
         for w in (
-            ev.sample_warning(scored, "scored calls"),
+            ev.sample_warning(scored, "scored calls", in_period=False),
             (vs_sp500 or {}).get("sample_warning"),
         )
         if w
@@ -266,13 +627,15 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
             "id": r.get("id"),
             "name": r.get("name"),
             "source": source_label(r.get("platform")),
-            "accuracy_pct": num(r.get("accuracy_rate")),
+            "accuracy_pct": accuracy_or_none(r.get("accuracy_rate"), scored),
             "scored_calls": scored,
             "right": right,
             "close": close,
             "wrong": wrong,
             "return_vs_sp500": vs_sp500,
-            "open_calls": num(r.get("pending_count")),
+            # In a period the API counts only calls checked inside it, so its
+            # open-call count is always 0: leave it out rather than say "none open".
+            "open_calls": None if period else num(r.get("pending_count")),
             **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
             "last_call_date": day(r.get("last_prediction_at")),
             "best_sectors": sectors or None,
@@ -280,6 +643,18 @@ def leaderboard_row(r: dict[str, Any], today: date | None = None) -> dict[str, A
             "eidolum_url": forecaster_url(r.get("id")),
         }
     )
+
+
+def down_return_block(avg: float | None, n: int) -> dict[str, Any]:
+    """The 13-week figure for DOWN calls: how far the stock fell behind the
+    S&P 500 (the API flips the sign, so positive means the call was right)."""
+    out: dict[str, Any] = {"down_calls_measured": n}
+    if avg is not None and n:
+        out["avg_13_week_lag_of_stock_vs_sp500_pct"] = round(avg, 2)
+    warn = ev.sample_warning(n, "down calls")
+    if warn:
+        out["sample_warning"] = warn
+    return out
 
 
 def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> None:
@@ -303,15 +678,53 @@ def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> 
     row["return_vs_sp500"] = block
 
 
-def leaderboard_ranking(rows: list[dict[str, Any]], requested: str) -> str:
+def leaderboard_ranking(
+    rows: list[dict[str, Any]], requested: str, period: dict[str, Any] | None = None
+) -> str:
+    when = "in the asked period" if period else "from the last 2 years"
     if requested == "accuracy":
         return "accuracy (share of scored calls that were right)"
     if rows and all("alpha_calls" in r for r in rows):
+        if all(r.get("alpha_direction") == "bearish" for r in rows):
+            return (
+                "how far the stocks they called down fell behind the S&P 500 over 13 weeks, "
+                f"on down calls {when}, with small samples pulled toward zero"
+            )
         return (
-            "13-week return above the S&P 500 on up calls from the last 2 years, with small "
+            f"13-week return above the S&P 500 on up calls {when}, with small "
             "samples pulled toward zero so a few lucky calls cannot top the board"
         )
     return "accuracy (the market-beating ranking was not available for this view)"
+
+
+def board_ranked_on(rows: list[dict[str, Any]], requested: str) -> str:
+    """Short key for the card: what the order of the rows rests on."""
+    if requested != "accuracy" and rows and all("alpha_calls" in r for r in rows):
+        down = all(r.get("alpha_direction") == "bearish" for r in rows)
+        return "return_on_down_calls" if down else "return_on_up_calls"
+    return "accuracy"
+
+
+def wall_st_board(rows: list[dict[str, Any]], source: str = "all") -> list[dict[str, Any]] | None:
+    """The same ranking, Wall St analysts only, for the leaderboard card.
+    Taken from every fetched row, not only the ones the answer lists. None
+    when no row says where it comes from.
+
+    A board asked for YouTube or X counts only calls from that source, also
+    for a firm whose profile says Wall St (a bank's or a research house's
+    video channel). Those rows are not Wall St analyst calls, so the list is
+    empty there and the card says it lists Wall St analysts only."""
+    if not any(r.get("source") for r in rows):
+        return None
+    if source in ("youtube", "x"):
+        return []
+    keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
+            "return_vs_sp500", "sample_warnings", "eidolum_url")
+    return [
+        {k: r[k] for k in keep if k in r}
+        for r in rows
+        if r.get("source") == "Wall St" and r.get("name")
+    ][:WALL_ST_BOARD_ROWS]
 
 
 def forecaster_profile(
@@ -322,8 +735,11 @@ def forecaster_profile(
     calls_complete: bool,
     recent_limit: int,
     today: date,
+    exact_periods: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """GET /api/forecaster/{id} (+ /track-record, /sectors and scored-call pages)."""
+    """GET /api/forecaster/{id} (+ /track-record, /sectors, /accuracy-periods and
+    scored-call pages). ``exact_periods`` are the API's own period counts; a
+    period it does not cover falls back to counting the scored-call pages."""
     counts = p.get("prediction_counts") or {}
     fid = p.get("id")
     name = p.get("name") or "This forecaster"
@@ -338,6 +754,7 @@ def forecaster_profile(
     accuracy = {
         "career": career_acc,
         **ev.accuracy_by_period(scored_calls, today, calls_complete),
+        **(exact_periods or {}),
     }
 
     returns = ev.returns_by_period(track or {}, today)
@@ -349,7 +766,9 @@ def forecaster_profile(
             _drop_none(
                 {
                     "sector": s.get("sector"),
-                    "accuracy_pct": num(s.get("accuracy")),
+                    "accuracy_pct": accuracy_or_none(
+                        s.get("accuracy"), s.get("scored", s.get("count"))
+                    ),
                     "scored_calls": num(s.get("scored", s.get("count"))),
                     "sample_warning": ev.sample_warning(
                         num(s.get("scored", s.get("count"))), "scored calls"
@@ -401,7 +820,9 @@ HOW_TO_READ = {
     "return_vs_sp500": (
         "Each up call is measured over the same 13 weeks against the S&P 500; the number is "
         "the average gap in percentage points. It shows whether following the calls would "
-        "have beaten simply holding the index, which accuracy alone does not."
+        "have beaten simply holding the index, which accuracy alone does not. On a "
+        "down-call board the figure is how far the stocks they called down fell behind "
+        "the S&P 500 (positive = the call was right)."
     ),
     "vs_always_saying_up": (
         "Stocks rise more often than they fall, so being right on direction is easy in a "
@@ -437,8 +858,14 @@ def forecaster_summary(
         parts.append(f"{name} has no scored calls yet.")
     y2 = accuracy.get("last_2_years") or {}
     if y2.get("scored_calls"):
+        partial = (
+            " (counted from their most recent scored calls only, so it may miss some)"
+            if y2.get("coverage_note")
+            else ""
+        )
         parts.append(
-            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} calls."
+            f"In the last 2 years: {y2['accuracy_pct']}% accuracy on {y2['scored_calls']} "
+            f"calls{partial}."
         )
     r = returns or {}
     r2, rc = r.get("last_2_years") or {}, r.get("career") or {}
@@ -486,7 +913,7 @@ def prediction_row(c: dict[str, Any]) -> dict[str, Any]:
             "check_date": day(c.get("evaluation_date")),
             "window_days": num(c.get("window_days")),
             "result": result_label(c.get("outcome")),
-            "sector": c.get("sector"),
+            "sector": sector_label(c.get("sector")),
             "eidolum_url": call_url(pid),
         }
     )
@@ -500,7 +927,9 @@ def _who(f: dict[str, Any] | None) -> dict[str, Any] | None:
             "id": f.get("id"),
             "name": f.get("name"),
             "firm": _text(f.get("firm")),
-            "overall_accuracy_pct": num(f.get("accuracy_rate")),
+            # No overall accuracy here: the API gives it without a call
+            # count (and as 0.0 when there is none), so a "100%" could rest
+            # on two calls. eidolum_get_forecaster has the sized record.
             "eidolum_url": forecaster_url(f.get("id")),
         }
     )
@@ -537,25 +966,26 @@ def ticker_calls(
     candidates = [
         f for f in (body.get("top_accurate_forecasters") or []) if isinstance(f, dict)
     ]
-    best = []
+    ranked = []
     left_out = 0
     for f in candidates:
         n = num(f.get("ticker_predictions"))
         if n is None or n < MIN_TICKER_CALLS:
             left_out += 1
             continue
-        if len(best) >= limit:
-            continue
         right, close, wrong = (
             num(f.get(k)) for k in ("ticker_right", "ticker_close", "ticker_wrong")
         )
         split_ok = None not in (right, close, wrong) and right + close + wrong == n
-        best.append(
+        ranked.append(
             _drop_none(
                 {
                     "id": f.get("id"),
                     "name": f.get("name"),
                     "firm": _text(f.get("firm")),
+                    # Where their calls on this ticker came from. The card
+                    # lists Wall St analysts only, so it needs this per row.
+                    "source": SOURCE_KEYS.get(f.get("source") or ""),
                     "accuracy_on_this_ticker_pct": num(f.get("ticker_accuracy")),
                     "scored_calls_on_this_ticker": n,
                     "right": right if split_ok else None,
@@ -566,10 +996,26 @@ def ticker_calls(
                 }
             )
         )
+    best = ranked[:limit]
+    # The same ranking, Wall St analysts only. Taken from the whole ranked
+    # list, not from the first `limit` rows: on NVDA, YouTube channels held
+    # six of the first ten places and the card had four analysts to show.
+    # Left out when the API did not say where any row comes from.
+    wall_st = (
+        [r for r in ranked if r.get("source") == "Wall St"][:WALL_ST_TICKER_ROWS]
+        if any(r.get("source") for r in ranked)
+        else None
+    )
     shrunk = bool(candidates) and all(
         f.get("ranking") == "shrunk_three_tier" for f in candidates
     )
-    if best:
+    total_calls = num(body.get("total_predictions"))
+    if total_calls == 0:
+        best_note = (
+            "Eidolum knows this symbol but has no calls on it yet, so there is no "
+            "record to report."
+        )
+    elif best:
         best_note = (
             f"Only forecasters with at least {MIN_TICKER_CALLS} scored calls on this ticker. "
             + (
@@ -608,7 +1054,7 @@ def ticker_calls(
         {
             "ticker": ticker,
             "company": body.get("company_name"),
-            "sector": body.get("sector"),
+            "sector": sector_label(body.get("sector")),
             "eidolum_url": ticker_url(ticker) if ticker else None,
             "call_counts": _drop_none(
                 {
@@ -624,6 +1070,8 @@ def ticker_calls(
             ),
             "recent_checked_calls": checked,
             "most_accurate_on_this_ticker": best,
+            "most_accurate_min_calls": MIN_TICKER_CALLS,
+            "wall_st_most_accurate_on_this_ticker": wall_st,
             "most_accurate_note": best_note,
             "open_calls": open_calls,
             "note": DISCLAIMER,
@@ -631,10 +1079,15 @@ def ticker_calls(
     )
 
 
-def overview(stats: dict[str, Any]) -> dict[str, Any]:
+def overview(
+    stats: dict[str, Any],
+    summary: dict[str, Any] | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
     """GET /api/homepage-stats plus a plain-language method summary."""
     return _drop_none(
         {
+            "data_freshness": freshness(summary, today) or None,
             "forecasters_tracked": num(stats.get("forecasters_tracked")),
             "calls_tracked": num(stats.get("total_predictions")),
             "calls_scored": num(stats.get("verified_predictions")),
@@ -652,6 +1105,830 @@ def overview(stats: dict[str, Any]) -> dict[str, Any]:
             "note": DISCLAIMER,
         }
     )
+
+
+# ── what was checked lately, and how fresh each source is ───────────────────
+
+SOURCE_KEYS = {"wallst": "Wall St", "youtube": "YouTube", "x": "X"}
+
+# A month counts as thin when it holds under a quarter of a typical busy
+# month for that source (the third-busiest of the last 12).
+THIN_MONTH_SHARE = 0.25
+# A source is "current" when its newest call is at most this many days old
+# (covers a weekend plus a holiday for Wall St).
+CURRENT_WITHIN_DAYS = 4
+
+GAP_NOTE = (
+    "Eidolum collected few or no {label} calls in {months}. Calls made in those "
+    "months are mostly missing, so do not read silence there as no activity."
+)
+STALE_NOTE = (
+    "The newest {label} call Eidolum has is from {d}. Anything said after that "
+    "date is not in the data yet."
+)
+
+
+def _month_ranges(months: list[str]) -> list[str]:
+    """['2026-07','2026-08','2026-11'] -> ['2026-07 to 2026-08', '2026-11']."""
+    out: list[str] = []
+    start = prev = None
+    for m in sorted(months):
+        y, mo = int(m[:4]), int(m[5:7])
+        idx = y * 12 + mo
+        if prev is not None and idx == prev + 1:
+            prev = idx
+            end = m
+            continue
+        if start is not None:
+            out.append(start if start == end else f"{start} to {end}")
+        start = end = m
+        prev = idx
+    if start is not None:
+        out.append(start if start == end else f"{start} to {end}")
+    return out
+
+
+def source_freshness(key: str, raw: dict[str, Any], today: date | None) -> dict[str, Any]:
+    """One source's block of GET /api/activity/scored-summary `freshness`."""
+    label = SOURCE_KEYS[key]
+    latest = ev._parse_day(raw.get("latest_call_date"))
+    row: dict[str, Any] = {
+        "source": label,
+        "updated_through": latest.isoformat() if latest else None,
+        "new_calls_last_7_days": num(raw.get("calls_last_7d")),
+        "new_calls_last_30_days": num(raw.get("calls_last_30d")),
+    }
+    notes: list[str] = []
+    if latest and today:
+        age = (today - latest).days
+        row["is_current"] = age <= CURRENT_WITHIN_DAYS
+        if age > CURRENT_WITHIN_DAYS:
+            notes.append(STALE_NOTE.format(label=label, d=latest.isoformat()))
+    elif latest is None:
+        row["is_current"] = False
+
+    monthly = [
+        m
+        for m in (raw.get("monthly_calls") or [])
+        if isinstance(m, dict) and isinstance(m.get("month"), str)
+    ]
+    this_month = today.strftime("%Y-%m") if today else None
+    full = [m for m in monthly if m["month"] != this_month]  # current month is partial
+    counts = sorted((num(m.get("calls")) or 0 for m in full), reverse=True)
+    if len(counts) >= 3 and counts[2] > 0:
+        typical = counts[2]
+        thin = [
+            m["month"]
+            for m in full
+            if (num(m.get("calls")) or 0) < THIN_MONTH_SHARE * typical
+        ]
+        if thin:
+            ranges = _month_ranges(thin)
+            row["thin_coverage_months"] = ranges
+            notes.append(GAP_NOTE.format(label=label, months=", ".join(ranges)))
+    if notes:
+        row["freshness_note"] = " ".join(notes)
+    return _drop_none(row)
+
+
+def freshness(body: dict[str, Any] | None, today: date | None) -> list[dict[str, Any]]:
+    raw = (body or {}).get("freshness")
+    if not isinstance(raw, dict):
+        return []
+    return [
+        source_freshness(k, raw[k], today)
+        for k in SOURCE_KEYS
+        if isinstance(raw.get(k), dict)
+    ]
+
+
+def _tally(raw: dict[str, Any], warn: bool = True) -> dict[str, Any]:
+    scored = num(raw.get("scored")) or 0
+    out = {
+        "calls_checked": scored,
+        "right": num(raw.get("right")),
+        "close": num(raw.get("close")),
+        "wrong": num(raw.get("wrong")),
+        "accuracy_pct": num(raw.get("accuracy")),
+        "sample_warning": ev.sample_warning(int(scored)) if warn else None,
+    }
+    return _drop_none(out)
+
+
+def recently_checked(
+    body: dict[str, Any], source: str | None, limit: int, today: date | None
+) -> dict[str, Any]:
+    """GET /api/activity/scored-summary -> what was checked in the window."""
+    s = body.get("scored") if isinstance(body.get("scored"), dict) else {}
+    by_source = s.get("by_source") if isinstance(s.get("by_source"), dict) else {}
+    label = SOURCE_KEYS.get(source or "")
+
+    def keep(row: dict[str, Any]) -> bool:
+        return isinstance(row, dict) and (not source or row.get("source") == source)
+
+    forecasters = [
+        _drop_none(
+            {
+                "id": f.get("forecaster_id"),
+                "name": f.get("name"),
+                "firm": _text(f.get("firm")),
+                "source": SOURCE_KEYS.get(f.get("source")),
+                **_tally(f, warn=False),
+                "overall_accuracy_pct": num(f.get("overall_accuracy")),
+                "eidolum_url": forecaster_url(f.get("forecaster_id")),
+            }
+        )
+        for f in (s.get("forecasters") or [])
+        if keep(f)
+    ]
+    # "Most right" means most right calls: the API's order mixes in close calls.
+    forecasters = sorted(
+        forecasters,
+        key=lambda f: (-(f.get("right") or 0), -(f.get("accuracy_pct") or 0), f.get("calls_checked") or 0),
+    )[:limit]
+
+    calls = [
+        _drop_none(
+            {
+                "ticker": c.get("ticker"),
+                "company": c.get("company_name"),
+                "direction": direction_label(c.get("direction")),
+                "result": result_label(c.get("outcome")),
+                "call_date": day(c.get("prediction_date")),
+                "check_date": day(c.get("evaluation_date")),
+                "window_days": num(c.get("window_days")),
+                "forecaster": _drop_none(
+                    {
+                        "id": c.get("forecaster_id"),
+                        "name": c.get("forecaster_name"),
+                        "eidolum_url": forecaster_url(c.get("forecaster_id")),
+                    }
+                ),
+                "source": SOURCE_KEYS.get(c.get("source")),
+                "eidolum_url": call_url(c.get("id")),
+            }
+        )
+        for c in (s.get("calls") or [])
+        if keep(c)
+    ][:limit]
+
+    totals = by_source.get(source, {}) if source else s
+    out = {
+        "period": _drop_none(
+            {"from": s.get("from"), "to": s.get("to"), "days": num(s.get("window_days"))}
+        ),
+        "source": label or "All sources",
+        "checked": _tally(totals if isinstance(totals, dict) else {}),
+        "by_source": None
+        if source
+        else [
+            {"source": SOURCE_KEYS[k], **_tally(by_source[k])}
+            for k in SOURCE_KEYS
+            if isinstance(by_source.get(k), dict)
+        ],
+        "most_right_in_period": forecasters,
+        "latest_checked_calls": calls,
+        "data_freshness": freshness(body, today),
+        "how_to_read": (
+            "These are calls whose time window ended in the period, so their result "
+            "became known then. One week is a small sample: it shows what just "
+            "happened, not who is skilled. Use eidolum_get_forecaster for a full record."
+        ),
+        "eidolum_url": site_url("/activity"),
+        "note": DISCLAIMER,
+    }
+    return _drop_none(out)
+
+
+# ── should I trust this call? ───────────────────────────────────────────────
+
+CHECK_CALL_HOW_TO_READ = (
+    "Read it from narrow to wide: the record on this exact stock is the most "
+    "relevant but usually rests on very few calls; the sector and overall "
+    "records rest on more. A good overall record with a poor record on this "
+    "stock (or the other way round) is worth saying. None of this says whether "
+    "the new call will be right."
+)
+
+
+def _evidence_level(n: int) -> str:
+    if n == 0:
+        return "none"
+    if n < ev.VERY_SMALL_SAMPLE:
+        return "anecdote"
+    if n < ev.SMALL_SAMPLE:
+        return "thin"
+    return "solid"
+
+
+def _counts_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    right, close, wrong = (int(num(raw.get(k)) or 0) for k in ("right", "close", "wrong"))
+    return ev.accuracy_block(right, close, wrong)
+
+
+def check_call(
+    profile: dict[str, Any],
+    ticker: str,
+    on_ticker: dict[str, Any] | None,
+    track: dict[str, Any] | None,
+    sectors: dict[str, Any] | None,
+    consensus: dict[str, Any] | None,
+    direction: str | None,
+    today: date,
+    other_matches: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """One forecaster's record on one stock, its sector and overall.
+
+    GET /api/forecaster/{id}/on-ticker/{ticker} plus the profile,
+    /track-record, /sectors and the ticker's /consensus.
+    """
+    fid = profile.get("id")
+    name = profile.get("name") or "This forecaster"
+    ticker = ticker.upper()
+    body = on_ticker if isinstance(on_ticker, dict) else {}
+    rec = body.get("on_ticker") if isinstance(body.get("on_ticker"), dict) else None
+    sector = sector_label(body.get("sector")) or sector_label((consensus or {}).get("sector"))
+    # The stock page's name first, so this tool and the stock tool never
+    # name one symbol differently (BTC is Bitcoin on both).
+    company = _text((consensus or {}).get("company_name")) or _text(body.get("company_name"))
+
+    # 1. this exact stock
+    stock: dict[str, Any] | None = None
+    same_way: dict[str, Any] | None = None
+    if rec is not None:
+        all_calls = _counts_block(rec)
+        stock = {
+            **all_calls,
+            "evidence": _evidence_level(all_calls["scored_calls"]),
+            "up_calls": _counts_block(rec.get("up")),
+            "down_calls": _counts_block(rec.get("down")),
+            "open_calls": num(rec.get("open")),
+            "first_call_date": day(rec.get("first_call_date")),
+            "last_call_date": day(rec.get("last_call_date")),
+            "latest_calls": [
+                _drop_none(
+                    {
+                        "direction": direction_label(c.get("direction")),
+                        "call_date": day(c.get("prediction_date")),
+                        "check_date": day(c.get("evaluation_date")),
+                        "window_days": num(c.get("window_days")),
+                        "result": result_label(c.get("outcome")),
+                        "eidolum_url": call_url(c.get("id")),
+                    }
+                )
+                for c in (body.get("calls") or [])
+                if isinstance(c, dict)
+            ],
+        }
+        if direction in ("up", "down"):
+            same_way = {"direction": direction, **stock[f"{direction}_calls"]}
+            stock["same_direction_calls"] = same_way
+        stock = _drop_none(stock)
+
+    # 2. the stock's sector
+    sector_block = None
+    if sector and sectors and isinstance(sectors.get("sector_strengths"), list):
+        for s in sectors["sector_strengths"]:
+            if isinstance(s, dict) and (s.get("sector") or "").lower() == sector.lower():
+                n = num(s.get("scored", s.get("count")))
+                sector_block = _drop_none(
+                    {
+                        "sector": s.get("sector"),
+                        "accuracy_pct": num(s.get("accuracy")),
+                        "scored_calls": n,
+                        "sample_warning": ev.sample_warning(n, "scored calls"),
+                    }
+                )
+                break
+
+    # 3. everything they called
+    counts = profile.get("prediction_counts") or {}
+    overall_acc = ev.accuracy_block(
+        *(int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses"))
+    )
+    returns = ev.returns_by_period(track or {}, today) or {}
+    ret = returns.get("last_2_years") or returns.get("career")
+    ret_period = "last_2_years" if returns.get("last_2_years") else "career"
+    always_up = ev.always_up_check(track)
+    overall = _drop_none(
+        {
+            "accuracy": overall_acc,
+            "return_vs_sp500": {"period": ret_period, **ret} if ret else None,
+            "vs_always_saying_up": always_up,
+        }
+    )
+
+    # 4. everyone else on this stock
+    crowd = None
+    if isinstance(consensus, dict):
+        rank = None
+        ranked = [
+            f
+            for f in (consensus.get("top_accurate_forecasters") or [])
+            if isinstance(f, dict)
+            and (num(f.get("ticker_predictions")) or 0) >= MIN_TICKER_CALLS
+        ]
+        for i, f in enumerate(ranked, 1):
+            if f.get("id") == fid:
+                rank = i
+                break
+        crowd = _drop_none(
+            {
+                "calls_tracked": num(consensus.get("total_predictions")),
+                "up_pct": num(consensus.get("bullish_pct")),
+                "down_pct": num(consensus.get("bearish_pct")),
+                "rank_among_most_accurate_here": rank,
+                "eidolum_url": ticker_url(ticker),
+            }
+        )
+
+    # plain-language summary, narrow to wide
+    parts: list[str] = []
+    if stock is None:
+        parts.append(f"The record of {name} on {ticker} alone is not available right now.")
+    elif stock["scored_calls"] == 0:
+        opened = stock.get("open_calls") or 0
+        parts.append(
+            f"{name} has no checked calls on {ticker} in Eidolum"
+            + (f" ({int(opened)} still open)." if opened else ".")
+            + " There is no record on this stock to judge."
+        )
+    else:
+        parts.append(
+            f"On {ticker}, {name} has {stock['scored_calls']} checked "
+            f"{ev._plural(stock['scored_calls'], 'calls')}: {stock['right']} right, "
+            f"{stock['close']} close, {stock['wrong']} wrong ({stock['accuracy_pct']}% accuracy)."
+        )
+        if same_way is not None:
+            if same_way["scored_calls"]:
+                parts.append(
+                    f"Of those, {same_way['scored_calls']} were {direction} "
+                    f"{ev._plural(same_way['scored_calls'], 'calls')}: {same_way['right']} right, "
+                    f"{same_way['close']} close, {same_way['wrong']} wrong."
+                )
+            else:
+                parts.append(f"None of those were {direction} calls.")
+        if stock["scored_calls"] < ev.SMALL_SAMPLE:
+            parts.append("That is too few calls to show skill on this stock.")
+    if sector_block and sector_block.get("scored_calls"):
+        parts.append(
+            f"On {sector_block['sector']} stocks: {sector_block.get('accuracy_pct')}% accuracy "
+            f"on {int(sector_block['scored_calls'])} "
+            f"{ev._plural(int(sector_block['scored_calls']), 'calls')}."
+        )
+    if overall_acc.get("scored_calls"):
+        parts.append(
+            f"Overall: {overall_acc['accuracy_pct']}% accuracy on "
+            f"{overall_acc['scored_calls']} scored "
+            f"{ev._plural(int(overall_acc['scored_calls']), 'calls')}."
+        )
+    if ret and ret.get("avg_13_week_return_above_sp500_pct") is not None:
+        parts.append(
+            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
+            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"{ret_period.replace('_', ' ')})."
+        )
+    if always_up and always_up.get("edge_pts") is not None:
+        parts.append(
+            f"Their up/down calls went the stated way {always_up['direction_right_pct']}% of the "
+            f"time vs {always_up['always_up_pct']}% for always saying up."
+        )
+
+    return _drop_none(
+        {
+            "question": f"How have {name}'s calls on {ticker} turned out?"
+            if direction is None
+            else f"How have {name}'s calls on {ticker} turned out, especially {direction} calls?",
+            "forecaster": _drop_none(
+                {
+                    "id": fid,
+                    "name": profile.get("name"),
+                    "source": source_label(profile.get("platform")),
+                    "firm": _text(profile.get("firm")),
+                    **activity(
+                        profile.get("is_dormant"), profile.get("last_prediction_at"), today
+                    ),
+                    "last_call_date": day(profile.get("last_prediction_at")),
+                    "eidolum_url": forecaster_url(fid),
+                }
+            ),
+            "other_matches": other_matches or None,
+            "stock": _drop_none(
+                {
+                    "ticker": ticker,
+                    "company": company,
+                    "sector": sector,
+                    "eidolum_url": ticker_url(ticker),
+                }
+            ),
+            "summary": " ".join(parts),
+            "on_this_stock": stock,
+            "in_this_sector": sector_block,
+            "overall": overall,
+            "everyone_on_this_stock": crowd,
+            "how_to_read": CHECK_CALL_HOW_TO_READ,
+            "note": DISCLAIMER,
+        }
+    )
+
+
+# ── watchlist: what happened with the forecasters I follow ──────────────────
+
+WATCHLIST_HOW_TO_READ = (
+    "'checked' lists calls whose time window ended in the period, so their "
+    "result became known then. 'new_calls' lists calls the forecaster made in "
+    "the period (most are still open). A week is a small sample: it shows what "
+    "just happened, not who is skilled. Use eidolum_get_forecaster for a full record."
+)
+
+
+def who_row(r: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Name, source and link for a forecaster from a search row or a profile."""
+    return _drop_none(
+        {
+            "id": r.get("id"),
+            "name": r.get("name"),
+            "source": source_label(r.get("platform")),
+            "firm": _text(r.get("firm")),
+            **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
+            "eidolum_url": forecaster_url(r.get("id")),
+        }
+    )
+
+
+def _activity_call(c: dict[str, Any], checked: bool) -> dict[str, Any]:
+    return _drop_none(
+        {
+            "ticker": c.get("ticker"),
+            "company": _text(c.get("company_name")),
+            "direction": direction_label(c.get("direction")),
+            "result": result_label(c.get("outcome")),
+            "call_date": day(c.get("prediction_date")),
+            "check_date": day(c.get("evaluation_date")) if checked else None,
+            "window_days": num(c.get("window_days")),
+            "eidolum_url": call_url(c.get("id")),
+        }
+    )
+
+
+def _new_calls_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    count = int(num(raw.get("count")) or 0)
+    return {
+        "count": count,
+        "up": int(num(raw.get("up")) or 0),
+        "down": int(num(raw.get("down")) or 0),
+        "calls": [_activity_call(c, False) for c in raw.get("calls") or [] if isinstance(c, dict)],
+    }
+
+
+def _checked_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    out = ev.accuracy_block(*(int(num(raw.get(k)) or 0) for k in ("right", "close", "wrong")))
+    out["calls"] = [_activity_call(c, True) for c in raw.get("calls") or [] if isinstance(c, dict)]
+    return out
+
+
+def _list_tickers(calls: list[dict[str, Any]], limit: int = 4) -> str:
+    seen: list[str] = []
+    for c in calls:
+        t = c.get("ticker")
+        if t and t not in seen:
+            seen.append(t)
+    more = len(seen) - limit
+    return ", ".join(seen[:limit]) + (f" and {more} more" if more > 0 else "")
+
+
+def watchlist(
+    entries: list[dict[str, Any]],
+    not_found: list[str],
+    days: int,
+    summary_body: dict[str, Any] | None,
+    today: date,
+) -> dict[str, Any]:
+    """Per followed forecaster: calls checked and calls made in the last `days` days.
+
+    Each entry: {"query", "who" (search row or profile), "other_matches",
+    "activity" (GET /api/forecaster/{id}/activity or None)}.
+    """
+    rows: list[dict[str, Any]] = []
+    tot_r = tot_c = tot_w = tot_new = 0
+    lines: list[str] = []
+    period = None
+    for e in entries:
+        who = e["who"]
+        name = who.get("name") or "This forecaster"
+        act = e.get("activity")
+        row: dict[str, Any] = {
+            "asked_for": e["query"],
+            "forecaster": who_row(who, today),
+            "other_matches": e.get("other_matches") or None,
+        }
+        if not isinstance(act, dict):
+            row["note"] = "Their latest activity is not available right now."
+            lines.append(f"{name}: latest activity not available right now.")
+            rows.append(_drop_none(row))
+            continue
+        w = act.get("window") if isinstance(act.get("window"), dict) else {}
+        period = period or _drop_none(
+            {"from": w.get("from"), "to": w.get("to"), "days": num(w.get("days"))}
+        )
+        checked = _checked_block(act.get("scored"))
+        new = _new_calls_block(act.get("new_calls"))
+        tot_r += checked["right"]
+        tot_c += checked["close"]
+        tot_w += checked["wrong"]
+        tot_new += new["count"]
+        row.update(
+            checked=checked,
+            new_calls=new,
+            last_call_date=day(act.get("last_call_date")),
+        )
+        bits = []
+        if checked["scored_calls"]:
+            bits.append(
+                f"{checked['scored_calls']} {ev._plural(checked['scored_calls'], 'calls')} got a "
+                f"result ({checked['right']} right, {checked['close']} close, "
+                f"{checked['wrong']} wrong: {_list_tickers(checked['calls'])})"
+            )
+        if new["count"]:
+            bits.append(
+                f"{new['count']} new {ev._plural(new['count'], 'calls')} "
+                f"({new['up']} up, {new['down']} down: {_list_tickers(new['calls'])})"
+            )
+        if bits:
+            lines.append(f"{name}: " + "; ".join(bits) + ".")
+        else:
+            last = row.get("last_call_date")
+            row["note"] = "Nothing checked and no new calls in this period." + (
+                f" Their latest call on record is from {last}." if last else ""
+            )
+            lines.append(f"{name}: nothing new" + (f" (latest call {last})." if last else "."))
+        rows.append(_drop_none(row))
+
+    n_checked = tot_r + tot_c + tot_w
+    head = (
+        f"Across {len(rows)} followed {ev._plural(len(rows), 'forecasters')}"
+        + (f" from {period['from']} to {period['to']}" if period and period.get("from") else "")
+        + f": {n_checked} {ev._plural(n_checked, 'calls')} got a result"
+        + (f" ({tot_r} right, {tot_c} close, {tot_w} wrong)" if n_checked else "")
+        + f" and {tot_new} new {ev._plural(tot_new, 'calls')} came in."
+    )
+    if not_found:
+        lines.append("Not found in Eidolum: " + ", ".join(not_found) + ".")
+    fresh = freshness(summary_body, today)
+    return _drop_none(
+        {
+            "period": period or {"days": days},
+            "summary": " ".join([head, *lines]),
+            "forecasters": rows,
+            "not_found": not_found or None,
+            "data_freshness": fresh or None,
+            "how_to_read": WATCHLIST_HOW_TO_READ,
+            "note": DISCLAIMER,
+        }
+    )
+
+
+# ── compare two forecasters ─────────────────────────────────────────────────
+
+COMPARE_HOW_TO_READ = (
+    "Each side's accuracy, return vs the S&P 500 and always-up comparison use "
+    "the same rules as the leaderboard; with a sector they cover only calls on "
+    "that sector's stocks. 'head_to_head' covers only stocks both of them made "
+    "checked calls on, the fairest like-for-like view. A lead is called only "
+    f"when both sides have at least {ev.VERY_SMALL_SAMPLE} calls behind the "
+    "number and the gap is clear; otherwise it says too few calls or about even."
+)
+
+# Gaps smaller than these are reported as "about even".
+EVEN_ACCURACY_PTS = 3.0
+EVEN_RETURN_PTS = 1.0
+
+
+def _lead(
+    a_name: str, b_name: str, a_val: Any, b_val: Any, a_n: Any, b_n: Any, even: float
+) -> str:
+    if not isinstance(a_val, (int, float)) or not isinstance(b_val, (int, float)):
+        return "not available for both"
+    if (a_n or 0) < ev.VERY_SMALL_SAMPLE or (b_n or 0) < ev.VERY_SMALL_SAMPLE:
+        return "too few calls to compare"
+    if abs(a_val - b_val) < even:
+        return "about even"
+    return a_name if a_val > b_val else b_name
+
+
+def _compare_side(
+    who: dict[str, Any],
+    side: dict[str, Any] | None,
+    track: dict[str, Any] | None,
+    sector_row: dict[str, Any] | None,
+    sector: str | None,
+    today: date,
+    other_matches: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """One side: from the compare endpoint when available, else from the
+    profile, /track-record and /sectors (no head-to-head then)."""
+    counts = who.get("prediction_counts") or {}
+    overall = ev.accuracy_block(
+        *(int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses"))
+    )
+    out: dict[str, Any] = {"forecaster": who_row(who, today)}
+    if isinstance(side, dict):
+        rec = side.get("record") if isinstance(side.get("record"), dict) else {}
+        acc = ev.accuracy_block(*(int(num(rec.get(k)) or 0) for k in ("right", "close", "wrong")))
+        up = side.get("up_vs_sp500") if isinstance(side.get("up_vs_sp500"), dict) else {}
+        n_up = num(up.get("calls"))
+        ret = ev.return_block(num(up.get("avg_alpha")), int(n_up) if n_up is not None else None)
+        if ret is not None:
+            ret["period"] = "last_2_years"
+            if ret.get("avg_13_week_return_above_sp500_pct") is None and ret["up_calls_measured"]:
+                ret["note"] = (
+                    f"Fewer than {ev.VERY_SMALL_SAMPLE} measured up calls, so no average is shown."
+                )
+        out.update(
+            accuracy=acc,
+            open_calls=num(side.get("open")),
+            stocks_called=num(side.get("stocks_called")),
+            return_vs_sp500=ret,
+            vs_always_saying_up=ev.always_up_check(side),
+        )
+    else:
+        if sector:
+            r = sector_row or {}
+            n = int(num(r.get("scored", r.get("count"))) or 0)
+            acc = _drop_none(
+                {
+                    "scored_calls": n,
+                    "accuracy_pct": accuracy_or_none(r.get("accuracy"), n),
+                    "sample_warning": ev.sample_warning(n, "scored calls"),
+                }
+            )
+        else:
+            acc = overall
+        ret = None
+        returns = ev.returns_by_period(track or {}, today) or {}
+        if returns.get("last_2_years"):
+            ret = {"period": "last_2_years", **returns["last_2_years"]}
+            if sector:
+                ret["covers"] = "all of their up calls, not only this sector"
+        out.update(
+            accuracy=acc,
+            open_calls=num(counts.get("pending")) if not sector else None,
+            return_vs_sp500=ret,
+            vs_always_saying_up=None if sector else ev.always_up_check(track),
+        )
+    if sector:
+        out["all_sectors_accuracy"] = overall
+    out["other_matches"] = other_matches or None
+    return _drop_none(out)
+
+
+def _h2h_block(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    out = ev.accuracy_block(*(int(num(raw.get(k)) or 0) for k in ("right", "close", "wrong")))
+    return out
+
+
+def compare(
+    a: dict[str, Any],
+    b: dict[str, Any],
+    body: dict[str, Any] | None,
+    sector: str | None,
+    sector_note: str | None,
+    today: date,
+) -> dict[str, Any]:
+    """Two forecasters side by side. ``a`` / ``b``: {"who" (profile),
+    "other_matches", "track", "sectors"}; ``body``: GET /api/forecasters/compare
+    or None when it is not available."""
+    have = isinstance(body, dict)
+
+    def sector_row(x: dict[str, Any]) -> dict[str, Any] | None:
+        secs = (x.get("sectors") or {}).get("sector_strengths")
+        for s in secs if isinstance(secs, list) else []:
+            if isinstance(s, dict) and (s.get("sector") or "").lower() == (sector or "").lower():
+                return s
+        return None
+
+    sides = [
+        _compare_side(
+            x["who"],
+            (body or {}).get(k) if have else None,
+            x.get("track"),
+            sector_row(x),
+            sector,
+            today,
+            x.get("other_matches"),
+        )
+        for k, x in (("a", a), ("b", b))
+    ]
+    na = sides[0]["forecaster"].get("name") or "The first forecaster"
+    nb = sides[1]["forecaster"].get("name") or "The second forecaster"
+    acc_a, acc_b = sides[0].get("accuracy") or {}, sides[1].get("accuracy") or {}
+    ret_a, ret_b = sides[0].get("return_vs_sp500") or {}, sides[1].get("return_vs_sp500") or {}
+
+    h2h = None
+    if have and isinstance(body.get("shared"), dict):
+        sh = body["shared"]
+        h2h = _drop_none(
+            {
+                "stocks_both_called": num(sh.get("tickers")),
+                "first": _h2h_block(sh.get("a")),
+                "second": _h2h_block(sh.get("b")),
+                "stocks": [
+                    {
+                        "ticker": t.get("ticker"),
+                        "first": _h2h_block(t.get("a")),
+                        "second": _h2h_block(t.get("b")),
+                        "eidolum_url": ticker_url(t["ticker"]),
+                    }
+                    for t in sh.get("top") or []
+                    if isinstance(t, dict) and isinstance(t.get("ticker"), str)
+                ],
+            }
+        )
+
+    leads = _drop_none(
+        {
+            "accuracy": _lead(
+                na, nb, acc_a.get("accuracy_pct"), acc_b.get("accuracy_pct"),
+                acc_a.get("scored_calls"), acc_b.get("scored_calls"), EVEN_ACCURACY_PTS,
+            ),
+            "return_vs_sp500": _lead(
+                na, nb,
+                ret_a.get("avg_13_week_return_above_sp500_pct"),
+                ret_b.get("avg_13_week_return_above_sp500_pct"),
+                ret_a.get("up_calls_measured"), ret_b.get("up_calls_measured"),
+                EVEN_RETURN_PTS,
+            ),
+            "head_to_head_accuracy": _lead(
+                na, nb, h2h["first"].get("accuracy_pct"), h2h["second"].get("accuracy_pct"),
+                h2h["first"].get("scored_calls"), h2h["second"].get("scored_calls"),
+                EVEN_ACCURACY_PTS,
+            )
+            if h2h and h2h.get("stocks_both_called")
+            else None,
+        }
+    )
+
+    where = f"{sector} stocks" if sector else "all stocks"
+    parts = [f"{na} vs {nb} on {where}."]
+
+    def acc_txt(name: str, x: dict[str, Any]) -> str:
+        if not x.get("scored_calls"):
+            return f"{name} has no checked calls"
+        return f"{name} {x.get('accuracy_pct')}% on {x['scored_calls']} {ev._plural(x['scored_calls'], 'calls')}"
+
+    parts.append(f"Accuracy: {acc_txt(na, acc_a)}; {acc_txt(nb, acc_b)}.")
+
+    def ret_txt(name: str, x: dict[str, Any]) -> str:
+        v = x.get("avg_13_week_return_above_sp500_pct")
+        if v is None:
+            return f"{name} not enough measured up calls"
+        return f"{name} {ev.fmt_pct(v)} ({x['up_calls_measured']} calls)"
+
+    if ret_a or ret_b:
+        parts.append(
+            f"Up calls vs the S&P 500 over 13 weeks, last 2 years: {ret_txt(na, ret_a)}; "
+            f"{ret_txt(nb, ret_b)}."
+        )
+    if h2h and h2h.get("stocks_both_called"):
+        f, s = h2h["first"], h2h["second"]
+        parts.append(
+            f"On the {h2h['stocks_both_called']} stocks both called: {na} {f.get('accuracy_pct')}% "
+            f"on {f['scored_calls']} calls, {nb} {s.get('accuracy_pct')}% on {s['scored_calls']}."
+        )
+    elif h2h is not None:
+        parts.append("They have no checked calls on the same stocks.")
+    parts.append(
+        "Lead: accuracy "
+        + leads.get("accuracy", "n/a")
+        + ", return "
+        + leads.get("return_vs_sp500", "n/a")
+        + (", head-to-head " + leads["head_to_head_accuracy"] if "head_to_head_accuracy" in leads else "")
+        + "."
+    )
+    if any(
+        (x.get("scored_calls") or 0) < ev.SMALL_SAMPLE for x in (acc_a, acc_b)
+    ):
+        parts.append("Caution: at least one side rests on few calls.")
+
+    out = {
+        "question": f"Who has the better checked record on {where}: {na} or {nb}?",
+        "sector": sector,
+        "sector_note": sector_note,
+        "summary": " ".join(parts),
+        "compared": sides,
+        "leads": leads,
+        "head_to_head": h2h,
+        "head_to_head_note": None
+        if have
+        else "The stocks-both-called comparison is not available right now.",
+        "how_to_read": COMPARE_HOW_TO_READ,
+        "note": DISCLAIMER,
+    }
+    return _drop_none(out)
 
 
 # ── final guard ──────────────────────────────────────────────────────────────

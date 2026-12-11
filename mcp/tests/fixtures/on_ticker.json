@@ -1,0 +1,85 @@
+{
+ "forecaster_id": 1106,
+ "ticker": "WAL",
+ "company_name": "Western Alliance Bancorporation",
+ "sector": "Financial Services",
+ "on_ticker": {
+  "scored": 12,
+  "right": 8,
+  "close": 1,
+  "wrong": 3,
+  "accuracy": 70.8,
+  "up": {
+   "scored": 10,
+   "right": 7,
+   "close": 1,
+   "wrong": 2,
+   "accuracy": 75.0
+  },
+  "down": {
+   "scored": 2,
+   "right": 1,
+   "close": 0,
+   "wrong": 1,
+   "accuracy": 50.0
+  },
+  "open": 2,
+  "total_calls": 14,
+  "first_call_date": "2019-03-14",
+  "last_call_date": "2026-05-20"
+ },
+ "calls": [
+  {
+   "id": 7004,
+   "direction": "bullish",
+   "outcome": "pending",
+   "prediction_date": "2026-05-20T00:00:00",
+   "evaluation_date": "2027-05-20T00:00:00",
+   "window_days": 365,
+   "target_price": 111.0,
+   "entry_price": 380.0,
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "verified_by": "vendor_feed"
+  },
+  {
+   "id": 7003,
+   "direction": "bullish",
+   "outcome": "pending",
+   "prediction_date": "2026-02-11T00:00:00",
+   "evaluation_date": "2027-02-11T00:00:00",
+   "window_days": 365,
+   "target_price": 111.0,
+   "entry_price": 380.0,
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "verified_by": "vendor_feed"
+  },
+  {
+   "id": 7002,
+   "direction": "bullish",
+   "outcome": "hit",
+   "prediction_date": "2025-07-22T00:00:00",
+   "evaluation_date": "2026-07-22T00:00:00",
+   "window_days": 365,
+   "target_price": 111.0,
+   "entry_price": 380.0,
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "verified_by": "vendor_feed"
+  },
+  {
+   "id": 7001,
+   "direction": "bearish",
+   "outcome": "incorrect",
+   "prediction_date": "2025-01-28T00:00:00",
+   "evaluation_date": "2026-01-28T00:00:00",
+   "window_days": 365,
+   "target_price": 111.0,
+   "entry_price": 380.0,
+   "exact_quote": "VENDOR TEXT - must never be shown",
+   "source_url": "https://vendor.example/article",
+   "verified_by": "vendor_feed"
+  }
+ ]
+}

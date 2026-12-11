@@ -4184,6 +4184,8 @@ from routers import compare_forecasters as compare_fc_router
 app.include_router(compare_fc_router.router, prefix="/api")
 from routers import analysts as analysts_router, heatmap
 app.include_router(analysts_router.router, prefix="/api")
+from routers import mcp_usage as mcp_usage_router  # anonymous MCP plug-in usage counts
+app.include_router(mcp_usage_router.router, prefix="/api")
 app.include_router(heatmap.router, prefix="/api")
 from routers import earnings as earnings_router
 app.include_router(earnings_router.router, prefix="/api")

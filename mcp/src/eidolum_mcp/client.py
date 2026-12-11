@@ -1,11 +1,15 @@
 """Thin async client for Eidolum's public, read-only JSON API.
 
-Only GET requests are ever made. No API key, account or cookie is used.
+Data is only read with GET requests. The one other request is the anonymous
+usage ping (see usage.py). No API key, account or cookie is used.
 """
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import os
+import time
 from typing import Any
 
 import httpx
@@ -15,6 +19,11 @@ from . import __version__
 DEFAULT_API_BASE = "https://api.eidolum.com"
 SITE_BASE = "https://www.eidolum.com"
 TIMEOUT_SECONDS = 20.0
+# The API gives up on a slow query after a few seconds (HTTP 504) but the same
+# query is usually fast the second time, so one retry after a short pause.
+RETRY_STATUS = (502, 503, 504)
+RETRY_PAUSE_SECONDS = 1.5
+USAGE_PATH = "/api/mcp/usage"
 
 
 class EidolumAPIError(Exception):
@@ -34,7 +43,17 @@ class EidolumClient:
         self,
         base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        cache_seconds: float = 0.0,
+        cache_size: int = 512,
+        retry_pause: float = RETRY_PAUSE_SECONDS,
     ):
+        self._retry_pause = retry_pause
+        # Optional short-lived cache of successful GETs. The hosted server
+        # turns it on so many users asking about the same forecaster cost the
+        # API one request, not one each.
+        self._cache_seconds = cache_seconds
+        self._cache_size = cache_size
+        self._cache: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, Any]] = {}
         self._client = httpx.AsyncClient(
             base_url=(base_url or api_base()),
             timeout=TIMEOUT_SECONDS,
@@ -49,10 +68,37 @@ class EidolumClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    async def report_usage(self, tool: str, mode: str, client: str | None) -> None:
+        """Anonymous usage ping (see usage.py). Errors are the caller's to ignore."""
+        await self._client.post(
+            USAGE_PATH,
+            json={"tool": tool, "mode": mode, "client": client},
+            timeout=5.0,
+        )
+
     async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
+        key = (path, tuple(sorted((str(k), str(v)) for k, v in clean.items())))
+        if self._cache_seconds > 0:
+            hit = self._cache.get(key)
+            if hit is not None and hit[0] > time.monotonic():
+                return copy.deepcopy(hit[1])
+        body = await self._fetch(path, clean)
+        if self._cache_seconds > 0:
+            if len(self._cache) >= self._cache_size:
+                now = time.monotonic()
+                self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
+                if len(self._cache) >= self._cache_size:
+                    self._cache.clear()
+            self._cache[key] = (time.monotonic() + self._cache_seconds, copy.deepcopy(body))
+        return body
+
+    async def _fetch(self, path: str, clean: dict[str, Any]) -> Any:
         try:
             resp = await self._client.get(path, params=clean)
+            if resp.status_code in RETRY_STATUS:
+                await asyncio.sleep(self._retry_pause)
+                resp = await self._client.get(path, params=clean)
         except httpx.TimeoutException as e:
             raise EidolumAPIError(
                 "Eidolum did not answer in time. Try again in a minute."

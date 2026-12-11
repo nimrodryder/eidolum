@@ -18,6 +18,8 @@ VERY_SMALL_SAMPLE = 10
 _SCORE = {"hit": 1.0, "correct": 1.0, "near": 0.5, "miss": 0.0, "incorrect": 0.0}
 
 PERIODS = (("last_12_months", 365), ("last_2_years", 730))
+# The longest common call length (1 year) plus slack.
+MAX_CALL_LENGTH_DAYS = 400
 
 
 def is_scored(call: dict[str, Any]) -> bool:
@@ -25,18 +27,23 @@ def is_scored(call: dict[str, Any]) -> bool:
 
 
 def _plural(n: int, what: str) -> str:
-    # "scored calls" -> "scored call" for n == 1
-    return what if n != 1 else what.replace("calls", "call", 1)
+    # "scored calls" -> "scored call", "forecasters" -> "forecaster" for n == 1
+    if n != 1:
+        return what
+    return what.replace("calls", "call", 1) if "calls" in what else what.removesuffix("s")
 
 
-def sample_warning(n: float | None, what: str = "calls") -> str | None:
+def sample_warning(
+    n: float | None, what: str = "calls", in_period: bool = True
+) -> str | None:
     """Plain-language warning when a number rests on few observations."""
     if n is None:
         return None
     n = int(n)
     what = _plural(n, what)
     if n == 0:
-        return f"No {what} in this period, so there is nothing to judge."
+        where = " in this period" if in_period else " yet"
+        return f"No {what}{where}, so there is nothing to judge."
     if n < VERY_SMALL_SAMPLE:
         return f"Only {n} {what}: far too few to judge skill. Treat this as anecdote."
     if n < SMALL_SAMPLE:
@@ -82,6 +89,8 @@ def accuracy_by_period(
     them. A call belongs to a period by its check date (when its window ended).
     """
     out: dict[str, Any] = {}
+    made = [d for d in (_parse_day(c.get("prediction_date")) for c in calls) if d]
+    oldest_made = min(made) if made else None
     for name, days in PERIODS:
         since = today - timedelta(days=days)
         right = close = wrong = 0
@@ -97,12 +106,38 @@ def accuracy_by_period(
             else:
                 wrong += 1
         block = accuracy_block(right, close, wrong)
-        if not complete:
+        # Calls not fetched were all made before the oldest fetched one. They can
+        # only belong to this period if that one is recent enough for a call
+        # made before it (up to ~1 year long) to have been checked inside it.
+        reaches_back = oldest_made is not None and oldest_made <= since - timedelta(
+            days=MAX_CALL_LENGTH_DAYS
+        )
+        if not complete and not reaches_back:
             block["coverage_note"] = (
-                "Counted from the forecaster's most recent scored calls only; very prolific "
-                "forecasters may have more calls in this period."
+                f"Counted from the forecaster's {len(calls)} most recent scored calls only; "
+                "this period has more calls than that, so the true count is higher."
             )
         out[name] = block
+    return out
+
+
+def exact_accuracy_by_period(body: Any) -> dict[str, Any]:
+    """Period blocks from GET /api/forecaster/{id}/accuracy-periods.
+
+    The API counts every scored call in each period, so these replace the
+    estimate made from a capped page of the latest calls. Periods the answer
+    does not carry (or carries in an unexpected shape) are left out.
+    """
+    periods = body.get("periods") if isinstance(body, dict) else None
+    out: dict[str, Any] = {}
+    for name, _ in PERIODS:
+        raw = periods.get(name) if isinstance(periods, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        counts = [raw.get(k) for k in ("right", "close", "wrong")]
+        if any(isinstance(c, bool) or not isinstance(c, int) or c < 0 for c in counts):
+            continue
+        out[name] = accuracy_block(*counts)
     return out
 
 
@@ -207,7 +242,7 @@ def pages_needed(oldest_call_date: str | None, today: date) -> bool:
     """Keep paging while the oldest call so far could still have been checked in the last 2 years."""
     d = _parse_day(oldest_call_date)
     # 2-year window + the longest common call length (1 year) + slack.
-    return d is not None and d > today - timedelta(days=730 + 400)
+    return d is not None and d > today - timedelta(days=730 + MAX_CALL_LENGTH_DAYS)
 
 
 def fmt_pct(x: float | None) -> str:

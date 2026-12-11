@@ -11,7 +11,7 @@ const SOURCE_MAP = {
   massive_benzinga: 'Wall St', benzinga_api: 'Wall St', benzinga_web: 'Wall St',
   benzinga_rss: 'Wall St', fmp_grades: 'Wall St', fmp_ratings: 'Wall St', fmp_pt: 'Wall St',
   fmp_daily_grades: 'Wall St', fmp_daily: 'Wall St', finnhub_upgrade: 'Wall St',
-  finnhub_news: 'Wall St', finnhub_api: 'Wall St', x_scraper: 'X',
+  finnhub_news: 'Wall St', finnhub_api: 'Wall St', x_scraper: 'X', newsletter_scout: 'Newsletter', bluesky_scout: 'Bluesky',
   stocktwits_scraper: 'StockTwits', alphavantage: 'Wall St',
   marketbeat_rss: 'Wall St', yfinance: 'Wall St', newsapi: 'Wall St',
   ai_parsed: 'AI Parsed', user: 'Community', manual: 'Community',

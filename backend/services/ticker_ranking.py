@@ -56,3 +56,35 @@ def rank_ticker_forecasters(
         })
     out.sort(key=lambda r: (-r["_adjusted"], -r["scored"], r["forecaster_id"]))
     return out
+
+
+_SCORED_SQL = "('hit', 'correct', 'near', 'miss', 'incorrect')"
+
+
+def ticker_forecaster_sources(db, ticker: str, forecaster_ids: list[int]) -> dict[int, str]:
+    """Where each listed forecaster's scored calls on this ticker came from:
+    'wallst', 'youtube', 'x' or 'other' (the one most of their calls on the
+    ticker carry; same grouping as the leaderboard's ?source= filter).
+
+    Lets a client show, say, only analysts in a "most accurate on NVDA" list.
+    Runs in a savepoint and returns {} on any error, so it can never break the
+    page that calls it.
+    """
+    ids = sorted({int(i) for i in forecaster_ids})
+    if not ids:
+        return {}
+    from sqlalchemy import text as sql_text
+
+    from services.scored_summary import SOURCE_CASE
+    try:
+        with db.begin_nested():
+            rows = db.execute(sql_text(f"""
+                SELECT p.forecaster_id, MODE() WITHIN GROUP (ORDER BY {SOURCE_CASE})
+                FROM predictions p
+                WHERE p.ticker = :t AND p.forecaster_id = ANY(:ids)
+                  AND p.outcome IN {_SCORED_SQL}
+                GROUP BY p.forecaster_id
+            """), {"t": ticker, "ids": ids}).fetchall()
+    except Exception:
+        return {}
+    return {int(r[0]): r[1] for r in rows if r[1]}

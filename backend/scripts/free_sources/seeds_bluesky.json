@@ -1,0 +1,13 @@
+{
+  "_comment": "Bluesky accounts to look at first. Each is probed once and followed only if it clears the bar (real predictions, a person, not a wire or a signal seller). --discover adds more candidates from post search.",
+  "handles": [
+    "omhu.bsky.social",
+    "beatingthetide.com",
+    "sellingtheta.bsky.social",
+    "kingoptionsmtx.bsky.social",
+    "eliteoptions2.bsky.social",
+    "psychictrader.bsky.social",
+    "generalgonzo.bsky.social",
+    "snabbkassa.bsky.social"
+  ]
+}
