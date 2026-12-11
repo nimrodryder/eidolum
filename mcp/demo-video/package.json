@@ -6,7 +6,7 @@
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts RealDemo ../docs/eidolum-mcp-demo.mp4 --codec=h264 --crf=26",
     "gif": "ffmpeg -y -i ../docs/eidolum-mcp-demo.mp4 -vf \"fps=25,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle\" ../docs/eidolum-mcp-demo.gif",
-    "render:meta": "remotion render src/index.ts RealDemoMeta ../docs/eidolum-mcp-demo-meta.mp4 --codec=h264 --crf=26",
+    "render:meta": "remotion render src/index.ts RealDemoMeta /tmp/meta4k.mp4 --scale=2 --crf=14 && ffmpeg -y -i /tmp/meta4k.mp4 -vf scale=1920:1080:flags=lanczos -c:v libx264 -crf 24 -preset slow -pix_fmt yuv420p -movflags +faststart -an ../docs/eidolum-mcp-demo-meta.mp4",
     "gif:meta": "ffmpeg -y -i ../docs/eidolum-mcp-demo-meta.mp4 -vf \"fps=100/3,scale=880:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle\" /tmp/meta.gif && gifsicle -O2 --lossy=50 /tmp/meta.gif -o ../docs/eidolum-mcp-demo-meta.gif"
   },
   "dependencies": {
