@@ -1439,14 +1439,26 @@ def get_leaderboard(
     # ranking. When the alpha board is unavailable or the slice is too thin,
     # fall through to the accuracy ranking below.
     eff_sort = sort or "alpha"
+    # The site's "30+ calls" choice: 30 measured calls first, 20 then 10 only
+    # when the board would be too thin (same steps as the accuracy lists).
+    auto_steps = min_predictions == ACCURACY_MIN_STEPS[0]
     if eff_sort == "alpha":
-        alpha_results = _alpha_leaderboard_cached(
-            db, sector=sector, call_type=call_type, limit=limit,
-            min_predictions=min_predictions, direction=direction,
-            timeframe=timeframe, source=source, period=period,
-        )
+        for alpha_min in (ACCURACY_MIN_STEPS if auto_steps else (min_predictions,)):
+            alpha_results = _alpha_leaderboard_cached(
+                db, sector=sector, call_type=call_type, limit=limit,
+                min_predictions=alpha_min, direction=direction,
+                timeframe=timeframe, source=source, period=period,
+            )
+            if alpha_results:
+                break
         if alpha_results:
-            return _apply_dormancy(db, list(alpha_results), True)[:limit]
+            if auto_steps:
+                _mark_min_calls(alpha_results, alpha_min)
+            # A row with no checked call has nothing to show but the ranking.
+            shown = [r for r in alpha_results if r.get("evaluated_predictions")]
+            for i, r in enumerate(shown):
+                r["rank"] = i + 1
+            return _apply_dormancy(db, shown, True)[:limit]
         eff_sort = "accuracy"
     sort = eff_sort
 
@@ -1462,9 +1474,9 @@ def get_leaderboard(
             return _apply_dormancy(db, list(cached[0]), _include_dormant)[:limit]
 
         sliced = bool(sector or call_type or timeframe or source or period)
-        if min_predictions:
+        if min_predictions and not (auto_steps and (sort or "accuracy") == "accuracy"):
             steps = (min_predictions,)
-        elif sliced and (sort or "accuracy") == "accuracy":
+        elif (sliced or auto_steps) and (sort or "accuracy") == "accuracy":
             # "Most accurate" lists on a slice: 30 checked calls first, fewer
             # only when the list would be too short (see ACCURACY_MIN_STEPS).
             steps = ACCURACY_MIN_STEPS

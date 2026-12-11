@@ -91,5 +91,72 @@ class TestAccuracyMinimum(unittest.TestCase):
         self.assertEqual(out[0]["min_calls"], 10)
 
 
+
+def _alpha_rows(n, checked=5):
+    return [{"id": i, "rank": i + 1, "evaluated_predictions": checked, "ranked_by": "alpha"}
+            for i in range(n)]
+
+
+class TestBestBoardMinimum(unittest.TestCase):
+    """The site's Best board with "30+ calls": 30 measured calls first, 20 / 10
+    only when the board is too thin; rows with no checked call are left out."""
+
+    def setUp(self):
+        lb._filtered_cache.clear()
+        lb._alpha_unavailable_until = 0
+
+    tearDown = setUp
+
+    def _call(self, boards, **kw):
+        args = dict(request=MagicMock(), db=MagicMock(), sector=None, period_days=None, direction=None,
+                    tab=None, filter=None, call_type=None, sort=None, limit=100,
+                    min_predictions=None, timeframe=None, source=None, include_dormant=False,
+                    date_from=None, date_to=None)
+        args.update(kw)
+        fn = getattr(lb.get_leaderboard, "__wrapped__", lb.get_leaderboard)
+        alpha = MagicMock(side_effect=lambda db, **k: boards.get(k["min_predictions"]))
+        with patch.object(lb, "_alpha_leaderboard_cached", alpha), \
+             patch.object(lb, "_apply_dormancy", side_effect=lambda db, rows, inc: rows):
+            out = fn(**args)
+        return out, [c.kwargs["min_predictions"] for c in alpha.call_args_list]
+
+    def test_30_is_used_when_the_board_is_full(self):
+        out, tried = self._call({30: _alpha_rows(40)}, min_predictions=30)
+        self.assertEqual(tried, [30])
+        self.assertEqual(out[0]["min_calls"], 30)
+        self.assertIsNone(out[0]["min_calls_note"])
+
+    def test_a_thin_board_steps_down_and_says_so(self):
+        out, tried = self._call({30: None, 20: None, 10: _alpha_rows(12)}, min_predictions=30, source="x")
+        self.assertEqual(tried, [30, 20, 10])
+        self.assertEqual(out[0]["min_calls"], 10)
+        self.assertIn("10+", out[0]["min_calls_note"])
+
+    def test_rows_with_no_checked_call_are_left_out_and_ranks_close_up(self):
+        rows = _alpha_rows(12)
+        rows[1]["evaluated_predictions"] = 0
+        out, _ = self._call({None: rows})
+        self.assertEqual(len(out), 11)
+        self.assertEqual([r["rank"] for r in out[:3]], [1, 2, 3])
+        self.assertNotIn(1, [r["id"] for r in out])
+
+    def test_other_minimums_are_used_as_asked(self):
+        _, tried = self._call({10: _alpha_rows(12)}, min_predictions=10)
+        self.assertEqual(tried, [10])
+        _, tried = self._call({None: _alpha_rows(12)})
+        self.assertEqual(tried, [None])
+
+    def test_avg_return_keeps_an_asked_30(self):
+        build = MagicMock(return_value=_rows(3))
+        fn = getattr(lb.get_leaderboard, "__wrapped__", lb.get_leaderboard)
+        with patch.object(lb, "_build_filtered_leaderboard", build), \
+             patch.object(lb, "_apply_dormancy", side_effect=lambda db, rows, inc: rows):
+            fn(request=MagicMock(), db=MagicMock(), sector=None, period_days=None, direction=None,
+               tab=None, filter=None, call_type=None, sort="avg_return", limit=100,
+               min_predictions=30, timeframe=None, source=None, include_dormant=False,
+               date_from=None, date_to=None)
+        self.assertEqual(build.call_args.kwargs["min_predictions"], 30)
+
+
 if __name__ == "__main__":
     unittest.main()
