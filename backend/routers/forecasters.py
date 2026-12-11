@@ -716,6 +716,12 @@ def get_forecaster_on_ticker(request: Request, forecaster_id: int, ticker: str,
     if not db.execute(sql_text("SELECT 1 FROM forecasters WHERE id = :f"),
                       {"f": forecaster_id}).first():
         raise HTTPException(status_code=404, detail="Forecaster not found")
+    # A symbol nobody has heard of (no reference row, no call ever filed on
+    # it) is a typo, not "0 calls": answer 404 like the stock page does,
+    # instead of a 200 full of zeros that reads as a real empty record.
+    from utils.ticker import canonical_ticker, ticker_is_known
+    if not ticker_is_known(db, canonical_ticker(ticker)):
+        raise HTTPException(status_code=404, detail="Unknown ticker")
     return forecaster_on_ticker(db, forecaster_id, ticker)
 
 
