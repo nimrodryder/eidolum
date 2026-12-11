@@ -55,17 +55,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Asset names change between releases, so list them and pick the Linux x86-64 archive.
-          gh release view --repo modelcontextprotocol/registry --json tagName,assets \
-            -q '.tagName, .assets[].name'
-          asset=$(gh release view --repo modelcontextprotocol/registry --json assets -q '.assets[].name' \
-            | grep -i 'publisher' | grep -i 'linux' | grep -iE 'amd64|x86_64' | grep -E '\.tar\.gz$' | head -1)
-          echo "asset: $asset"
+          # Asset names change between releases and the newest release can have no
+          # binaries yet, so take the newest release that has a Linux x86-64 archive.
+          repo=modelcontextprotocol/registry
+          for tag in $(gh release list --repo $repo --limit 15 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName'); do
+            asset=$(gh release view "$tag" --repo $repo --json assets -q '.assets[].name' \
+              | grep -i 'publisher' | grep -i 'linux' | grep -iE 'amd64|x86_64' | grep -E '\.tar\.gz$' | head -1 || true)
+            if [ -n "$asset" ]; then break; fi
+          done
+          echo "release $tag, asset: $asset"
           test -n "$asset"
-          gh release download --repo modelcontextprotocol/registry --pattern "$asset" --output publisher.tar.gz
+          gh release download "$tag" --repo $repo --pattern "$asset" --output publisher.tar.gz
           tar xzf publisher.tar.gz
           bin=$(find . -maxdepth 2 -type f -name 'mcp-publisher*' ! -name '*.tar.gz' | head -1)
-          mv "$bin" ./mcp-publisher 2>/dev/null || true
+          [ "$bin" = "./mcp-publisher" ] || mv "$bin" ./mcp-publisher
           chmod +x ./mcp-publisher
           ./mcp-publisher --help | head -3
 
