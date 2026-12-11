@@ -1400,5 +1400,17 @@ export function setYouTubeSectorTraffic(pct) {
   return api.post('/admin/sector-calls/traffic', { pct }, { headers: authHeaders() }).then(r => r.data);
 }
 
+// ——— Locked record ———
+// /record/status: counts + corrections for the /record page.
+// /record/labels: "locked" / "corrected" per call id (up to 200 ids).
+
+export function getRecordStatus() {
+  return cachedGet('/record/status', 600000).then(r => r.data);
+}
+
+export function getRecordLabels(ids) {
+  return api.get('/record/labels', { params: { ids: ids.join(',') } }).then(r => r.data);
+}
+
 export default api;
 export { API_BASE };

@@ -7,7 +7,7 @@ import { OUTCOME_SHORT, OUTCOME_TEXT, OUTCOME_WORD } from '../constants/plainWor
 export default function HowItWorks() {
   useSEO({
     title: 'How Eidolum Scores Predictions | Eidolum',
-    description: 'Learn where our data comes from, how we score analyst predictions, and why every prediction is locked and tamper-proof.',
+    description: 'Learn where our data comes from, how we score analyst predictions, and why every prediction is locked.',
   });
 
   return (
@@ -54,7 +54,7 @@ export default function HowItWorks() {
                 <div>
                   <h3 className="font-semibold text-sm mb-1">Dates that can't be changed</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    Every call is saved with the date we got it. Nobody can edit it, change its date, or delete it.
+                    Every call is saved with the date we got it and then locked, so nobody can quietly edit it, change its date, or delete it. <Link to="/record" className="text-accent hover:underline">See how</Link>.
                   </p>
                 </div>
               </div>
@@ -138,13 +138,16 @@ export default function HowItWorks() {
           <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>Why You Can Trust This</h2>
           <div className="space-y-3">
             {[
-              { icon: Lock, text: 'No prediction can be changed after it\'s recorded.' },
+              { icon: Lock, text: 'Every call is locked once saved. If we ever fix one, the fix is listed in public.', to: '/record' },
               { icon: Shield, text: 'Scoring is 100% automated. No human judgment, no appeals, no exceptions.' },
               { icon: Trophy, text: 'A retail trader and Goldman Sachs stand on the same leaderboard. Both are judged by the same rules.' },
-            ].map(({ icon: Icon, text }) => (
+            ].map(({ icon: Icon, text, to }) => (
               <div key={text} className="flex items-center gap-3 card py-3">
                 <Icon className="w-4 h-4 text-accent shrink-0" />
-                <span className="text-sm text-text-secondary">{text}</span>
+                <span className="text-sm text-text-secondary">
+                  {text}
+                  {to && <> <Link to={to} className="text-accent hover:underline">See the locked record</Link></>}
+                </span>
               </div>
             ))}
           </div>
@@ -202,7 +205,7 @@ export default function HowItWorks() {
                 num: '7',
                 icon: Lock,
                 title: 'Saved forever',
-                body: 'Once saved, a call cannot be edited, re-dated or deleted. The expert owns the call forever, right or wrong.',
+                body: 'Once saved, a call is locked: it cannot be quietly edited, re-dated or deleted. If we fix a mistake (like the same analyst listed twice), the fix is listed on our locked record page. The expert owns the call forever, right or wrong.',
               },
             ].map(({ num, icon: Icon, title, body }) => (
               <div key={num} className="card py-4">
@@ -236,10 +239,13 @@ export default function HowItWorks() {
               { icon: Crosshair, text: 'Up, down, or hold' },
               { icon: Clock, text: 'When: by what date it should happen' },
               { icon: BarChart3, text: 'Optional: the price they expect ($250, $50, etc.)' },
-            ].map(({ icon: Icon, text }) => (
+            ].map(({ icon: Icon, text, to }) => (
               <div key={text} className="flex items-center gap-3 card py-3">
                 <Icon className="w-4 h-4 text-accent shrink-0" />
-                <span className="text-sm text-text-secondary">{text}</span>
+                <span className="text-sm text-text-secondary">
+                  {text}
+                  {to && <> <Link to={to} className="text-accent hover:underline">See the locked record</Link></>}
+                </span>
               </div>
             ))}
           </div>

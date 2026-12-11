@@ -1,3 +1,4 @@
+import LockTag from './LockTag';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Archive, Lock, Play } from 'lucide-react';
@@ -708,7 +709,7 @@ function MetricForecastCard({ prediction: p, forecaster: fc, showForecaster, com
   );
 }
 
-export default function PredictionCard({ prediction: p, showForecaster = false, forecaster = null, compact = false, commentCount = undefined }) {
+export default function PredictionCard({ prediction: p, showForecaster = false, forecaster = null, compact = false, commentCount = undefined, lockLabel = null }) {
   const predId = p.id || p.prediction_id;
   const evalDate = p.evaluation_date || p.resolution_date;
   const windowDays = p.window_days || p.evaluation_window_days;
@@ -795,6 +796,7 @@ export default function PredictionCard({ prediction: p, showForecaster = false, 
           <TimeframeSourceTag p={p} />
           <ConvictionBadge level={p.conviction_level} />
           {p.has_conflict && <ConflictBadge note={p.conflict_note} size="small" />}
+          <LockTag label={lockLabel} />
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {p.outcome && p.outcome !== 'pending' && p.outcome !== 'no_data' && (
