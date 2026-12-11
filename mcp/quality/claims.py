@@ -11,6 +11,7 @@ T = "tests/test_tools.py"
 H = "tests/test_http_app.py"
 Q = "tests/test_quality.py"
 W = "tests/test_watchlist_compare.py"
+P = "tests/test_portfolio.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -20,7 +21,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         [(T, "test_search"), (T, "test_get_forecaster_by_id_and_slug"), (T, "test_leaderboard_filters_and_shape"),
          (T, "test_ticker_calls"), (T, "test_overview"), (T, "test_recently_scored_all_sources"),
          (T, "test_check_call_by_id_reads_narrow_to_wide"),
-         (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector")],
+         (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector"),
+         (P, "test_portfolio_check_one_answer_per_holding")],
     ),
     (
         "Never shares what it must not",
@@ -254,6 +256,25 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Does not overstate",
         "A narrower word than a sector ('oil', 'chips') is answered with the whole sector, and the answer and the card say so.",
         [(T, "test_leaderboard_says_when_a_word_is_narrower_than_the_sector")],
+    ),
+    (
+        "Does not overstate",
+        "A portfolio check says, for each holding, who has the best checked record on it (10+ calls on the stock, 5+ flagged) and the newest call each of them made on it, with dates. It never scores the portfolio or says what to buy, sell or hold, says a past record on a stock does not predict the next call, and names the holdings Eidolum has no data on.",
+        [(P, "test_portfolio_check_one_answer_per_holding"),
+         (P, "test_portfolio_check_never_grades_or_advises"),
+         (P, "test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api"),
+         (P, "test_ticker_calls_rows_carry_the_newest_call_too")],
+    ),
+    (
+        "Does not overstate",
+        "The portfolio card lists Wall St analysts only, one per holding, and lists holdings without data instead of leaving them out.",
+        [(P, "test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only")],
+    ),
+    (
+        "Fails safely",
+        "A portfolio check looks up at most 15 holdings with one stock page each, names the ones left out, and one holding that fails or is not a symbol does not sink the rest.",
+        [(P, "test_portfolio_check_caps_holdings_and_keeps_going_when_one_fails"),
+         (P, "test_portfolio_check_company_names_and_garbage")],
     ),
     (
         "Fails safely",

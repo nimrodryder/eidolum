@@ -70,6 +70,7 @@ async def run(client_factory: Any = None, ticker: str = "AAPL") -> tuple[list[di
         if top.get("name"):
             await ask("eidolum_search_forecasters", {"query": str(top["name"])[:40]})
         await ask("eidolum_ticker_calls", {"ticker": ticker})
+        await ask("eidolum_portfolio_check", {"tickers": [ticker, "SPY", "LUMI.TA"]})
         await ask("eidolum_recently_scored", {})
     return rows, freshness
 
