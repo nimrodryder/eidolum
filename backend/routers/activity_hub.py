@@ -170,6 +170,27 @@ def scored_summary(request: Request, days: int = Query(7, ge=1, le=31),
     return value
 
 
+# ── heavy read-only summaries ───────────────────────────────────────────────
+# These aggregate over most of the predictions table, so they run on the
+# background pool (30 s statement limit instead of the 5 s user limit), one
+# build at a time, and are cached. A client that gives up early still leaves
+# the finished value in the cache for the next request.
+
+import threading as _threading
+
+_heavy_lock = _threading.Lock()
+
+
+def _heavy(fn):
+    from database import BgSessionLocal
+    with _heavy_lock:
+        bdb = BgSessionLocal()
+        try:
+            return fn(bdb)
+        finally:
+            bdb.close()
+
+
 # ── GET /api/activity/decided-soon ──────────────────────────────────────────
 
 _decided_cache: dict = {}
@@ -193,7 +214,7 @@ def decided_soon(request: Request,
     hit = _decided_cache.get(key)
     if hit and (_time.time() - hit[1]) < _SUMMARY_TTL_S:
         return hit[0]
-    value = build_decided_soon(db, days=days, source=source, ticker=ticker)
+    value = _heavy(lambda bdb: build_decided_soon(bdb, days=days, source=source, ticker=ticker))
     if len(_decided_cache) >= _DECIDED_CACHE_MAX:
         _decided_cache.clear()
     _decided_cache[key] = (value, _time.time())
@@ -203,7 +224,7 @@ def decided_soon(request: Request,
 # ── GET /api/sources/showdown ───────────────────────────────────────────────
 
 _showdown_cache: dict = {}
-_SHOWDOWN_TTL_S = 3600
+_SHOWDOWN_TTL_S = 6 * 3600  # two years of results move slowly
 
 
 @router.get("/sources/showdown")
@@ -214,7 +235,7 @@ def source_showdown(request: Request,
                     db: Session = Depends(get_db)):
     """Wall St vs YouTube vs X on the same yardsticks: accuracy, up calls vs
     the S&P 500 (average and median), the always-up baseline, and how many
-    forecasters beat the S&P 500. Outcomes and returns only. Cached 1 hour."""
+    forecasters beat the S&P 500. Outcomes and returns only. Cached 6 hours."""
     import time as _time
     from services.source_showdown import build_showdown
 
@@ -222,7 +243,11 @@ def source_showdown(request: Request,
     hit = _showdown_cache.get(key)
     if hit and (_time.time() - hit[1]) < _SHOWDOWN_TTL_S:
         return hit[0]
-    value = build_showdown(db, period=period, sector=sector or None)
+    # Another request may have built it while this one waited for the lock.
+    hit = _showdown_cache.get(key)
+    if hit and (_time.time() - hit[1]) < _SHOWDOWN_TTL_S:
+        return hit[0]
+    value = _heavy(lambda bdb: build_showdown(bdb, period=period, sector=sector or None))
     if len(_showdown_cache) >= 64:
         _showdown_cache.clear()
     _showdown_cache[key] = (value, _time.time())
