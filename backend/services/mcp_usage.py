@@ -34,6 +34,7 @@ TOOLS = frozenset({
     "eidolum_portfolio_check",
     "eidolum_video_check",
     "eidolum_decided_soon",
+    "eidolum_source_showdown",
 })
 MODES = frozenset({"hosted", "local"})
 

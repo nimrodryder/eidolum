@@ -87,6 +87,11 @@ When you answer:
   eidolum_compare. Report both measures and the head-to-head; if a lead is
   "about even" or "too few calls", say that rather than picking a winner.
   Repeat any sector_note (e.g. "chips" is counted as all of Technology).
+- For "are YouTubers better than Wall Street?", "who is more accurate,
+  analysts or influencers?", or any source-vs-source question, use
+  eidolum_source_showdown. Give accuracy and return vs the S&P 500
+  together, say how many calls each rests on, and repeat a leader of
+  "about even" as about even.
 - A filtered "most accurate" list counts only forecasters with 30+ checked
   calls there. If it returns list_note, it had to go lower: repeat the note.
 - If a tool returns other_matches, the name was ambiguous: say which
@@ -209,7 +214,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, Wall St vs YouTube vs X, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -1233,6 +1238,72 @@ def build_server(
                 sector_name,
                 sector_note,
                 today(),
+            )
+        )
+
+    @mcp.tool(
+        name="eidolum_source_showdown",
+        title="Wall St vs YouTube vs X",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def source_showdown(
+        ctx: Context,
+        period: Annotated[
+            Literal["last_12_months", "last_2_years", "all_time"],
+            Field(description="Which calls to count, by the date they were checked."),
+        ] = "last_2_years",
+        sector: Annotated[
+            str | None,
+            Field(
+                max_length=60,
+                description="Only calls on this sector's stocks. One of: "
+                + ", ".join(shape.SECTORS)
+                + ". Common names ('chips', 'banks', 'Health Care') are mapped to these.",
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Who is right more often: Wall Street analysts, YouTubers or X accounts? The same yardsticks side by side.
+
+        Use for "are YouTubers better than Wall Street?", "should I trust
+        finfluencers or analysts?", "which source is best on tech stocks?".
+        Returns, per source: accuracy over checked calls, how up calls did
+        against the S&P 500 over 13 weeks (average and middle call), how
+        often calls went the stated way vs always saying up, and how many
+        forecasters beat the S&P 500 on average; plus which source leads on
+        each measure (or "about even").
+        """
+        sector_name = sector_note = None
+        if sector and sector.strip():
+            sector_name = shape.normalize_sector(sector)
+            if sector_name is None:
+                raise ToolError(
+                    f"Unknown sector '{sector.strip()}'. Use one of: "
+                    + ", ".join(shape.SECTORS)
+                    + "."
+                )
+            sector_note = shape.sector_scope_note(sector, sector_name)
+        client = _client(ctx)
+
+        async def _board() -> Any:
+            try:
+                return await client.get(
+                    "/api/sources/showdown",
+                    {"period": shape.SHOWDOWN_PERIODS[period], "sector": sector_name},
+                )
+            except NotFound as e:
+                raise ToolError("Eidolum's server does not offer this yet. Try again later.") from e
+            except EidolumAPIError as e:
+                raise ToolError(str(e)) from e
+
+        body, summary = await asyncio.gather(
+            _board(), _optional(client, "/api/activity/scored-summary", {"days": 7})
+        )
+        if not isinstance(body, dict) or not isinstance(body.get("sources"), dict):
+            raise ToolError("Eidolum returned an unexpected response.")
+        return _safe(
+            shape.source_showdown(
+                body, period, sector_name, sector_note, shape.freshness(summary, today())
             )
         )
 
