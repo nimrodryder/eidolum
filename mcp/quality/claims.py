@@ -14,6 +14,7 @@ W = "tests/test_watchlist_compare.py"
 P = "tests/test_portfolio.py"
 V = "tests/test_video.py"
 S = "tests/test_decided_soon.py"
+D = "tests/test_source_showdown.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -26,7 +27,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector"),
          (P, "test_portfolio_check_one_answer_per_holding"),
          (V, "test_video_check_lists_the_calls_and_the_whole_record"),
-         (S, "test_decided_soon_lists_open_calls_with_each_record")],
+         (S, "test_decided_soon_lists_open_calls_with_each_record"),
+         (D, "test_showdown_puts_the_three_sources_side_by_side")],
     ),
     (
         "Never shares what it must not",
@@ -289,6 +291,19 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         [(S, "test_decided_soon_lists_open_calls_with_each_record"),
          (S, "test_decided_soon_never_reads_like_advice"),
          (S, "test_decided_soon_card_lists_wall_st_only")],
+    ),
+    (
+        "Does not overstate",
+        "Wall St vs YouTube vs X measures every source the same way (accuracy, up calls vs the S&P 500 as average and middle call, direction vs always saying up, forecasters beating the S&P 500), names a leader only when the gap is clear (otherwise \"about even\" or \"too few calls\"), and ranks returns on the middle call so a few huge winners cannot carry a source.",
+        [(D, "test_showdown_puts_the_three_sources_side_by_side"),
+         (D, "test_showdown_with_one_source_only_names_no_leader"),
+         (D, "test_showdown_never_reads_like_advice"),
+         (D, "test_showdown_card_reads_the_showdown_answer")],
+    ),
+    (
+        "Fails safely",
+        "Wall St vs YouTube vs X maps sector names the same way as the other tools, rejects an unknown sector plainly, and on a server that does not offer it yet says so.",
+        [(D, "test_showdown_sector_and_period"), (D, "test_showdown_on_an_older_server_says_so")],
     ),
     (
         "Fails safely",

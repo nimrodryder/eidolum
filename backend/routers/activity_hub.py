@@ -200,6 +200,35 @@ def decided_soon(request: Request,
     return value
 
 
+# ── GET /api/sources/showdown ───────────────────────────────────────────────
+
+_showdown_cache: dict = {}
+_SHOWDOWN_TTL_S = 3600
+
+
+@router.get("/sources/showdown")
+@limiter.limit("30/minute")
+def source_showdown(request: Request,
+                    period: str = Query("2y", pattern="^(12m|2y|all)$"),
+                    sector: Optional[str] = Query(None, max_length=60),
+                    db: Session = Depends(get_db)):
+    """Wall St vs YouTube vs X on the same yardsticks: accuracy, up calls vs
+    the S&P 500 (average and median), the always-up baseline, and how many
+    forecasters beat the S&P 500. Outcomes and returns only. Cached 1 hour."""
+    import time as _time
+    from services.source_showdown import build_showdown
+
+    key = (period, sector or "")
+    hit = _showdown_cache.get(key)
+    if hit and (_time.time() - hit[1]) < _SHOWDOWN_TTL_S:
+        return hit[0]
+    value = build_showdown(db, period=period, sector=sector or None)
+    if len(_showdown_cache) >= 64:
+        _showdown_cache.clear()
+    _showdown_cache[key] = (value, _time.time())
+    return value
+
+
 # ── GET /api/activity/expiring ──────────────────────────────────────────────
 
 

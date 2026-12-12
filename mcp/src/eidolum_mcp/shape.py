@@ -1664,6 +1664,175 @@ def check_call(
     )
 
 
+# ── Wall St vs YouTube vs X: the same yardsticks, side by side ─────────────
+
+SHOWDOWN_PERIODS = {"last_12_months": "12m", "last_2_years": "2y", "all_time": "all"}
+
+SHOWDOWN_HOW_TO_READ = (
+    "Each source is measured the same way. Accuracy: right = 1, close = 1/2, wrong = 0 "
+    "over calls checked in the period. Up calls vs the S&P 500: each up call's 13-week "
+    "return minus the S&P 500's over the same days, averaged over every call (the median "
+    "is the middle call, so a few huge winners cannot carry it). Direction vs always up: "
+    "how often up and down calls went the stated way, next to saying 'up' every time on "
+    "the same stocks and dates. Forecasters beating the S&P 500: of those with 10+ "
+    "measured up calls, how many averaged above it. Sources call different things (Wall "
+    "St rates many large companies, YouTube and X fewer and bolder), and a source with a "
+    "collection gap has fewer calls in those months, so compare the measures, not just "
+    "the counts. A good record does not make the next call right."
+)
+
+
+def _showdown_side(key: str, raw: dict[str, Any]) -> dict[str, Any]:
+    acc_raw = raw.get("accuracy") if isinstance(raw.get("accuracy"), dict) else {}
+    acc = ev.accuracy_block(
+        *(int(num(acc_raw.get(k)) or 0) for k in ("right", "close", "wrong"))
+    )
+    up = raw.get("up_vs_sp500") if isinstance(raw.get("up_vs_sp500"), dict) else {}
+    d = raw.get("direction") if isinstance(raw.get("direction"), dict) else {}
+    fv = raw.get("forecasters_vs_sp500") if isinstance(raw.get("forecasters_vs_sp500"), dict) else {}
+    n_up = int(num(up.get("calls")) or 0)
+    up_block = _drop_none(
+        {
+            "calls_measured": n_up,
+            "avg_13_week_return_above_sp500_pct": num(up.get("avg_alpha")),
+            "median_13_week_return_above_sp500_pct": num(up.get("median_alpha")),
+            "sample_warning": ev.sample_warning(n_up, "up calls"),
+        }
+    )
+    mine, base = num(d.get("right_pct")), num(d.get("always_up_pct"))
+    dir_block = _drop_none(
+        {
+            "calls": int(num(d.get("calls")) or 0),
+            "direction_right_pct": mine,
+            "always_up_pct": base,
+            "edge_pts": round(mine - base, 1)
+            if isinstance(mine, (int, float)) and isinstance(base, (int, float))
+            else None,
+        }
+    )
+    measured, beat = int(num(fv.get("measured")) or 0), int(num(fv.get("beat_sp500")) or 0)
+    return _drop_none(
+        {
+            "source": SOURCE_KEYS[key],
+            "forecasters_checked": int(num(raw.get("forecasters")) or 0),
+            "accuracy": acc,
+            "up_calls_vs_sp500": up_block,
+            "direction_vs_always_up": dir_block,
+            "forecasters_beating_sp500": _drop_none(
+                {
+                    "measured": measured,
+                    "beat_sp500": beat,
+                    "share_pct": ev._round1(100 * beat / measured) if measured else None,
+                }
+            ),
+        }
+    )
+
+
+def _best_of(sides: list[dict[str, Any]], value, count, even: float) -> str:
+    """The source ahead on one measure, "about even" when the top two are
+    within `even` points, or "too few calls" when fewer than two qualify."""
+    ok = [
+        (value(s), s["source"])
+        for s in sides
+        if isinstance(value(s), (int, float)) and (count(s) or 0) >= ev.SMALL_SAMPLE
+    ]
+    if len(ok) < 2:
+        return "too few calls to compare"
+    ok.sort(reverse=True)
+    if ok[0][0] - ok[1][0] < even:
+        return f"about even ({ok[0][1]} and {ok[1][1]})"
+    return ok[0][1]
+
+
+def source_showdown(
+    body: dict[str, Any],
+    period_name: str,
+    sector_name: str | None,
+    sector_note: str | None,
+    freshness_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """GET /api/sources/showdown -> Wall St vs YouTube vs X."""
+    raw = body.get("sources") if isinstance(body.get("sources"), dict) else {}
+    sides = [_showdown_side(k, raw[k]) for k in SOURCE_KEYS if isinstance(raw.get(k), dict)]
+
+    def acc(s):
+        return s["accuracy"].get("accuracy_pct")
+
+    def acc_n(s):
+        return s["accuracy"].get("scored_calls")
+
+    def ret(s):
+        return s["up_calls_vs_sp500"].get("median_13_week_return_above_sp500_pct")
+
+    def ret_n(s):
+        return s["up_calls_vs_sp500"].get("calls_measured")
+
+    def edge(s):
+        return s["direction_vs_always_up"].get("edge_pts")
+
+    def edge_n(s):
+        return s["direction_vs_always_up"].get("calls")
+
+    leaders = {
+        "accuracy": _best_of(sides, acc, acc_n, EVEN_ACCURACY_PTS),
+        "up_calls_vs_sp500_median": _best_of(sides, ret, ret_n, EVEN_RETURN_PTS),
+        "vs_always_saying_up": _best_of(sides, edge, edge_n, EVEN_ACCURACY_PTS),
+    }
+
+    words = period_name.replace("_", " ")
+    where = f" on {sector_name} stocks" if sector_name else ""
+    parts = [f"Wall St vs YouTube vs X{where}, {words}:"]
+    for s in sides:
+        bits = []
+        a = s["accuracy"]
+        if a.get("scored_calls"):
+            bits.append(f"{a['accuracy_pct']}% accuracy on {a['scored_calls']} checked calls")
+        u = s["up_calls_vs_sp500"]
+        if u.get("median_13_week_return_above_sp500_pct") is not None:
+            bits.append(
+                f"up calls {ev.fmt_pct(u['avg_13_week_return_above_sp500_pct'])} vs the S&P 500 "
+                f"on average, {ev.fmt_pct(u['median_13_week_return_above_sp500_pct'])} for the "
+                f"middle call ({u['calls_measured']} calls)"
+            )
+        d = s["direction_vs_always_up"]
+        if d.get("edge_pts") is not None:
+            bits.append(
+                f"direction right {d['direction_right_pct']}% vs {d['always_up_pct']}% "
+                "for always saying up"
+            )
+        f = s.get("forecasters_beating_sp500") or {}
+        if f.get("measured"):
+            bits.append(
+                f"{f['beat_sp500']} of {f['measured']} forecasters beat the S&P 500 on average"
+            )
+        parts.append(f"{s['source']}: " + ("; ".join(bits) if bits else "no checked calls") + ".")
+    parts.append(
+        f"Ahead on accuracy: {leaders['accuracy']}. On up calls vs the S&P 500 (middle "
+        f"call): {leaders['up_calls_vs_sp500_median']}. Against always saying up: "
+        f"{leaders['vs_always_saying_up']}."
+    )
+    if sector_note:
+        parts.append(sector_note)
+
+    return _drop_none(
+        {
+            "period": _drop_none(
+                {"name": period_name, "from": body.get("from"), "to": body.get("to")}
+            ),
+            "sector": sector_name,
+            "sector_note": sector_note,
+            "summary": " ".join(parts),
+            "sources": sides,
+            "leaders": leaders,
+            "data_freshness": freshness_rows or None,
+            "how_to_read": SHOWDOWN_HOW_TO_READ,
+            "eidolum_url": board_url(sector=sector_name),
+            "note": DISCLAIMER,
+        }
+    )
+
+
 # ── decided soon: open calls whose check date is close ──────────────────────
 
 DECIDED_SOON_HOW_TO_READ = (

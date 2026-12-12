@@ -73,6 +73,7 @@ async def run(client_factory: Any = None, ticker: str = "AAPL") -> tuple[list[di
         await ask("eidolum_portfolio_check", {"tickers": [ticker, "SPY", "LUMI.TA"]})
         await ask("eidolum_recently_scored", {})
         await ask("eidolum_decided_soon", {"days": 30})
+        await ask("eidolum_source_showdown", {})
         # A video Eidolum does not track: proves the lookup answers, not a match.
         await ask("eidolum_video_check", {"url": "https://youtu.be/dQw4w9WgXcQ"})
     return rows, freshness
