@@ -1410,6 +1410,52 @@ def _counts_block(raw: Any) -> dict[str, Any]:
     return ev.accuracy_block(right, close, wrong)
 
 
+def overall_record(
+    profile: dict[str, Any], track: dict[str, Any] | None, today: date
+) -> dict[str, Any]:
+    """Everything a forecaster called: accuracy (profile counts), up calls vs
+    the S&P 500 (last 2 years, else career) and the always-up comparison."""
+    counts = profile.get("prediction_counts") or {}
+    acc = ev.accuracy_block(
+        *(int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses"))
+    )
+    returns = ev.returns_by_period(track or {}, today) or {}
+    ret = returns.get("last_2_years") or returns.get("career")
+    ret_period = "last_2_years" if returns.get("last_2_years") else "career"
+    return _drop_none(
+        {
+            "accuracy": acc,
+            "return_vs_sp500": {"period": ret_period, **ret} if ret else None,
+            "vs_always_saying_up": ev.always_up_check(track),
+        }
+    )
+
+
+def overall_sentences(overall: dict[str, Any]) -> list[str]:
+    """The overall record in plain sentences, both measures with their sizes."""
+    parts: list[str] = []
+    acc = overall.get("accuracy") or {}
+    if acc.get("scored_calls"):
+        parts.append(
+            f"Overall: {acc['accuracy_pct']}% accuracy on {acc['scored_calls']} scored "
+            f"{ev._plural(int(acc['scored_calls']), 'calls')}."
+        )
+    ret = overall.get("return_vs_sp500") or {}
+    if ret.get("avg_13_week_return_above_sp500_pct") is not None:
+        parts.append(
+            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
+            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"{str(ret.get('period', 'career')).replace('_', ' ')})."
+        )
+    au = overall.get("vs_always_saying_up") or {}
+    if au.get("edge_pts") is not None:
+        parts.append(
+            f"Their up/down calls went the stated way {au['direction_right_pct']}% of the "
+            f"time vs {au['always_up_pct']}% for always saying up."
+        )
+    return parts
+
+
 def check_call(
     profile: dict[str, Any],
     ticker: str,
@@ -1494,21 +1540,11 @@ def check_call(
                 break
 
     # 3. everything they called
-    counts = profile.get("prediction_counts") or {}
-    overall_acc = ev.accuracy_block(
-        *(int(num(counts.get(k)) or 0) for k in ("hits", "nears", "misses"))
-    )
-    returns = ev.returns_by_period(track or {}, today) or {}
-    ret = returns.get("last_2_years") or returns.get("career")
-    ret_period = "last_2_years" if returns.get("last_2_years") else "career"
-    always_up = ev.always_up_check(track)
-    overall = _drop_none(
-        {
-            "accuracy": overall_acc,
-            "return_vs_sp500": {"period": ret_period, **ret} if ret else None,
-            "vs_always_saying_up": always_up,
-        }
-    )
+    overall = overall_record(profile, track, today)
+    overall_acc = overall["accuracy"]
+    ret = overall.get("return_vs_sp500")
+    ret_period = (ret or {}).get("period", "career")
+    always_up = overall.get("vs_always_saying_up")
 
     # 4. everyone else on this stock
     crowd = None
@@ -1623,6 +1659,174 @@ def check_call(
             "overall": overall,
             "everyone_on_this_stock": crowd,
             "how_to_read": CHECK_CALL_HOW_TO_READ,
+            "note": DISCLAIMER,
+        }
+    )
+
+
+# ── paste a YouTube video: what was said in it, and how it turned out ─────
+
+YOUTUBE_ID_RE = re.compile(
+    r"(?:youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|live/|embed/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"
+)
+_BARE_YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def youtube_video_id(raw: str) -> str | None:
+    """The 11-character id from a YouTube link (watch, youtu.be, shorts, live,
+    embed) or a bare id. None for anything else."""
+    text = (raw or "").strip()
+    if _BARE_YOUTUBE_ID_RE.match(text):
+        return text
+    m = YOUTUBE_ID_RE.search(text)
+    return m.group(1) if m else None
+
+
+VIDEO_HOW_TO_READ = (
+    "Only calls clear enough to check (a stock, a direction, a time frame) are listed; "
+    "vague or hedged remarks are left out, so the video may mention more stocks. A call "
+    "is checked when its time window ends: 'open' means the result is not known yet. One "
+    "video holds a handful of calls, so it shows what was said there, not whether the "
+    "person is skilled: use the overall record for that. Eidolum only knows videos from "
+    "channels it tracks; it does not watch new videos on request."
+)
+
+NOT_TRACKED_NOTE = (
+    "Eidolum has no checked stock calls from this video. Either the channel is not one "
+    "Eidolum tracks, the video is newer than Eidolum's YouTube data, or it holds no call "
+    "clear enough to check. Eidolum does not watch new videos on request."
+)
+
+
+def video_check(
+    body: dict[str, Any],
+    profile: dict[str, Any] | None,
+    track: dict[str, Any] | None,
+    today: date,
+    freshness_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """GET /api/simple/video-check (status found) plus the forecaster's
+    profile and /track-record for the overall record. The video's title and
+    link are not passed on: they belong to the channel."""
+    expert = body.get("expert") if isinstance(body.get("expert"), dict) else {}
+    fid = expert.get("id")
+    prof = profile if isinstance(profile, dict) else {}
+    name = _text(prof.get("name")) or _text(expert.get("name")) or "This forecaster"
+
+    calls: list[dict[str, Any]] = []
+    tally = {"right": 0, "close": 0, "wrong": 0, "open": 0}
+    for c in body.get("calls") or []:
+        if not isinstance(c, dict) or not _text(c.get("ticker")):
+            continue
+        result = result_label(c.get("outcome")) or "open"
+        if result not in tally:
+            result = "open"
+        tally[result] += 1
+        calls.append(
+            _drop_none(
+                {
+                    "ticker": c["ticker"].strip().upper(),
+                    "direction": direction_label(c.get("direction")),
+                    "call_date": day(c.get("date")),
+                    "result": result,
+                    "is_open": result == "open",
+                    "eidolum_url": call_url(c.get("id")),
+                }
+            )
+        )
+    checked = ev.accuracy_block(tally["right"], tally["close"], tally["wrong"])
+    checked.pop("sample_warning", None)
+    if 0 < checked["scored_calls"] < ev.STOCK_VERY_SMALL_SAMPLE:
+        checked.pop("accuracy_pct", None)  # "2 of 3 right", never "67%"
+    in_video = _drop_none(
+        {
+            "calls": len(calls),
+            **checked,
+            "open": tally["open"],
+            "sample_warning": (
+                "One video is a handful of calls: it shows what was said there, not skill."
+                if calls
+                else None
+            ),
+        }
+    )
+
+    overall = overall_record(prof, track, today) if prof else None
+    if overall and not (overall.get("accuracy") or {}).get("scored_calls"):
+        overall.pop("accuracy", None)
+
+    published = day(body.get("published_at"))
+    parts: list[str] = []
+    when = f" (published {published})" if published else ""
+    if not calls:
+        parts.append(
+            f"Eidolum knows this video from {name}{when} but found no call in it clear "
+            "enough to check."
+        )
+    else:
+        n = len(calls)
+        bits = []
+        if checked["scored_calls"]:
+            bits.append(
+                f"{tally['right']} right, {tally['close']} close, {tally['wrong']} wrong"
+            )
+        if tally["open"]:
+            bits.append(f"{tally['open']} still open")
+        tickers = ", ".join(f"{c['ticker']} {c.get('direction', '')}".strip() for c in calls[:6])
+        more = f" and {n - 6} more" if n > 6 else ""
+        parts.append(
+            f"In this video{when}, {name} made {n} stock {ev._plural(n, 'calls')} Eidolum "
+            f"could check ({tickers}{more}): {'; '.join(bits)}."
+        )
+        if checked["scored_calls"]:
+            parts.append("One video is too few calls to judge skill.")
+    if overall:
+        parts.extend(overall_sentences(overall))
+
+    return _drop_none(
+        {
+            "video": _drop_none(
+                {
+                    "youtube_video_id": _text(body.get("video_id")),
+                    "published_date": published,
+                }
+            ),
+            "found": True,
+            "forecaster": _drop_none(
+                {
+                    "id": fid,
+                    "name": name,
+                    "source": source_label(prof.get("platform")) or "YouTube",
+                    "firm": _text(prof.get("firm")) or _text(expert.get("firm")),
+                    **activity(prof.get("is_dormant"), prof.get("last_prediction_at"), today),
+                    "last_call_date": day(prof.get("last_prediction_at")),
+                    "eidolum_url": forecaster_url(fid),
+                }
+            ),
+            "summary": " ".join(parts),
+            "in_this_video": in_video,
+            "calls": calls,
+            "overall": overall or None,
+            "data_freshness": freshness_rows or None,
+            "how_to_read": VIDEO_HOW_TO_READ,
+            "eidolum_url": forecaster_url(fid) or site_url("/check"),
+            "note": DISCLAIMER,
+        }
+    )
+
+
+def video_not_tracked(
+    video_id: str, freshness_rows: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """The video is not in Eidolum: a plain answer, not an error."""
+    return _drop_none(
+        {
+            "video": {"youtube_video_id": video_id},
+            "found": False,
+            "summary": NOT_TRACKED_NOTE,
+            "data_freshness": freshness_rows or None,
+            "how_to_read": VIDEO_HOW_TO_READ,
+            "eidolum_url": site_url("/check"),
             "note": DISCLAIMER,
         }
     )

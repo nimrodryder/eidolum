@@ -12,6 +12,7 @@ H = "tests/test_http_app.py"
 Q = "tests/test_quality.py"
 W = "tests/test_watchlist_compare.py"
 P = "tests/test_portfolio.py"
+V = "tests/test_video.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -22,7 +23,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (T, "test_ticker_calls"), (T, "test_overview"), (T, "test_recently_scored_all_sources"),
          (T, "test_check_call_by_id_reads_narrow_to_wide"),
          (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector"),
-         (P, "test_portfolio_check_one_answer_per_holding")],
+         (P, "test_portfolio_check_one_answer_per_holding"),
+         (V, "test_video_check_lists_the_calls_and_the_whole_record")],
     ),
     (
         "Never shares what it must not",
@@ -270,6 +272,23 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Does not overstate",
         "The portfolio card lists Wall St analysts only, one per holding, and lists holdings without data instead of leaving them out.",
         [(P, "test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only")],
+    ),
+    (
+        "Does not overstate",
+        "A pasted YouTube video gets the calls Eidolum checked in it (stock, up or down, date, right / close / wrong or still open) and the person's whole record. Under 5 checked calls it shows counts, never a percentage, always says one video is not skill, and never passes on the video's title or link.",
+        [(V, "test_video_check_lists_the_calls_and_the_whole_record"),
+         (V, "test_five_checked_calls_get_a_percentage"),
+         (V, "test_video_answer_never_reads_like_advice"),
+         (V, "test_video_card_reads_the_video_answer")],
+    ),
+    (
+        "Fails safely",
+        "A video Eidolum does not track is a plain answer that says Eidolum does not watch new videos on request, with the date its YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.",
+        [(V, "test_video_check_not_tracked_is_a_plain_answer"),
+         (V, "test_reads_every_youtube_link_shape"),
+         (V, "test_rejects_what_is_not_a_video_link"),
+         (V, "test_video_check_errors_are_actionable"),
+         (V, "test_video_check_survives_a_missing_profile")],
     ),
     (
         "Fails safely",
