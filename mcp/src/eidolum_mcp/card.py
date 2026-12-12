@@ -3,12 +3,12 @@
 Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
 a tool, and the page draws the card that fits that result: a forecaster's
-record, a call check, a comparison, a stock, a portfolio, the leaderboard, what was
-checked lately, a watchlist, search matches or the overview. Apps that do not support
+record, a call check, a comparison, a stock, a portfolio, a YouTube video, the
+leaderboard, what was checked lately, a watchlist, search matches or the overview. Apps that do not support
 it ignore it; the tools answer exactly the same either way.
 
 Two kinds of card. A card for something the user named (a forecaster, a
-comparison, a watchlist, a search) shows what was asked, whatever its source.
+comparison, a watchlist, a search, a video) shows what was asked, whatever its source.
 A card that picks names itself (leaderboard, stock, portfolio, checked lately) lists
 Wall St analysts only.
 
@@ -703,11 +703,57 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(footer());
   }
 
+  // One YouTube video the user pasted: the calls in it and how each turned
+  // out, then the person's whole record. The user named the video, so the
+  // card shows it whatever the source.
+  var VIDEO_CALLS = 8;
+  function renderVideo(d) {
+    var v = d.video || {}, f = d.forecaster || {};
+    if (!d.found) {
+      card.appendChild(header("This video is not in Eidolum", v.youtube_video_id ? "Video " + v.youtube_video_id : ""));
+      card.appendChild(el("div", "partial", "Eidolum only knows videos from channels it tracks, and it does not watch new videos on request."));
+      card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
+      return;
+    }
+    card.appendChild(header("Calls in this video", [f.name, v.published_date ? "published " + v.published_date : ""].filter(Boolean).join(" · ")));
+    var iv = d.in_this_video || {}, list = (Array.isArray(d.calls) ? d.calls : []).filter(function (c) { return c && c.ticker; });
+    if (!list.length) {
+      card.appendChild(el("div", "partial", "No call in this video was clear enough to check."));
+    } else {
+      var rows = el("div", "rows");
+      rows.appendChild(iv.scored_calls ? row("Checked so far", iv) : plainRow("Checked so far", "", "none yet"));
+      card.appendChild(rows);
+      var box = el("div", "lines");
+      list.slice(0, VIDEO_CALLS).forEach(function (c) {
+        var line = el("div", "split"), dot = el("i", "dot");
+        dot.style.background = c.result === "right" ? "var(--good)" : c.result === "close" ? "var(--warn)" : c.result === "wrong" ? "var(--bad)" : "var(--track)";
+        line.appendChild(dot);
+        line.appendChild(document.createTextNode([c.ticker + (c.direction ? " " + c.direction : ""), c.result === "open" ? "still open" : c.result].filter(Boolean).join(" · ")));
+        if (c.call_date) { line.appendChild(document.createTextNode(" · ")); line.appendChild(el("span", "nb", c.call_date)); }
+        box.appendChild(line);
+      });
+      if (list.length > VIDEO_CALLS) box.appendChild(el("div", "split", "+ " + (list.length - VIDEO_CALLS) + " more in the answer"));
+      card.appendChild(box);
+    }
+    var o = d.overall || {};
+    if (o.accuracy && o.accuracy.scored_calls) {
+      card.appendChild(el("h2", "", "Their whole record"));
+      var all = el("div", "rows");
+      all.appendChild(row("All checked calls", o.accuracy));
+      card.appendChild(all);
+      var t = tiles(o.return_vs_sp500, (o.return_vs_sp500 || {}).period, o.vs_always_saying_up);
+      if (t) card.appendChild(t);
+    }
+    card.appendChild(el("div", "fine", "One video is a handful of calls: it shows what was said there, not skill."));
+    card.appendChild(footer(f.eidolum_url || d.eidolum_url, "Open " + (f.name || "the record") + " on Eidolum"));
+  }
+
   function render(d) {
     while (card.firstChild) card.removeChild(card.firstChild);
     if (!d || typeof d !== "object") return;
     try {
-      if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);
+      if (d.video && typeof d.found === "boolean") renderVideo(d);
+      else if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);
       else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);
       else if (Array.isArray(d.holdings) && d.portfolio) renderPortfolio(d);

@@ -54,6 +54,7 @@ class FakeAPI:
             "/api/forecaster/8188": (200, fx("forecaster_8188")),
             "/api/forecaster/1106/activity": (200, fx("activity")),
             "/api/forecasters/compare": (200, fx("compare")),
+            "/api/simple/video-check": (200, {"status": "not_tracked", "video_id": "dQw4w9WgXcQ"}),
         }
         self.routes.update(overrides or {})
 
@@ -129,6 +130,7 @@ async def test_lists_read_only_tools():
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
         "eidolum_ticker_calls",
+        "eidolum_video_check",
         "eidolum_watchlist",
     ]
     for t in tools:
@@ -146,6 +148,7 @@ async def test_only_get_requests_are_sent():
         ("eidolum_overview", {}),
         ("eidolum_recently_scored", {}),
         ("eidolum_check_call", {"forecaster": "1106", "ticker": "WAL"}),
+        ("eidolum_video_check", {"url": "https://youtu.be/dQw4w9WgXcQ"}),
     ]:
         data(await call(api, tool, args))
     assert api.requests and all(r.method == "GET" for r in api.requests)
@@ -1213,6 +1216,7 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
         "eidolum_ticker_calls",
+        "eidolum_video_check",
         "eidolum_watchlist",
     ]
     for n in with_card:

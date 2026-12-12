@@ -70,6 +70,12 @@ When you answer:
   wrong", use eidolum_recently_scored.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
   W", a headline), use eidolum_check_call with who made it and the ticker.
+- When the user pastes a YouTube link or asks about one video ("is this
+  video right?", "check what he said here"), use eidolum_video_check with
+  the link. Report the calls Eidolum found in it and how each turned out,
+  then the person's overall record. Never present one video's calls as
+  skill, and if the video is not found, say Eidolum does not watch new
+  videos on request.
 - When the user follows some forecasters and asks what happened with them
   lately, use eidolum_watchlist with their names (Eidolum keeps no list:
   remember the names from the conversation and pass them each time).
@@ -199,7 +205,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, the leaderboard, recent results, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -895,6 +901,62 @@ def build_server(
                 other_matches,
             )
         )
+
+    @mcp.tool(
+        name="eidolum_video_check",
+        title="Check a YouTube video's stock calls",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def video_check(
+        url: Annotated[
+            str,
+            Field(
+                min_length=11,
+                max_length=500,
+                description="The YouTube video link as the user gave it (youtube.com/watch?v=..., "
+                "youtu.be/..., /shorts/...) or the 11-character video id.",
+            ),
+        ],
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Paste a YouTube video: which stock calls were made in it, and how each one turned out.
+
+        Use this when the user shares a YouTube link or asks "was this
+        video right?", "what did he call in this video?", "should I listen
+        to this YouTuber?". Returns every call Eidolum could check in that
+        video (stock, up or down, date, right / close / wrong or still
+        open) and the person's overall record with return vs the S&P 500.
+        Works only for videos from channels Eidolum tracks; it does not
+        watch new videos.
+        """
+        vid = shape.youtube_video_id(url)
+        if vid is None:
+            raise ToolError(
+                "That is not a YouTube video link. Pass a link such as "
+                "https://www.youtube.com/watch?v=... or https://youtu.be/..."
+            )
+        client = _client(ctx)
+        body, summary = await asyncio.gather(
+            _get(ctx, "/api/simple/video-check", {"url": vid}),
+            _optional(client, "/api/activity/scored-summary", {"days": 7}),
+        )
+        fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]
+        status = body.get("status") if isinstance(body, dict) else None
+        if status == "not_tracked":
+            return _safe(shape.video_not_tracked(vid, fresh))
+        if status == "bad_link":
+            raise ToolError("Eidolum could not read that video link. Check it and try again.")
+        if status != "found":
+            raise ToolError("Eidolum could not check this video right now. Try again in a minute.")
+        fid = (body.get("expert") or {}).get("id") if isinstance(body.get("expert"), dict) else None
+        profile = track = None
+        if isinstance(fid, int):
+            profile, track = await asyncio.gather(
+                _optional(client, f"/api/forecaster/{fid}", {"limit": 1, "page": 1}),
+                _optional(client, f"/api/forecaster/{fid}/track-record"),
+            )
+        return _safe(shape.video_check(body, profile, track, today(), fresh))
 
     async def _resolve(
         ctx: Context, key: str
