@@ -314,8 +314,9 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Fails safely",
-        "A video Eidolum does not track is a plain answer that says Eidolum does not watch new videos on request, with the date its YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.",
+        "A video Eidolum does not have is a plain answer (not an error) that says it was not checked yet and, when the server saved it, that it was added to the list of requested videos (not checked on the spot), with the date the YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.",
         [(V, "test_video_check_not_tracked_is_a_plain_answer"),
+         (V, "test_video_not_tracked_but_requested_says_it_was_added"),
          (V, "test_reads_every_youtube_link_shape"),
          (V, "test_rejects_what_is_not_a_video_link"),
          (V, "test_video_check_errors_are_actionable"),

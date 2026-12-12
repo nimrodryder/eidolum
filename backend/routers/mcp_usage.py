@@ -48,3 +48,13 @@ def mcp_usage_admin(days: int = Query(30, ge=1, le=366), db: Session = Depends(g
         "per_day": rows,
         "note": "Counts of tool calls only. No IPs, question text or arguments are stored.",
     }
+
+
+@router.get("/admin/video-requests")
+def video_requests_admin(limit: int = Query(200, ge=1, le=5000), db: Session = Depends(get_db)):
+    """Requested YouTube videos Eidolum has not checked yet, most asked first.
+    For the YouTube pipeline to pick up. Video ids only: nothing about who asked."""
+    from services import video_requests
+    rows = video_requests.pending(db, limit=limit)
+    return {"count": len(rows), "videos": rows,
+            "note": "Public video ids and ask counts only. No IPs or user data are stored."}

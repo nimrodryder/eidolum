@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.16.0 · 60 promises · 153 automated tests · no AI model is used to check anything
+Version 0.16.1 · 60 promises · 154 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -135,8 +135,8 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_showdown_sector_and_period`](tests/test_source_showdown.py), [`test_showdown_on_an_older_server_says_so`](tests/test_source_showdown.py)
 - ✅ **"Decided soon" checks the symbol before asking, keeps its filters, and on a server that does not offer it yet says so plainly.**  
   Proved by: [`test_decided_soon_passes_filters_and_validates_the_symbol`](tests/test_decided_soon.py), [`test_decided_soon_limit_and_empty_period`](tests/test_decided_soon.py), [`test_decided_soon_on_an_older_server_says_so`](tests/test_decided_soon.py)
-- ✅ **A video Eidolum does not track is a plain answer that says Eidolum does not watch new videos on request, with the date its YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.**  
-  Proved by: [`test_video_check_not_tracked_is_a_plain_answer`](tests/test_video.py), [`test_reads_every_youtube_link_shape`](tests/test_video.py), [`test_rejects_what_is_not_a_video_link`](tests/test_video.py), [`test_video_check_errors_are_actionable`](tests/test_video.py), [`test_video_check_survives_a_missing_profile`](tests/test_video.py)
+- ✅ **A video Eidolum does not have is a plain answer (not an error) that says it was not checked yet and, when the server saved it, that it was added to the list of requested videos (not checked on the spot), with the date the YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.**  
+  Proved by: [`test_video_check_not_tracked_is_a_plain_answer`](tests/test_video.py), [`test_video_not_tracked_but_requested_says_it_was_added`](tests/test_video.py), [`test_reads_every_youtube_link_shape`](tests/test_video.py), [`test_rejects_what_is_not_a_video_link`](tests/test_video.py), [`test_video_check_errors_are_actionable`](tests/test_video.py), [`test_video_check_survives_a_missing_profile`](tests/test_video.py)
 - ✅ **A portfolio check looks up at most 15 holdings with one stock page each, names the ones left out, and one holding that fails or is not a symbol does not sink the rest.**  
   Proved by: [`test_portfolio_check_caps_holdings_and_keeps_going_when_one_fails`](tests/test_portfolio.py), [`test_portfolio_check_company_names_and_garbage`](tests/test_portfolio.py)
 - ✅ **A watchlist longer than 10 names is not an error: the first 10 are checked and the rest are named.**  

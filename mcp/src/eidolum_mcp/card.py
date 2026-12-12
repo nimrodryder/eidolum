@@ -776,8 +776,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function renderVideo(d) {
     var v = d.video || {}, f = d.forecaster || {};
     if (!d.found) {
-      card.appendChild(header("This video is not in Eidolum", v.youtube_video_id ? "Video " + v.youtube_video_id : ""));
-      card.appendChild(el("div", "partial", "Eidolum only knows videos from channels it tracks, and it does not watch new videos on request."));
+      card.appendChild(header("Not checked yet", v.youtube_video_id ? "Video " + v.youtube_video_id : ""));
+      card.appendChild(el("div", "partial", d.requested
+        ? "Added to Eidolum's list of requested videos. It is not checked right away: ask again in a few days."
+        : "Eidolum only knows videos it has already checked."));
       card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
       return;
     }

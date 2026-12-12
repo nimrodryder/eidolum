@@ -46,7 +46,7 @@ over the same page.
 | `eidolum_leaderboard` | The leaderboard, filterable by source (Wall St, YouTube, X), sector, call length, up or down calls (who is best at calling drops) and one calendar year or date range ("who was best in tech in 2025?"), with accuracy, return vs the S&P 500 and the always-up comparison on each row. |
 | `eidolum_ticker_calls` | Calls on one ticker: up vs down split, recent checked calls and who made them, most accurate forecasters on that stock (only records with 10+ scored calls on it), open calls. |
 | `eidolum_portfolio_check` | A whole portfolio at once (paste a screenshot of your holdings and ask "what did the experts say about my stocks?"): for up to 15 holdings, the Wall St analysts with the best checked record on each stock, how their calls on it ended, the newest call each of them made on it with its date, the up / down split, and a plain note for holdings Eidolum has no data on. Who said what, not a rating of the portfolio. |
-| `eidolum_video_check` | Paste a YouTube video link: which stock calls were made in it (stock, up or down, date) and how each turned out (right / close / wrong or still open), plus the person's whole record with return vs the S&P 500. Works for videos from channels Eidolum tracks; it does not watch new videos. |
+| `eidolum_video_check` | Paste a YouTube video link: which stock calls were made in it (stock, up or down, date) and how each turned out (right / close / wrong or still open), plus the person's whole record with return vs the S&P 500. A video Eidolum has not checked yet is added to its list of requested videos (not checked on the spot). |
 | `eidolum_check_call` | Someone just made a call on a stock: how did that same source do on that same stock before? Their checked record on the exact stock (and on calls in the same direction), on the stock's sector, and overall, plus how everyone else's calls on it split. |
 | `eidolum_watchlist` | What happened lately with the forecasters you follow (pass up to 10 names): for each, which calls just got a result (right / close / wrong) and which new calls they made in the period. |
 | `eidolum_compare` | Two forecasters side by side, optionally in one sector ("Goldman vs Morgan Stanley on chips"): accuracy, return vs the S&P 500, the always-up comparison, a head-to-head on the stocks both called, and who leads on each (or "about even" / "too few calls"). |
@@ -205,9 +205,11 @@ eidolum.com.
 
 ## Privacy
 
-The plug-in needs no account or sign-in and stores nothing about you. The only thing it
-sends is the anonymous per-call count described above (tool name, hosted or local, AI app
-family). Full policy: [eidolum.com/privacy](https://www.eidolum.com/privacy#ai-plugin),
+The plug-in needs no account or sign-in and stores nothing about you. Besides the
+answers it reads, the only thing it sends is the anonymous per-call count described above
+(tool name, hosted or local, AI app family). When you check a YouTube video Eidolum has not
+covered, Eidolum saves that video's public id (nothing about you) on its list of requested
+videos. Full policy: [eidolum.com/privacy](https://www.eidolum.com/privacy#ai-plugin),
 section 9. Questions: open an issue on this repository.
 
 ## How the numbers work
