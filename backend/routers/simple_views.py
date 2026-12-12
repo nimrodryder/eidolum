@@ -401,4 +401,14 @@ def get_video_check(request: Request, url: str = Query(..., max_length=500),
     vid = youtube_id(url)
     if not vid:
         return {"status": "bad_link"}
-    return _cached(f"video|{vid}", lambda: build_video_check(db, vid))
+    result = _cached(f"video|{vid}", lambda: build_video_check(db, vid))
+    # A video we don't have goes on the list of requested videos (its public
+    # id only, nothing about who asked); one we have is taken off it.
+    from services import video_requests
+    status = result.get("status") if isinstance(result, dict) else None
+    if status == "not_tracked":
+        if video_requests.record(db, vid):
+            result = {**result, "requested": True}
+    elif status == "found":
+        video_requests.forget(db, vid)
+    return result

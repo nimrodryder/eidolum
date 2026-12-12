@@ -78,8 +78,9 @@ When you answer:
   video right?", "check what he said here"), use eidolum_video_check with
   the link. Report the calls Eidolum found in it and how each turned out,
   then the person's overall record. Never present one video's calls as
-  skill, and if the video is not found, say Eidolum does not watch new
-  videos on request.
+  skill. If the video is not found, say Eidolum has not checked it yet and,
+  when the answer says it was requested, that it was added to the list of
+  requested videos (not checked right away).
 - When the user follows some forecasters and asks what happened with them
   lately, use eidolum_watchlist with their names (Eidolum keeps no list:
   remember the names from the conversation and pass them each time).
@@ -997,8 +998,8 @@ def build_server(
         to this YouTuber?". Returns every call Eidolum could check in that
         video (stock, up or down, date, right / close / wrong or still
         open) and the person's overall record with return vs the S&P 500.
-        Works only for videos from channels Eidolum tracks; it does not
-        watch new videos.
+        A video Eidolum has not checked yet is saved to its list of
+        requested videos and added later, not right away.
         """
         vid = shape.youtube_video_id(url)
         if vid is None:
@@ -1014,7 +1015,7 @@ def build_server(
         fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]
         status = body.get("status") if isinstance(body, dict) else None
         if status == "not_tracked":
-            return _safe(shape.video_not_tracked(vid, fresh))
+            return _safe(shape.video_not_tracked(vid, fresh, body.get("requested") is True))
         if status == "bad_link":
             raise ToolError("Eidolum could not read that video link. Check it and try again.")
         if status != "found":

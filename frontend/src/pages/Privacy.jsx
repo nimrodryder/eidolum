@@ -197,6 +197,12 @@ export default function Privacy() {
             id or your IP address with that count. It needs no sign-in and holds no account data.
           </p>
           <p className="text-sm text-text-secondary leading-relaxed mb-3">
+            <strong>Requested videos.</strong> When you check a YouTube video we have not covered
+            yet (with the plug-in or on our video check page), we save that video's public id, the
+            date it was asked for and how many times, so we can add the most-asked videos. Nothing
+            about you is saved with it.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
             <strong>How it is used and kept.</strong> The counts are added up per day, only to
             see whether people use the plug-in and which tools help. They are not shared or
             sold. The hosted version keeps public answers in memory for up to 5 minutes to stay
