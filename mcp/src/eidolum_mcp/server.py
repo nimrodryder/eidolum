@@ -68,6 +68,10 @@ When you answer:
   one year with the 2-year board.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
+- For "what gets decided this week / soon", "which calls are about to be
+  proven right or wrong", use eidolum_decided_soon. Those calls are still
+  open: report who said what and when it is checked, never as a forecast
+  or a consensus about the stock.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
   W", a headline), use eidolum_check_call with who made it and the ticker.
 - When the user pastes a YouTube link or asks about one video ("is this
@@ -205,7 +209,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -804,6 +808,67 @@ def build_server(
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response.")
         return _safe(shape.recently_checked(body, source, limit, today()))
+
+    @mcp.tool(
+        name="eidolum_decided_soon",
+        title="Which calls are decided soon?",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def decided_soon(
+        ctx: Context,
+        days: Annotated[
+            int,
+            Field(ge=1, le=60, description="How many days ahead to look. 7 is the coming week."),
+        ] = 7,
+        source: Annotated[
+            Literal["wallst", "youtube", "x"] | None,
+            Field(description="Only one kind of forecaster. Leave empty for all."),
+        ] = None,
+        ticker: Annotated[
+            str | None,
+            Field(max_length=15, description="Only calls on this stock, e.g. 'NVDA'. Leave empty for all."),
+        ] = None,
+        limit: Annotated[int, Field(ge=1, le=30, description="How many calls to list.")] = 10,
+    ) -> dict[str, Any]:
+        """Open stock calls that reach their check date soon: who is about to be proven right or wrong.
+
+        Use this for "what gets decided this week", "which calls are about
+        to be checked", "what's coming up on NVDA". Returns how many open
+        calls are checked in the period (per source) and the calls
+        themselves (stock, up or down, the date it was made and the date it
+        is checked), each with the caller's own checked record; callers
+        with 30+ checked calls come first, best accuracy first. The calls
+        are still open: this is not a forecast for any stock.
+        """
+        sym = None
+        if ticker and ticker.strip():
+            sym = _symbol(ticker)
+            if sym is None:
+                raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B', or leave ticker empty.")
+        client = _client(ctx)
+
+        async def _soon() -> Any:
+            try:
+                return await client.get(
+                    "/api/activity/decided-soon", {"days": days, "source": source, "ticker": sym}
+                )
+            except NotFound as e:
+                raise ToolError(
+                    "Eidolum's server does not offer this yet. Try again later."
+                ) from e
+            except EidolumAPIError as e:
+                raise ToolError(str(e)) from e
+
+        body, summary = await asyncio.gather(
+            _soon(), _optional(client, "/api/activity/scored-summary", {"days": 7})
+        )
+        if not isinstance(body, dict):
+            raise ToolError("Eidolum returned an unexpected response.")
+        fresh = shape.freshness(summary, today())
+        if source:
+            fresh = [f for f in fresh if f.get("source") == shape.SOURCE_KEYS[source]]
+        return _safe(shape.decided_soon(body, limit, today(), fresh))
 
     @mcp.tool(
         name="eidolum_check_call",

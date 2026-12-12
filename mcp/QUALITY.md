@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.14.0 · 56 promises · 141 automated tests · no AI model is used to check anything
+Version 0.15.0 · 58 promises · 147 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -14,7 +14,7 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 ## Never shares what it must not
 
 - ✅ **No answer contains market prices, price targets, quotes, article links or the name of a data provider.**  
-  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py)
+  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py), [`test_decided_soon_lists_open_calls_with_each_record`](tests/test_decided_soon.py)
 - ✅ **A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.**  
   Proved by: [`test_guard_blocks`](tests/test_tools.py), [`test_guard_allows_eidolum_links`](tests/test_tools.py)
 - ✅ **It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.**  
@@ -124,9 +124,13 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only`](tests/test_portfolio.py)
 - ✅ **A pasted YouTube video gets the calls Eidolum checked in it (stock, up or down, date, right / close / wrong or still open) and the person's whole record. Under 5 checked calls it shows counts, never a percentage, always says one video is not skill, and never passes on the video's title or link.**  
   Proved by: [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py), [`test_five_checked_calls_get_a_percentage`](tests/test_video.py), [`test_video_answer_never_reads_like_advice`](tests/test_video.py), [`test_video_card_reads_the_video_answer`](tests/test_video.py)
+- ✅ **"Decided soon" lists open calls that reach their check date in the period with each caller's own checked record (30+ checked calls first, small records flagged, none shown as "no checked calls yet", never 0%). It says the calls are still open and that nothing in it says which way a stock will go; its card lists Wall St analysts only.**  
+  Proved by: [`test_decided_soon_lists_open_calls_with_each_record`](tests/test_decided_soon.py), [`test_decided_soon_never_reads_like_advice`](tests/test_decided_soon.py), [`test_decided_soon_card_lists_wall_st_only`](tests/test_decided_soon.py)
 
 ## Fails safely
 
+- ✅ **"Decided soon" checks the symbol before asking, keeps its filters, and on a server that does not offer it yet says so plainly.**  
+  Proved by: [`test_decided_soon_passes_filters_and_validates_the_symbol`](tests/test_decided_soon.py), [`test_decided_soon_limit_and_empty_period`](tests/test_decided_soon.py), [`test_decided_soon_on_an_older_server_says_so`](tests/test_decided_soon.py)
 - ✅ **A video Eidolum does not track is a plain answer that says Eidolum does not watch new videos on request, with the date its YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.**  
   Proved by: [`test_video_check_not_tracked_is_a_plain_answer`](tests/test_video.py), [`test_reads_every_youtube_link_shape`](tests/test_video.py), [`test_rejects_what_is_not_a_video_link`](tests/test_video.py), [`test_video_check_errors_are_actionable`](tests/test_video.py), [`test_video_check_survives_a_missing_profile`](tests/test_video.py)
 - ✅ **A portfolio check looks up at most 15 holdings with one stock page each, names the ones left out, and one holding that fails or is not a symbol does not sink the rest.**  

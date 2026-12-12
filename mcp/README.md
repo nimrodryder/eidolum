@@ -34,6 +34,7 @@ over the same page.
 > "Which stock calls were proven right or wrong this week?"
 > "Morgan Stanley just upgraded NVDA. How did their earlier NVDA calls turn out?"
 > "Was this video right? https://youtu.be/..."
+> "Which Wall Street calls get decided this week?"
 
 ## Tools
 
@@ -49,6 +50,7 @@ over the same page.
 | `eidolum_watchlist` | What happened lately with the forecasters you follow (pass up to 10 names): for each, which calls just got a result (right / close / wrong) and which new calls they made in the period. |
 | `eidolum_compare` | Two forecasters side by side, optionally in one sector ("Goldman vs Morgan Stanley on chips"): accuracy, return vs the S&P 500, the always-up comparison, a head-to-head on the stocks both called, and who leads on each (or "about even" / "too few calls"). |
 | `eidolum_recently_scored` | What was checked lately: calls whose time window just ended, how many were right / close / wrong per source, who had the most right calls in the period, and the latest checked calls. |
+| `eidolum_decided_soon` | Which open calls reach their check date soon ("what gets decided this week?", optionally for one stock or source): how many, and each call with the caller's own checked record, strongest records first. Still-open calls, not a forecast. |
 | `eidolum_overview` | What Eidolum tracks, how calls are scored, and the date each source (Wall St, YouTube, X) is updated through. |
 
 Every result includes `eidolum_url` links so a reader can check the source page.

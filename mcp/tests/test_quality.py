@@ -22,12 +22,12 @@ async def test_every_tool_answer_passes_the_rules_offline():
         "eidolum_overview", "eidolum_leaderboard", "eidolum_get_forecaster",
         "eidolum_check_call", "eidolum_search_forecasters", "eidolum_ticker_calls",
         "eidolum_recently_scored", "eidolum_compare", "eidolum_watchlist",
-        "eidolum_portfolio_check", "eidolum_video_check",
+        "eidolum_portfolio_check", "eidolum_video_check", "eidolum_decided_soon",
     }
     assert [(r["tool"], r["problems"]) for r in rows if r["problems"]] == []
     assert [f["source"] for f in freshness] == ["Wall St", "YouTube", "X"]
     text = live_check.report(rows, freshness, "test fixtures")
-    assert "14 of 14 tool answers passed" in text and "Wall St: 2026-12-08" in text
+    assert "15 of 15 tool answers passed" in text and "Wall St: 2026-12-08" in text
     assert all(r.method == "GET" for r in api.requests)  # no usage pings from the check
 
 

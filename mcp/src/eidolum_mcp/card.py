@@ -3,14 +3,15 @@
 Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
 a tool, and the page draws the card that fits that result: a forecaster's
-record, a call check, a comparison, a stock, a portfolio, a YouTube video, the
-leaderboard, what was checked lately, a watchlist, search matches or the overview. Apps that do not support
-it ignore it; the tools answer exactly the same either way.
+record, a call check, a comparison, a stock, a portfolio, a YouTube video,
+calls decided soon, the leaderboard, what was checked lately, a watchlist,
+search matches or the overview. Apps that do not support it ignore it; the
+tools answer exactly the same either way.
 
 Two kinds of card. A card for something the user named (a forecaster, a
-comparison, a watchlist, a search, a video) shows what was asked, whatever its source.
-A card that picks names itself (leaderboard, stock, portfolio, checked lately) lists
-Wall St analysts only.
+comparison, a watchlist, a search, a video) shows what was asked, whatever
+its source. A card that picks names itself (leaderboard, stock, portfolio,
+checked lately, decided soon) lists Wall St analysts only.
 
 The page is one self-contained file: no network requests, no external
 scripts, fonts or images. It only draws numbers that already passed the
@@ -703,6 +704,41 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(footer());
   }
 
+  // Open calls checked soon. The card picks names itself, so it stays with
+  // Wall St: who is about to be proven right or wrong, with their record.
+  var SOON_ROWS = 5;
+  function renderSoon(d) {
+    var per = d.period || {}, wall = function (c) { return c && c.forecaster && c.forecaster.source === "Wall St" && c.forecaster.name && c.ticker; };
+    var days = isNum(per.days) ? (per.days === 1 ? "day" : per.days + " days") : "days";
+    card.appendChild(header("Decided in the next " + days + (d.ticker ? " on " + d.ticker : ""),
+      "Open Wall St calls that reach their check date" + (per.from ? ", " + per.from + span(per.to) : "")));
+    var list = (Array.isArray(d.calls) ? d.calls : []).filter(wall).slice(0, SOON_ROWS);
+    if (!list.length) {
+      var other = d.source && d.source !== "Wall St" && d.source !== "All sources";
+      card.appendChild(el("div", "partial", other
+        ? "This card lists Wall St calls only. The full list is in the answer."
+        : "No open Wall St call reaches its check date in this period."));
+      card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
+      return;
+    }
+    var ws = Array.isArray(d.by_source) ? d.by_source.filter(function (b) { return b && b.source === "Wall St"; })[0] : null;
+    if (ws && isNum(ws.open_calls)) card.appendChild(el("div", "partial", calls(ws.open_calls, "open Wall St calls") + " are checked in this period."));
+    var rows = el("div", "rows");
+    list.forEach(function (c) {
+      var f = c.forecaster, rec = c.forecaster_record || {};
+      var r = rec.scored_calls ? row(f.name + (f.firm ? " · " + f.firm : ""), rec) : plainRow(f.name + (f.firm ? " · " + f.firm : ""), "", "no checked calls yet");
+      var line = el("div", "split");
+      line.appendChild(document.createTextNode(c.ticker + (c.direction ? " " + c.direction : "") + " · checked "));
+      line.appendChild(el("span", "nb", (c.check_date || "soon") + (isNum(c.days_left) ? " (" + (c.days_left === 0 ? "today" : c.days_left === 1 ? "1 day" : c.days_left + " days") + ")" : "")));
+      if (c.call_date) line.appendChild(document.createTextNode(" · said " + c.call_date));
+      r.appendChild(line);
+      rows.appendChild(r);
+    });
+    card.appendChild(rows);
+    card.appendChild(el("div", "fine", "These calls are still open. A good record does not make the next call right."));
+    card.appendChild(footer(d.eidolum_url, "Open on Eidolum"));
+  }
+
   // One YouTube video the user pasted: the calls in it and how each turned
   // out, then the person's whole record. The user named the video, so the
   // card shows it whatever the source.
@@ -753,6 +789,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (!d || typeof d !== "object") return;
     try {
       if (d.video && typeof d.found === "boolean") renderVideo(d);
+      else if (isNum(d.open_calls_decided) && Array.isArray(d.calls)) renderSoon(d);
       else if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);
       else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);

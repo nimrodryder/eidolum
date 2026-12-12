@@ -13,6 +13,7 @@ Q = "tests/test_quality.py"
 W = "tests/test_watchlist_compare.py"
 P = "tests/test_portfolio.py"
 V = "tests/test_video.py"
+S = "tests/test_decided_soon.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -24,7 +25,8 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (T, "test_check_call_by_id_reads_narrow_to_wide"),
          (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector"),
          (P, "test_portfolio_check_one_answer_per_holding"),
-         (V, "test_video_check_lists_the_calls_and_the_whole_record")],
+         (V, "test_video_check_lists_the_calls_and_the_whole_record"),
+         (S, "test_decided_soon_lists_open_calls_with_each_record")],
     ),
     (
         "Never shares what it must not",
@@ -280,6 +282,20 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (V, "test_five_checked_calls_get_a_percentage"),
          (V, "test_video_answer_never_reads_like_advice"),
          (V, "test_video_card_reads_the_video_answer")],
+    ),
+    (
+        "Does not overstate",
+        "\"Decided soon\" lists open calls that reach their check date in the period with each caller's own checked record (30+ checked calls first, small records flagged, none shown as \"no checked calls yet\", never 0%). It says the calls are still open and that nothing in it says which way a stock will go; its card lists Wall St analysts only.",
+        [(S, "test_decided_soon_lists_open_calls_with_each_record"),
+         (S, "test_decided_soon_never_reads_like_advice"),
+         (S, "test_decided_soon_card_lists_wall_st_only")],
+    ),
+    (
+        "Fails safely",
+        "\"Decided soon\" checks the symbol before asking, keeps its filters, and on a server that does not offer it yet says so plainly.",
+        [(S, "test_decided_soon_passes_filters_and_validates_the_symbol"),
+         (S, "test_decided_soon_limit_and_empty_period"),
+         (S, "test_decided_soon_on_an_older_server_says_so")],
     ),
     (
         "Fails safely",

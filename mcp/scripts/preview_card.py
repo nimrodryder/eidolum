@@ -35,6 +35,7 @@ from tests.test_tools import TODAY, FakeAPI, _board_api, _nvda_body, fx  # noqa:
 from tests.test_portfolio import _fund_body, _thin_body, _with_latest  # noqa: E402
 from tests.test_watchlist_compare import act_call, profile  # noqa: E402
 from tests.test_video import _profile as _video_profile, _video_body  # noqa: E402
+from tests.test_decided_soon import _body as _soon_body  # noqa: E402
 
 HOST = """<!doctype html><meta charset="utf-8"><title>Eidolum scorecard preview</title>
 <style>body{margin:0;padding:16px;background:__BG__;font-family:system-ui,sans-serif}
@@ -148,7 +149,10 @@ async def results() -> list[dict]:
             ("eidolum_overview", {}),
             ("eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY", "LUMI.TA", "VOO"]}),
             ("eidolum_video_check", {"url": "https://youtu.be/Ab3_dEf-9hI"}),
+            ("eidolum_decided_soon", {}),
         ):
+            if tool == "eidolum_decided_soon":
+                api.routes["/api/activity/decided-soon"] = (200, _soon_body())
             if tool == "eidolum_video_check":
                 api.routes["/api/simple/video-check"] = (200, _video_body())
                 api.routes["/api/forecaster/1106"] = (200, _video_profile())
