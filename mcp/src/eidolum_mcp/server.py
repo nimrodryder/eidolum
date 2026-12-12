@@ -170,6 +170,8 @@ def build_server(
     mode: Literal["local", "hosted"] = "local",
     report_usage: bool | None = None,
     close_client: bool = True,
+    token_verifier: Any = None,
+    auth: Any = None,
 ) -> MCPServer[AppState]:
     """Create the server. Tests inject a fake API and a fixed date.
 
@@ -177,6 +179,8 @@ def build_server(
     "hosted" = the shared connector URL). ``report_usage`` defaults to the
     EIDOLUM_MCP_USAGE environment variable (on unless set to "off").
     ``close_client=False`` keeps a client shared across requests open.
+    ``token_verifier`` and ``auth`` turn on OAuth for the hosted app
+    (entra_auth.py); both default to None, which keeps the server open.
     """
     ping = usage.enabled() if report_usage is None else report_usage
 
@@ -212,6 +216,8 @@ def build_server(
         version=__version__,
         lifespan=lifespan,
         extensions=[apps],
+        token_verifier=token_verifier,
+        auth=auth,
     )
 
     def _client(ctx: Context) -> EidolumClient:

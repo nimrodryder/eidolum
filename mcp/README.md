@@ -176,6 +176,16 @@ Deploy the `mcp/` folder (entry point `app.py`, code in
 app as a server of type "HTTP" / "Streamable HTTP" (in Claude: Settings → Connectors →
 **Add custom connector**).
 
+**Sign-in with Microsoft Entra ID (optional).** A copy can require an OAuth 2.0 bearer
+token from a Microsoft Entra tenant, for example so only an organisation's Copilot Studio
+agents and signed-in users can call it. Set `EIDOLUM_MCP_AUTH=entra`, `ENTRA_TENANT_ID`,
+`ENTRA_AUDIENCE` (the API app registration's application ID URI, e.g. `api://<client id>`),
+`EIDOLUM_MCP_PUBLIC_URL` (`https://<host>/mcp`) and optionally `ENTRA_REQUIRED_SCOPE`
+(default `mcp.read`). The server then checks each token's signature against the tenant's
+published keys, plus issuer, tenant, audience, expiry and scope, and serves OAuth
+protected-resource metadata at `/.well-known/oauth-protected-resource/mcp`. Without these
+variables the server stays open, as the public connector is. Code: `src/eidolum_mcp/entra_auth.py`.
+
 ## What it will and won't do
 
 - **Read-only.** It reads the public API with `GET` requests only. Every tool is marked
