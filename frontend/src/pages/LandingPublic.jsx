@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Link, useNavigate } from 'react-router-dom';
 import useSEO from '../hooks/useSEO';
+import TopExperts from '../components/home/TopExperts';
 import RankNumber from '../components/RankNumber';
 import MiniPieChart from '../components/MiniPieChart';
 import PlatformBadge from '../components/PlatformBadge';
@@ -10,7 +11,6 @@ import { getHomepageData, getGlobalStats } from '../api';
 import { formatPlus } from '../utils/formatNumber';
 import InfoTip from '../components/InfoTip';
 import WhatYouGet from '../components/home/WhatYouGet';
-import TopExperts from '../components/home/TopExperts';
 
 export default function LandingPublic() {
   useSEO({

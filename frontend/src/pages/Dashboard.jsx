@@ -14,12 +14,12 @@ import TickerLogo from '../components/TickerLogo';
 import ConsensusBar from '../components/ConsensusBar';
 import PredictionBadge from '../components/PredictionBadge';
 import Footer from '../components/Footer';
+import TopExperts from '../components/home/TopExperts';
 import HeroSearch from '../components/HeroSearch';
 import MiniPieChart from '../components/MiniPieChart';
 import HeroBand from '../components/home/HeroBand';
 import HowItWorks from '../components/home/HowItWorks';
 import WhatYouGet from '../components/home/WhatYouGet';
-import TopExperts from '../components/home/TopExperts';
 import SectionHeader from '../components/SectionHeader';
 import { usePublicFlag } from '../hooks/usePublicFlag';
 import {
