@@ -24,6 +24,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Headers for every call to the API. When EIDOLUM_SITE_KEY is set (same secret
+ * as SITE_SERVER_KEY on the API), the API counts this server's calls per
+ * visitor instead of as one address (backend/rate_limit.py). Pass the
+ * visitor's IP only for calls made for one visitor (forms), never for cached
+ * page data.
+ */
+export function siteHeaders(visitorIp?: string | null): Record<string, string> {
+  const h: Record<string, string> = { accept: "application/json", "user-agent": "eidolum-web" };
+  const key = process.env.EIDOLUM_SITE_KEY;
+  if (key) {
+    h["x-eidolum-site-key"] = key;
+    if (visitorIp) h["x-eidolum-visitor-ip"] = visitorIp;
+  }
+  return h;
+}
+
 type Query = Record<string, string | number | boolean | undefined | null>;
 
 export function apiUrl(path: string, query?: Query): string {
@@ -57,7 +74,7 @@ export async function apiGet<T>(
 
 async function fetchJson<T>(path: string, query: Query | undefined, revalidate: number, timeoutMs: number): Promise<T | null> {
   const res = await fetch(apiUrl(path, query), {
-    headers: { accept: "application/json", "user-agent": "eidolum-web" },
+    headers: siteHeaders(),
     next: { revalidate, tags: [path.split("/")[1] ?? "api"] },
     signal: AbortSignal.timeout(timeoutMs),
   });

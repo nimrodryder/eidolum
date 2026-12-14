@@ -77,6 +77,7 @@ Environment variables (Vercel project `eidolum-web`, root directory `web`):
 | --- | --- | --- |
 | `OLD_SITE_ORIGIN` | where old-site pages are sent | `https://www.eidolum.com` |
 | `EIDOLUM_API_ORIGIN` | API server | default `https://api.eidolum.com` |
+| `EIDOLUM_SITE_KEY` | secret shared with the API (`SITE_SERVER_KEY`) so its limits count visitors, not this server | not set yet (needs PR 116) |
 
 ## Before and after score
 
@@ -103,4 +104,4 @@ The domain moves only with Nimrod's OK, and only when all of these hold:
 - [ ] The old site has its own public address (e.g. `old.eidolum.com`) and `OLD_SITE_ORIGIN` points to it
       (today it points to www.eidolum.com, which becomes this site at the switch)
 - [ ] Signed-in pages (dashboard at `/` for signed-in users, my calls, settings) have an address on the old site until accounts move
-- [ ] The API counts this site's server as many visitors, not one (rate limits are per visitor address)
+- [ ] The API counts this site's server as many visitors, not one: PR 116 merged, `SITE_SERVER_KEY` on Railway and `EIDOLUM_SITE_KEY` here

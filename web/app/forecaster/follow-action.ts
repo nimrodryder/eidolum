@@ -1,7 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
-import { apiUrl } from "@/lib/api/client";
+import { apiUrl, siteHeaders } from "@/lib/api/client";
 
 export type FollowState = { ok?: boolean; message?: string };
 
@@ -17,7 +17,7 @@ export async function followByEmail(_prev: FollowState, form: FormData): Promise
   try {
     const res = await fetch(apiUrl("/follow-email/start"), {
       method: "POST",
-      headers: { "content-type": "application/json", ...(ip ? { "x-forwarded-for": ip } : {}) },
+      headers: { ...siteHeaders(ip), "content-type": "application/json", ...(ip ? { "x-forwarded-for": ip } : {}) },
       body: JSON.stringify({ email, forecaster_id: forecasterId }),
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
