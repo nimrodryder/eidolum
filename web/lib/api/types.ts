@@ -110,3 +110,140 @@ export type FeaturedCall = {
   prediction_date: string;
   evaluation_date?: string | null;
 };
+
+/** One call, as /api/forecaster/{id} lists them. */
+export type Call = {
+  id: number;
+  ticker: string;
+  company_name?: string | null;
+  direction: string;
+  outcome?: string | null; // hit | near | miss | correct | incorrect | pending
+  prediction_date: string;
+  evaluation_date?: string | null;
+  entry_price?: number | null;
+  target_price?: number | null;
+  actual_return?: number | null;
+  window_days?: number | null;
+  time_horizon?: string | null;
+  source_url?: string | null;
+  url_quality?: string | null;
+  source_timestamp_seconds?: number | null;
+  video_timestamp_sec?: number | null;
+  exact_quote?: string | null;
+  context?: string | null;
+  sector?: string | null;
+  evaluation_deferred?: boolean;
+  prediction_category?: string | null;
+};
+
+export type Forecaster = {
+  id: number;
+  name: string;
+  handle?: string | null;
+  slug?: string | null;
+  platform?: string | null;
+  primary_source?: string | null;
+  channel_url?: string | null;
+  profile_image_url?: string | null;
+  bio?: string | null;
+  firm?: string | null;
+  firm_url?: string | null;
+  accuracy_rate?: number | null;
+  total_predictions?: number;
+  correct_predictions?: number;
+  avg_return?: number | null;
+  first_prediction_date?: string | null;
+  total_all_predictions?: number;
+  prediction_counts?: {
+    evaluated?: number;
+    hits?: number;
+    nears?: number;
+    misses?: number;
+    correct?: number;
+    incorrect?: number;
+    pending?: number;
+  };
+  predictions?: Call[];
+  is_dormant?: boolean;
+  last_prediction_at?: string | null;
+};
+
+export type TrackRecord = {
+  available?: boolean;
+  ranked?: boolean;
+  min_calls?: number;
+  recent_calls?: number;
+  beat_market_pct?: number | null;
+  total_picks?: number;
+  profit_expert?: number;
+  profit_market?: number;
+  series?: { date: string; expert: number; market: number }[];
+  direction_calls?: number;
+  direction_right_pct?: number | null;
+  always_up_pct?: number | null;
+};
+
+export type ForecasterSectors = {
+  sector_strengths?: { sector: string; accuracy: number; count: number }[];
+  prediction_counts?: { bullish?: number; bearish?: number; neutral?: number; total?: number };
+};
+
+export type RecordLabels = { labels?: Record<string, "locked" | "corrected">; verified_at?: string | null };
+
+export type LatestCall = { direction: string; outcome?: string | null; prediction_date: string };
+
+export type StockExpert = {
+  id: number;
+  name: string;
+  firm?: string | null;
+  source?: string | null; // wallst | youtube | x
+  ticker_accuracy?: number | null;
+  ticker_predictions?: number;
+  ticker_right?: number;
+  ticker_close?: number;
+  latest_call?: LatestCall | null;
+};
+
+/** A call on the stock page (recent_predictions / pending_predictions). */
+export type StockCall = Call & {
+  prediction_id?: number;
+  forecaster?: { id: number; name: string; handle?: string | null; accuracy_rate?: number | null; platform?: string | null } | null;
+  forecaster_id?: number;
+  forecaster_name?: string | null;
+};
+
+export type AssetConsensus = {
+  ticker: string;
+  company_name?: string | null;
+  description?: string | null;
+  sector?: string | null;
+  total_predictions?: number;
+  total_all_predictions?: number;
+  bullish_count?: number;
+  bearish_count?: number;
+  neutral_count?: number;
+  pending_count?: number;
+  bullish_pct?: number;
+  bearish_pct?: number;
+  recent_predictions?: StockCall[];
+  pending_predictions?: StockCall[];
+  top_accurate_forecasters?: StockExpert[];
+  top_min_used?: number | null;
+  few_calls_forecasters?: StockExpert[];
+  up_call_baseline?: { checked: number; right_pct: number } | null;
+};
+
+export type TopExpertsOnStock = {
+  available?: boolean;
+  open_call_days?: number;
+  verdict?: "up" | "down" | "split" | null;
+  up?: number;
+  down?: number;
+  calls?: { expert: ExpertBrief; direction: "up" | "down"; date?: string | null }[];
+};
+
+export type PriceChart = {
+  prices?: { date: string; close: number }[];
+};
+
+export type Price = { current_price?: number | null; price_change_percent?: number | null; price?: number | null; updated_at?: string | null };

@@ -1,7 +1,7 @@
 // Everything the site reads from the API server, in one list.
 // A page asks for data only through these functions.
 import { FRESH, apiGet } from "./client";
-import type { BoardRow, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
+import type { AssetConsensus, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, RecordLabels, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
 
 export * from "./types";
 
@@ -48,3 +48,39 @@ export async function searchExperts(q: string) {
   // People with checked calls first.
   return rows.sort((a, b) => (b.scored_predictions ?? 0) - (a.scored_predictions ?? 0)).slice(0, 8);
 }
+
+// ---- Expert page ----
+
+export const CALLS_PER_PAGE = 25;
+
+export const getForecaster = (id: number, page = 1) =>
+  apiGet<Forecaster>(`/forecaster/${id}`, { query: { page, limit: CALLS_PER_PAGE }, revalidate: FRESH.page });
+
+export const getForecasterBySlug = (slug: string) =>
+  apiGet<Forecaster>(`/forecaster/by-slug/${encodeURIComponent(slug)}`, { query: { limit: 1 }, revalidate: FRESH.page });
+
+export const getTrackRecord = (id: number) => apiGet<TrackRecord>(`/forecaster/${id}/track-record`, { revalidate: FRESH.page });
+
+export const getForecasterSectors = (id: number) =>
+  apiGet<ForecasterSectors>(`/forecaster/${id}/sectors`, { revalidate: FRESH.page });
+
+/** "locked" / "corrected" tags for calls, from the locked record. */
+export async function getRecordLabels(ids: number[]): Promise<Record<string, "locked" | "corrected">> {
+  if (ids.length === 0) return {};
+  const res = await apiGet<RecordLabels>("/record/labels", { query: { ids: ids.slice(0, 200).join(",") }, revalidate: FRESH.page });
+  return res?.labels ?? {};
+}
+
+// ---- Stock page ----
+
+export const cleanTicker = (t: string) => t.toUpperCase().replace(/[^A-Z0-9.^-]/g, "").slice(0, 12);
+
+export const getAssetConsensus = (ticker: string) =>
+  apiGet<AssetConsensus>(`/asset/${encodeURIComponent(ticker)}/consensus`, { revalidate: FRESH.page });
+
+/** What the top-ranked experts say about this stock now (same rule as the home page block). */
+export const getTopExpertsOnStock = (ticker: string) =>
+  apiGet<TopExpertsOnStock>(`/simple/ticker/${encodeURIComponent(ticker)}`, { revalidate: FRESH.page });
+
+export const getPriceChart = (ticker: string, period = "1y") =>
+  apiGet<PriceChart>(`/ticker/${encodeURIComponent(ticker)}/chart`, { query: { period }, revalidate: FRESH.slow });

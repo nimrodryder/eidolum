@@ -1,0 +1,66 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { SearchBox } from "@/components/SearchBox";
+import { Section } from "@/components/Section";
+import { cleanTicker, searchExperts, searchStocks } from "@/lib/api";
+import { stockHref } from "@/lib/site";
+import { sourceLabel } from "@/lib/words";
+
+export const metadata: Metadata = {
+  title: "Search stocks and experts",
+  alternates: { canonical: "/search" },
+  robots: { index: false, follow: true },
+};
+
+// Works without JavaScript: the search box is a plain form that lands here.
+export default async function Search({ searchParams }: PageProps<"/search">) {
+  const raw = (await searchParams).q;
+  const q = (Array.isArray(raw) ? raw[0] : raw)?.trim().slice(0, 60) ?? "";
+  const [stocks, experts] = q ? await Promise.all([searchStocks(q).catch(() => []), searchExperts(q).catch(() => [])]) : [[], []];
+  // An exact stock symbol goes straight to its page.
+  const exact = stocks.find((s) => s.ticker === cleanTicker(q));
+  if (exact && experts.length === 0) redirect(stockHref(exact.ticker));
+
+  return (
+    <section className="max-w-list pt-8 sm:pt-12">
+      <h1 className="text-display font-semibold tracking-tight text-ink">Search</h1>
+      <div className="mt-5">
+        <SearchBox defaultValue={q} autoFocus={!q} />
+      </div>
+      {q && stocks.length === 0 && experts.length === 0 && (
+        <p className="mt-6 text-body text-muted">
+          Nothing found for &ldquo;{q}&rdquo;. Try a stock symbol like NVDA, or part of a name.
+        </p>
+      )}
+      {stocks.length > 0 && (
+        <Section title="Stocks">
+          <ul className="divide-y divide-line border-y border-line">
+            {stocks.map((s) => (
+              <li key={s.ticker}>
+                <Link href={stockHref(s.ticker)} className="flex min-h-tap items-center gap-3 py-2 hover:bg-wash sm:px-2">
+                  <span className="text-lead font-semibold text-ink">{s.ticker}</span>
+                  <span className="truncate text-body text-muted">{s.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {experts.length > 0 && (
+        <Section title="Experts">
+          <ul className="divide-y divide-line border-y border-line">
+            {experts.map((e) => (
+              <li key={e.id}>
+                <Link href={`/forecaster/${e.id}`} className="flex min-h-tap items-center justify-between gap-3 py-2 hover:bg-wash sm:px-2">
+                  <span className="truncate text-lead font-semibold text-ink">{e.name}</span>
+                  <span className="shrink-0 text-small text-muted">{sourceLabel(e.platform)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </section>
+  );
+}

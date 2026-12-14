@@ -1,0 +1,43 @@
+// Extra mock answers for the expert and stock pages (local work only).
+const call = (id, ticker, company_name, direction, d, outcome, extra = {}) => ({
+  id, ticker, company_name, direction, prediction_date: `${d}T00:00:00`, outcome,
+  evaluation_date: outcome === 'pending' ? '2027-06-22T00:00:00' : `${Number(d.slice(0, 4)) + 1}${d.slice(4)}T00:00:00`,
+  entry_price: 100.12, target_price: 140, actual_return: outcome === 'hit' ? 34.2 : outcome === 'miss' ? -12.5 : null,
+  source_url: id % 2 ? `https://www.youtube.com/watch?v=abc${id}` : 'https://www.thefly.com/news/abc', url_quality: 'real_article',
+  source_timestamp_seconds: id % 2 ? 754 : null, ...extra,
+});
+const calls = [
+  call(151080, 'CIEN', 'Ciena', 'bullish', '2025-12-09', 'hit'),
+  call(147986, 'LASR', 'nLIGHT', 'bullish', '2025-11-07', 'hit'),
+  call(146059, 'CLS', 'Celestica', 'bullish', '2025-10-29', 'miss'),
+  call(140687, 'CIEN', 'Ciena', 'neutral', '2025-09-05', 'near'),
+  call(780076, 'PLXS', 'Plexus', 'bullish', '2026-06-22', 'pending'),
+];
+const series = Array.from({ length: 40 }, (_, i) => ({ date: `2024-${String((i % 12) + 1).padStart(2, '0')}-01`, expert: i * 12 - 30 + (i % 5) * 9, market: i * 4 }));
+export default {
+  'forecaster/624': {
+    id: 624, name: 'Ruben Roy', slug: 'ruben-roy', platform: 'institutional', firm: 'Stifel', channel_url: '',
+    accuracy_rate: 68.1, total_predictions: 80, correct_predictions: 50, avg_return: 65.84,
+    first_prediction_date: '2017-02-22', total_all_predictions: 108, last_prediction_at: '2026-06-22T00:00:00',
+    prediction_counts: { evaluated: 80, hits: 50, nears: 9, misses: 21, pending: 25 }, predictions: calls,
+  },
+  'forecaster/624/track-record': { available: true, ranked: true, recent_calls: 46, beat_market_pct: 28.31, series, direction_calls: 48, direction_right_pct: 64.6, always_up_pct: 64.6 },
+  'forecaster/624/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 66.9, count: 77 }, { sector: 'Communication Services', accuracy: 100, count: 3 }], prediction_counts: { bullish: 90, bearish: 10, neutral: 8 } },
+  'record/labels': { labels: { 151080: 'locked', 147986: 'locked', 146059: 'corrected' } },
+  'forecaster/by-slug/ruben-roy': { id: 624, name: 'Ruben Roy' },
+  'asset/MU/consensus': {
+    ticker: 'MU', company_name: 'Micron Technology, Inc.', sector: 'Technology', total_all_predictions: 1044,
+    bullish_count: 800, bearish_count: 120, neutral_count: 124, pending_count: 250,
+    top_accurate_forecasters: [
+      { id: 876, name: 'Brian Chin', source: 'wallst', firm: 'Stifel', ticker_accuracy: 78.6, ticker_predictions: 14, latest_call: { direction: 'bullish', outcome: 'pending', prediction_date: '2026-06-18T00:00:00' } },
+      { id: 1361, name: 'Matt Bryson', source: 'wallst', ticker_accuracy: 71.4, ticker_predictions: 21, latest_call: { direction: 'bullish', outcome: 'pending', prediction_date: '2026-06-22T00:00:00' } },
+      { id: 12569, name: 'TheStockUp_', source: 'x', ticker_accuracy: 70, ticker_predictions: 10, latest_call: { direction: 'bullish', outcome: 'hit', prediction_date: '2024-03-02T00:00:00' } },
+      { id: 664, name: 'Kevin Cassidy', source: 'wallst', ticker_accuracy: 66.7, ticker_predictions: 12, latest_call: { direction: 'bearish', outcome: 'pending', prediction_date: '2026-05-02T00:00:00' } },
+    ],
+    top_min_used: 10, up_call_baseline: { checked: 640, right_pct: 61.2 },
+    recent_predictions: [{ ...calls[0], prediction_id: 151080, forecaster: { id: 624, name: 'Ruben Roy' } }],
+    pending_predictions: [{ ...calls[4], prediction_id: 780076, forecaster: { id: 876, name: 'Brian Chin' } }],
+  },
+  'simple/ticker/MU': { available: true, open_call_days: 180, verdict: 'up', up: 3, down: 0, calls: [{ expert: { id: 876, name: 'Brian Chin' }, direction: 'up', date: '2026-06-18' }] },
+  'ticker/MU/chart': { prices: Array.from({ length: 60 }, (_, i) => ({ date: `2026-${String(1 + Math.floor(i / 6)).padStart(2, '0')}-${String(1 + (i % 6) * 4).padStart(2, '0')}`, close: 80 + i * 1.3 + (i % 7) * 3 })) },
+};
