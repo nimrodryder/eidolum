@@ -1,4 +1,5 @@
 import LockTag from './LockTag';
+import { getProofLink } from '../utils/proofLink';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Archive, Lock, Play } from 'lucide-react';
@@ -178,6 +179,8 @@ function ProofLinks({ p }) {
   const source = p.source_url || '';
   // Hide source link for generic/none URLs — only show real articles
   if (!source || (p.url_quality && p.url_quality !== 'real_article')) return null;
+  // Generic ratings pages (a whole stock's ratings list) don't show this call.
+  if (!getProofLink(p)) return null;
 
   const archive = isRealArchive(p.archive_url) ? p.archive_url : null;
   const isYT = source.includes('youtube.com') || source.includes('youtu.be');
@@ -227,7 +230,7 @@ function ProofLinks({ p }) {
 function MobileWatchCTA({ p }) {
   const [showVideo, setShowVideo] = useState(false);
   const source = p.source_url || '';
-  if (!source) return null;
+  if (!source || !getProofLink(p)) return null;
   const isYT = source.includes('youtube.com') || source.includes('youtu.be');
   if (!isYT && p.url_quality && p.url_quality !== 'real_article') return null;
   const ts = p.source_timestamp_seconds ?? p.video_timestamp_sec;

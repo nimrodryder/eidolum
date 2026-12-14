@@ -5,11 +5,13 @@ Powers GET /api/activity/scored-summary (used by the AI-assistant plug-in's
 time window every day, so this has something new to say even when few new
 calls are being collected.
 
-Two parts, both read-only and built only from Eidolum's own outcomes:
+Three read-only parts, built only from Eidolum's own outcomes:
 
   scored     calls whose window ended in the last N days and that have a
              result: totals, per source, the forecasters with the most right
              calls in the window, and a sample of the calls.
+  last_checked_at  when the scorer last gave any call its result (powers
+             "results last checked" on the site).
   freshness  per source: the date of the newest call, how many calls arrived
              in the last 7 / 30 days, and calls per month for the last 12
              months, so a reader can see a collection gap instead of
@@ -175,8 +177,25 @@ def build_freshness(db, now):
     return out
 
 
+def build_last_checked(db, now, lookback_days=30):
+    """When the scorer last gave a call its result (UTC ISO, or None).
+
+    Shown on the site as "results last checked". Only looks back
+    `lookback_days`: an older value would mean scoring stopped, and then the
+    site should say nothing rather than show a stale date as fresh."""
+    rows = db.execute(sql_text(f"""
+        SELECT MAX(p.evaluated_at) FROM predictions p
+        WHERE p.outcome IN {_SCORED}
+          AND p.evaluated_at >= :since AND p.evaluated_at <= :now
+          AND {_visible()}
+    """), {"since": now - timedelta(days=lookback_days), "now": now}).fetchall()
+    latest = rows[0][0] if rows else None
+    return latest.replace(microsecond=0).isoformat() + "Z" if latest else None
+
+
 def build_summary(db, days=7, now=None):
     now = now or datetime.utcnow()
     return {"as_of": now.replace(microsecond=0).isoformat() + "Z",
+            "last_checked_at": build_last_checked(db, now),
             "scored": build_scored(db, days, now),
             "freshness": build_freshness(db, now)}

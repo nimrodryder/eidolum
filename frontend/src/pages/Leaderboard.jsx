@@ -6,6 +6,7 @@ import useSEO from '../hooks/useSEO';
 import LoadingSpinner from '../components/LoadingSpinner';
 import Footer from '../components/Footer';
 import PageHeader from '../components/PageHeader';
+import DataFreshness from '../components/DataFreshness';
 import MiniPieChart from '../components/MiniPieChart';
 import InfoTip from '../components/InfoTip';
 import PlatformBadge from '../components/PlatformBadge';
@@ -345,7 +346,11 @@ export default function Leaderboard() {
         ? 'Who actually beats the market. Every call checked against real prices.'
         : rankedByAlpha
         ? 'The top 100 financial forecasters, ranked by how much their calls beat the S&P 500.'
-        : 'The top 100 financial forecasters, ranked against real market data.'} watermark />
+        : 'The top 100 financial forecasters, ranked against real market data.'} watermark>
+        {/* Phone: one short line so the list stays on the first screen. */}
+        <div className="sm:hidden -mt-4 mb-4"><DataFreshness align="left" compact /></div>
+        <div className="hidden sm:block -mt-4 mb-6"><DataFreshness align="left" /></div>
+      </PageHeader>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
 
         {/* Tabs — horizontal scroll on mobile */}
