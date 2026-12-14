@@ -63,3 +63,26 @@
   /* Smallest tap target (Apple guideline). */
   --spacing-tap: 2.75rem;
 }
+
+/*
+ * Dark colors, used when the phone or computer is set to dark and the
+ * darkMode switch (lib/switches.ts) is on. Same names as above, so pages need
+ * no change. Contrast on --color-page: ink 15:1, muted 8:1, up 9:1, down 7:1.
+ */
+@media (prefers-color-scheme: dark) {
+  html[data-dark="auto"] {
+    color-scheme: dark;
+    --color-page: #0f1115;
+    --color-ink: #e8eaed;
+    --color-muted: #a1a9b4;
+    --color-line: #2a2f37;
+    --color-wash: #181b21;
+    --color-link: #e8eaed;
+    --color-up: #5cc98a;
+    --color-up-wash: #13261b;
+    --color-down: #f0857c;
+    --color-down-wash: #2b1513;
+    --color-brand-ink: #e2bd63;
+    --color-brand-wash: #262013;
+  }
+}

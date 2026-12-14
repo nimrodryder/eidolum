@@ -21,6 +21,8 @@ export const SWITCHES = {
   stockChart: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
+  /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). Off until Nimrod picks. */
+  darkMode: false,
 } as const;
 
 export type SwitchName = keyof typeof SWITCHES;

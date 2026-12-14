@@ -17,11 +17,21 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.svg", apple: "/apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 }; // design-ok: browser bar color, same as --color-page
+// Browser bar color, same as --color-page (light and dark) in design/tokens.css.
+export const viewport: Viewport = {
+  themeColor: isOn("darkMode")
+    ? [
+        { media: "(prefers-color-scheme: light)", color: "#ffffff" }, // design-ok: same as --color-page
+        { media: "(prefers-color-scheme: dark)", color: "#0f1115" }, // design-ok: same as dark --color-page
+      ]
+    : "#ffffff", // design-ok: same as --color-page
+  width: "device-width",
+  initialScale: 1,
+};
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={plex.variable}>
+    <html lang="en" className={plex.variable} data-dark={isOn("darkMode") ? "auto" : undefined}>
       <body className="min-h-dvh antialiased">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-page focus:p-2">
           Skip to content
