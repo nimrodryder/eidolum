@@ -11,6 +11,7 @@ import { formatDate } from '../utils/formatDate';
 import InfoTip from '../components/InfoTip';
 import EtfTip from '../components/EtfTip';
 import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD, pw, wp } from '../constants/plainWords';
+import SourceLink from '../components/SourceLink';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
@@ -232,6 +233,7 @@ export default function FirmProfile() {
                       <Link to={p.forecaster_slug ? `/analyst/${p.forecaster_slug}` : `/forecaster/${p.forecaster_id}`}
                         className="hover:text-accent transition-colors">{p.forecaster_name}</Link>
                       {p.prediction_date && <span> | {formatDate(p.prediction_date)}</span>}
+                      <SourceLink prediction={p} className="ml-2" />
                     </div>
                   </div>
                   {p.actual_return != null && (

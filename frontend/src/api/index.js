@@ -1419,6 +1419,13 @@ export function setYouTubeSectorTraffic(pct) {
   return api.post('/admin/sector-calls/traffic', { pct }, { headers: authHeaders() }).then(r => r.data);
 }
 
+// ——— Data freshness ———
+// When results were last checked and the newest call per source. Same data
+// the AI plug-in uses; the API caches it for 15 minutes, we keep it 10.
+export function getSiteFreshness() {
+  return cachedGet('/activity/scored-summary?days=7', 600000).then(r => r.data);
+}
+
 // ——— Locked record ———
 // /record/status: counts + corrections for the /record page.
 // /record/labels: "locked" / "corrected" per call id (up to 200 ids).
