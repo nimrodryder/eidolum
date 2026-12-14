@@ -198,3 +198,62 @@ class TestSimpleStocks(unittest.TestCase):
     def test_everyone_rounding_and_empty(self):
         self.assertIsNone(sv._everyone((0, 0)))
         self.assertEqual(sv._everyone((1, 2))["up_pct"], 33)
+
+
+class TestBestExpertsNow(unittest.TestCase):
+    """GET /api/simple/best-experts-now: every stock a best expert has an
+    open call on, nothing cut, with sector and the experts' own numbers."""
+
+    def setUp(self):
+        sv._cache.clear()
+        board = [dict(r, platform="institutional", rank=i + 1, accuracy_rate=60.0,
+                      evaluated_predictions=40, alpha_calls=30, hits=22, nears=4, misses=14)
+                 for i, r in enumerate(BOARD)]
+        self.p = patch("routers.leaderboard._alpha_leaderboard_cached", return_value=board)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+
+    def _db(self, calls):
+        db = MagicMock()
+
+        def _execute(stmt, params=None):
+            sql = str(stmt)
+            res = MagicMock()
+            if "ticker_sectors" in sql:
+                res.fetchall.return_value = [("NVDA", "NVIDIA", "Technology"),
+                                             ("XOM", "Exxon", "Energy")]
+            elif "FILTER (WHERE direction" in sql:
+                res.fetchall.return_value = [("NVDA", 30, 3)]
+            else:
+                res.fetchall.return_value = calls
+            return res
+
+        db.execute.side_effect = _execute
+        return db
+
+    def test_keeps_single_expert_down_and_split_stocks(self):
+        calls = [
+            _c(2, "NVDA", "bullish"), _c(1, "NVDA", "bullish"),
+            _c(3, "XOM", "bearish"),                          # one expert only
+            _c(1, "PYPL", "bullish"), _c(2, "PYPL", "bearish"),
+            _c(4, "ZZZ", "bullish"),                          # not a best expert
+        ]
+        out = sv.build_best_experts_now(self._db(calls))
+        by = {s["ticker"]: s for s in out["stocks"]}
+        self.assertEqual(set(by), {"NVDA", "XOM", "PYPL"})
+        nv = by["NVDA"]
+        self.assertEqual((nv["up"], nv["down"], nv["verdict"], nv["sector"]), (2, 0, "up", "Technology"))
+        self.assertEqual([c["expert_id"] for c in nv["calls"]], [1, 2])  # best first
+        self.assertEqual(nv["calls"][0]["date"][:10], "2026-11-20")
+        self.assertEqual(nv["everyone"]["up_pct"], 91)
+        self.assertEqual(by["XOM"]["verdict"], "down")
+        self.assertEqual(by["PYPL"]["verdict"], "split")
+        self.assertIsNone(by["PYPL"]["sector"])
+        self.assertEqual(out["best_expert_count"], 3)
+        ann = next(e for e in out["experts"] if e["id"] == 1)
+        self.assertEqual((ann["platform"], ann["scored_count"], ann["hits"], ann["rank"]),
+                         ("institutional", 40, 22, 1))
+        # No prices or targets: the plug-in must never pass them on.
+        self.assertNotIn("target", str(out))

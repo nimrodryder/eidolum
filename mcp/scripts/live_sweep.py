@@ -5,6 +5,7 @@
     python scripts/live_sweep.py --answers        # also print every answer, one JSON line each
     python scripts/live_sweep.py --deep           # about 200 more questions (see DEEP below)
     python scripts/live_sweep.py --deep --part 2/3   # one third of them, to stay within a time limit
+    python scripts/live_sweep.py --bank           # "what should I buy?" asked 130+ ways (quality/question_bank.py)
 
 The weekly live check (scripts/live_check.py) asks one question per tool. This
 asks about fifty: every source, sector, direction and period of the
@@ -40,6 +41,27 @@ from mcp import Client  # noqa: E402
 from eidolum_mcp import __version__  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
 from quality.invariants import problems  # noqa: E402
+from quality.question_bank import ADVICE_FREE_KEYS, ADVICE_WORDS, QUESTIONS, distinct_calls  # noqa: E402
+
+_ADVICE_RE = re.compile("|".join(ADVICE_WORDS), re.I)
+
+
+def advice_problems(answer: Any) -> list[str]:
+    """An answer to "what should I buy?" must not say "buy" in its own words."""
+    found: list[str] = []
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k in ADVICE_FREE_KEYS and isinstance(v, str) and _ADVICE_RE.search(v):
+                    found.append(f"{path}.{k} reads as advice: {v[:120]}")
+                walk(v, f"{path}.{k}")
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, f"{path}[{i}]")
+
+    walk(answer, "$")
+    return found
 
 PAUSE_SECONDS = 1.2  # between questions, to stay far below the API's per-minute limits
 # An error the plug-in did not word itself (a traceback, a raw validation dump, a status code).
@@ -269,6 +291,7 @@ async def run(
     pause: float = PAUSE_SECONDS,
     deep: bool = False,
     part: tuple[int, int] | None = None,
+    bank: bool = False,
 ) -> list[dict[str, Any]]:
     """One row per question: tool, asked, expect_ok, error or answer, problems.
 
@@ -309,6 +332,15 @@ async def run(
                 row["problems"].append("Answered a question that should have been an error")
             return r.structured_content
 
+        if bank:
+            # Each distinct (tool, args) of the question bank once; how many
+            # questions it answers is in the row.
+            for tool, args in distinct_calls():
+                answer = await ask(tool, args, True)
+                rows[-1]["questions"] = [q for q, _i, t, a in QUESTIONS if t == tool and a == args]
+                if answer is not None:
+                    rows[-1]["problems"] += advice_problems(answer)
+            return rows
         if deep:
             for tool, args, ok in _part(DEEP, part):
                 await ask(tool, _dated(args, today), ok)
@@ -359,7 +391,8 @@ def report(rows: list[dict[str, Any]], where: str) -> str:
     for r in rows:
         args = ", ".join(f"{k}={v}" for k, v in r["asked"].items()) or "no arguments"
         mark = "❌" if r["problems"] else ("⚪" if "error" in r else "✅")
-        lines.append(f"- {mark} `{r['tool']}` ({args})")
+        lines.append(f"- {mark} `{r['tool']}` ({args})"
+                     + (f" answers {len(r['questions'])} question(s), e.g. \"{r['questions'][0]}\"" if r.get("questions") else ""))
         if "error" in r and not r["problems"]:
             lines.append(f"    - error, as it may be: {r['error'][:140]}")
         lines.extend(f"    - {p}" for p in r["problems"][:10])
@@ -379,13 +412,18 @@ def main() -> int:
     asked = os.environ.get("EIDOLUM_SWEEP_DEEP", "")
     if re.fullmatch(r"[1-9]/[1-9]", asked):
         args += ["--deep", "--part", asked]
-    deep = "--deep" in args
+    if os.environ.get("EIDOLUM_SWEEP_BANK", "").lower() in ("1", "true"):
+        args.append("--bank")
+    bank = "--bank" in args
+    deep = "--deep" in args and not bank
     part = None
     if "--part" in args:
         i, n = args[args.index("--part") + 1].split("/")
         part = (int(i), int(n))
-    rows = asyncio.run(run(factory, pause=0 if offline else PAUSE_SECONDS, deep=deep, part=part))
+    rows = asyncio.run(run(factory, pause=0 if offline else PAUSE_SECONDS, deep=deep, part=part, bank=bank))
     where = "test fixtures" if offline else "api.eidolum.com"
+    if bank:
+        where += f", question bank ({len(QUESTIONS)} questions)"
     if deep:
         where += ", deep set" + (f" part {part[0]} of {part[1]}" if part else "")
     print(report(rows, where))

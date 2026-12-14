@@ -146,6 +146,8 @@ async def results() -> list[dict]:
             ("eidolum_search_forecasters", {"query": "fischer"}),
             ("eidolum_overview", {}),
             ("eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY", "LUMI.TA", "VOO"]}),
+            ("eidolum_top_calls_now", {}),
+            ("eidolum_top_calls_now", {"direction": "split"}),
         ):
             if tool == "eidolum_portfolio_check":
                 api.routes["/api/asset/NVDA/consensus"] = (200, _with_latest(_nvda_body()))
