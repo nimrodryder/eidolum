@@ -14,6 +14,7 @@ export type RowMetric = "alpha" | "hit_rate" | "avg_return";
  */
 export function ExpertRow({ e, rank, metric = "alpha" }: { e: BoardRow; rank?: number; metric?: RowMetric }) {
   const right = e.correct_predictions ?? e.hits ?? 0;
+  const close = e.nears ?? 0;
   const checked = e.scored_count ?? e.total_predictions ?? 0;
   const few = checked < 30;
   return (
@@ -30,6 +31,11 @@ export function ExpertRow({ e, rank, metric = "alpha" }: { e: BoardRow; rank?: n
           </span>
           <span className="block text-small text-muted">
             Right on <span className="num">{n(right)}</span> of <span className="num">{n(checked)}</span> checked calls
+            {metric === "hit_rate" && close > 0 && (
+              <>
+                , close on <span className="num">{n(close)}</span> ({WORDS.closeHalf})
+              </>
+            )}
             {few && <span className="text-ink">. {WORDS.fewCalls}</span>}
           </span>
         </span>

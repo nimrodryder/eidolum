@@ -50,6 +50,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
   const pc = f.prediction_counts ?? {};
   const checked = pc.evaluated ?? f.total_predictions ?? 0;
   const right = pc.hits ?? f.correct_predictions ?? 0;
+  const close = pc.nears ?? 0;
   const waiting = pc.pending ?? 0;
   const ranked = Boolean(track?.ranked && track.beat_market_pct != null);
   const beat = ranked ? (track?.beat_market_pct ?? null) : null;
@@ -108,7 +109,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
             label="Right"
             note={
               <>
-                On {n(right)} of {n(checked)} checked calls.{few && <span className="text-ink"> {WORDS.fewCalls}.</span>}
+                On {n(right)} of {n(checked)} checked calls{close > 0 ? `, and close on ${n(close)} (${WORDS.closeHalf})` : ""}.{few && <span className="text-ink"> {WORDS.fewCalls}.</span>}
               </>
             }
           />
