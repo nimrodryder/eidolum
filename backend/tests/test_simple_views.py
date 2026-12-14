@@ -223,7 +223,8 @@ class TestBestExpertsNow(unittest.TestCase):
             res = MagicMock()
             if "ticker_sectors" in sql:
                 res.fetchall.return_value = [("NVDA", "NVIDIA", "Technology"),
-                                             ("XOM", "Exxon", "Energy")]
+                                             ("XOM", "Exxon", "CRUDE PETROLEUM & NATURAL GAS"),
+                                             ("PYPL", "PayPal", "some label nobody can place")]
             elif "FILTER (WHERE direction" in sql:
                 res.fetchall.return_value = [("NVDA", 30, 3)]
             else:
@@ -249,6 +250,9 @@ class TestBestExpertsNow(unittest.TestCase):
         self.assertEqual(nv["calls"][0]["date"][:10], "2026-11-20")
         self.assertEqual(nv["everyone"]["up_pct"], 91)
         self.assertEqual(by["XOM"]["verdict"], "down")
+        # Raw SEC labels are turned into Eidolum's sector names, so the
+        # plug-in's sector filter finds the stock.
+        self.assertEqual(by["XOM"]["sector"], "Energy")
         self.assertEqual(by["PYPL"]["verdict"], "split")
         self.assertIsNone(by["PYPL"]["sector"])
         self.assertEqual(out["best_expert_count"], 3)
