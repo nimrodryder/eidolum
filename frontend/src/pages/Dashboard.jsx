@@ -19,6 +19,7 @@ import MiniPieChart from '../components/MiniPieChart';
 import HeroBand from '../components/home/HeroBand';
 import HowItWorks from '../components/home/HowItWorks';
 import WhatYouGet from '../components/home/WhatYouGet';
+import TopCallsNow from '../components/home/TopCallsNow';
 import SectionHeader from '../components/SectionHeader';
 import { usePublicFlag } from '../hooks/usePublicFlag';
 import {
@@ -471,6 +472,7 @@ export default function Dashboard() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
         {/* Simple mode: one "what you get" headline on top for everyone. */}
         {SIMPLE_MODE && <WhatYouGet />}
+        {SIMPLE_MODE && <TopCallsNow />}
         {showMarathonHero && !SIMPLE_MODE && <EditorialHero />}
         {search}
         {!HIDE_COMMUNITY && firstCallCta}
