@@ -14,6 +14,7 @@ import TickerLogo from '../components/TickerLogo';
 import ConsensusBar from '../components/ConsensusBar';
 import PredictionBadge from '../components/PredictionBadge';
 import Footer from '../components/Footer';
+import TopExperts from '../components/home/TopExperts';
 import HeroSearch from '../components/HeroSearch';
 import MiniPieChart from '../components/MiniPieChart';
 import HeroBand from '../components/home/HeroBand';
@@ -232,7 +233,7 @@ export default function Dashboard() {
     </div>
   );
 
-  const top5Block = top5.length > 0 && (
+  const top5Block = SIMPLE_MODE ? <TopExperts experts={top5} /> : top5.length > 0 && (
     <div className="mb-6">
       <SectionHeader>Top Analysts Right Now</SectionHeader>
       <div className="card overflow-hidden p-0 border-accent/10">
@@ -298,26 +299,26 @@ export default function Dashboard() {
                       <td colSpan={5} className="bg-surface-2/30 border-t border-accent/10 py-4 px-4">
                         <div className="grid grid-cols-2 gap-6 max-w-md mx-auto">
                           <div>
-                            <div className="text-[10px] text-muted uppercase tracking-wider mb-2">Scoring</div>
+                            <div className="text-[10px] text-muted uppercase tracking-wider mb-2">{pw('Results', 'Scoring')}</div>
                             <div className="flex items-start gap-3">
                               <MiniPieChart hits={hits} nears={nears} misses={misses} pending={fpending} size={56} showCenter />
                               <div className="space-y-1 text-[10px]">
                                 {hits > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#34d399'}} />{hits} {pw('right', 'Hits')} ({pct(hits,oTotal)}%)</div>}
                                 {nears > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#fbbf24'}} />{nears} {pw('close', 'Nears')} ({pct(nears,oTotal)}%)</div>}
                                 {misses > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#f87171'}} />{misses} {pw('wrong', 'Misses')} ({pct(misses,oTotal)}%)</div>}
-                                {fpending > 0 && <div className="flex items-center gap-1 text-muted"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#6b7280'}} />{fpending} Pending</div>}
+                                {fpending > 0 && <div className="flex items-center gap-1 text-muted"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#6b7280'}} />{fpending} {pw('open', 'Pending')}</div>}
                               </div>
                             </div>
                           </div>
                           {dTotal > 0 && (
                             <div>
-                              <div className="text-[10px] text-muted uppercase tracking-wider mb-2">Direction</div>
+                              <div className="text-[10px] text-muted uppercase tracking-wider mb-2">{pw('Up or down', 'Direction')}</div>
                               <div className="flex items-start gap-3">
                                 <MiniPieChart bullish={bull} bearish={bear} neutral={neut} size={56} showCenter />
                                 <div className="space-y-1 text-[10px]">
-                                  {bull > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#22c55e'}} />{bull} Bull ({pct(bull,dTotal)}%)</div>}
+                                  {bull > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#22c55e'}} />{bull} {pw('up', 'Bull')} ({pct(bull,dTotal)}%)</div>}
                                   {neut > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#F59E0B'}} />{neut} Hold ({pct(neut,dTotal)}%)</div>}
-                                  {bear > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#ef4444'}} />{bear} Bear ({pct(bear,dTotal)}%)</div>}
+                                  {bear > 0 && <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{backgroundColor:'#ef4444'}} />{bear} {pw('down', 'Bear')} ({pct(bear,dTotal)}%)</div>}
                                 </div>
                               </div>
                             </div>
@@ -342,7 +343,7 @@ export default function Dashboard() {
 
   const mostDividedBlock = mostDivided.length > 0 && (
     <div className="mb-6">
-      <SectionHeader subtitle="Analysts can't agree on these stocks.">Most Divided</SectionHeader>
+      <SectionHeader subtitle={pw("Experts' latest calls from the last 12 months split almost evenly between up and down.", "Analysts can't agree on these stocks.")}>{pw('Experts disagree', 'Most Divided')}</SectionHeader>
       <div className="flex gap-3 overflow-x-auto xl:justify-center pills-scroll pb-2">
         {mostDivided.map(t => (
           <Link key={t.ticker} to={`/asset/${t.ticker}`}
@@ -350,7 +351,7 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 mb-2">
               <TickerLogo ticker={t.ticker} logoUrl={t.logo_url} size={22} />
               <span className="font-mono font-bold text-accent text-sm">{t.ticker}</span>
-              <span className="text-muted text-[10px] font-mono ml-auto">{t.total}</span>
+              <span className="text-muted text-[10px] font-mono ml-auto">{SIMPLE_MODE ? `${t.total} experts` : t.total}</span>
             </div>
             {t.company_name && <div className="text-[10px] text-text-secondary truncate mb-1.5">{t.company_name}</div>}
             <ConsensusBar bullish={t.bullish} bearish={t.bearish} />
@@ -467,7 +468,8 @@ export default function Dashboard() {
     <div>
       {/* Ship #13: HeroBand + HowItWorks render at the top when flag is on. */}
       {heroEnabled && !SIMPLE_MODE && <HeroBand />}
-      {heroEnabled && <HowItWorks />}
+      {/* Simple mode keeps one "how we check calls" strip, at the bottom. */}
+      {heroEnabled && !SIMPLE_MODE && <HowItWorks />}
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
         {/* Simple mode: one "what you get" headline on top for everyone. */}

@@ -6,7 +6,7 @@ import { getTickerChart } from '../api';
 import downsample from '../utils/downsample';
 import { formatDate } from '../utils/formatDate';
 import { OUTCOME_WORD, directionWord, pw, wp } from '../constants/plainWords';
-import { OUTCOME_TEXT } from '../constants/plainWords';
+import { OUTCOME_TEXT, DIRECTION_PLAIN } from '../constants/plainWords';
 
 const PERIODS = [
   { key: '1m', label: '1M' },
@@ -42,7 +42,7 @@ function makePriceTooltip(predictionsByDate) {
               <div key={i} className="text-[10px] flex items-baseline gap-1.5">
                 <span className="font-medium text-text-primary truncate max-w-[120px]">{p.forecaster || 'Unknown'}</span>
                 <span className={p.direction === 'bullish' ? 'text-positive' : p.direction === 'bearish' ? 'text-negative' : 'text-warning'}>
-                  {p.direction === 'bullish' ? 'Bull' : p.direction === 'bearish' ? 'Bear' : 'Hold'}
+                  {DIRECTION_PLAIN[p.direction] || DIRECTION_PLAIN.neutral}
                 </span>
                 {p.target != null && <span className="text-muted font-mono">→ ${Number(p.target).toFixed(0)}</span>}
               </div>
@@ -303,7 +303,7 @@ export default function StockChart({ ticker }) {
             <div className="space-y-2.5 overflow-y-auto" style={{ maxHeight: 260 }}>
               {selectedDot.predictions.map((p, i) => {
                 const outcomeColor = OUTCOME_COLORS[p.outcome] || OUTCOME_COLORS.pending;
-                const outcomeLabel = OUTCOME_LABELS[p.outcome] || 'Pending';
+                const outcomeLabel = OUTCOME_LABELS[p.outcome] || OUTCOME_TEXT.pending;
                 const evalDate = p.evaluation_date ? formatDate(p.evaluation_date + 'T12:00:00', { includeYear: false }) : null;
                 return (
                   <div key={i} className={`border-l-2 pl-3 ${i > 0 ? 'pt-2.5 border-t border-border/50' : ''}`} style={{ borderLeftColor: outcomeColor }}>
@@ -361,7 +361,7 @@ export default function StockChart({ ticker }) {
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#34d399' }} /> {OUTCOME_TEXT.hit}</span>
         )}
         {dots.some(d => d.outcome === 'near') && (
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#fbbf24' }} /> Near</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#fbbf24' }} /> {OUTCOME_TEXT.near}</span>
         )}
         {dots.some(d => d.outcome === 'miss' || d.outcome === 'incorrect') && (
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f87171' }} /> {OUTCOME_TEXT.miss}</span>

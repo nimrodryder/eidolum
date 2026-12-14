@@ -95,7 +95,9 @@ function rankingNote(metric, rankedBy, direction) {
       const side = direction === 'bearish' ? 'bearish' : 'bullish';
       return `Ranked by alpha: how much each forecaster's ${side} calls beat the S&P 500 over the 13 weeks after the call, on average, across their calls from the last 2 years. Forecasters with only a few calls are ranked more cautiously. Accuracy is shown next to it for reference.`;
     }
-    return 'This view does not have enough price history to rank by alpha yet, so it is ranked by accuracy.';
+    return SIMPLE_MODE
+      ? 'Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each expert was right.'
+      : 'This view does not have enough price history to rank by alpha yet, so it is ranked by accuracy.';
   }
   if (metric === 'hit_rate') return 'Ranked by accuracy: how often each forecaster\'s calls came true.';
   return null;
@@ -150,6 +152,7 @@ export default function Leaderboard() {
     return METRICS.some(x => x.key === m) ? m : 'alpha';
   });
   const [metricOpen, setMetricOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const metricRef = useRef(null);
   // Hover-to-expand timers for the row breakdown panel.
@@ -325,6 +328,12 @@ export default function Leaderboard() {
   // What the rows on screen are actually ranked by (see rankingNote).
   const rankedBy = data[0]?.ranked_by === 'alpha' ? 'alpha' : 'accuracy';
   const rankedByAlpha = metric === 'alpha' && (loading || rankedBy === 'alpha');
+  // When the API had to fall back to accuracy, the rows carry no S&P number:
+  // show how often each expert was right instead of a column of "+0%".
+  // Phone filter panel: closed by default so the list starts on the first screen.
+  const phoneHidden = filtersOpen ? '' : 'hidden sm:block';
+  const activeFilterCount = [sector !== 'All', minPreds !== 30, source !== 'all', timeframe !== 'all'].filter(Boolean).length;
+  const shownMetric = metric === 'alpha' && !loading && data.length > 0 && rankedBy !== 'alpha' ? 'hit_rate' : metric;
   const note = activeTab === 'alltime' && !loading && data.length > 0
     ? rankingNote(metric, rankedBy, direction)
     : null;
@@ -365,9 +374,24 @@ export default function Leaderboard() {
         <div className="flex flex-wrap items-center gap-2 pb-1">
               <Filter className="w-4 h-4 text-muted shrink-0 hidden sm:block" />
 
-              {/* Sector dropdown — always visible */}
+              {/* Phone: one "Filters" button instead of three rows of
+                  dropdowns and pills before the first expert (2026-12-14). */}
               {activeTab !== 'week' && (
-                <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen(o => !o)}
+                  aria-expanded={filtersOpen}
+                  className="sm:hidden shrink-0 inline-flex items-center gap-1.5 bg-surface border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary"
+                >
+                  <Filter className="w-4 h-4 text-muted" />
+                  Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                  <ChevronDown className={`w-4 h-4 text-muted transition-transform ${filtersOpen ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+
+              {/* Sector dropdown */}
+              {activeTab !== 'week' && (
+                <div className={`relative shrink-0 ${phoneHidden}`}>
                   <select
                     value={sector}
                     onChange={(e) => setSector(e.target.value)}
@@ -383,7 +407,7 @@ export default function Leaderboard() {
 
               {/* Min Predictions dropdown */}
               {activeTab !== 'week' && (
-                <div className="relative shrink-0">
+                <div className={`relative shrink-0 ${phoneHidden}`}>
                   <select
                     value={minPreds}
                     onChange={(e) => setMinPreds(Number(e.target.value))}
@@ -425,7 +449,7 @@ export default function Leaderboard() {
 
               {/* Source filter */}
               {activeTab !== 'week' && (
-                <div className="flex gap-1 shrink-0">
+                <div className={`flex-wrap gap-1 shrink-0 ${filtersOpen ? 'flex' : 'hidden sm:flex'}`}>
                   {[
                     { key: 'all', label: 'All Sources' },
                     { key: 'wallst', label: 'Wall St', color: '#3b82f6' },
@@ -464,7 +488,7 @@ export default function Leaderboard() {
               {/* Timeframe filter — labelled HORIZON to avoid collision
                   with the "Top Ranked / New Calls / Recently Scored" pills. */}
               {activeTab !== 'week' && (
-                <div className="flex items-center gap-1 shrink-0">
+                <div className={`items-center gap-1 shrink-0 ${filtersOpen ? 'flex' : 'hidden sm:flex'}`}>
                   <span className="text-[10px] uppercase tracking-wider text-muted mr-1 hidden sm:inline-flex items-center gap-1">Time frame <InfoTip term="horizon" size={11} /></span>
                   {[
                     { key: 'all', label: 'All', tip: 'Calls of any length' },
@@ -519,7 +543,7 @@ export default function Leaderboard() {
                 <div className="lg:hidden space-y-3" key={metric}>
                   {data.map((f, idx) => (
                     <div key={f.id} style={{ animation: `leaderboardFadeIn 0.3s ease-out ${idx * 0.03}s both` }}>
-                      <LeaderboardCard forecaster={f} metric={metric} onSectorClick={setSector} />
+                      <LeaderboardCard forecaster={f} metric={shownMetric} onSectorClick={setSector} />
                     </div>
                   ))}
                 </div>
@@ -540,7 +564,7 @@ export default function Leaderboard() {
                                 onClick={(e) => { e.stopPropagation(); setMetricOpen(!metricOpen); }}
                                 className="inline-flex items-center gap-1 hover:text-accent transition-colors cursor-pointer text-accent font-semibold"
                               >
-                                {METRICS.find(m => m.key === metric)?.label}
+                                {METRICS.find(m => m.key === shownMetric)?.label}
                                 <ChevronDown className={`w-3 h-3 transition-transform ${metricOpen ? 'rotate-180' : ''}`} />
                               </button>
                               <InfoTip term={metric} size={11} className="ml-1" />
@@ -631,10 +655,10 @@ export default function Leaderboard() {
                             <td className="px-3 py-3 text-right">
                               {(() => {
                                 if (f.total_predictions === 0) return <span className="font-mono text-muted">—</span>;
-                                const mv = getMetricValue(f, metric);
+                                const mv = getMetricValue(f, shownMetric);
                                 return (
                                   <>
-                                    <span className={`font-mono tnum ${metric === 'hit_rate' ? 'text-text-secondary' : mv.positive ? 'text-positive' : 'text-negative'}`}>{mv.text}</span>
+                                    <span className={`font-mono tnum ${shownMetric === 'hit_rate' ? 'text-text-secondary' : mv.positive ? 'text-positive' : 'text-negative'}`}>{mv.text}</span>
                                     {mv.sub && <div className="text-muted text-[10px] font-mono">{mv.sub}</div>}
                                   </>
                                 );
@@ -682,7 +706,7 @@ export default function Leaderboard() {
                                           {hits > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#34d399'}} />{hits} {pw('right', 'Hits')} ({pct(hits, oTotal)}%)</div>}
                                           {nears > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#fbbf24'}} />{nears} {pw('close', 'Nears')} ({pct(nears, oTotal)}%)</div>}
                                           {misses > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#f87171'}} />{misses} {pw('wrong', 'Misses')} ({pct(misses, oTotal)}%)</div>}
-                                          {pending > 0 && <div className="flex items-center gap-1.5 text-muted"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#6b7280'}} />{pending} Pending</div>}
+                                          {pending > 0 && <div className="flex items-center gap-1.5 text-muted"><span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:'#6b7280'}} />{pending} {SIMPLE_MODE ? 'open' : 'Pending'}</div>}
                                         </div>
                                       </div>
                                     </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Link, useNavigate } from 'react-router-dom';
 import useSEO from '../hooks/useSEO';
+import TopExperts from '../components/home/TopExperts';
 import RankNumber from '../components/RankNumber';
 import MiniPieChart from '../components/MiniPieChart';
 import PlatformBadge from '../components/PlatformBadge';
@@ -115,6 +116,21 @@ export default function LandingPublic() {
       </section>
 
       {/* -- LIVE LEADERBOARD PREVIEW -- */}
+      {SIMPLE_MODE ? (
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+          {loading ? (
+            <div className="text-center py-12">
+              <div className="inline-block w-6 h-6 border-2 border-accent/30 border-t-accent rounded-full animate-spin" />
+            </div>
+          ) : error || top5.length === 0 ? (
+            <div className="text-center py-12">
+              <p className="text-muted text-sm">Could not load the list right now. Please try again later.</p>
+            </div>
+          ) : (
+            <TopExperts experts={top5} />
+          )}
+        </div>
+      ) : (
       <section className="max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <h2
           className="headline-serif text-accent text-center mb-10"
@@ -245,6 +261,7 @@ export default function LandingPublic() {
           </Link>
         </div>
       </section>
+      )}
 
       {/* -- COUNTER BANNER -- */}
       <section className="border-t border-border py-10 sm:py-14">
