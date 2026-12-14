@@ -18,6 +18,7 @@ import { formatDate } from '../utils/formatDate';
 import { getTickerDetail, getSimpleTicker } from '../api';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Verdict } from './StockSimple';
+import WhoWasRight from '../components/simple/WhoWasRight';
 import EtfTip from '../components/EtfTip';
 import { OUTCOME_TEXT, pw, wp } from '../constants/plainWords';
 
@@ -144,6 +145,11 @@ export default function TickerDetail() {
           </div>
         </div>
 
+        {/* ── WHO WAS RIGHT ABOUT THIS STOCK (simple mode) ──────────────── */}
+        {SIMPLE_MODE && data && (
+          <div className="mb-6"><WhoWasRight ticker={ticker} data={data} /></div>
+        )}
+
         {/* ── STATS BAR ─────────────────────────────────────────────────── */}
         {SIMPLE_MODE && verdict?.available && (
           <div className="mb-6"><Verdict data={verdict} /></div>
@@ -182,7 +188,8 @@ export default function TickerDetail() {
           </div>
         )}
 
-        {stats.top_forecaster && stats.top_forecaster.name && (() => {
+        {/* Simple mode shows the full "who was right" box above instead. */}
+        {!SIMPLE_MODE && stats.top_forecaster && stats.top_forecaster.name && (() => {
           // Require ≥5 evaluated calls before promoting anyone as "top analyst on TICKER".
           // 1-of-1 or 1-of-2 is statistically meaningless and brand-damaging.
           const evaluated = stats.top_forecaster.predictions || stats.top_forecaster.ticker_predictions || 0;

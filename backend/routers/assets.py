@@ -460,6 +460,8 @@ def get_asset_consensus(
             "pending_count": 0,
             "recent_predictions": [],
             "top_accurate_forecasters": [],
+            "few_calls_forecasters": [],
+            "up_call_baseline": None,
             "pending_predictions": [],
             "bulls": [],
             "bears": [],
@@ -574,8 +576,16 @@ def get_asset_consensus(
     # Each listed forecaster's newest call on this ticker (open or checked),
     # so a client can pair "best record here" with "what they said last".
     from services.ticker_ranking import ticker_latest_calls
+    # Nobody reaches the stock minimum: name who has the most checked calls
+    # (counts only, for the page's "not enough calls yet" state).
+    from services.ticker_ranking import few_calls_forecasters
+    few = few_calls_forecasters([(r[0], r[1], r[2], r[3]) for r in fc_stat_rows]) if not ranked else []
+    missing = [r["forecaster_id"] for r in few if r["forecaster_id"] not in fc_map]
+    if missing:
+        for f in db.query(Forecaster).filter(Forecaster.id.in_(missing)).all():
+            fc_map[f.id] = f
     top_latest = ticker_latest_calls(
-        db, ticker, [r["forecaster_id"] for r in ranked[: top_limit * 2]])
+        db, ticker, [r["forecaster_id"] for r in ranked[: top_limit * 2]] + [r["forecaster_id"] for r in few])
     top = []
     for r in ranked:
         f = fc_map.get(r["forecaster_id"])
@@ -597,6 +607,24 @@ def get_asset_consensus(
         })
         if len(top) >= top_limit:
             break
+    few_out = []
+    for r in few:
+        f = fc_map.get(r["forecaster_id"])
+        if not f:
+            continue
+        few_out.append({
+            "id": f.id,
+            "name": f.name,
+            "firm": getattr(f, "firm", None),
+            "ticker_predictions": r["scored"],
+            "ticker_right": r["right"],
+            "ticker_close": r["close"],
+            "latest_call": top_latest.get(f.id),
+        })
+    # Yardstick next to each record: how often "up" calls on this stock
+    # were right (a stock that only rose makes "always up" look skilled).
+    from services.ticker_ranking import up_call_baseline
+    up_baseline = up_call_baseline(db, ticker)
 
     # Build pending predictions with forecaster details for bull/bear lists
     pending_list = []
@@ -650,6 +678,8 @@ def get_asset_consensus(
         "top_accurate_forecasters": top,
         "top_min_used": top_min_used,
         "top_min_note": top_min_note,
+        "few_calls_forecasters": few_out,
+        "up_call_baseline": up_baseline,
         "pending_predictions": pending_list,
         "bulls": bulls_list,
         "bears": bears_list,
