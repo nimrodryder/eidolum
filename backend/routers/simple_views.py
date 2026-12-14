@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from rate_limit import limiter
 from routers._prediction_filters import hedged_filter_sql
+from services.ticker_display import resolve_ticker_display_sector
 
 router = APIRouter()
 
@@ -355,7 +356,8 @@ def build_best_experts_now(db: Session) -> dict:
     for t in tickers:
         s = by_ticker[t]
         s["calls"].sort(key=lambda c: -(experts[c["expert_id"]].get("alpha") or 0))
-        name, sector = info.get(t, (None, None))
+        name, raw_sector = info.get(t, (None, None))
+        sector = resolve_ticker_display_sector(t, raw_sector)
         stocks.append({
             "ticker": t, "company_name": name, "sector": sector,
             "up": s["up"], "down": s["down"], "verdict": _verdict(s["up"], s["down"]),
