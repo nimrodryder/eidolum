@@ -6,6 +6,7 @@ import RankNumber from '../components/RankNumber';
 import MiniPieChart from '../components/MiniPieChart';
 import PlatformBadge from '../components/PlatformBadge';
 import Footer from '../components/Footer';
+import StockAnswerSearch from '../components/home/StockAnswerSearch';
 import { getHomepageData, getGlobalStats } from '../api';
 import { formatPlus } from '../utils/formatNumber';
 import InfoTip from '../components/InfoTip';
@@ -88,6 +89,9 @@ export default function LandingPublic() {
         </div>
         )}
       </section>
+
+      {/* Outside the hero: its overflow-hidden would clip the suggestions. */}
+      {SIMPLE_MODE && <StockAnswerSearch />}
 
       {/* -- HOW IT WORKS -- */}
       <section className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14">

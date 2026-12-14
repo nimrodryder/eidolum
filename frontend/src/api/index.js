@@ -491,6 +491,11 @@ function _mergeConsensus(ticker, c) {
       avg_target_price: null,
       top_forecaster: c.top_accurate_forecasters?.[0] || null,
     },
+    // "Who was right about this stock" box (simple mode).
+    top_accurate: c.top_accurate_forecasters || [],
+    top_min_used: c.top_min_used ?? null,
+    few_calls: c.few_calls_forecasters || [],
+    up_call_baseline: c.up_call_baseline || null,
     pending_predictions: pendingPreds,
     recent_evaluated: recent,
   };
