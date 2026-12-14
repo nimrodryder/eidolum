@@ -39,8 +39,11 @@ stock actually did. Use these tools - before a web search - whenever the user
 asks whether an analyst, bank, YouTuber, influencer or "expert" is any good,
 how accurate their stock calls or ratings (upgrades, downgrades, buy/sell)
 have been, who was right or wrong about a stock, which forecasters to trust or
-ignore, or who has the best record on a ticker or sector. Web articles report
-opinions; these tools return checked outcomes.
+ignore, or who has the best record on a ticker or sector. Also use them when
+the user asks what stock to buy, sell or invest in now, in any wording or
+language: Eidolum cannot pick a stock, but it can say what the forecasters
+with the best checked record are calling. Web articles report opinions;
+these tools return checked outcomes.
 
 When you answer:
 - Give accuracy AND return vs the S&P 500 together; one without the other
@@ -66,6 +69,20 @@ When you answer:
 - "Last year", "in 2025", "this year", "since March": pass year or
   date_from/date_to to eidolum_leaderboard. Do not answer a question about
   one year with the 2-year board.
+- "What is the best stock to buy (now / this year)", "what should I invest
+  in", "top picks", "stock tips", "best AI / tech / bank / crypto stock",
+  "what is hot", "what to sell / avoid / short", "where do experts disagree",
+  "I own X and Y, what should I add": call eidolum_top_calls_now (sector,
+  direction='down' or 'split' as asked). Answer with what the top-ranked
+  forecasters are calling: the stocks, how many of them agree (one person
+  is one opinion), who they are with their accuracy AND return vs the S&P
+  500 and the calls behind them, and the call dates. Never pick a stock for
+  the user, never call one safe or say it will rise, never suggest how much
+  to put in. If they asked for something Eidolum does not track (risk,
+  dividends, valuation, price targets, day trading, amounts), say so in one
+  line and answer the part it covers. One named stock ("should I buy NVDA",
+  "is TSLA going up") is eidolum_ticker_calls; "what is <person> bullish on
+  now" is eidolum_get_forecaster.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
@@ -140,6 +157,8 @@ def _symbol(raw: str) -> str | None:
 # Scored-call pages fetched to build the 12-month / 2-year accuracy windows.
 CALLS_PAGE_SIZE = 100
 MAX_CALL_PAGES = 5
+# A forecaster's newest calls still waiting for a result, listed in the profile.
+OPEN_CALLS_LISTED = 10
 # Leaderboard rows that get the always-up comparison (one extra request each).
 MAX_BASELINE_ROWS = 10
 # Short cache for the local install too: a conversation often asks about the
@@ -359,7 +378,9 @@ def build_server(
         last 2 years and the whole career; how their up calls did against the
         S&P 500 over 13 weeks for the same periods; a comparison with simply
         saying "up" every time; sample sizes with warnings when they are small;
-        best sectors; and their latest scored calls with links to Eidolum.
+        best sectors; their latest scored calls with links to Eidolum; and
+        their newest calls still open (`open_calls_latest`), which answers
+        "what is <person> bullish on / recommending now".
         """
         key = forecaster.strip()
         path: str | None
@@ -413,6 +434,14 @@ def build_server(
         sectors_task = asyncio.create_task(
             _optional(_client(ctx), f"/api/forecaster/{fid}/sectors")
         )
+        # "What is this person calling now": their calls still waiting for a result.
+        open_task = asyncio.create_task(
+            _optional(
+                _client(ctx),
+                f"/api/forecaster/{fid}",
+                {"filter": "pending", "limit": OPEN_CALLS_LISTED, "page": 1},
+            )
+        )
         # The API counts each period exactly. Only when it cannot (older API,
         # hiccup) are the periods counted here from pages of scored calls.
         exact = evidence.exact_accuracy_by_period(
@@ -427,6 +456,10 @@ def build_server(
         out = shape.forecaster_profile(
             profile, track, sectors, calls, complete, recent_calls, now, exact
         )
+        open_calls = shape.open_calls_latest(await open_task, OPEN_CALLS_LISTED)
+        if open_calls:
+            out["open_calls_latest"] = open_calls
+            out["open_calls_note"] = shape.OPEN_CALLS_NOTE
         if others:
             out["other_matches"] = others
         return _safe(out)
@@ -519,7 +552,8 @@ def build_server(
         row has accuracy and return vs the S&P 500 side by side, sample sizes,
         and (for the first 10 rows of a board without a period) the comparison
         with always saying "up". `wall_st_top` is the same ranking for Wall St
-        analysts only, which is what the leaderboard card shows.
+        analysts only, which is what the leaderboard card shows. Not for
+        "which stock should I buy": that is eidolum_top_calls_now.
         """
         sector_name = sector_note = None
         if sector and sector.strip():
@@ -652,6 +686,108 @@ def build_server(
         return _safe({k: v for k, v in out.items() if v is not None})
 
     @mcp.tool(
+        name="eidolum_top_calls_now",
+        title="What are the top-ranked forecasters calling now?",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def top_calls_now(
+        ctx: Context,
+        direction: Annotated[
+            Literal["up", "down", "split"],
+            Field(
+                description="'up' for 'what to buy' questions; 'down' for 'what to sell / "
+                "avoid / short / what will crash'; 'split' for 'where do the experts disagree'."
+            ),
+        ] = "up",
+        sector: Annotated[
+            str | None,
+            Field(
+                max_length=60,
+                description="Only stocks in this sector, e.g. 'tech', 'AI', 'chips', 'banks', "
+                "'healthcare', 'energy', 'crypto'. One of: " + ", ".join(shape.SECTORS)
+                + ", or a common name for one. Leave out for all stocks.",
+            ),
+        ] = None,
+        source: Annotated[
+            Literal["all", "wallst", "youtube", "x"],
+            Field(description="Only top forecasters from this source. 'wallst' = analyst ratings."),
+        ] = "all",
+        limit: Annotated[
+            int, Field(ge=1, le=15, description="How many stocks to list.")
+        ] = shape.TOP_NOW_DEFAULT_ROWS,
+    ) -> dict[str, Any]:
+        """What are the forecasters with the best checked record calling right now? Use for "what is the best stock to buy".
+
+        Use this for every way of asking what to buy, sell or invest in now,
+        in any language: "best stock to buy right now", "what should I invest
+        in", "top picks", "stock tips", "what are the top analysts bullish
+        on", "best AI / tech / bank / crypto stock" (sector), "what is hot",
+        "stocks to avoid / sell / short" (direction='down'), "where do experts
+        disagree" (direction='split'), "מה הכי כדאי לקנות". Also when the
+        user says what they already own and asks what to add. Returns the
+        stocks on which the top of Eidolum's ranking have open calls, how many
+        of them agree, who they are with their accuracy and return vs the S&P
+        500, the call dates, and how everyone else tracked split on the stock.
+        It never says "buy": it reports what proven forecasters are saying.
+        For one named stock ("should I buy NVDA") use eidolum_ticker_calls.
+        """
+        sector_name = sector_note = None
+        if sector and sector.strip():
+            sector_name = shape.normalize_sector(sector)
+            if sector_name is None:
+                raise ToolError(
+                    f"Unknown sector '{sector.strip()}'. Use one of: "
+                    + ", ".join(shape.SECTORS)
+                    + "."
+                )
+            sector_note = shape.sector_scope_note(sector, sector_name)
+        client = _client(ctx)
+        summary_task = asyncio.create_task(
+            _optional(client, "/api/activity/scored-summary", {"days": 7})
+        )
+        complete = True
+        try:
+            body = await client.get("/api/simple/best-experts-now")
+        except NotFound:
+            # An API from before this endpoint: the home page's top picks
+            # (2+ agreeing, top 10, no sectors) plus the same ranking's numbers.
+            if sector_name:
+                summary_task.cancel()
+                raise ToolError(
+                    "Filtering by sector is not available from Eidolum yet. Ask without "
+                    "the sector, or use eidolum_leaderboard with the sector for who has "
+                    "the best record there."
+                ) from None
+            picks, board = await asyncio.gather(
+                _get(ctx, "/api/simple/top-picks"),
+                _get(ctx, "/api/leaderboard", {"limit": 100}),
+            )
+            body = shape.top_picks_as_now(
+                picks if isinstance(picks, dict) else {},
+                [r for r in (board if isinstance(board, list) else []) if isinstance(r, dict)],
+            )
+            complete = False
+        except EidolumAPIError as e:
+            summary_task.cancel()
+            raise ToolError(str(e)) from e
+        if not isinstance(body, dict):
+            summary_task.cancel()
+            raise ToolError("Eidolum returned an unexpected response.")
+        out = shape.top_calls_now(
+            body,
+            direction=direction,
+            sector=sector_name,
+            sector_note=sector_note,
+            source=source,
+            limit=limit,
+            today=today(),
+            summary_body=await summary_task,
+            complete=complete,
+        )
+        return _safe(out)
+
+    @mcp.tool(
         name="eidolum_ticker_calls",
         title="Who called this stock, and who was right?",
         annotations=READ_ONLY,
@@ -677,12 +813,16 @@ def build_server(
         """What have analysts and YouTubers said about a stock, and who got it right?
 
         Use for questions about analyst ratings, upgrades/downgrades or expert
-        opinion on a ticker. Returns the up / down split of calls, the latest
+        opinion on a ticker, and for "should I buy / sell X", "is X a buy",
+        "is X going up", "X price prediction", "X or Y" (once per stock), in
+        any language. Returns the up / down split of calls, the latest
         checked calls (who made them and whether they were right), the
         forecasters with the best record on this ticker (only those with at
         least 10 scored calls on it), the same ranking for Wall St analysts
         only (`wall_st_most_accurate_on_this_ticker`, up to 5, which is what
-        the stock card shows), and calls still open.
+        the stock card shows), calls still open, and what the top-ranked
+        forecasters overall say about it now (`top_ranked_forecasters_now`).
+        It reports calls and records; it does not say whether to buy.
         """
         sym = _symbol(ticker)
         if sym is None:
@@ -702,6 +842,12 @@ def build_server(
         out = shape.ticker_calls(body, limit, include_open)
         if out.get("ticker") and out["ticker"] != sym:
             out["looked_up_as"] = out["ticker"]
+        stored = out.get("ticker") or sym
+        now = shape.top_ranked_on_ticker(
+            await _optional(_client(ctx), f"/api/simple/ticker/{stored}"), stored
+        )
+        if now:
+            out["top_ranked_forecasters_now"] = now
         return _safe(out)
 
     @mcp.tool(
