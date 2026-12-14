@@ -5,6 +5,7 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { getForecasterSimulator } from '../api';
 import { formatDate } from '../utils/formatDate';
 import { DIRECTION_WORD, pw, wp } from '../constants/plainWords';
+import { SIMPLE_MODE } from '../config/uiSwitches';
 
 // "YYYY-MM-DD" → UTC midnight epoch ms. Used to feed Recharts a numeric
 // X-axis so ticks can land at evenly-spaced calendar positions rather
@@ -118,12 +119,18 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
     let last = parsed.length - 1;
     while (last >= 0 && !Number.isFinite(parsed[last].value)) last -= 1;
     const trimmed = last < parsed.length - 1 ? parsed.slice(0, last + 1) : parsed;
-    // The equity curve is plotted by TRADE SEQUENCE (idx), not calendar date —
-    // annual stock-pick forecasters resolve dozens of calls on the same year-end
-    // date, which stacks on one calendar x and makes the line jump vertically.
-    // One evenly-spaced step per resolved call gives a clean left-to-right curve.
-    // `ts`/`date` stay on each point for the tooltip and the date-labelled ticks.
-    return trimmed.map((p, i) => ({ ...p, idx: i }));
+    // The curve is plotted on a REAL calendar axis (2026-12-14). The old
+    // sequence axis spaced calls evenly and labelled them with dates, so a
+    // record made mostly in 2013-14 with one late call read as "2013 to 2019"
+    // along an even line. Calls checked on the same day collapse into one
+    // point (the value at the end of that day), so a year-end batch is one
+    // honest step instead of a vertical smear.
+    const byDay = [];
+    for (const p of trimmed) {
+      if (byDay.length && byDay[byDay.length - 1].ts === p.ts) byDay[byDay.length - 1] = p;
+      else byDay.push(p);
+    }
+    return byDay;
   }, [data]);
 
   // Track viewport width so mobile gets fewer ticks. Recharts will print
@@ -137,17 +144,21 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
     return () => window.removeEventListener('resize', handler);
   }, []);
 
-  // X-axis ticks are a handful of evenly-spaced SEQUENCE indices (0..N-1); each
-  // is labelled with the date of the call at that position, so the time context
-  // still reads without collapsing same-date calls onto one x.
-  const xAxisTicks = useMemo(() => {
+  // X-axis ticks are evenly spaced in calendar time between the first and
+  // last checked call, so the gaps on screen match the gaps in time.
+  const xDomain = useMemo(() => {
     const n = sourceTimeline.length;
-    if (n < 2) return undefined;
-    const count = Math.min(isMobile ? 4 : 6, n);
+    if (n === 0) return [0, 1];
+    return [sourceTimeline[0].ts, sourceTimeline[n - 1].ts];
+  }, [sourceTimeline]);
+  const xAxisTicks = useMemo(() => {
+    const [lo, hi] = xDomain;
+    if (sourceTimeline.length < 2 || !(hi > lo)) return undefined;
+    const count = isMobile ? 4 : 6;
     const ticks = [];
-    for (let k = 0; k < count; k++) ticks.push(Math.round((k / (count - 1)) * (n - 1)));
-    return [...new Set(ticks)];
-  }, [sourceTimeline, isMobile]);
+    for (let k = 0; k < count; k++) ticks.push(Math.round(lo + (k / (count - 1)) * (hi - lo)));
+    return ticks;
+  }, [sourceTimeline, xDomain, isMobile]);
 
   // When the whole simulation lives inside one calendar year, drop the
   // year suffix on the X-axis to avoid clutter — "May 21" beats
@@ -219,6 +230,14 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
   const _hi = _vals.length ? Math.max(..._vals) : 0;
   const _pad = _hi > _lo ? (_hi - _lo) * 0.08 : Math.max(1, _hi * 0.05);
   const yDomain = _vals.length ? [Math.floor(_lo - _pad), Math.ceil(_hi + _pad)] : ['auto', 'auto'];
+  // Dollar labels precise enough that two ticks never read the same
+  // (a $10,800-$11,400 range used to print "$11k" twice).
+  const _span = (_hi + _pad) - (_lo - _pad);
+  const moneyTick = (v) => {
+    if (_span >= 4000) return `$${(v / 1000).toFixed(0)}k`;
+    if (_span >= 400) return `$${(v / 1000).toFixed(1)}k`;
+    return `$${Math.round(v).toLocaleString()}`;
+  };
 
   return (
     <div className="card mb-6 sm:mb-8 overflow-hidden">
@@ -261,7 +280,7 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
 
         <div className="flex items-baseline gap-2 flex-wrap">
           <span className="text-sm text-text-secondary">
-            If you followed <span className="text-accent font-medium">{forecasterName}</span>'s last {total_predictions} calls with ${customCapital.toLocaleString()}
+            If you followed <span className="text-accent font-medium">{forecasterName}</span>'s {total_predictions} checked calls with ${customCapital.toLocaleString()}
           </span>
           <span className="font-mono text-2xl font-bold text-accent">${scaledCurrent.toLocaleString()}</span>
           {customCapital > 0 && (
@@ -283,16 +302,15 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.15)" />
               <XAxis
-                dataKey="idx"
+                dataKey="ts"
                 type="number"
-                domain={[0, timeline.length - 1]}
+                scale="time"
+                domain={xDomain}
                 ticks={xAxisTicks}
-                tickFormatter={(i) => {
-                  // Label the sequence position with the call's date. Same-year
-                  // sims keep day-of-month; cross-year sims show "Mon 'YY".
-                  const p = timeline[i];
-                  if (!p || p.ts == null || !isFinite(p.ts)) return '';
-                  const d = utcMsToLocalDate(p.ts);
+                tickFormatter={(ts) => {
+                  // Same-year sims keep day-of-month; cross-year sims show "Mon 'YY".
+                  if (ts == null || !isFinite(ts)) return '';
+                  const d = utcMsToLocalDate(ts);
                   if (allSameYear) return `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}`;
                   return `${MONTHS_SHORT[d.getMonth()]} '${String(d.getFullYear() % 100).padStart(2, '0')}`;
                 }}
@@ -305,14 +323,17 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
                 tick={{ fill: '#8b8f9a', fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={v => `$${(v / 1000).toFixed(0)}k`}
+                tickFormatter={moneyTick}
+                tickCount={4}
                 domain={yDomain}
                 allowDataOverflow={false}
                 width={60}
               />
               <Tooltip content={<SimTooltip />} cursor={{ stroke: 'rgba(255,255,255,0.1)' }} />
               <Area
-                type="monotone"
+                // The value only moves when a call is checked, so draw steps:
+                // a smooth line would invent gains between calls years apart.
+                type="stepAfter"
                 dataKey="value"
                 stroke="#D4A843"
                 strokeWidth={2}
@@ -326,14 +347,17 @@ export default function PortfolioSimulator({ forecasterId, forecasterName }) {
       )}
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+      <div className={`grid grid-cols-2 ${SIMPLE_MODE ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-2 mb-4`}>
         <div className="bg-surface-2 rounded-lg p-2.5 text-center">
           <div className={`font-mono text-base font-bold ${isPositive ? 'text-positive' : 'text-negative'}`}>
             {isPositive ? '+' : ''}{wp(total_return_pct)}%
           </div>
           <div className="text-[10px] text-muted">{pw('Total gain', 'Total Return')}</div>
         </div>
-        {alpha !== 0 && (
+        {/* Hidden in simple mode: this is the stored forecasters.alpha, which
+            compares against a flat 10%/yr stand-in instead of the real S&P 500.
+            The real "Beat S&P 500 by" number sits at the top of the page. */}
+        {!SIMPLE_MODE && alpha !== 0 && (
           <div className="bg-surface-2 rounded-lg p-2.5 text-center">
             <div className={`font-mono text-base font-bold ${alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
               {alpha >= 0 ? '+' : ''}{wp(alpha)}%

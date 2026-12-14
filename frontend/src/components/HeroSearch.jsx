@@ -42,7 +42,9 @@ function scoreMatch(item, q) {
   return best;
 }
 
-export default function HeroSearch({ compact = false }) {
+// stocksOnly (home, 2026-12-14): suggests stocks only and opens the stock
+// page, whose top box answers "who was right about this stock".
+export default function HeroSearch({ compact = false, stocksOnly = false, placeholder }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
@@ -121,7 +123,7 @@ export default function HeroSearch({ compact = false }) {
       const controller = new AbortController();
       abortRef.current = controller;
       Promise.all([
-        searchForecasters(trimmed, { signal: controller.signal }),
+        stocksOnly ? Promise.resolve([]) : searchForecasters(trimmed, { signal: controller.signal }),
         searchTickers(trimmed, { signal: controller.signal }),
       ]).then(([fc, tk]) => {
         if (controller.signal.aborted) return;
@@ -190,6 +192,10 @@ export default function HeroSearch({ compact = false }) {
       setPendingActivate(false);
     } else if (!loading && results !== null) {
       setPendingActivate(false);
+      // Stocks only: a typed symbol the search did not list still opens
+      // its page (the page says if we have no calls on it).
+      const sym = query.trim().toUpperCase();
+      if (stocksOnly && /^[A-Z][A-Z.\-]{0,5}$/.test(sym)) go(`/asset/${sym}`);
     }
   }, [pendingActivate, ranked, loading, results]);
 
@@ -240,7 +246,8 @@ export default function HeroSearch({ compact = false }) {
           aria-autocomplete="list"
           aria-activedescendant={highlightedIdx >= 0 && ranked[highlightedIdx]
             ? `hs-row-${ranked[highlightedIdx].key}` : undefined}
-          placeholder="Search an expert or a stock..."
+          placeholder={placeholder || (stocksOnly ? 'Type a stock, like NVDA or Apple' : 'Search an expert or a stock...')}
+          aria-label={stocksOnly ? 'Search a stock' : 'Search an expert or a stock'}
           className={`w-full ${compact ? 'pl-10 pr-4 py-3 text-sm' : 'pl-12 pr-4 py-4 text-lg'} bg-surface border border-border rounded-xl text-text-primary placeholder:text-muted/50 focus:outline-none focus:border-accent/50 transition-colors`}
         />
       </div>
@@ -310,7 +317,7 @@ export default function HeroSearch({ compact = false }) {
               </button>
             );
           })}
-          {hasAny && (
+          {hasAny && !stocksOnly && (
             <div className="px-4 py-2 border-t border-border/50">
               <Link to="/leaderboard" className="text-xs text-muted hover:text-accent transition-colors" onClick={() => setOpen(false)}>
                 or see all experts &rarr;

@@ -17,7 +17,7 @@ import OnboardingOverlay from './components/OnboardingOverlay';
 import VaultDoorSplash from './components/VaultDoorSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ScrollToTop } from './components/ScrollToTop';
-import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY, USE_REBUILT_PAGES } from './config/uiSwitches';
+import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY, HIDE_COMPARE, USE_REBUILT_PAGES } from './config/uiSwitches';
 import LoadingSpinner from './components/LoadingSpinner';
 import Landing from './pages/Landing';
 import LandingPublic from './pages/LandingPublic';
@@ -45,6 +45,7 @@ const WatchlistPage          = lazy(() => import('./pages/WatchlistPage'));
 const PredictionOfTheDayPage = lazy(() => import('./pages/PredictionOfTheDayPage'));
 const ReportCards            = lazy(() => import('./pages/ReportCards'));
 const InvestorScorecard      = lazy(() => import('./pages/InvestorScorecard'));
+const FollowEmailPage        = lazy(() => import('./pages/FollowEmailPage'));
 const ContrarianSignals      = lazy(() => import('./pages/ContrarianSignals'));
 const PowerRankings          = lazy(() => import('./pages/PowerRankings'));
 const InversePortfolio       = lazy(() => import('./pages/InversePortfolio'));
@@ -132,6 +133,10 @@ function hideInSimpleMode(element) {
 
 function hideCommunity(element) {
   return HIDE_COMMUNITY ? <Navigate to="/" replace /> : element;
+}
+
+function hideCompare(element) {
+  return HIDE_COMPARE ? <Navigate to="/" replace /> : element;
 }
 
 // Simple mode shows the short expert page; ?details=1 opens the full one.
@@ -246,8 +251,8 @@ export default function App() {
         <Route path="/prediction/:predictionId/told-you-so" element={hideInSimpleMode(<ToldYouSo />)} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/controversial" element={<ControversialPage />} />
-        <Route path="/compare/:id1/:id2" element={hideCommunity(features.compare_analysts ? <ComparePage /> : <ComingSoon feature="Compare Analysts" />)} />
-        <Route path="/compare" element={hideCommunity(features.compare_analysts ? <CompareForecasters /> : <ComingSoon feature="Compare Analysts" />)} />
+        <Route path="/compare/:id1/:id2" element={hideCompare(features.compare_analysts ? <ComparePage /> : <ComingSoon feature="Compare Analysts" />)} />
+        <Route path="/compare" element={hideCompare(features.compare_analysts ? <CompareForecasters /> : <ComingSoon feature="Compare Analysts" />)} />
         <Route path="/analysts" element={<AnalystsPage />} />
         <Route path="/analyst/:name" element={<AnalystProfilePage />} />
         <Route path="/heatmap" element={<HeatmapPage />} />
@@ -258,6 +263,7 @@ export default function App() {
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/record" element={<RecordPage />} />
         <Route path="/investor" element={<InvestorScorecard />} />
+        <Route path="/follow" element={<FollowEmailPage />} />
         <Route path="/firm/:slug" element={<FirmProfile />} />
         <Route path="/earnings" element={<EarningsPage />} />
         <Route path="/compete/tournaments" element={hideInSimpleMode(<Tournaments />)} />

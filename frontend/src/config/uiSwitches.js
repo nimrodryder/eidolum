@@ -22,10 +22,20 @@ export const SIMPLE_MODE = true;
 // compare experts, people in search). Game pages (badges, duels, seasons,
 // daily challenge, tournaments, told-you-so) stay hidden. Flip to false to
 // hide community again.
-export const SHOW_COMMUNITY = true;
+//
+// 2026-12-14 (Nimrod, trust fixes before bringing visitors): hidden again.
+// With no outside users yet, "Submit a call", the Community ranking and the
+// Community source filter show empty or near-empty lists to a first-time
+// visitor. Comparing two experts stays on (SHOW_COMPARE below).
+export const SHOW_COMMUNITY = false;
 
 // True when community features should be hidden.
 export const HIDE_COMMUNITY = SIMPLE_MODE && !SHOW_COMMUNITY;
+
+// "Compare two experts" is about the tracked experts, not users, so it has
+// its own switch and stays visible when community is hidden.
+export const SHOW_COMPARE = true;
+export const HIDE_COMPARE = SIMPLE_MODE && !SHOW_COMPARE;
 
 // Restore (2026-12, Nimrod): the pages rebuilt from scratch in simple mode
 // (HomeSimple, ExpertsSimple, ExpertSimple, StockSimple, ConsensusSimple,
