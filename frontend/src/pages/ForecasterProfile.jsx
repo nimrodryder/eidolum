@@ -16,6 +16,7 @@ import { getSourceBadgeKey } from '../utils/getSourceBadgeKey';
 import { formatReturn } from '../utils/formatReturn';
 import StreakBadge from '../components/StreakBadge';
 import PredictionCard from '../components/PredictionCard';
+import SourceLink from '../components/SourceLink';
 import SourceBadge from '../components/SourceBadge';
 import EvidenceCard, { InlinePlayer, extractYouTubeVideoId } from '../components/EvidenceCard';
 import BookmarkButton from '../components/BookmarkButton';
@@ -1509,6 +1510,7 @@ function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
         </td>
         <td className="px-3 py-3">
           <SourceBadge verifiedBy={p.verified_by} date={p.prediction_date} />
+          <div><SourceLink prediction={p} /></div>
         </td>
         <td className="px-3 py-3 text-right font-mono text-sm text-text-secondary">{p.entry_price ? `$${p.entry_price.toFixed(2)}` : '-'}</td>
         <td className="px-3 py-3 text-center"><PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} /></td>

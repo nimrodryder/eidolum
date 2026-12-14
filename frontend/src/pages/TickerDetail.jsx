@@ -8,6 +8,7 @@ import StockChart from '../components/StockChart';
 import StockPrice from '../components/StockPrice';
 import TickerLogo from '../components/TickerLogo';
 import Footer from '../components/Footer';
+import SourceLink from '../components/SourceLink';
 import TickerDiscussionSection from '../components/TickerDiscussionSection';
 import { ExplainerLine } from '../utils/predictionExplainer';
 import ScoringBreakdown from '../components/ScoringBreakdown';
@@ -403,7 +404,10 @@ function PredictionItem({ p, showOutcome = false }) {
 
       {/* ── Footer (always visible) ──────────────────────────── */}
       <div className="flex items-center justify-between mt-1.5 text-[10px] text-muted">
-        <span>{formatDate(p.prediction_date, { relative: true })}</span>
+        <span className="inline-flex items-center gap-2">
+          {formatDate(p.prediction_date, { relative: true })}
+          <SourceLink prediction={p} />
+        </span>
         {!isScored && (p.days_remaining != null || p.evaluation_date) && (() => {
           const tr = formatTimeRemaining(p.evaluation_date, p.days_remaining);
           if (tr.isEvaluating) return <span className="font-mono text-accent font-semibold">Evaluating</span>;
@@ -483,14 +487,6 @@ function PredictionItem({ p, showOutcome = false }) {
           {/* Scoring breakdown */}
           {isScored && <ScoringBreakdown prediction={p} />}
 
-          {/* Source link */}
-          {p.source_url && (
-            <a href={p.source_url} target="_blank" rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-              onClick={e => e.stopPropagation()}>
-              View source
-            </a>
-          )}
         </div>
       )}
     </div>
