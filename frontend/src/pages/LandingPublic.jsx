@@ -10,6 +10,7 @@ import { getHomepageData, getGlobalStats } from '../api';
 import { formatPlus } from '../utils/formatNumber';
 import InfoTip from '../components/InfoTip';
 import WhatYouGet from '../components/home/WhatYouGet';
+import TopCallsNow from '../components/home/TopCallsNow';
 
 export default function LandingPublic() {
   useSEO({
@@ -71,6 +72,7 @@ export default function LandingPublic() {
         {SIMPLE_MODE ? (
           <div className="relative max-w-3xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20">
             <WhatYouGet />
+            <TopCallsNow />
           </div>
         ) : (
         <div className="relative max-w-3xl mx-auto px-4 sm:px-6 pt-20 sm:pt-32 pb-12 sm:pb-20 text-center">
