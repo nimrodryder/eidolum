@@ -1,0 +1,63 @@
+/*
+ * Eidolum design tokens: the ONE file that decides how the site looks.
+ *
+ * Colors, font, type sizes, spacing and corners live here and nowhere else.
+ * Pages and components use these names (text-ink, bg-wash, text-title, rounded-card...)
+ * and a check (npm run check:design) fails any page that writes a raw color or size.
+ * A redesign next time = edit this file (and design/words.json for wording).
+ *
+ * The plug-in's cards (mcp/src/eidolum_mcp/card.py) are Python and cannot import this,
+ * so they read the same values from this file by name. Keep the names stable.
+ */
+@theme {
+  /* Brand: the gold of the existing Eidolum logo. Provisional until Nimrod picks. */
+  --color-brand: #d4a843;
+  --color-brand-ink: #7a5c0f; /* gold dark enough for text on white (5.9:1) */
+  --color-brand-wash: #faf5e8;
+
+  /* Text and surfaces */
+  --color-ink: #16181d;
+  --color-muted: #5b6370; /* 6.1:1 on white */
+  --color-line: #e3e5e9;
+  --color-wash: #f5f6f7;
+  --color-page: #ffffff;
+  --color-link: #16181d;
+
+  /* Meaning colors: only for "went up / was right" and "went down / was wrong". */
+  --color-up: #0b6b38;
+  --color-up-wash: #e8f4ed;
+  --color-down: #b3261e;
+  --color-down-wash: #fbeceb;
+
+  /* One font for the whole site, loaded from our own server (see app/fonts.ts). */
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* Type scale: size / line height. Few sizes, clear steps. */
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.35rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6rem;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.75rem;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.8rem;
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.6rem;
+  --text-number: 1.5rem;
+  --text-number--line-height: 1.8rem;
+  --text-hero-number: 2.75rem;
+  --text-hero-number--line-height: 3rem;
+
+  /* Corners */
+  --radius-card: 0.75rem;
+  --radius-control: 0.625rem;
+  --radius-pill: 999px;
+
+  /* Widths: lists and tables run wide, reading text stays narrow. */
+  --container-text: 40rem;
+  --container-list: 56rem;
+  --container-page: 72rem;
+
+  /* Smallest tap target (Apple guideline). */
+  --spacing-tap: 2.75rem;
+}

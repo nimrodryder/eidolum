@@ -1,17 +1,97 @@
 import type { Metadata } from "next";
-import { getExperts } from "@/lib/data";
-import { ExpertRow } from "@/components/ui";
-import { SITE, jsonLd } from "@/lib/site";
+import Link from "next/link";
+import { AutoSubmit } from "@/components/AutoSubmit";
+import { ExpertList, type RowMetric } from "@/components/ExpertRow";
+import { Source } from "@/components/Marks";
+import { SearchBox } from "@/components/SearchBox";
+import { Note, Section } from "@/components/Section";
+import { type BoardQuery, getBoard, getTimeframes } from "@/lib/api";
+import { n } from "@/lib/format";
+import { SITE, expertHref, jsonLd } from "@/lib/site";
+import { isOn } from "@/lib/switches";
+
+// Same address and the same ?options as the old list, so links from the
+// plug-in and from emails (for example ?sector=Real+Estate) keep working.
 
 export const metadata: Metadata = {
-  title: "Stock experts ranked by results",
+  title: "The experts whose stock calls beat the market",
   description:
-    "Wall Street analysts, YouTubers and X accounts ranked by how far their stock calls beat the S&P 500, with how many calls each number rests on.",
+    "Wall Street analysts, YouTubers and X accounts ranked by how much their stock calls beat the S&P 500, with how often they were right next to it.",
   alternates: { canonical: "/leaderboard" },
 };
 
-export default async function Leaderboard() {
-  const experts = await getExperts();
+const INDUSTRIES = [
+  "Technology", "Healthcare", "Financial Services", "Consumer Cyclical", "Consumer Defensive", "Energy",
+  "Industrials", "Communication Services", "Real Estate", "Utilities", "Basic Materials", "Crypto",
+];
+const SOURCES: [string, string][] = [
+  ["all", "Everyone"],
+  ["wallst", "Wall St analysts"],
+  ["youtube", "YouTube"],
+  ["x", "X"],
+];
+const METRICS: [RowMetric, string][] = [
+  ["alpha", "Beat the S&P 500"],
+  ["hit_rate", "Right most often"],
+  ["avg_return", "Gain per call"],
+];
+const TIMEFRAMES: [string, string][] = [
+  ["all", "Any length"],
+  ["short", "Up to 3 months"],
+  ["medium", "3 months to a year"],
+  ["long", "A year or more"],
+];
+const MIN_CALLS = [10, 30, 50, 100];
+const VIEWS: [string, string][] = [
+  ["best", "Best"],
+  ["week", "This week"],
+  ["recent", "Just checked"],
+];
+
+type SP = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+export default async function Leaderboard({ searchParams }: PageProps<"/leaderboard">) {
+  const sp = (await searchParams) as SP;
+  const view = isOn("boardExtraViews") && (one(sp.tab) === "week" || one(sp.tab) === "recent") ? one(sp.tab) : "best";
+  const sector = INDUSTRIES.includes(one(sp.sector)) ? one(sp.sector) : "";
+  const source = SOURCES.some(([k]) => k === one(sp.source)) ? one(sp.source) : "all";
+  const metric = (METRICS.find(([k]) => k === one(sp.metric))?.[0] ?? "alpha") as RowMetric;
+  const timeframe = TIMEFRAMES.some(([k]) => k === one(sp.timeframe)) ? one(sp.timeframe) : "all";
+  const minCalls = MIN_CALLS.includes(Number(one(sp.min_preds))) ? Number(one(sp.min_preds)) : 30;
+  const direction = ["bullish", "bearish", "neutral"].includes(one(sp.direction)) ? one(sp.direction) : "";
+
+  // Same request the old page made (frontend/src/pages/Leaderboard.jsx buildParams).
+  const q: BoardQuery = {};
+  if (view === "week") q.tab = "week";
+  else {
+    if (view === "recent") q.sort = "recent";
+    else if (metric === "avg_return") q.sort = "avg_return";
+    else if (metric === "hit_rate") q.sort = "accuracy";
+    if (sector) q.sector = sector;
+    if (direction) q.direction = direction;
+    if (timeframe !== "all") q.timeframe = timeframe;
+    if (source !== "all") q.source = source;
+    if (q.sort === "accuracy" ? minCalls !== 30 : view !== "recent") q.min_predictions = minCalls;
+  }
+
+  const [board, timeframes] = await Promise.all([getBoard(q), getTimeframes().catch(() => null)]);
+  const rows = board.rows;
+  const rankedBy = rows[0]?.ranked_by === "alpha" ? "alpha" : "accuracy";
+  const shownMetric: RowMetric = metric === "alpha" && rankedBy !== "alpha" ? "hit_rate" : metric;
+  const filters = [sector, source !== "all", timeframe !== "all", minCalls !== 30, metric !== "alpha"].filter(Boolean).length;
+  const keep = (extra: Record<string, string>) => {
+    const p = new URLSearchParams();
+    if (sector) p.set("sector", sector);
+    if (source !== "all") p.set("source", source);
+    if (metric !== "alpha") p.set("metric", metric);
+    if (timeframe !== "all") p.set("timeframe", timeframe);
+    if (minCalls !== 30) p.set("min_preds", String(minCalls));
+    for (const [k, v] of Object.entries(extra)) (v ? p.set(k, v) : p.delete(k));
+    const s = p.toString();
+    return s ? `/leaderboard?${s}` : "/leaderboard";
+  };
+
   return (
     <>
       <script
@@ -19,26 +99,177 @@ export default async function Leaderboard() {
         dangerouslySetInnerHTML={jsonLd({
           "@context": "https://schema.org",
           "@type": "ItemList",
-          name: "Stock experts ranked by results",
-          itemListElement: experts.map((e) => ({
+          name: "Experts ranked by how much their stock calls beat the S&P 500",
+          url: `${SITE}/leaderboard`,
+          itemListElement: rows.slice(0, 20).map((e, i) => ({
             "@type": "ListItem",
-            position: e.rank,
+            position: i + 1,
+            url: `${SITE}${expertHref(e)}`,
             name: e.name,
-            url: `${SITE}/forecaster/${e.id}`,
           })),
         })}
       />
-      <h1 className="pt-10 text-[30px] font-bold leading-tight tracking-tight">Experts ranked by results</h1>
-      <p className="mt-3 text-[16px] leading-7 text-muted">
-        The big number is how far each person&rsquo;s &ldquo;up&rdquo; calls beat the S&amp;P 500 in the 13 weeks after
-        the call, on average, over the last 2 years. Short records are pulled toward zero so a few lucky calls cannot
-        top the list.
-      </p>
-      <ol className="mt-4 divide-y divide-line">
-        {experts.map((e) => (
-          <ExpertRow key={e.id} e={e} />
-        ))}
-      </ol>
+      <section className="max-w-list pt-8 sm:pt-12">
+        <h1 className="text-display font-semibold tracking-tight text-ink">Experts</h1>
+        <p className="mt-2 max-w-text text-lead text-muted">
+          Everyone whose public stock calls we check, best first.
+        </p>
+        <div className="mt-5">
+          <SearchBox placeholder="Find an expert or a stock" button="Find" />
+        </div>
+
+        <nav aria-label="Views" className="mt-6 flex gap-2 border-b border-line">
+          {VIEWS.filter(([k]) => k === "best" || isOn("boardExtraViews")).map(([k, label]) => (
+            <Link
+              key={k}
+              href={k === "best" ? keep({ tab: "" }) : `/leaderboard?tab=${k}`}
+              aria-current={view === k ? "page" : undefined}
+              className={`-mb-px flex min-h-tap items-center border-b-2 px-3 text-body font-medium ${
+                view === k ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+
+        {view !== "week" && (
+          <form action="/leaderboard" className="mt-4">
+            {view === "recent" && <input type="hidden" name="tab" value="recent" />}
+            <details className="filters group" open={filters > 0 ? true : undefined}>
+              <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-medium text-ink sm:hidden [&::-webkit-details-marker]:hidden">
+                Filters{filters > 0 ? ` (${filters})` : ""} <span aria-hidden="true" className="group-open:rotate-180">▾</span>
+              </summary>
+              <div className="grid gap-3 pt-2 sm:grid-cols-3 lg:grid-cols-5">
+                <Select name="sector" label="Industry" value={sector} options={[["", "All industries"], ...INDUSTRIES.map((s) => [s, s] as [string, string])]} />
+                <Select name="source" label="Who" value={source} options={SOURCES} />
+                {view === "best" && <Select name="metric" label="Rank by" value={metric} options={METRICS} />}
+                <Select
+                  name="timeframe"
+                  label="Call length"
+                  value={timeframe}
+                  options={TIMEFRAMES.filter(([k]) => k === "all" || !timeframes || timeframes[k as "short"] !== false)}
+                />
+                <Select name="min_preds" label="At least" value={String(minCalls)} options={MIN_CALLS.map((m) => [String(m), `${m} checked calls`] as [string, string])} />
+              </div>
+              <button data-nojs className="mt-3 min-h-tap rounded-control bg-ink px-5 text-body font-semibold text-page">
+                Show
+              </button>
+              <AutoSubmit />
+            </details>
+          </form>
+        )}
+      </section>
+
+      {view === "week" ? (
+        <WeekView week={board.week} />
+      ) : (
+        <section className="mt-6 max-w-list" aria-label="Experts">
+          {rows[0]?.min_calls_note && <Note>{rows[0].min_calls_note}</Note>}
+          {rows.length > 0 && view === "best" && (
+            <p className="mb-3 max-w-text text-small text-muted">
+              {metric === "alpha" && rankedBy === "alpha"
+                ? `How much more each expert's ${direction === "bearish" ? "down" : "up"} calls made than the S&P 500, 13 weeks after the call (last 2 years). Experts with few calls rank lower until they prove it.`
+                : metric === "alpha"
+                  ? "Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each expert was right."
+                  : metric === "hit_rate"
+                    ? "Sorted by how often each expert's calls came true."
+                    : "Sorted by the average gain of each expert's calls."}
+            </p>
+          )}
+          {rows.length > 0 ? (
+            <ExpertList rows={rows} metric={view === "recent" ? "hit_rate" : shownMetric} />
+          ) : (
+            <p className="rounded-card border border-line p-6 text-body text-muted">
+              {board.message ??
+                (filters > 0
+                  ? "Nobody here has enough checked calls yet. Try a wider choice."
+                  : "The list could not be loaded right now. Please try again in a minute.")}
+            </p>
+          )}
+          {filters > 0 && (
+            <p className="mt-3">
+              <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+                Clear filters
+              </Link>
+            </p>
+          )}
+        </section>
+      )}
     </>
+  );
+}
+
+function Select({ name, label, value, options }: { name: string; label: string; value: string; options: [string, string][] }) {
+  return (
+    <label className="block">
+      <span className="text-small text-muted">{label}</span>
+      <select
+        name={name}
+        defaultValue={value}
+        className="mt-1 block h-tap w-full rounded-control border border-line bg-page px-3 text-body text-ink"
+      >
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").WeekRow[]; new_calls_this_week?: import("@/lib/api").WeekRow[] } }) {
+  const scored = week?.scored_this_week ?? [];
+  const fresh = week?.new_calls_this_week ?? [];
+  return (
+    <>
+      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, and how each person did. Resets on Monday.">
+        {scored.length === 0 ? (
+          <p className="text-body text-muted">No calls were checked yet this week. Short calls (up to 2 weeks) get checked first.</p>
+        ) : (
+          <ol className="divide-y divide-line border-y border-line">
+            {scored.map((f, i) => (
+              <WeekLine key={`${f.source ?? "a"}_${f.id}`} f={f} rank={f.rank ?? i + 1}>
+                <span className="num text-number font-semibold text-ink">{Math.round(f.accuracy_rate ?? 0)}%</span>
+                <span className="num block text-small text-muted">
+                  right on {f.correct_predictions} of {f.total_predictions}
+                </span>
+              </WeekLine>
+            ))}
+          </ol>
+        )}
+      </Section>
+      {fresh.length > 0 && (
+        <Section id="week-new" title="New calls this week">
+          <ul className="divide-y divide-line border-y border-line">
+            {fresh.map((f) => (
+              <WeekLine key={`${f.source ?? "a"}_${f.id}`} f={f}>
+                <span className="num text-body font-semibold text-ink">{n(f.new_predictions ?? 0)} new</span>
+              </WeekLine>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </>
+  );
+}
+
+function WeekLine({ f, rank, children }: { f: import("@/lib/api").WeekRow; rank?: number; children: React.ReactNode }) {
+  // Community players have profiles on the old site; experts have pages here.
+  const href = f.source === "player" ? `/profile/${f.handle}` : `/forecaster/${f.id}`;
+  return (
+    <li>
+      <a href={href} className="flex min-h-tap items-center gap-4 py-3 hover:bg-wash sm:px-2">
+        {rank != null && <span className="num w-7 shrink-0 text-right text-muted">{rank}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-lead font-semibold text-ink">{f.name}</span>
+          <span className="text-small text-muted">
+            <Source platform={f.platform} />
+          </span>
+        </span>
+        <span className="shrink-0 text-right">{children}</span>
+      </a>
+    </li>
   );
 }

@@ -1,0 +1,27 @@
+// One switch per section. A new section ships OFF, gets checked on the preview
+// address, then is turned on here with a one-word change. Same idea as the old
+// site's frontend/src/config/uiSwitches.js. Nothing is deleted to hide it.
+
+export const SWITCHES = {
+  /** Home: "What the top experts are calling now" (stocks where 2+ top experts agree). */
+  homeTopCalls: true,
+  /** Home: "Experts disagree" (stocks split between up and down). */
+  homeExpertsDisagree: true,
+  /** Home: the weekly email button. */
+  homeWeeklyEmail: true,
+  /** Experts list: "This week" and "Just checked" views. */
+  boardExtraViews: true,
+  /** Expert page: chart of their record against the S&P 500. */
+  expertChart: true,
+  /** Expert page: follow this expert by email. */
+  expertFollowEmail: true,
+  /** Stock page: "Who was right about this stock". */
+  stockWhoWasRight: true,
+  /** Stock page: price chart. */
+  stockChart: true,
+  /** Bottom tab bar on phones. */
+  bottomTabs: true,
+} as const;
+
+export type SwitchName = keyof typeof SWITCHES;
+export const isOn = (s: SwitchName) => SWITCHES[s];

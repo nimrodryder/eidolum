@@ -1,16 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getHomeExperts, getStats, getTopPicks } from "@/lib/data";
-import { ExpertLink, ExpertRow, SectionTitle } from "@/components/ui";
-import { SITE, jsonLd } from "@/lib/site";
+import { ExpertList } from "@/components/ExpertRow";
+import { ButtonLink, MoreLink } from "@/components/Links";
+import { Outcome, Said } from "@/components/Marks";
+import { SearchBox } from "@/components/SearchBox";
+import { Note, Section } from "@/components/Section";
+import { getGlobalStats, getHomepageData, getTopPicks } from "@/lib/api";
+import { day, n, roundDown } from "@/lib/format";
+import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
+import { isOn } from "@/lib/switches";
+
+export const revalidate = 300;
 
 export const metadata: Metadata = {
+  title: { absolute: "Eidolum: who is actually right about stocks?" },
   alternates: { canonical: "/" },
 };
 
 export default async function Home() {
-  const [stats, experts, picks] = await Promise.all([getStats(), getHomeExperts(), getTopPicks()]);
-  const n = (v: number) => v.toLocaleString("en-US");
+  const [home, stats, picks] = await Promise.all([
+    getHomepageData(),
+    getGlobalStats().catch(() => null),
+    isOn("homeTopCalls") ? getTopPicks().catch(() => null) : null,
+  ]);
+  const total = stats?.total_predictions ?? home?.stats?.total_predictions ?? 0;
+  const checked = stats?.total_scored ?? home?.stats?.verified_predictions ?? 0;
+  const experts = home?.top_analysts?.slice(0, 5) ?? [];
+  const topCalls = picks?.picks?.slice(0, 5) ?? [];
+  const divided = home?.most_divided ?? [];
+  const example = home?.featured_prediction;
 
   return (
     <>
@@ -22,89 +40,152 @@ export default async function Home() {
           name: "Eidolum",
           url: SITE,
           description: "Public stock calls checked against what the stock really did.",
+          potentialAction: {
+            "@type": "SearchAction",
+            target: `${SITE}/search?q={search_term_string}`,
+            "query-input": "required name=search_term_string",
+          },
         })}
       />
-      <section className="pt-10">
-        <h1 className="text-[32px] font-bold leading-[1.15] tracking-tight">Who&rsquo;s actually right about stocks?</h1>
-        <p className="mt-3 text-[17px] leading-7 text-muted">
-          We save public stock calls from <span className="num text-ink">{n(stats.experts)}</span> Wall Street analysts,
-          YouTubers and X accounts, then check each one against what the stock really did.{" "}
-          <span className="num text-ink">{n(stats.checked)}</span> calls checked so far.
+
+      <section className="max-w-text pt-10 sm:pt-16">
+        <h1 className="text-display font-semibold tracking-tight text-ink">Who&rsquo;s actually right about stocks?</h1>
+        <p className="mt-4 text-lead text-muted">
+          We save {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "hundreds of thousands of"} public
+          stock calls from Wall Street analysts, YouTubers and X accounts, and check each one against what the stock
+          really did{checked ? <>: <span className="num text-ink">{n(roundDown(checked))}</span> checked so far</> : null}.
         </p>
-        <form action="/go" className="mt-5 flex gap-2" role="search">
-          <label htmlFor="q" className="sr-only">
-            Stock symbol
-          </label>
-          <input
-            id="q"
-            name="q"
-            required
-            autoCapitalize="characters"
-            autoComplete="off"
-            placeholder="Stock symbol, like MU"
-            className="h-12 min-w-0 flex-1 rounded-lg border border-line bg-white px-4 text-[17px] placeholder:text-muted"
-          />
-          <button className="h-12 shrink-0 rounded-lg bg-ink px-5 text-[16px] font-semibold text-white">
-            Who was right?
-          </button>
-        </form>
+        <div className="mt-6">
+          <SearchBox placeholder="A stock, like NVDA" button="Who was right?" />
+        </div>
+        {isOn("homeWeeklyEmail") && (
+          <p className="mt-4">
+            <a
+              href={`${OLD_SITE}/investor#weekly-email`}
+              className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-brand decoration-2 underline-offset-4"
+            >
+              Get the top analysts&rsquo; picks by email every week
+            </a>
+          </p>
+        )}
       </section>
 
-      <SectionTitle sub="Ranked by how far their &ldquo;up&rdquo; calls beat the S&amp;P 500 in the 13 weeks after, over the last 2 years.">
-        Top experts right now
-      </SectionTitle>
-      <ol className="mt-2 divide-y divide-line">
-        {experts.map((e, i) => (
-          <ExpertRow key={e.id} e={{ ...e, rank: i + 1 }} />
-        ))}
-      </ol>
-      <p className="mt-3">
-        <Link href="/leaderboard" className="inline-block py-2 font-medium text-link underline-offset-2 hover:underline">
-          See all experts
-        </Link>
-      </p>
+      {experts.length > 0 && (
+        <Section
+          id="top-experts"
+          title="Top experts right now"
+          sub="Ranked by how much their calls beat the S&P 500 in the 13 weeks after, over the last 2 years. Only people right on more than half of their checked calls."
+        >
+          <ExpertList rows={experts} />
+          <MoreLink href="/leaderboard">See all experts</MoreLink>
+        </Section>
+      )}
 
-      <SectionTitle sub="Stocks where two or more of the top-ranked experts have an open call pointing the same way. This is what they say, not a tip.">
-        What the top experts are calling now
-      </SectionTitle>
-      <ul className="mt-2 divide-y divide-line">
-        {picks.map((p) => (
-          <li key={p.ticker} className="py-3.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <Link href={`/asset/${p.ticker}`} className="text-[17px] font-semibold text-link underline-offset-2 hover:underline">
-                {p.company} <span className="font-normal text-muted">{p.ticker}</span>
-              </Link>
-              <span className="num shrink-0 font-medium text-up">
-                ▲ {p.agree} of {p.total} say up
-              </span>
-            </div>
-            <p className="mt-1 text-sm text-muted">
-              {p.experts.map((x, i) => (
-                <span key={x.id}>
-                  {i > 0 && ", "}
-                  <ExpertLink id={x.id} name={x.name} />
-                </span>
-              ))}
+      {topCalls.length > 0 && (
+        <Section
+          id="top-calls"
+          title="What the top experts are calling now"
+          sub={`Stocks where 2 or more of the experts at the top of our list made the same call in the last ${Math.round((picks?.open_call_days ?? 180) / 30)} months.`}
+        >
+          <ul className="divide-y divide-line border-y border-line">
+            {topCalls.map((p) => (
+              <li key={p.ticker} className="flex items-start justify-between gap-4 py-3.5">
+                <div className="min-w-0">
+                  <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap items-center gap-2 text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+                    {p.ticker}
+                    {p.company_name && <span className="truncate text-body font-normal text-muted">{p.company_name}</span>}
+                  </Link>
+                  {p.experts && p.experts.length > 0 && (
+                    <p className="text-small text-muted">
+                      {p.experts.filter((e) => e.name).slice(0, 3).map((e, i) => (
+                        <span key={e.id}>
+                          {i > 0 && ", "}
+                          <Link href={expertHref(e)} className="text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+                            {e.name}
+                          </Link>
+                        </span>
+                      ))}
+                      {p.agree > 3 && ` and ${p.agree - 3} more`}
+                    </p>
+                  )}
+                </div>
+                <div className="shrink-0 pt-2.5 text-right">
+                  <Said direction={p.verdict} />
+                  <p className="num text-small text-muted">
+                    {p.agree} of {p.total} top experts
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Note>This is what they are saying, not advice. A good track record does not make the next call right.</Note>
+        </Section>
+      )}
+
+      {isOn("homeExpertsDisagree") && divided.length > 0 && (
+        <Section id="disagree" title="Experts disagree" sub="Stocks where experts&rsquo; latest calls in the past year are split between up and down.">
+          <ul className="divide-y divide-line border-y border-line">
+            {divided.slice(0, 5).map((d) => (
+              <li key={d.ticker}>
+                <Link href={stockHref(d.ticker)} className="flex min-h-tap items-center justify-between gap-4 py-3 hover:bg-wash sm:px-2">
+                  <span className="min-w-0 truncate">
+                    <span className="text-lead font-semibold text-ink">{d.ticker}</span>
+                    {d.company_name && <span className="ml-2 text-body text-muted">{d.company_name}</span>}
+                  </span>
+                  <span className="num shrink-0 text-small">
+                    <span className="text-up">{d.bullish} up</span> <span className="text-muted">/</span>{" "}
+                    <span className="text-down">{d.bearish} down</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <Section id="how" title="How a call gets checked">
+        {example ? (
+          <div className="max-w-text rounded-card border border-line p-5">
+            <p className="text-body text-ink">
+              On {day(example.prediction_date)},{" "}
+              <Link href={`/forecaster/${example.forecaster_id}`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
+                {example.forecaster_name}
+              </Link>{" "}
+              said{" "}
+              <Link href={stockHref(example.ticker)} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
+                {example.company_name ?? example.ticker}
+              </Link>{" "}
+              would go <Said direction={example.direction} />
+              {example.entry_price ? <>. The price that day was ${example.entry_price.toFixed(2)}</> : null}.
             </p>
-          </li>
-        ))}
-      </ul>
-
-      <SectionTitle>How it works</SectionTitle>
-      <ol className="mt-3 space-y-3 text-[16px] leading-7">
-        <li>
-          <span className="font-semibold">1. Someone says it in public.</span> An analyst note, a YouTube video or a post
-          on X: &ldquo;this stock is going up&rdquo;.
-        </li>
-        <li>
-          <span className="font-semibold">2. We save it.</span> Who said it, the date, the price that day, and a link to
-          where they said it.
-        </li>
-        <li>
-          <span className="font-semibold">3. Time passes, and we check.</span> Did the stock do what they said? Did it
-          beat simply holding the S&amp;P 500? Right or wrong, it stays on their record.
-        </li>
-      </ol>
+            {example.evaluation_date && example.actual_return != null && (
+              <p className="mt-2 text-body text-ink">
+                On {day(example.evaluation_date)} we checked: the stock had moved{" "}
+                <span className={`num font-semibold ${example.actual_return >= 0 ? "text-up" : "text-down"}`}>
+                  {example.actual_return >= 0 ? "+" : ""}
+                  {Math.round(example.actual_return)}%
+                </span>
+                . <Outcome outcome={example.outcome} />
+              </p>
+            )}
+            <p className="mt-3 text-small text-muted">
+              Every call is saved with who said it, the date, the price that day and a link to where they said it. Right or
+              wrong, it stays on their record.
+            </p>
+          </div>
+        ) : (
+          <p className="max-w-text text-body text-ink">
+            Every call is saved with who said it, the date, the price that day and a link to where they said it. When its
+            time is up we check what the stock did and whether it beat the S&amp;P 500. Right or wrong, it stays on their
+            record.
+          </p>
+        )}
+        <p className="mt-3">
+          <ButtonLink href={`${OLD_SITE}/how-it-works`} external>
+            How we check every call
+          </ButtonLink>
+        </p>
+      </Section>
     </>
   );
 }

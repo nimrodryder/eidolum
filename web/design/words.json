@@ -1,0 +1,22 @@
+{
+  "_about": "Every word the site uses for a result, a direction or a source. The plug-in cards use the same words. Plain words only (Nimrod's rule): no HIT/MISS, alpha, bullish.",
+  "result": { "right": "Right", "close": "Close", "wrong": "Wrong", "open": "Waiting" },
+  "direction": { "up": "Up", "down": "Down", "neutral": "Hold" },
+  "source": {
+    "institutional": "Wall St analyst",
+    "wallst": "Wall St analyst",
+    "youtube": "YouTube",
+    "x": "X",
+    "reddit": "Reddit",
+    "bluesky": "Bluesky",
+    "newsletter": "Newsletter",
+    "podcast": "Podcast",
+    "community": "Community",
+    "stocktwits": "StockTwits",
+    "insider": "Company insider",
+    "congress": "Congress"
+  },
+  "beatSp": "vs S&P 500",
+  "notAdvice": "Eidolum reports what people said in public and how those calls turned out. It is not investment advice, and a good record does not promise the next call is right.",
+  "fewCalls": "Few calls so far, could be luck"
+}

@@ -1,0 +1,71 @@
+import { getFreshness } from "@/lib/api";
+import { shortDay } from "@/lib/format";
+import { OLD_SITE } from "@/lib/site";
+import { WORDS } from "@/lib/words";
+
+const SOURCES: [string, string][] = [
+  ["wallst", "Wall St"],
+  ["youtube", "YouTube"],
+  ["x", "X"],
+];
+
+const checkedFmt = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  timeZone: "UTC",
+});
+
+// Every page ends with: not advice, when results were last checked, how to reach a person.
+export async function SiteFooter() {
+  const f = await getFreshness().catch(() => null);
+  const checked = f?.last_checked_at ? Date.parse(f.last_checked_at.endsWith("Z") ? f.last_checked_at : `${f.last_checked_at}Z`) : NaN;
+  const newest = SOURCES.map(([k, label]) => {
+    const d = f?.freshness?.[k]?.latest_call_date;
+    return d ? `${label} ${shortDay(d)}` : null;
+  }).filter(Boolean);
+
+  return (
+    <footer className="mt-16 border-t border-line bg-wash pb-20 sm:pb-0">
+      <div className="mx-auto max-w-page px-4 py-8 sm:px-6">
+        <p className="max-w-text text-small text-ink">{WORDS.notAdvice}</p>
+        {(Number.isFinite(checked) || newest.length > 0) && (
+          <p className="mt-3 max-w-text text-small text-muted">
+            {Number.isFinite(checked) && <>Results last checked {checkedFmt.format(checked)} UTC. </>}
+            {f?.scored?.scored ? <>{f.scored.scored.toLocaleString("en-US")} calls checked in the last 7 days. </> : null}
+            {newest.length > 0 && <>Newest calls: {newest.join(", ")}.</>}
+          </p>
+        )}
+        <ul className="mt-5 flex flex-wrap gap-x-5 text-small">
+          {[
+            ["/about", "Who we are"],
+            ["/how-it-works", "How calls are checked"],
+            ["/record", "Locked record"],
+            ["/terms", "Terms"],
+            ["/privacy", "Privacy"],
+          ].map(([href, label]) => (
+            <li key={href}>
+              <a href={`${OLD_SITE}${href}`} className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+                {label}
+              </a>
+            </li>
+          ))}
+          <li>
+            <a href="mailto:nimrodryder@gmail.com" className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+              Contact
+            </a>
+          </li>
+        </ul>
+        <p className="mt-2 text-small text-muted">
+          Built by{" "}
+          <a href="https://nimrodryder.com" className="text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+            Nimrod Ryder
+          </a>
+          .
+        </p>
+      </div>
+    </footer>
+  );
+}

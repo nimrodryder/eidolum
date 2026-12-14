@@ -43,6 +43,19 @@ export async function apiGet<T>(
   path: string,
   { query, revalidate = FRESH.minutes, timeoutMs = 10_000 }: { query?: Query; revalidate?: number; timeoutMs?: number } = {},
 ): Promise<T | null> {
+  // While the site is being built, a server hiccup must not fail the whole build:
+  // the page is built without that block and refreshed a few minutes later.
+  // At run time an error is thrown instead, so the last good copy stays up.
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    return fetchJson<T>(path, query, revalidate, timeoutMs).catch((err) => {
+      console.warn(`[api] build-time fetch failed for ${path}: ${err}`);
+      return null;
+    });
+  }
+  return fetchJson<T>(path, query, revalidate, timeoutMs);
+}
+
+async function fetchJson<T>(path: string, query: Query | undefined, revalidate: number, timeoutMs: number): Promise<T | null> {
   const res = await fetch(apiUrl(path, query), {
     headers: { accept: "application/json", "user-agent": "eidolum-web" },
     next: { revalidate, tags: [path.split("/")[1] ?? "api"] },

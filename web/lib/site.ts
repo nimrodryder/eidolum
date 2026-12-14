@@ -1,19 +1,25 @@
+// Addresses and small helpers shared by every page.
+
+/** The public address. Canonical links and share links always use it. */
 export const SITE = "https://www.eidolum.com";
-export const SNAPSHOT_DATE = "2026-12-14";
 
-// Pages the new app does not have yet still live on the old site.
-export const old = (path: string) => `${SITE}${path}`;
+/**
+ * The old site, for pages that are not rebuilt yet (login, compare, the full
+ * expert tools...). Until the switch-over it is the same public address, so
+ * these links are plain same-site links. After the switch-over it becomes the
+ * old project's own address (OLD_SITE_ORIGIN) and only "full tools" links use it.
+ */
+export const OLD_SITE = (process.env.OLD_SITE_ORIGIN ?? SITE).replace(/\/$/, "");
 
-export function fmtDate(iso: string) {
-  const d = new Date(iso + (iso.length === 10 ? "T00:00:00Z" : ""));
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+export function expertHref(e: { id: number; slug?: string | null }) {
+  return `/forecaster/${e.id}`;
 }
 
-export function pct(v: number, sign = false) {
-  const r = Math.round(v);
-  return `${sign && r > 0 ? "+" : ""}${r}%`;
+export function stockHref(ticker: string) {
+  return `/asset/${encodeURIComponent(ticker.toUpperCase())}`;
 }
 
 export function jsonLd(data: object) {
+  // Escape "<" so a name can never close the script tag.
   return { __html: JSON.stringify(data).replace(/</g, "\\u003c") };
 }
