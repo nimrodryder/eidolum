@@ -20,9 +20,11 @@ export default function useSEO({ title, description, url, image, jsonLd } = {}) 
       setMeta('og:description', description);
       setMeta('twitter:description', description);
     }
-    if (url) {
-      setMeta('og:url', url);
-    }
+    // Each page is its own canonical URL. index.html ships a static canonical
+    // pointing at the homepage, which told Google every page was a copy of "/".
+    const pageUrl = url || `https://www.eidolum.com${window.location.pathname}`;
+    setMeta('og:url', pageUrl);
+    setCanonical(pageUrl);
     if (image) {
       setMeta('og:image', image);
       setMeta('twitter:image', image);
@@ -49,8 +51,21 @@ export default function useSEO({ title, description, url, image, jsonLd } = {}) 
       // Clean up JSON-LD on unmount so pages don't inherit stale data
       const el = document.getElementById(JSONLD_ID);
       if (el) el.remove();
+      // A page without useSEO must not inherit this page's canonical.
+      const link = document.querySelector('link[rel="canonical"]');
+      if (link) link.remove();
     };
   }, [title, description, url, image, jsonLd]);
+}
+
+function setCanonical(href) {
+  let link = document.querySelector('link[rel="canonical"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'canonical');
+    document.head.appendChild(link);
+  }
+  link.setAttribute('href', href);
 }
 
 function setMeta(name, content) {
