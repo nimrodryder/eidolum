@@ -119,7 +119,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           <ul className="mt-2 divide-y divide-line border-y border-line">
             {(now.calls ?? []).slice(0, 8).map((r) => (
               <li key={`${r.expert.id}-${r.date}`} className="flex items-center justify-between gap-4 py-2">
-                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-medium text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
                   {r.expert.name}
                 </Link>
                 <span className="text-small text-muted">
@@ -165,11 +165,11 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       <Section id="more" title="More about this stock">
         <p className="max-w-text text-body text-ink">
           The discussion and the older full view are on{" "}
-          <a href={`${OLD_SITE}/asset/${t}`} className="font-medium underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href={`${OLD_SITE}/asset/${t}`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
             the full stock page
           </a>
           . To see what every analyst says about many stocks at once, open{" "}
-          <a href="/consensus" className="font-medium underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href="/consensus" className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
             What analysts say
           </a>
           .
@@ -241,7 +241,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
       </ul>
       {top.length > FIRST_ROWS && (
         <details className="group">
-          <summary className="flex min-h-tap cursor-pointer list-none items-center font-medium text-ink underline decoration-line underline-offset-4 group-open:hidden [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-tap cursor-pointer list-none items-center font-semibold text-ink underline decoration-line underline-offset-4 group-open:hidden [&::-webkit-details-marker]:hidden">
             Show {top.length - FIRST_ROWS} more
           </summary>
           <ul className="divide-y divide-line border-b border-line">

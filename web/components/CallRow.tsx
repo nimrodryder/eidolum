@@ -50,7 +50,7 @@ export function CallRow({
             {!open && c.actual_return != null && (
               <>
                 {". "}Stock moved{" "}
-                <span className={`num font-medium ${c.actual_return >= 0 ? "text-up" : "text-down"}`}>
+                <span className={`num font-semibold ${c.actual_return >= 0 ? "text-up" : "text-down"}`}>
                   {c.actual_return >= 0 ? "+" : ""}
                   {Math.round(c.actual_return)}%
                 </span>
@@ -69,7 +69,7 @@ export function CallRow({
               href={proof.href}
               rel="nofollow noopener"
               target="_blank"
-              className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand sm:min-h-0"
+              className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand sm:min-h-0"
             >
               {proof.label}
             </a>

@@ -24,6 +24,10 @@ Next.js version differs from older ones, and its docs are in
    `design/words.json` (shared wording). Pages use token names only
    (`text-ink`, `bg-wash`, `text-title`). `npm run check:design` fails on a raw
    color or a one-off size. A redesign is mostly a change to these two files.
+   The brand ("Scoreboard", picked 2026-12-14) comes from the brand kit:
+   logo in `components/Logo.tsx`, icons and share image in `public/`, font
+   Public Sans in `app/fonts.ts`. Gold is for the logo and marking only, never
+   text or buttons; `bg-highlight` goes behind key words.
 5. **A small set of shared pieces** in `components/` (expert row, call row,
    stat, section, links, charts). New pages are put together from them.
 6. **A switch for every section**: `lib/switches.ts`. New parts ship off, are

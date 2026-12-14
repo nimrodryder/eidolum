@@ -23,7 +23,7 @@ export function SiteHeader() {
             Log in
           </NavLink>
         </nav>
-        <Link href="/search" className="flex min-h-tap items-center px-2 text-body font-medium text-ink sm:hidden">
+        <Link href="/search" className="flex min-h-tap items-center px-2 text-body font-semibold text-ink sm:hidden">
           Search
         </Link>
       </div>
@@ -32,7 +32,7 @@ export function SiteHeader() {
 }
 
 function NavLink({ href, children, external = false }: { href: string; children: React.ReactNode; external?: boolean }) {
-  const cls = "flex min-h-tap items-center rounded-control px-3 font-medium text-ink hover:bg-wash";
+  const cls = "flex min-h-tap items-center rounded-control px-3 font-semibold text-ink hover:bg-wash";
   return external ? (
     <a href={href} className={cls}>
       {children}

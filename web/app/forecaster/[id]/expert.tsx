@@ -87,7 +87,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           {f.first_prediction_date && <>Calls since {year(f.first_prediction_date)}. </>}
           {f.last_prediction_at && <>Newest call we have: {day(f.last_prediction_at)}. </>}
           {f.channel_url && /^https?:\/\//.test(f.channel_url) && (
-            <a href={f.channel_url} rel="nofollow noopener" target="_blank" className="font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+            <a href={f.channel_url} rel="nofollow noopener" target="_blank" className="font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
               Their channel
             </a>
           )}
@@ -204,12 +204,12 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
         )}
         <nav aria-label="Pages of calls" className="mt-4 flex flex-wrap gap-3">
           {page > 1 && (
-            <a href={page === 2 ? `/forecaster/${f.id}#calls` : `/forecaster/${f.id}/calls/${page - 1}`} className="inline-flex min-h-tap items-center rounded-control border border-line px-4 font-medium text-ink hover:bg-wash">
+            <a href={page === 2 ? `/forecaster/${f.id}#calls` : `/forecaster/${f.id}/calls/${page - 1}`} className="inline-flex min-h-tap items-center rounded-control border border-line px-4 font-semibold text-ink hover:bg-wash">
               Newer calls
             </a>
           )}
           {page < pages && (
-            <a href={`/forecaster/${f.id}/calls/${page + 1}`} className="inline-flex min-h-tap items-center rounded-control border border-line px-4 font-medium text-ink hover:bg-wash">
+            <a href={`/forecaster/${f.id}/calls/${page + 1}`} className="inline-flex min-h-tap items-center rounded-control border border-line px-4 font-semibold text-ink hover:bg-wash">
               Older calls
             </a>
           )}
@@ -219,11 +219,11 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
       <Section id="more" title="More about this record">
         <p className="max-w-text text-body text-ink">
           The portfolio simulator, monthly report cards, reported trades and the list of their current picks are on{" "}
-          <a href={`${OLD_SITE}/forecaster/${f.id}`} className="font-medium underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href={`${OLD_SITE}/forecaster/${f.id}`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
             the full expert page
           </a>
           . To put two experts side by side,{" "}
-          <a href={`/compare`} className="font-medium underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href={`/compare`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
             compare them
           </a>
           .

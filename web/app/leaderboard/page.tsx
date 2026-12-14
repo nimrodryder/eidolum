@@ -124,7 +124,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
               key={k}
               href={k === "best" ? keep({ tab: "" }) : `/leaderboard?tab=${k}`}
               aria-current={view === k ? "page" : undefined}
-              className={`-mb-px flex min-h-tap items-center border-b-2 px-3 text-body font-medium ${
+              className={`-mb-px flex min-h-tap items-center border-b-2 px-3 text-body font-semibold ${
                 view === k ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
@@ -137,7 +137,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           <form action="/leaderboard" className="mt-4">
             {view === "recent" && <input type="hidden" name="tab" value="recent" />}
             <details className="filters group" open={filters > 0 ? true : undefined}>
-              <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-medium text-ink sm:hidden [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-semibold text-ink sm:hidden [&::-webkit-details-marker]:hidden">
                 Filters{filters > 0 ? ` (${filters})` : ""} <span aria-hidden="true" className="group-open:rotate-180">▾</span>
               </summary>
               <div className="grid gap-3 pt-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -189,7 +189,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           )}
           {filters > 0 && (
             <p className="mt-3">
-              <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+              <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
                 Clear filters
               </Link>
             </p>

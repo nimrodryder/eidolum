@@ -13,10 +13,10 @@ export default function NotFound() {
         <SearchBox />
       </div>
       <p className="mt-6 flex flex-wrap gap-x-6 text-body">
-        <Link href="/" className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+        <Link href="/" className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
           Home
         </Link>
-        <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+        <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
           All experts
         </Link>
       </p>

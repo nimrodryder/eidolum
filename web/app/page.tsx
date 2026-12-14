@@ -49,7 +49,10 @@ export default async function Home() {
       />
 
       <section className="max-w-text pt-10 sm:pt-16">
-        <h1 className="text-display font-semibold tracking-tight text-ink">Who&rsquo;s actually right about stocks?</h1>
+        <h1 className="text-display font-bold tracking-tight text-ink">
+          Who&rsquo;s{" "}
+          <mark className="rounded-sm bg-highlight px-1 text-ink [box-decoration-break:clone]">actually right</mark> about stocks?
+        </h1>
         <p className="mt-4 text-lead text-muted">
           We save {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "hundreds of thousands of"} public
           stock calls from Wall Street analysts, YouTubers and X accounts, and check each one against what the stock
@@ -62,7 +65,7 @@ export default async function Home() {
           <p className="mt-4">
             <a
               href={`${OLD_SITE}/investor#weekly-email`}
-              className="inline-flex min-h-tap items-center font-medium text-ink underline decoration-brand decoration-2 underline-offset-4"
+              className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-brand decoration-2 underline-offset-4"
             >
               Get the top analysts&rsquo; picks by email every week
             </a>

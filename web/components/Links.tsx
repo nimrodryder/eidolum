@@ -6,7 +6,7 @@ import { OLD_SITE } from "@/lib/site";
 
 export function TextLink({ href, children, className = "" }: { href: string; children: React.ReactNode; className?: string }) {
   return (
-    <Link href={href} className={`font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-brand ${className}`}>
+    <Link href={href} className={`font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-brand ${className}`}>
       {children}
     </Link>
   );
@@ -15,7 +15,7 @@ export function TextLink({ href, children, className = "" }: { href: string; chi
 /** A link to a page that still lives on the old site (same address until the switch-over). */
 export function OldLink({ path, children, className = "" }: { path: string; children: React.ReactNode; className?: string }) {
   return (
-    <a href={`${OLD_SITE}${path}`} className={`font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-brand ${className}`}>
+    <a href={`${OLD_SITE}${path}`} className={`font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-brand ${className}`}>
       {children}
     </a>
   );
@@ -23,7 +23,7 @@ export function OldLink({ path, children, className = "" }: { path: string; chil
 
 export function MoreLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="mt-2 inline-flex min-h-tap items-center gap-1 font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-brand">
+    <Link href={href} className="mt-2 inline-flex min-h-tap items-center gap-1 font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-brand">
       {children} <span aria-hidden="true">→</span>
     </Link>
   );

@@ -1,10 +1,11 @@
-import { IBM_Plex_Sans } from "next/font/google";
+import { Public_Sans } from "next/font/google";
 
-// One font for the whole site. next/font downloads it at build time and serves
-// it from our own address: no request to Google when a visitor opens a page.
-export const plex = IBM_Plex_Sans({
+// One font for the whole site (brand kit: Public Sans 400/600/700, OFL).
+// next/font downloads it at build time and serves it from our own address:
+// no request to Google when a visitor opens a page.
+export const publicSans = Public_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "600", "700"],
   display: "swap",
-  variable: "--font-plex",
+  variable: "--font-public-sans",
 });

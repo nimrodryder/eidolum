@@ -10,27 +10,32 @@
  * so they read the same values from this file by name. Keep the names stable.
  */
 @theme {
-  /* Brand: the gold of the existing Eidolum logo. Provisional until Nimrod picks. */
+  /*
+   * Brand: "Scoreboard", picked by Nimrod 2026-12-14. Kit with rules:
+   * /mnt/project-files/brand/kit/README.md (tokens.json there = same values for the plug-in).
+   * Gold is for the logo and marking only (2.2:1 on white): never text or buttons.
+   */
   --color-brand: #d4a843;
-  --color-brand-ink: #7a5c0f; /* gold dark enough for text on white (5.9:1) */
+  --color-brand-ink: #86651a; /* gold for text on white (5.4:1) */
   --color-brand-wash: #faf5e8;
+  --color-highlight: #f3dfa2; /* highlighter behind key words, ink text on top (13:1) */
 
-  /* Text and surfaces */
-  --color-ink: #16181d;
-  --color-muted: #5b6370; /* 6.1:1 on white */
-  --color-line: #e3e5e9;
-  --color-wash: #f5f6f7;
+  /* Text and surfaces. Buttons are ink with page-colored text. */
+  --color-ink: #1b1a17;
+  --color-muted: #57595f; /* 7:1 on white */
+  --color-line: #e7e7e4;
+  --color-wash: #f7f7f5;
   --color-page: #ffffff;
-  --color-link: #16181d;
+  --color-link: #1b1a17;
 
   /* Meaning colors: only for "went up / was right" and "went down / was wrong". */
-  --color-up: #0b6b38;
-  --color-up-wash: #e8f4ed;
-  --color-down: #b3261e;
-  --color-down-wash: #fbeceb;
+  --color-up: #15803d;
+  --color-up-wash: #eef7f1; /* up on it 4.6:1 */
+  --color-down: #b91c1c;
+  --color-down-wash: #fbeceb; /* down on it 5.6:1 */
 
   /* One font for the whole site, loaded from our own server (see app/fonts.ts). */
-  --font-sans: var(--font-plex), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 
   /* Type scale: size / line height. Few sizes, clear steps. */
   --text-small: 0.875rem;
@@ -67,22 +72,24 @@
 /*
  * Dark colors, used when the phone or computer is set to dark and the
  * darkMode switch (lib/switches.ts) is on. Same names as above, so pages need
- * no change. Contrast on --color-page: ink 15:1, muted 8:1, up 9:1, down 7:1.
+ * no change. Values from the brand kit. Contrast on --color-page: ink 16:1,
+ * muted 8:1, up 10.6:1, down 6.7:1, brand-ink 8.3:1.
  */
 @media (prefers-color-scheme: dark) {
   html[data-dark="auto"] {
     color-scheme: dark;
-    --color-page: #0f1115;
-    --color-ink: #e8eaed;
-    --color-muted: #a1a9b4;
-    --color-line: #2a2f37;
-    --color-wash: #181b21;
-    --color-link: #e8eaed;
-    --color-up: #5cc98a;
+    --color-page: #121417;
+    --color-ink: #f4f1ea;
+    --color-muted: #a9abaf;
+    --color-line: #2a2e33;
+    --color-wash: #1a1d21;
+    --color-link: #f4f1ea;
+    --color-up: #4ade80;
     --color-up-wash: #13261b;
-    --color-down: #f0857c;
+    --color-down: #f87171;
     --color-down-wash: #2b1513;
-    --color-brand-ink: #e2bd63;
+    --color-brand-ink: #d4a843;
     --color-brand-wash: #262013;
+    --color-highlight: #5a4a1f;
   }
 }

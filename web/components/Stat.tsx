@@ -14,7 +14,7 @@ export function Stat({
   return (
     <div className="border-t border-line pt-3">
       <dd className={`num text-hero-number font-semibold ${color}`}>{value}</dd>
-      <dt className="text-body font-medium text-ink">{label}</dt>
+      <dt className="text-body font-semibold text-ink">{label}</dt>
       {note && <p className="mt-0.5 text-small text-muted">{note}</p>}
     </div>
   );

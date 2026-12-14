@@ -6,7 +6,7 @@ export function Said({ direction }: { direction: string | null | undefined }) {
   const cls = d === "up" ? "text-up" : d === "down" ? "text-down" : "text-muted";
   const arrow = d === "up" ? "▲ " : d === "down" ? "▼ " : "";
   return (
-    <span className={`font-medium ${cls}`}>
+    <span className={`font-semibold ${cls}`}>
       {arrow}
       {WORDS.direction[d]}
     </span>
@@ -17,7 +17,7 @@ export function Outcome({ outcome }: { outcome: string | null | undefined }) {
   const r = resultKey(outcome);
   const cls =
     r === "right" ? "bg-up-wash text-up" : r === "wrong" ? "bg-down-wash text-down" : "bg-wash text-muted";
-  return <span className={`inline-block rounded-pill px-2.5 py-0.5 text-small font-medium ${cls}`}>{WORDS.result[r]}</span>;
+  return <span className={`inline-block rounded-pill px-2.5 py-0.5 text-small font-semibold ${cls}`}>{WORDS.result[r]}</span>;
 }
 
 export function Source({ platform }: { platform: string | null | undefined }) {
