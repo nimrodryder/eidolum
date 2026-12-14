@@ -4216,6 +4216,9 @@ app.include_router(themes_router.router, prefix="/api")
 from routers import investor as investor_router  # weekly investor email: public scorecard + sign-up
 app.include_router(investor_router.router, prefix="/api")
 
+from routers import follow_email as follow_email_router  # follow an expert with just an email
+app.include_router(follow_email_router.router, prefix="/api")
+
 
 @app.get("/health")
 @app.get("/api/health")
