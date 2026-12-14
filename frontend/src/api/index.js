@@ -925,6 +925,20 @@ export function unsubscribeAnalyst(name, email) {
   return api.delete(`/analysts/${encodeURIComponent(name)}/subscribe`, { headers, params }).then(r => r.data);
 }
 
+// Follow an expert with just an email (no account). Step 1 sends a confirm
+// link; nothing is saved until the link is opened (step 2).
+export function followByEmailStart(email, forecasterId) {
+  return api.post('/follow-email/start', { email, forecaster_id: forecasterId }).then(r => r.data);
+}
+
+export function followByEmailConfirm(token) {
+  return api.post('/follow-email/confirm', { token }).then(r => r.data);
+}
+
+export function followEmailUnsubscribe(token) {
+  return api.post('/follow-email/unsubscribe', { token }).then(r => r.data);
+}
+
 export function getMyAnalystSubscriptions() {
   const token = localStorage.getItem('eidolum_token');
   const config = token ? { headers: { Authorization: `Bearer ${token}` } } : {};

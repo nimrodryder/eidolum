@@ -45,6 +45,7 @@ const WatchlistPage          = lazy(() => import('./pages/WatchlistPage'));
 const PredictionOfTheDayPage = lazy(() => import('./pages/PredictionOfTheDayPage'));
 const ReportCards            = lazy(() => import('./pages/ReportCards'));
 const InvestorScorecard      = lazy(() => import('./pages/InvestorScorecard'));
+const FollowEmailPage        = lazy(() => import('./pages/FollowEmailPage'));
 const ContrarianSignals      = lazy(() => import('./pages/ContrarianSignals'));
 const PowerRankings          = lazy(() => import('./pages/PowerRankings'));
 const InversePortfolio       = lazy(() => import('./pages/InversePortfolio'));
@@ -258,6 +259,7 @@ export default function App() {
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/record" element={<RecordPage />} />
         <Route path="/investor" element={<InvestorScorecard />} />
+        <Route path="/follow" element={<FollowEmailPage />} />
         <Route path="/firm/:slug" element={<FirmProfile />} />
         <Route path="/earnings" element={<EarningsPage />} />
         <Route path="/compete/tournaments" element={hideInSimpleMode(<Tournaments />)} />

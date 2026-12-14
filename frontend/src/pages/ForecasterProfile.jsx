@@ -368,6 +368,9 @@ export default function ForecasterProfile() {
                   <FollowButton forecaster={data} />
                   <CompareButton forecaster={data} />
                 </div>
+                <p className="text-xs text-muted mt-1.5">
+                  Follow to get an email when they make a new call or one of their calls gets checked.
+                </p>
               </div>
               {/* Wall Street firm link — institutional sources only. The
                   former YouTube/X/Reddit "external link" row was deleted
