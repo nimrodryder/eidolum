@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.svg", apple: "/apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 }; // design-ok: browser bar color, same as --color-page
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

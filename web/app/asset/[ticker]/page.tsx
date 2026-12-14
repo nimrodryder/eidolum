@@ -190,7 +190,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
           <ul className="divide-y divide-line border-y border-line">
             {few.map((f) => (
               <li key={f.id} className="py-3">
-                <Link href={expertHref(f)} className="text-body font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+                <Link href={expertHref(f)} className="inline-flex min-h-tap items-center text-body font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
                   {f.name}
                 </Link>
                 <span className="text-body text-muted">
@@ -274,7 +274,7 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
   return (
     <li className="py-3">
       <div className="flex items-start justify-between gap-4">
-        <Link href={expertHref(f)} className="min-w-0 hover:underline hover:decoration-brand hover:underline-offset-4">
+        <Link href={expertHref(f)} className="flex min-h-tap min-w-0 flex-col justify-center hover:underline hover:decoration-brand hover:underline-offset-4">
           <span className="block truncate text-lead font-semibold text-ink">{f.name}</span>
           {who && <span className="block truncate text-small text-muted">{who}</span>}
         </Link>

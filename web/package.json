@@ -5,7 +5,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "check:design": "node scripts/check-design.mjs",
+    "check:api": "node scripts/check-api.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "score": "node scripts/score/score.mjs",
+    "mock-api": "node scripts/dev/mock-api.mjs 4310"
   },
   "dependencies": {
     "next": "16.5.1",

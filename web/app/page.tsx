@@ -100,7 +100,7 @@ export default async function Home() {
                       {p.experts.filter((e) => e.name).slice(0, 3).map((e, i) => (
                         <span key={e.id}>
                           {i > 0 && ", "}
-                          <Link href={expertHref(e)} className="text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+                          <Link href={expertHref(e)} className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
                             {e.name}
                           </Link>
                         </span>

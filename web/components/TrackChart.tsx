@@ -27,17 +27,17 @@ export function TrackChart({ series, label }: { series: Point[]; label: string }
         {ticks.map((v) => (
           <g key={v}>
             <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} className="stroke-line" strokeWidth={v === 0 ? 1.5 : 1} />
-            <text x={P.l - 8} y={y(v) + 4} textAnchor="end" className="fill-muted text-[18px]">
+            <text x={P.l - 8} y={y(v) + 4} textAnchor="end" className="fill-muted text-chart">
               {money(v)}
             </text>
           </g>
         ))}
         <path d={line("market")} fill="none" className="stroke-muted" strokeWidth="2" strokeDasharray="5 4" />
         <path d={line("expert")} fill="none" className={last.expert >= last.market ? "stroke-up" : "stroke-down"} strokeWidth="2.5" />
-        <text x={P.l} y={H - 6} className="fill-muted text-[18px]">
+        <text x={P.l} y={H - 6} className="fill-muted text-chart">
           {shortDay(series[0].date)} {series[0].date.slice(0, 4)}
         </text>
-        <text x={W - P.r} y={H - 6} textAnchor="end" className="fill-muted text-[18px]">
+        <text x={W - P.r} y={H - 6} textAnchor="end" className="fill-muted text-chart">
           {shortDay(last.date)} {last.date.slice(0, 4)}
         </text>
       </svg>

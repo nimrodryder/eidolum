@@ -60,7 +60,7 @@ export async function SiteFooter() {
         </ul>
         <p className="mt-2 text-small text-muted">
           Built by{" "}
-          <a href="https://nimrodryder.com" className="text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href="https://nimrodryder.com" className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
             Nimrod Ryder
           </a>
           .

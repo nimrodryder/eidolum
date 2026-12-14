@@ -15,3 +15,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Eidolum rules for this folder
+
+Read `README.md` first. In short: numbers come from the API, the API is read
+only in `lib/api/index.ts`, design values only from `design/tokens.css`, a
+switch in `lib/switches.ts` for every new section, same addresses as the old
+site, and never delete or change files in `frontend/` from a `web/` PR.

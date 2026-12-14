@@ -47,6 +47,8 @@
   --text-number--line-height: 1.8rem;
   --text-hero-number: 2.75rem;
   --text-hero-number--line-height: 3rem;
+  /* chart labels: SVG text is scaled with the chart, so this is in chart units, not page pixels */
+  --text-chart: 18px;
 
   /* Corners */
   --radius-card: 0.75rem;

@@ -23,16 +23,16 @@ export function PriceChart({ prices, label }: { prices: { date: string; close: n
         {[min, max].map((v) => (
           <g key={v}>
             <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} className="stroke-line" />
-            <text x={P.l - 8} y={y(v) + 6} textAnchor="end" className="fill-muted text-[18px]">
+            <text x={P.l - 8} y={y(v) + 6} textAnchor="end" className="fill-muted text-chart">
               {money(v)}
             </text>
           </g>
         ))}
         <path d={d} fill="none" className={up ? "stroke-up" : "stroke-down"} strokeWidth="2.5" />
-        <text x={P.l} y={H - 6} className="fill-muted text-[18px]">
+        <text x={P.l} y={H - 6} className="fill-muted text-chart">
           {shortDay(first.date)} {first.date.slice(0, 4)}
         </text>
-        <text x={W - P.r} y={H - 6} textAnchor="end" className="fill-muted text-[18px]">
+        <text x={W - P.r} y={H - 6} textAnchor="end" className="fill-muted text-chart">
           {shortDay(last.date)} {last.date.slice(0, 4)}
         </text>
       </svg>

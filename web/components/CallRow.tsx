@@ -25,11 +25,11 @@ export function CallRow({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           {who ? (
-            <Link href={who.href} className="text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+            <Link href={who.href} className="inline-flex min-h-tap items-center text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
               {who.name}
             </Link>
           ) : (
-            <Link href={stockHref(c.ticker)} className="text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap items-center text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
               {c.ticker}
               {c.company_name && <span className="ml-2 text-body font-normal text-muted">{c.company_name}</span>}
             </Link>
