@@ -1,0 +1,1587 @@
+{
+ "leaderboard_ids": [
+  1142,
+  5838,
+  5268,
+  624,
+  1831,
+  605,
+  2414,
+  1422,
+  3298,
+  1326,
+  5644,
+  876,
+  4375,
+  12569,
+  2322
+ ],
+ "forecasters": [
+  {
+   "id": 1142,
+   "name": "Mark Miller",
+   "bearish_scored": [
+    {
+     "ticker": "MKSI",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 103.67,
+     "target": 135
+    },
+    {
+     "ticker": "VECO",
+     "outcome": "miss",
+     "actual_return": -38.48,
+     "entry": 24.27,
+     "target": 31
+    },
+    {
+     "ticker": "ACLS",
+     "outcome": "hit",
+     "actual_return": 53.07,
+     "entry": 111.45,
+     "target": 170
+    },
+    {
+     "ticker": "IPGP",
+     "outcome": "hit",
+     "actual_return": 26.03,
+     "entry": 83.55,
+     "target": 106
+    },
+    {
+     "ticker": "ACMR",
+     "outcome": "hit",
+     "actual_return": -16.48,
+     "entry": 17.685,
+     "target": 32
+    },
+    {
+     "ticker": "AEIS",
+     "outcome": "hit",
+     "actual_return": 5.69,
+     "entry": 104.58,
+     "target": 135
+    },
+    {
+     "ticker": "ACMR",
+     "outcome": "hit",
+     "actual_return": -100,
+     "entry": 10.49,
+     "target": 32
+    },
+    {
+     "ticker": "ASYS",
+     "outcome": "hit",
+     "actual_return": 62.03,
+     "entry": 9.06,
+     "target": 13
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -40.16,
+     "entry": 24.603174209594727,
+     "target": 28
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -9.45,
+     "entry": 31.73,
+     "target": 34
+    },
+    {
+     "ticker": "IIVI",
+     "outcome": "near",
+     "actual_return": 18.76,
+     "entry": 269.11,
+     "target": 90
+    },
+    {
+     "ticker": "IVAC",
+     "outcome": "hit",
+     "actual_return": 12.26,
+     "entry": 5.3,
+     "target": 7
+    },
+    {
+     "ticker": "ACMR",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 4.81,
+     "target": 19
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "hit",
+     "actual_return": 12.16,
+     "entry": 36.52,
+     "target": 40
+    },
+    {
+     "ticker": "STX",
+     "outcome": "hit",
+     "actual_return": 26.26,
+     "entry": 48.94,
+     "target": 38
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 35.4,
+    "inverse_return_pct": -35.4,
+    "original_accuracy": 0,
+    "inverse_accuracy": 47.9,
+    "best": {
+     "ticker": "ASYS",
+     "return_pct": 62,
+     "note": "He said sell, stock went +62%"
+    },
+    "worst": {
+     "ticker": "ACMR",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2015-09-11",
+      "ticker": "STX",
+      "direction": "bearish",
+      "actual_return": 26.3,
+      "inverse_return": 26.3,
+      "inverse_value": 10186.78,
+      "following_value": 9813.22,
+      "sp500_value": 10000
+     },
+     {
+      "date": "2019-07-02",
+      "ticker": "WDC",
+      "direction": "bearish",
+      "actual_return": 12.2,
+      "inverse_return": 12.2,
+      "inverse_value": 10046.57,
+      "following_value": 9953.43,
+      "sp500_value": 10013.12
+     },
+     {
+      "date": "2019-11-08",
+      "ticker": "ACMR",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 10007.83,
+      "following_value": 9992.17,
+      "sp500_value": 10077.98
+     },
+     {
+      "date": "2020-10-27",
+      "ticker": "IVAC",
+      "direction": "bearish",
+      "actual_return": 12.3,
+      "inverse_return": 12.3,
+      "inverse_value": 9808.11,
+      "following_value": 10191.89,
+      "sp500_value": 10131.21
+     },
+     {
+      "date": "2021-08-11",
+      "ticker": "IIVI",
+      "direction": "bearish",
+      "actual_return": 18.8,
+      "inverse_return": 18.8,
+      "inverse_value": 10102.91,
+      "following_value": 9897.09,
+      "sp500_value": 10158.55
+     },
+     {
+      "date": "2022-09-01",
+      "ticker": "WDC",
+      "direction": "bearish",
+      "actual_return": -9.4,
+      "inverse_return": -9.4,
+      "inverse_value": 10123.4,
+      "following_value": 9876.6,
+      "sp500_value": 10158.55
+     },
+     {
+      "date": "2022-09-30",
+      "ticker": "WDC",
+      "direction": "bearish",
+      "actual_return": -40.2,
+      "inverse_return": -40.2,
+      "inverse_value": 10059.76,
+      "following_value": 9940.24,
+      "sp500_value": 10158.55
+     },
+     {
+      "date": "2023-02-09",
+      "ticker": "ASYS",
+      "direction": "bearish",
+      "actual_return": 62,
+      "inverse_return": 62,
+      "inverse_value": 10119.31,
+      "following_value": 9880.69,
+      "sp500_value": 10204.02
+     },
+     {
+      "date": "2023-02-27",
+      "ticker": "ACMR",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 10012.93,
+      "following_value": 9987.07,
+      "sp500_value": 10233.23
+     },
+     {
+      "date": "2023-09-15",
+      "ticker": "AEIS",
+      "direction": "bearish",
+      "actual_return": 5.7,
+      "inverse_return": 5.7,
+      "inverse_value": 9699.44,
+      "following_value": 10300.56,
+      "sp500_value": 10414.87
+     }
+    ]
+   }
+  },
+  {
+   "id": 5838,
+   "name": "Asiya Merchant",
+   "bearish_scored": [
+    {
+     "ticker": "CRCT",
+     "outcome": "hit",
+     "actual_return": 11.87,
+     "entry": 4.8,
+     "target": 4
+    },
+    {
+     "ticker": "PSTG",
+     "outcome": "hit",
+     "actual_return": -20.71,
+     "entry": 53.20000076293945,
+     "target": 77
+    },
+    {
+     "ticker": "DELL",
+     "outcome": "hit",
+     "actual_return": -3.97,
+     "entry": 117.6,
+     "target": 145
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 47.45,
+     "target": 85
+    },
+    {
+     "ticker": "PSTG",
+     "outcome": "miss",
+     "actual_return": -54.23,
+     "entry": 50.31999969482422,
+     "target": 67
+    },
+    {
+     "ticker": "DELL",
+     "outcome": "hit",
+     "actual_return": -25.47,
+     "entry": 110.21,
+     "target": 155
+    },
+    {
+     "ticker": "XRX",
+     "outcome": "hit",
+     "actual_return": 54.56,
+     "entry": 11.62,
+     "target": 11
+    },
+    {
+     "ticker": "CDW",
+     "outcome": "hit",
+     "actual_return": 23.62,
+     "entry": 218.41,
+     "target": 260
+    },
+    {
+     "ticker": "LOGI",
+     "outcome": "hit",
+     "actual_return": -0.91,
+     "entry": 40.44,
+     "target": 48
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 82.4,
+    "inverse_return_pct": -82.4,
+    "original_accuracy": 0,
+    "inverse_accuracy": 24.3,
+    "best": {
+     "ticker": "LOGI",
+     "return_pct": 79.8,
+     "note": "He said sell, stock went +80%"
+    },
+    "worst": {
+     "ticker": "WDC",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2018-10-16",
+      "ticker": "LOGI",
+      "direction": "bearish",
+      "actual_return": -0.9,
+      "inverse_return": -0.9,
+      "inverse_value": 10035.68,
+      "following_value": 9964.32,
+      "sp500_value": 10004.2
+     },
+     {
+      "date": "2024-05-02",
+      "ticker": "CDW",
+      "direction": "bearish",
+      "actual_return": 23.6,
+      "inverse_return": 23.6,
+      "inverse_value": 10083.31,
+      "following_value": 9916.69,
+      "sp500_value": 10065.74
+     },
+     {
+      "date": "2024-06-28",
+      "ticker": "XRX",
+      "direction": "bearish",
+      "actual_return": 54.6,
+      "inverse_return": 54.6,
+      "inverse_value": 10179.86,
+      "following_value": 9820.14,
+      "sp500_value": 10080.51
+     },
+     {
+      "date": "2024-08-15",
+      "ticker": "DELL",
+      "direction": "bearish",
+      "actual_return": -25.5,
+      "inverse_return": -25.5,
+      "inverse_value": 10092.15,
+      "following_value": 9907.85,
+      "sp500_value": 10080.51
+     },
+     {
+      "date": "2024-08-29",
+      "ticker": "PSTG",
+      "direction": "bearish",
+      "actual_return": -54.2,
+      "inverse_return": -54.2,
+      "inverse_value": 10018.86,
+      "following_value": 9981.14,
+      "sp500_value": 10080.51
+     },
+     {
+      "date": "2024-09-10",
+      "ticker": "WDC",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 9876,
+      "following_value": 10124,
+      "sp500_value": 10125.5
+     },
+     {
+      "date": "2025-02-21",
+      "ticker": "DELL",
+      "direction": "bearish",
+      "actual_return": -4,
+      "inverse_return": -4,
+      "inverse_value": 9075.3,
+      "following_value": 10924.7,
+      "sp500_value": 10229.61
+     },
+     {
+      "date": "2025-02-27",
+      "ticker": "PSTG",
+      "direction": "bearish",
+      "actual_return": -20.7,
+      "inverse_return": -20.7,
+      "inverse_value": 9047.31,
+      "following_value": 10952.69,
+      "sp500_value": 10229.61
+     },
+     {
+      "date": "2025-04-14",
+      "ticker": "CRCT",
+      "direction": "bearish",
+      "actual_return": 11,
+      "inverse_return": 11,
+      "inverse_value": 7578.41,
+      "following_value": 12421.59,
+      "sp500_value": 10391.26
+     }
+    ]
+   }
+  },
+  {
+   "id": 5268,
+   "name": "C J Muse",
+   "bearish_scored": [
+    {
+     "ticker": "AMD",
+     "outcome": "hit",
+     "actual_return": -22.03,
+     "entry": 144.48,
+     "target": 180
+    },
+    {
+     "ticker": "AMD",
+     "outcome": "hit",
+     "actual_return": 33.01,
+     "entry": 144.27,
+     "target": 170
+    },
+    {
+     "ticker": "INTC",
+     "outcome": "miss",
+     "actual_return": -32.77,
+     "entry": 23.19,
+     "target": 20
+    },
+    {
+     "ticker": "NVDA",
+     "outcome": "hit",
+     "actual_return": 22.61,
+     "entry": 0.4113,
+     "target": 12
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 41.1,
+    "inverse_return_pct": -41.1,
+    "original_accuracy": 0,
+    "inverse_accuracy": 37.7,
+    "best": {
+     "ticker": "OLED",
+     "return_pct": 49.3,
+     "note": "He said buy, stock went -49%"
+    },
+    "worst": {
+     "ticker": "NVDA",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2012-02-16",
+      "ticker": "NVDA",
+      "direction": "bearish",
+      "actual_return": 22.6,
+      "inverse_return": 22.6,
+      "inverse_value": 10042.66,
+      "following_value": 9957.34,
+      "sp500_value": 10022.26
+     },
+     {
+      "date": "2013-07-08",
+      "ticker": "INTC",
+      "direction": "bearish",
+      "actual_return": -32.8,
+      "inverse_return": -32.8,
+      "inverse_value": 9967.45,
+      "following_value": 10032.55,
+      "sp500_value": 10059.43
+     },
+     {
+      "date": "2024-05-01",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": 33,
+      "inverse_return": 33,
+      "inverse_value": 7681.38,
+      "following_value": 12318.62,
+      "sp500_value": 10526.51
+     },
+     {
+      "date": "2024-07-31",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": -22,
+      "inverse_return": -22,
+      "inverse_value": 7698.77,
+      "following_value": 12301.23,
+      "sp500_value": 10622.06
+     }
+    ]
+   }
+  },
+  {
+   "id": 624,
+   "name": "Ruben Roy",
+   "bearish_scored": [
+    {
+     "ticker": "IPGP",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 62.97,
+     "target": 85
+    },
+    {
+     "ticker": "LASR",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 9.88,
+     "target": 14
+    },
+    {
+     "ticker": "VIAV",
+     "outcome": "hit",
+     "actual_return": -34.4,
+     "entry": 7.47,
+     "target": 10.5
+    },
+    {
+     "ticker": "IPGP",
+     "outcome": "hit",
+     "actual_return": 6.85,
+     "entry": 80.4,
+     "target": 100
+    },
+    {
+     "ticker": "SWKS",
+     "outcome": "hit",
+     "actual_return": 27.76,
+     "entry": 90.3,
+     "target": 112
+    },
+    {
+     "ticker": "IPGP",
+     "outcome": "hit",
+     "actual_return": 28.43,
+     "entry": 87.86,
+     "target": 115
+    },
+    {
+     "ticker": "AMD",
+     "outcome": "hit",
+     "actual_return": -7.96,
+     "entry": 128.37,
+     "target": 145
+    },
+    {
+     "ticker": "COHR",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 33.44,
+     "target": 42
+    },
+    {
+     "ticker": "COHR",
+     "outcome": "miss",
+     "actual_return": -84.12,
+     "entry": 29.16,
+     "target": 42
+    },
+    {
+     "ticker": "AMD",
+     "outcome": "miss",
+     "actual_return": -83.5,
+     "entry": 58.439998626708984,
+     "target": 100
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 48.7,
+    "inverse_return_pct": -48.7,
+    "original_accuracy": 0,
+    "inverse_accuracy": 23.8,
+    "best": {
+     "ticker": "CIEN",
+     "return_pct": 175.1,
+     "note": "He said sell, stock went +175%"
+    },
+    "worst": {
+     "ticker": "NVDA",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2022-10-07",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": -83.5,
+      "inverse_return": -83.5,
+      "inverse_value": 9198.04,
+      "following_value": 10801.96,
+      "sp500_value": 10099.56
+     },
+     {
+      "date": "2023-05-11",
+      "ticker": "COHR",
+      "direction": "bearish",
+      "actual_return": -84.1,
+      "inverse_return": -84.1,
+      "inverse_value": 9096.1,
+      "following_value": 10903.9,
+      "sp500_value": 10132.54
+     },
+     {
+      "date": "2023-08-17",
+      "ticker": "COHR",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 8896.43,
+      "following_value": 11103.57,
+      "sp500_value": 10132.54
+     },
+     {
+      "date": "2023-12-07",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": -8,
+      "inverse_return": -8,
+      "inverse_value": 8391.44,
+      "following_value": 11608.56,
+      "sp500_value": 10267.44
+     },
+     {
+      "date": "2024-02-14",
+      "ticker": "IPGP",
+      "direction": "bearish",
+      "actual_return": 28.4,
+      "inverse_return": 28.4,
+      "inverse_value": 8283.49,
+      "following_value": 11716.51,
+      "sp500_value": 10267.44
+     },
+     {
+      "date": "2024-05-01",
+      "ticker": "SWKS",
+      "direction": "bearish",
+      "actual_return": 27.8,
+      "inverse_return": 27.8,
+      "inverse_value": 8229.24,
+      "following_value": 11770.76,
+      "sp500_value": 10290.2
+     },
+     {
+      "date": "2024-07-31",
+      "ticker": "IPGP",
+      "direction": "bearish",
+      "actual_return": 6.8,
+      "inverse_return": 6.8,
+      "inverse_value": 8237.8,
+      "following_value": 11762.2,
+      "sp500_value": 10290.2
+     },
+     {
+      "date": "2024-08-06",
+      "ticker": "VIAV",
+      "direction": "bearish",
+      "actual_return": -34.4,
+      "inverse_return": -34.4,
+      "inverse_value": 8243.3,
+      "following_value": 11756.7,
+      "sp500_value": 10290.2
+     },
+     {
+      "date": "2025-01-15",
+      "ticker": "LASR",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 7476.04,
+      "following_value": 12523.96,
+      "sp500_value": 10290.2
+     },
+     {
+      "date": "2025-02-12",
+      "ticker": "IPGP",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 6679.44,
+      "following_value": 13320.56,
+      "sp500_value": 10307.57
+     }
+    ]
+   }
+  },
+  {
+   "id": 1831,
+   "name": "Timothy Arcuri",
+   "bearish_scored": [
+    {
+     "ticker": "AMD",
+     "outcome": "miss",
+     "actual_return": -89.22,
+     "entry": 110.16,
+     "target": 175
+    },
+    {
+     "ticker": "MU",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 87.09,
+     "target": 125
+    },
+    {
+     "ticker": "LRCX",
+     "outcome": "hit",
+     "actual_return": -56.41,
+     "entry": 74.78,
+     "target": 1150
+    },
+    {
+     "ticker": "ADI",
+     "outcome": "hit",
+     "actual_return": -13.65,
+     "entry": 221.91,
+     "target": 275
+    },
+    {
+     "ticker": "LRCX",
+     "outcome": "hit",
+     "actual_return": -30.3,
+     "entry": 62.58,
+     "target": 725
+    },
+    {
+     "ticker": "TER",
+     "outcome": "hit",
+     "actual_return": 19.38,
+     "entry": 130.80999755859375,
+     "target": 100
+    },
+    {
+     "ticker": "TER",
+     "outcome": "miss",
+     "actual_return": -38.11,
+     "entry": 115.68000030517578,
+     "target": 88
+    },
+    {
+     "ticker": "KLAC",
+     "outcome": "miss",
+     "actual_return": -50.11,
+     "entry": 161.59,
+     "target": 140
+    },
+    {
+     "ticker": "AMAT",
+     "outcome": "miss",
+     "actual_return": -35.93,
+     "entry": 56.44,
+     "target": 48
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 52.4,
+    "inverse_return_pct": -52.4,
+    "original_accuracy": 0,
+    "inverse_accuracy": 19,
+    "best": {
+     "ticker": "AVGO",
+     "return_pct": 60.1,
+     "note": "He said sell, stock went +60%"
+    },
+    "worst": {
+     "ticker": "AMD",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2012-07-10",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": 20.2,
+      "inverse_return": 20.2,
+      "inverse_value": 10017.09,
+      "following_value": 9982.91,
+      "sp500_value": 10040.99
+     },
+     {
+      "date": "2012-07-20",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": 4.5,
+      "inverse_return": 4.5,
+      "inverse_value": 10020.15,
+      "following_value": 9979.85,
+      "sp500_value": 10057.29
+     },
+     {
+      "date": "2012-10-26",
+      "ticker": "KLAC",
+      "direction": "bearish",
+      "actual_return": -37,
+      "inverse_return": -37,
+      "inverse_value": 10002.14,
+      "following_value": 9997.86,
+      "sp500_value": 10109.82
+     },
+     {
+      "date": "2014-07-25",
+      "ticker": "KLAC",
+      "direction": "bearish",
+      "actual_return": 28.4,
+      "inverse_return": 28.4,
+      "inverse_value": 9971.96,
+      "following_value": 10028.04,
+      "sp500_value": 10165.57
+     },
+     {
+      "date": "2015-03-25",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": 0.8,
+      "inverse_return": 0.8,
+      "inverse_value": 9972.48,
+      "following_value": 10027.52,
+      "sp500_value": 10165.57
+     },
+     {
+      "date": "2018-07-06",
+      "ticker": "MRVL",
+      "direction": "bearish",
+      "actual_return": -12.3,
+      "inverse_return": -12.3,
+      "inverse_value": 9440.18,
+      "following_value": 10559.82,
+      "sp500_value": 10229.3
+     },
+     {
+      "date": "2018-07-20",
+      "ticker": "AVGO",
+      "direction": "bearish",
+      "actual_return": -37.9,
+      "inverse_return": -37.9,
+      "inverse_value": 9414.39,
+      "following_value": 10585.61,
+      "sp500_value": 10233.55
+     },
+     {
+      "date": "2018-10-24",
+      "ticker": "TXN",
+      "direction": "bearish",
+      "actual_return": -27.3,
+      "inverse_return": -27.3,
+      "inverse_value": 9395.81,
+      "following_value": 10604.19,
+      "sp500_value": 10233.55
+     },
+     {
+      "date": "2018-12-07",
+      "ticker": "AVGO",
+      "direction": "bearish",
+      "actual_return": -38.3,
+      "inverse_return": -38.3,
+      "inverse_value": 9369.77,
+      "following_value": 10630.23,
+      "sp500_value": 10246.79
+     },
+     {
+      "date": "2019-06-14",
+      "ticker": "AVGO",
+      "direction": "bearish",
+      "actual_return": -12.9,
+      "inverse_return": -12.9,
+      "inverse_value": 9201.3,
+      "following_value": 10798.7,
+      "sp500_value": 10262.37
+     }
+    ]
+   }
+  },
+  {
+   "id": 605,
+   "name": "Vijay Rakesh",
+   "bearish_scored": [
+    {
+     "ticker": "RIVN",
+     "outcome": "near",
+     "actual_return": 4.97,
+     "entry": 13.08,
+     "target": 10
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 34.87,
+     "target": 68
+    },
+    {
+     "ticker": "GM",
+     "outcome": "miss",
+     "actual_return": -74.75,
+     "entry": 43.73,
+     "target": 55
+    },
+    {
+     "ticker": "ALV",
+     "outcome": "miss",
+     "actual_return": -38.19,
+     "entry": 79.7,
+     "target": 95
+    },
+    {
+     "ticker": "STX",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 69.74,
+     "target": 95
+    },
+    {
+     "ticker": "TSLA",
+     "outcome": "hit",
+     "actual_return": -38.25,
+     "entry": 252.4,
+     "target": 375
+    },
+    {
+     "ticker": "SNDK",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 31.08,
+     "target": 50
+    },
+    {
+     "ticker": "AVGO",
+     "outcome": "miss",
+     "actual_return": -69.51,
+     "entry": 194.96,
+     "target": 250
+    },
+    {
+     "ticker": "ON",
+     "outcome": "miss",
+     "actual_return": -48.51,
+     "entry": 47.93,
+     "target": 71
+    },
+    {
+     "ticker": "LRCX",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 80.73,
+     "target": 87
+    },
+    {
+     "ticker": "STX",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 88.87,
+     "target": 110
+    },
+    {
+     "ticker": "AMD",
+     "outcome": "miss",
+     "actual_return": -75.09,
+     "entry": 116.04,
+     "target": 160
+    },
+    {
+     "ticker": "MCHP",
+     "outcome": "miss",
+     "actual_return": -36.29,
+     "entry": 55.19,
+     "target": 72
+    },
+    {
+     "ticker": "LRCX",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 74.65,
+     "target": 90
+    },
+    {
+     "ticker": "QCOM",
+     "outcome": "hit",
+     "actual_return": -12.25,
+     "entry": 160.52,
+     "target": 215
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 31.5,
+    "inverse_return_pct": -31.5,
+    "original_accuracy": 0,
+    "inverse_accuracy": 39.5,
+    "best": {
+     "ticker": "RIVN",
+     "return_pct": 72,
+     "note": "He said buy, stock went -72%"
+    },
+    "worst": {
+     "ticker": "NVDA",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2019-05-10",
+      "ticker": "INTC",
+      "direction": "bearish",
+      "actual_return": -29.2,
+      "inverse_return": -29.2,
+      "inverse_value": 9952.66,
+      "following_value": 10047.34,
+      "sp500_value": 10026.97
+     },
+     {
+      "date": "2021-10-21",
+      "ticker": "LRCX",
+      "direction": "bearish",
+      "actual_return": 33.5,
+      "inverse_return": 33.5,
+      "inverse_value": 9824.5,
+      "following_value": 10175.5,
+      "sp500_value": 10196.21
+     },
+     {
+      "date": "2022-01-31",
+      "ticker": "ALV",
+      "direction": "bearish",
+      "actual_return": 7,
+      "inverse_return": 7,
+      "inverse_value": 9887.57,
+      "following_value": 10112.43,
+      "sp500_value": 10201.26
+     },
+     {
+      "date": "2022-04-20",
+      "ticker": "ALV",
+      "direction": "bearish",
+      "actual_return": -18.3,
+      "inverse_return": -18.3,
+      "inverse_value": 9934.88,
+      "following_value": 10065.12,
+      "sp500_value": 10206.85
+     },
+     {
+      "date": "2022-05-11",
+      "ticker": "ALGM",
+      "direction": "bearish",
+      "actual_return": -71.9,
+      "inverse_return": -71.9,
+      "inverse_value": 9887.01,
+      "following_value": 10112.99,
+      "sp500_value": 10218.03
+     },
+     {
+      "date": "2022-10-07",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": -83.5,
+      "inverse_return": -83.5,
+      "inverse_value": 9894.11,
+      "following_value": 10105.89,
+      "sp500_value": 10250.42
+     },
+     {
+      "date": "2023-02-01",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 9820.97,
+      "following_value": 10179.03,
+      "sp500_value": 10273.95
+     },
+     {
+      "date": "2024-04-26",
+      "ticker": "INTC",
+      "direction": "bearish",
+      "actual_return": 37.1,
+      "inverse_return": 37.1,
+      "inverse_value": 9446.92,
+      "following_value": 10553.08,
+      "sp500_value": 10477.11
+     },
+     {
+      "date": "2024-04-30",
+      "ticker": "ON",
+      "direction": "bearish",
+      "actual_return": 43.4,
+      "inverse_return": 43.4,
+      "inverse_value": 9463.24,
+      "following_value": 10536.76,
+      "sp500_value": 10477.11
+     },
+     {
+      "date": "2024-05-01",
+      "ticker": "SWKS",
+      "direction": "bearish",
+      "actual_return": 27.8,
+      "inverse_return": 27.8,
+      "inverse_value": 9473.68,
+      "following_value": 10526.32,
+      "sp500_value": 10477.11
+     }
+    ]
+   }
+  },
+  {
+   "id": 2414,
+   "name": "Wamsi Mohan",
+   "bearish_scored": [
+    {
+     "ticker": "HPE",
+     "outcome": "miss",
+     "actual_return": -33.65,
+     "entry": 15.81,
+     "target": 20
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 48.55,
+     "target": 80
+    },
+    {
+     "ticker": "TEL",
+     "outcome": "miss",
+     "actual_return": -50.89,
+     "entry": 147.43,
+     "target": 165
+    },
+    {
+     "ticker": "DELL",
+     "outcome": "hit",
+     "actual_return": -20.06,
+     "entry": 108.98,
+     "target": 150
+    },
+    {
+     "ticker": "NTNX",
+     "outcome": "hit",
+     "actual_return": -27.63,
+     "entry": 53.23,
+     "target": 72
+    },
+    {
+     "ticker": "HPQ",
+     "outcome": "miss",
+     "actual_return": -21.07,
+     "entry": 29.29,
+     "target": 25
+    },
+    {
+     "ticker": "AAPL",
+     "outcome": "miss",
+     "actual_return": -28.3,
+     "entry": 151.60000610351562,
+     "target": 185
+    },
+    {
+     "ticker": "HPQ",
+     "outcome": "hit",
+     "actual_return": 27.07,
+     "entry": 40.34,
+     "target": 33
+    },
+    {
+     "ticker": "STX",
+     "outcome": "hit",
+     "actual_return": 13.31,
+     "entry": 58.08,
+     "target": 50
+    },
+    {
+     "ticker": "HPQ",
+     "outcome": "miss",
+     "actual_return": -14.72,
+     "entry": 16.64,
+     "target": 16
+    },
+    {
+     "ticker": "HPQ",
+     "outcome": "miss",
+     "actual_return": -5.37,
+     "entry": 19.73,
+     "target": 19
+    },
+    {
+     "ticker": "TECD",
+     "outcome": "miss",
+     "actual_return": -27.46,
+     "entry": 72.75,
+     "target": 80
+    },
+    {
+     "ticker": "SSYS",
+     "outcome": "miss",
+     "actual_return": -10.69,
+     "entry": 22.26,
+     "target": 18
+    },
+    {
+     "ticker": "HPE",
+     "outcome": "miss",
+     "actual_return": -2.25,
+     "entry": 13.77,
+     "target": null
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -23.82,
+     "entry": 26.78,
+     "target": null
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 16.2,
+    "inverse_return_pct": -16.2,
+    "original_accuracy": 0,
+    "inverse_accuracy": 33.6,
+    "best": {
+     "ticker": "STX",
+     "return_pct": 200,
+     "note": "He said sell, stock went +200%"
+    },
+    "worst": {
+     "ticker": "WDC",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2012-05-24",
+      "ticker": "HPQ",
+      "direction": "bearish",
+      "actual_return": -11.2,
+      "inverse_return": -11.2,
+      "inverse_value": 10019.92,
+      "following_value": 9980.08,
+      "sp500_value": 10035.02
+     },
+     {
+      "date": "2012-08-01",
+      "ticker": "TECD",
+      "direction": "bearish",
+      "actual_return": -11.6,
+      "inverse_return": -11.6,
+      "inverse_value": 10009.95,
+      "following_value": 9990.05,
+      "sp500_value": 10055.74
+     },
+     {
+      "date": "2012-08-21",
+      "ticker": "TECD",
+      "direction": "bearish",
+      "actual_return": -2.5,
+      "inverse_return": -2.5,
+      "inverse_value": 10007.79,
+      "following_value": 9992.21,
+      "sp500_value": 10069.6
+     },
+     {
+      "date": "2012-08-23",
+      "ticker": "HPQ",
+      "direction": "bearish",
+      "actual_return": -27,
+      "inverse_return": -27,
+      "inverse_value": 9984.54,
+      "following_value": 10015.46,
+      "sp500_value": 10085.52
+     },
+     {
+      "date": "2015-03-03",
+      "ticker": "STX",
+      "direction": "bearish",
+      "actual_return": 42.3,
+      "inverse_return": 42.3,
+      "inverse_value": 9961.77,
+      "following_value": 10038.23,
+      "sp500_value": 10113.58
+     },
+     {
+      "date": "2015-07-13",
+      "ticker": "GLW",
+      "direction": "bearish",
+      "actual_return": 9.9,
+      "inverse_return": 9.9,
+      "inverse_value": 9986.82,
+      "following_value": 10013.18,
+      "sp500_value": 10113.58
+     },
+     {
+      "date": "2016-05-13",
+      "ticker": "WDC",
+      "direction": "bearish",
+      "actual_return": -23.8,
+      "inverse_return": -23.8,
+      "inverse_value": 9929.77,
+      "following_value": 10070.23,
+      "sp500_value": 10113.58
+     },
+     {
+      "date": "2017-09-06",
+      "ticker": "HPE",
+      "direction": "bearish",
+      "actual_return": -2.2,
+      "inverse_return": -2.2,
+      "inverse_value": 9919.46,
+      "following_value": 10080.54,
+      "sp500_value": 10129.94
+     },
+     {
+      "date": "2018-08-02",
+      "ticker": "SSYS",
+      "direction": "bearish",
+      "actual_return": -10.7,
+      "inverse_return": -10.7,
+      "inverse_value": 9792.34,
+      "following_value": 10207.66,
+      "sp500_value": 10159.53
+     },
+     {
+      "date": "2018-08-31",
+      "ticker": "TECD",
+      "direction": "bearish",
+      "actual_return": -27.5,
+      "inverse_return": -27.5,
+      "inverse_value": 9836.63,
+      "following_value": 10163.37,
+      "sp500_value": 10174.18
+     }
+    ]
+   }
+  },
+  {
+   "id": 1422,
+   "name": "Joseph Moore",
+   "bearish_scored": [
+    {
+     "ticker": "TER",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 92.78,
+     "target": 74
+    },
+    {
+     "ticker": "TXN",
+     "outcome": "miss",
+     "actual_return": -70.94,
+     "entry": 162.13,
+     "target": 148
+    },
+    {
+     "ticker": "TER",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 71.16,
+     "target": 69
+    },
+    {
+     "ticker": "ON",
+     "outcome": "miss",
+     "actual_return": -48.51,
+     "entry": 47.93,
+     "target": 44
+    },
+    {
+     "ticker": "TXN",
+     "outcome": "miss",
+     "actual_return": -4.2,
+     "entry": 185.52,
+     "target": 165
+    },
+    {
+     "ticker": "WDC",
+     "outcome": "miss",
+     "actual_return": -100,
+     "entry": 45.05,
+     "target": 93
+    },
+    {
+     "ticker": "MKSI",
+     "outcome": "miss",
+     "actual_return": -40.94,
+     "entry": 110.86,
+     "target": 150
+    },
+    {
+     "ticker": "MU",
+     "outcome": "hit",
+     "actual_return": 13.77,
+     "entry": 109.85,
+     "target": 98
+    },
+    {
+     "ticker": "ADI",
+     "outcome": "miss",
+     "actual_return": -24.49,
+     "entry": 191.91,
+     "target": 212
+    },
+    {
+     "ticker": "TXN",
+     "outcome": "miss",
+     "actual_return": -17.96,
+     "entry": 170.07,
+     "target": 146
+    },
+    {
+     "ticker": "MU",
+     "outcome": "miss",
+     "actual_return": -5.43,
+     "entry": 85.48,
+     "target": 74.75
+    },
+    {
+     "ticker": "GFS",
+     "outcome": "hit",
+     "actual_return": 14.62,
+     "entry": 53.02,
+     "target": 68
+    },
+    {
+     "ticker": "AMBA",
+     "outcome": "hit",
+     "actual_return": 1.76,
+     "entry": 60.34,
+     "target": 81
+    },
+    {
+     "ticker": "MU",
+     "outcome": "miss",
+     "actual_return": -74.97,
+     "entry": 49,
+     "target": 46
+    },
+    {
+     "ticker": "AMBA",
+     "outcome": "hit",
+     "actual_return": 23.4,
+     "entry": 76.38,
+     "target": 105
+    }
+   ],
+   "inverse": {
+    "following_return_pct": 25.8,
+    "inverse_return_pct": -25.8,
+    "original_accuracy": 0,
+    "inverse_accuracy": 36.3,
+    "best": {
+     "ticker": "TER",
+     "return_pct": 200,
+     "note": "He said sell, stock went +200%"
+    },
+    "worst": {
+     "ticker": "AMD",
+     "return_pct": -200,
+     "note": "He said buy, stock went +200%"
+    },
+    "bearish_rows": [
+     {
+      "date": "2012-06-25",
+      "ticker": "MRVL",
+      "direction": "bearish",
+      "actual_return": -3.7,
+      "inverse_return": -3.7,
+      "inverse_value": 9998.05,
+      "following_value": 10001.95,
+      "sp500_value": 10010.92
+     },
+     {
+      "date": "2013-07-19",
+      "ticker": "AMD",
+      "direction": "bearish",
+      "actual_return": -1.5,
+      "inverse_return": -1.5,
+      "inverse_value": 9889.36,
+      "following_value": 10110.64,
+      "sp500_value": 10021.75
+     },
+     {
+      "date": "2013-11-18",
+      "ticker": "NVDA",
+      "direction": "bearish",
+      "actual_return": -27.8,
+      "inverse_return": -27.8,
+      "inverse_value": 9863.76,
+      "following_value": 10136.24,
+      "sp500_value": 10029.41
+     },
+     {
+      "date": "2015-06-15",
+      "ticker": "MU",
+      "direction": "bearish",
+      "actual_return": 50.8,
+      "inverse_return": 50.8,
+      "inverse_value": 9903.75,
+      "following_value": 10096.25,
+      "sp500_value": 10028.79
+     },
+     {
+      "date": "2015-06-26",
+      "ticker": "MU",
+      "direction": "bearish",
+      "actual_return": 32.8,
+      "inverse_return": 32.8,
+      "inverse_value": 9921.02,
+      "following_value": 10078.98,
+      "sp500_value": 10027.14
+     },
+     {
+      "date": "2015-08-07",
+      "ticker": "NVDA",
+      "direction": "bearish",
+      "actual_return": -100,
+      "inverse_return": -100,
+      "inverse_value": 9868.39,
+      "following_value": 10131.61,
+      "sp500_value": 10029.73
+     },
+     {
+      "date": "2016-04-28",
+      "ticker": "CAVM",
+      "direction": "bearish",
+      "actual_return": -33.3,
+      "inverse_return": -33.3,
+      "inverse_value": 9619.72,
+      "following_value": 10380.28,
+      "sp500_value": 10043.21
+     },
+     {
+      "date": "2016-07-21",
+      "ticker": "INTC",
+      "direction": "bearish",
+      "actual_return": -1.3,
+      "inverse_return": -1.3,
+      "inverse_value": 9619.01,
+      "following_value": 10380.99,
+      "sp500_value": 10043.21
+     },
+     {
+      "date": "2016-10-19",
+      "ticker": "INTC",
+      "direction": "bearish",
+      "actual_return": -3.6,
+      "inverse_return": -3.6,
+      "inverse_value": 9467.18,
+      "following_value": 10532.82,
+      "sp500_value": 10057.28
+     },
+     {
+      "date": "2017-08-08",
+      "ticker": "IPHI",
+      "direction": "bearish",
+      "actual_return": 8.6,
+      "inverse_return": 8.6,
+      "inverse_value": 9412.57,
+      "following_value": 10587.43,
+      "sp500_value": 10071.83
+     }
+    ]
+   }
+  }
+ ]
+}

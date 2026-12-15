@@ -1,0 +1,1 @@
+bbf52ab Show the stock's real move on "down" calls (panel, follow email, bet-against page)
