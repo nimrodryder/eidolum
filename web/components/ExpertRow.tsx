@@ -24,30 +24,41 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
   const who = [sourceLabel(e.platform), e.firm].filter(Boolean).join(", ");
   return (
     <li>
-      <Link href={expertHref(e)} className="group flex min-h-tap gap-3 py-3 hover:bg-wash sm:px-2">
-        {rank != null && <span className="num w-7 shrink-0 pt-0.5 text-small text-muted">{rank}</span>}
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-3">
-            <span className="truncate text-body font-extrabold text-ink underline underline-offset-4 group-hover:decoration-2">{e.name}</span>
-            {metric !== "none" && <MetricValue e={e} metric={metric} />}
+      <Link href={expertHref(e)} className="group flex min-h-tap gap-3 py-4 hover:bg-wash sm:px-2 lg:grid lg:board-cols lg:items-baseline lg:gap-x-4 lg:py-5">
+        {rank != null ? <span className="num w-7 shrink-0 pt-0.5 text-small text-muted lg:w-auto lg:text-lead">{rank}</span> : <span className="hidden lg:block" />}
+        <span className="min-w-0 flex-1 lg:contents">
+          <span className="flex items-baseline justify-between gap-3 lg:block lg:min-w-0">
+            <span className="block truncate text-lead font-extrabold text-ink underline-offset-4 group-hover:underline">{e.name}</span>
+            <span className="hidden truncate text-small text-muted lg:block">{who}</span>
+            {metric !== "none" && <span className="lg:hidden"><MetricValue e={e} metric={metric} /></span>}
           </span>
-          <span className="flex items-baseline justify-between gap-3 text-small text-muted">
+          <span className="flex items-baseline justify-between gap-3 text-small text-muted lg:hidden">
             <span className="truncate">{who}</span>
             {metric === "alpha" && <MetricBase e={e} />}
           </span>
           {/* The record in counts, the same line on every list, so "% right" is never
-              read as a plain share when close calls count half. */}
-          {checked > 0 && (
+              read as a plain share when close calls count half. Phones: four fixed
+              columns under the name. Desktop: real table columns with a head. */}
+          {checked > 0 ? (
             <>
-              {/* Fixed columns, so the counts line up down the list like a register. */}
-              <span className="num mt-1 grid grid-cols-4 gap-x-3 text-small text-muted">
-                <span><b className="font-semibold text-ink">{n(right)}</b> right</span>
-                <span><b className="font-semibold text-ink">{n(close)}</b> close</span>
-                <span><b className="font-semibold text-ink">{n(wrong)}</b> wrong</span>
-                <span>of <b className="font-semibold text-ink">{n(checked)}</b></span>
+              <span className="num mt-1 grid grid-cols-4 gap-x-3 text-small text-muted lg:contents">
+                <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(right)}</b><span className="lg:sr-only"> right</span></span>
+                <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(close)}</b><span className="lg:sr-only"> close</span></span>
+                <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(wrong)}</b><span className="lg:sr-only"> wrong</span></span>
+                <span className="lg:text-right"><span className="lg:sr-only">of </span><b className="font-semibold text-ink lg:text-lead lg:font-normal">{n(checked)}</b></span>
               </span>
-              {few && metric !== "none" && <span className="block text-small text-ink">{WORDS.fewCalls}</span>}
+              {few && metric !== "none" && <span className="block text-small text-ink lg:col-start-2">{WORDS.fewCalls}</span>}
             </>
+          ) : (
+            <span className="hidden lg:col-span-4 lg:block" />
+          )}
+          {metric !== "none" ? (
+            <span className="hidden text-right lg:block">
+              <MetricValue e={e} metric={metric} />
+              {metric === "alpha" && <span className="block text-small text-muted"><MetricBase e={e} /></span>}
+            </span>
+          ) : (
+            <span className="hidden lg:block" />
           )}
         </span>
       </Link>
@@ -68,7 +79,7 @@ function MetricValue({ e, metric }: { e: BoardRow; metric: RowMetric }) {
           : e.alpha == null
             ? "–"
             : signed(Math.round(e.alpha));
-  return <span className="num shrink-0 text-number font-extrabold text-ink">{v}</span>;
+  return <span className="num shrink-0 text-number font-extrabold text-ink lg:text-title-wide">{v}</span>;
 }
 
 function MetricBase({ e }: { e: BoardRow }) {
@@ -118,10 +129,22 @@ export function ExpertList({
     <div className="sm:-mx-2">
       {shownNote && <p className="pb-2 text-small text-muted sm:px-2">{shownNote}</p>}
       {metric !== "none" && (
-        <p className="flex justify-between gap-3 border-b-2 border-ink pb-2 text-small text-muted sm:px-2">
-          <span>{head}</span>
-          <span className="text-right">{headRight}</span>
-        </p>
+        <>
+          <p className="flex justify-between gap-3 border-b-2 border-ink pb-2 text-small text-muted sm:px-2 lg:hidden">
+            <span>{head}</span>
+            <span className="text-right">{headRight}</span>
+          </p>
+          {/* Desktop: the head of a table, one label over each column. */}
+          <p aria-hidden="true" className="hidden border-b-2 border-ink pb-2 text-small text-muted sm:px-2 lg:grid lg:board-cols lg:items-end lg:gap-x-4">
+            <span />
+            <span>{head}</span>
+            <span className="text-right">Right</span>
+            <span className="text-right">Close</span>
+            <span className="text-right">Wrong</span>
+            <span className="text-right">Checked</span>
+            <span className="text-right">{headRight}</span>
+          </p>
+        </>
       )}
       <ol aria-label={metric !== "none" ? `Forecasters, number shown: ${headRight}` : "Forecasters"} className="divide-y divide-line border-b border-line">
         {rows.map((e, i) => (

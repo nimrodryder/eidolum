@@ -62,6 +62,47 @@ typography:
     fontSize: 1.0625rem
     fontWeight: 800
     lineHeight: 1.3
+  title-wide:
+    fontFamily: Overpass
+    fontSize: 2rem
+    fontWeight: 800
+    lineHeight: 1.15
+    letterSpacing: -0.015em
+  quote:
+    fontFamily: Overpass
+    fontSize: 1.25rem
+    fontWeight: 400
+    lineHeight: 1.4
+  quote-wide:
+    fontFamily: Overpass
+    fontSize: 1.625rem
+    fontWeight: 400
+    lineHeight: 1.35
+    letterSpacing: -0.01em
+  verdict:
+    fontFamily: Overpass
+    fontSize: 1.625rem
+    fontWeight: 800
+    lineHeight: 1
+    letterSpacing: -0.02em
+  verdict-wide:
+    fontFamily: Overpass
+    fontSize: 2.25rem
+    fontWeight: 800
+    lineHeight: 1
+    letterSpacing: -0.025em
+  figure:
+    fontFamily: Overpass
+    fontSize: 2.75rem
+    fontWeight: 800
+    lineHeight: 1
+    letterSpacing: -0.03em
+  figure-wide:
+    fontFamily: Overpass
+    fontSize: 4.5rem
+    fontWeight: 800
+    lineHeight: 0.95
+    letterSpacing: -0.035em
 spacing:
   grid: 4px
   xs: 4px
@@ -71,6 +112,8 @@ spacing:
   xl: 48px
   tap: 44px
   date-margin: 96px
+  date-margin-wide: 128px
+  verdict-column: 176px
   measure: 40rem
   list: 56rem
   page: 72rem
@@ -212,19 +255,45 @@ Tabular figures everywhere a number can line up.
 - **Result:** "Right", "Close", "Wrong", "Waiting". 800 weight. Capitalised as
   a result, never all caps.
 
+- **Quote / quote-wide:** the person's own words in an entry (2026-12-15,
+  "Same brand, bolder"). Their words are the picture of the register, so they
+  are set larger than the text around them.
+- **Verdict / verdict-wide:** the result word of an entry. Big enough to read
+  across the room; still the word, in its result colour.
+- **Figure / figure-wide:** the counts at the head of a record (Right, Close,
+  Wrong, Checked on a forecaster; Calls, Said up, Said down, Hold on a stock)
+  and the verdict of the home page's opening entry. Figures in ink; only the
+  words Right and Wrong above them carry colour.
+- **Title-wide:** section headings on desktop.
+
+The scale is deliberately steep: a page has one or two very large things (the
+record, the verdict, their words) and everything else is quiet. A page where
+everything is body size reads as generated.
+
 No all-caps labels, no letter-spaced eyebrows, no monospace, no italic accent
 word in a heading, no highlighted word.
 
 ## Layout
 
-- Single column on phones, left aligned. Reading text stays within 40rem;
-  lists within 56rem; the page within 72rem.
+- Single column on phones, left aligned. Reading text stays within 40rem; the
+  page within 72rem. On desktop (64rem and up) sections and lists run the page
+  width: the page is a register, not a phone column in the middle of a screen.
+- **Home first screen:** the question, the search box and the counts on the
+  left; on the right (below on phones) one real entry set large: "On the
+  record, <date>", the verdict in `figure`, their own words in `quote-wide`
+  (desktop: `display`), who on which stock, then one small line of what they
+  said and how the stock moved. It is the newest checked call with a quote of
+  24 to 160 characters, and it is left out of "Just checked" below.
 - **The entry** (a call): a two-column grid. The left column (96 px) holds the
   date; the right column holds who or which stock, what they said, what
   happened, and the source link; the result word sits at the right edge of the
-  first line. On phones under 360 px the date moves above the entry.
+  first line. On phones under 360 px the date moves above the entry. On
+  desktop it is three columns: date (128 px) | the call | the verdict column
+  (176 px: the result word in `verdict-wide`, the checked line under it).
 - **The row** (a forecaster in a list): rank in the margin, name and source,
-  tally in small, and one number at the right with its label.
+  tally in small, and one number at the right with its label. On desktop the
+  list is a table with a head: rank | forecaster | Right | Close | Wrong |
+  Checked | the number the list sorts by.
 - Section rhythm: 48 px above a section heading, 12 px between heading and the
   list, 16 px inside an entry.
 - The search box appears on the first phone screen of the home page and the
@@ -247,13 +316,14 @@ No pills, no circles, no round avatars.
 - **Search box:** ink 2 px outline, 44 px tall, button "Check the record" in
   ink with paper text. Suggestions list stocks and forecasters.
 - **Entry (call row), a line of the register:** date in the margin | name
-  and/or stock on the first line with the result word at the right, in
-  `type.lead` and the result colour. Under it four fixed fields with small
+  and/or stock on the first line (in `lead`, no underline until hover) with
+  the result word at the right, in `verdict` and the result colour. Then four fixed fields with small
   second-ink labels and ink values: Said, From, Target, Moved (a waiting call
   drops Moved). Prices from $10 up have no cents;
-  values are never cut off. Then the person's own words
-  as a quote (2 px ink rule on the left, cut at 180 characters) when the API
-  sends them. Last, one small line: "Checked Dec 2, 2026, at about $305" (a
+  values are never cut off. The person's own words
+  come right under the first line, before the fields, in `quote` (desktop
+  `quote-wide`) with a 2 px ink rule on the left, cut at 180 characters, when
+  the API sends them. Last, one small line: "Checked Dec 2, 2026, at about $305" (a
   waiting call: "We check it on Jun 22, 2027"), the
   source link, and "Sealed" only when the API says the call is sealed. No
   explaining sentences inside an entry. Switch `docketEntries` (off = the
@@ -265,7 +335,11 @@ No pills, no circles, no round avatars.
   counts, e.g. the last 30 days).
 - **Record line:** "31 right, 6 close, 15 wrong on 52 checked calls" then the
   percentage with "(close counts half)".
-- **Section heads:** heading and 2 px ink rule only. No sentence under a
+- **Names in lists:** a forecaster's name or a ticker that heads a row is
+  bold and not underlined; it underlines on hover and focus. Links inside a
+  sentence stay underlined.
+- **Section heads:** heading and 2 px ink rule only (`title`, desktop
+  `title-wide`). No sentence under a
   heading that repeats it; say what a number means once, in the list head.
 - **Buttons:** primary = ink fill; secondary = ink outline. Text says what
   happens ("Check the record", "Follow by email", "Older calls").

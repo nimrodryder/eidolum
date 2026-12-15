@@ -235,7 +235,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
       {view === "week" ? (
         <WeekView week={board.week} />
       ) : (
-        <section className="mt-6 max-w-list" aria-label="Forecasters">
+        <section className="mt-6" aria-label="Forecasters">
           {rows[0]?.min_calls_note && <Note>{rows[0].min_calls_note}</Note>}
           {rows.length > 0 ? (
             <>

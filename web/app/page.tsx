@@ -4,14 +4,15 @@ import { CallList, CallRow } from "@/components/CallRow";
 import { ExpertList, MIN_RECORD } from "@/components/ExpertRow";
 import { MoreLink } from "@/components/Links";
 import { HowChecked } from "@/components/HowChecked";
-import { Said } from "@/components/Marks";
+import { Move, Outcome, Said } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
 import { getBoard, getGlobalStats, getHomepageData, getRecentlyScored, getTopPicks } from "@/lib/api";
-import { company, n, roundDown } from "@/lib/format";
+import type { FeaturedCall } from "@/lib/api";
+import { company, day, n, roundDown } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
-import { WORDS } from "@/lib/words";
+import { WORDS, dirKey } from "@/lib/words";
 
 export const revalidate = 300;
 
@@ -38,7 +39,12 @@ export default async function Home() {
   const topCalls = picks?.picks?.slice(0, 5) ?? [];
   const divided = home?.most_divided ?? [];
   const example = home?.featured_prediction;
-  const justChecked = (recent ?? []).slice(0, 5);
+  // The opening specimen: the newest checked call that has the person's own words,
+  // so the first screen shows the record itself, not a promise about it.
+  const scored = (recent ?? []).filter((c) => c.outcome && c.outcome !== "pending");
+  const quoted = scored.slice(0, 12).filter((c) => (c.source_verbatim_quote?.trim().length ?? 0) >= 24 && (c.source_verbatim_quote?.length ?? 0) <= 160);
+  const lead = quoted[0] ?? null;
+  const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id).slice(0, 5);
 
   return (
     <>
@@ -58,22 +64,25 @@ export default async function Home() {
         })}
       />
 
-      <section className="max-w-text pt-8 sm:pt-16">
-        <h1 className="text-display font-extrabold text-ink sm:text-display-wide">Who&rsquo;s actually right about stocks?</h1>
-        <p className="mt-3 text-lead font-semibold text-ink">It&rsquo;s on the record.</p>
-        <div className="mt-5">
-          <SearchBox />
+      <section className="grid gap-x-16 gap-y-10 pt-8 sm:pt-14 lg:hero-grid lg:pt-20">
+        <div className="max-w-text">
+          <h1 className="text-display font-extrabold text-ink sm:text-display-wide">Who&rsquo;s actually right about stocks?</h1>
+          <p className="mt-3 text-lead font-semibold text-ink">It&rsquo;s on the record.</p>
+          <div className="mt-5">
+            <SearchBox />
+          </div>
+          <p className="mt-4 text-body text-muted">
+            {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "Hundreds of thousands of"} public stock calls
+            on the record. Each is checked against what the stock did once its time is up
+            {checked ? (
+              <>
+                : <span className="num text-ink">{n(roundDown(checked))}</span> so far
+              </>
+            ) : null}
+            . Most come from Wall Street analysts, the rest from YouTube and X.
+          </p>
         </div>
-        <p className="mt-4 text-body text-muted">
-          {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "Hundreds of thousands of"} public stock calls
-          on the record. Each is checked against what the stock did once its time is up
-          {checked ? (
-            <>
-              : <span className="num text-ink">{n(roundDown(checked))}</span> so far
-            </>
-          ) : null}
-          . Most come from Wall Street analysts, the rest from YouTube and X.
-        </p>
+        {lead && <LeadEntry c={lead} />}
       </section>
 
       {justChecked.length > 0 ? (
@@ -118,7 +127,7 @@ export default async function Home() {
               <li key={p.ticker} className="flex items-start justify-between gap-4 py-3.5">
                 <div className="min-w-0">
                   <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap max-w-full flex-wrap items-center gap-x-2 text-body text-ink">
-                    <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{p.ticker}</span>
+                    <span translate="no" className="font-extrabold underline-offset-4 hover:underline">{p.ticker}</span>
                     {p.company_name && <span className="text-muted">{company(p.company_name)}</span>}
                   </Link>
                   {p.experts && p.experts.length > 0 && (
@@ -158,7 +167,7 @@ export default async function Home() {
               <li key={d.ticker}>
                 <Link href={stockHref(d.ticker)} className="group flex min-h-tap items-center justify-between gap-4 py-3 hover:bg-wash sm:px-2">
                   <span className="min-w-0 truncate text-body">
-                    <span translate="no" className="font-extrabold text-ink underline underline-offset-4 group-hover:decoration-2">{d.ticker}</span>
+                    <span translate="no" className="font-extrabold text-ink underline-offset-4 group-hover:underline">{d.ticker}</span>
                     {d.company_name && <span className="ml-2 text-muted">{company(d.company_name)}</span>}
                   </span>
                   <span className="num shrink-0 text-small text-ink">
@@ -179,5 +188,51 @@ export default async function Home() {
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * The first screen's picture: one real entry of the register, set large. Their
+ * own words, who said it and when, what they called, and the verdict.
+ */
+function LeadEntry({ c }: { c: FeaturedCall }) {
+  const down = dirKey(c.direction) === "down";
+  const move = c.actual_return == null ? null : down ? -c.actual_return : c.actual_return;
+  const price = (v: number) => (v >= 10 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(2)}`);
+  return (
+    <figure className="border-t-2 border-ink pt-3 lg:pt-4">
+      {/* The verdict first, like the ruling at the head of a docket entry, so it is
+          on the first phone screen; then their words; then who, what and when. */}
+      <div className="flex items-end justify-between gap-4">
+        <figcaption className="pb-1 text-small text-muted">On the record, {day(c.prediction_date)}</figcaption>
+        <p className="text-figure lg:text-figure-wide">
+          <span className="sr-only">Result: </span>
+          <Outcome outcome={c.outcome} />
+        </p>
+      </div>
+      <blockquote className="mt-3 text-quote-wide font-semibold text-ink lg:mt-5 lg:text-display">
+        <p>&ldquo;{c.source_verbatim_quote?.replace(/\s+/g, " ").trim()}&rdquo;</p>
+      </blockquote>
+      <p className="mt-4 text-lead text-ink">
+        <Link href={`/forecaster/${c.forecaster_id}`} className="font-extrabold underline-offset-4 hover:underline">
+          {c.forecaster_name}
+        </Link>{" "}
+        on{" "}
+        <Link href={stockHref(c.ticker)} className="font-semibold underline-offset-4 hover:underline">
+          <span translate="no">{c.ticker}</span>
+        </Link>
+      </p>
+      <p className="num mt-1 text-small text-muted">
+        Said <Said direction={c.direction} />
+        {c.entry_price ? <> from <span className="text-ink">{price(c.entry_price)}</span></> : null}
+        {c.target_price ? <>, target <span className="text-ink">{price(c.target_price)}</span></> : null}.
+        {move != null && (
+          <>
+            {" "}Moved <Move value={move} />
+          </>
+        )}
+        {c.evaluation_date ? <> by {day(c.evaluation_date)}.</> : "."}
+      </p>
+    </figure>
   );
 }

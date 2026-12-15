@@ -15,7 +15,7 @@ const OLDER: [string, string][] = [
 export function SiteHeader() {
   return (
     <header className="border-b border-line bg-page">
-      <div className="mx-auto flex max-w-list items-center justify-between gap-4 px-4 py-1 sm:px-6">
+      <div className="mx-auto flex max-w-page items-center justify-between gap-4 px-4 py-1 sm:px-6 lg:px-8">
         <Link href="/" className="flex min-h-tap items-center py-2" aria-label="Eidolum home">
           <Logo className="h-6 w-auto" />
         </Link>

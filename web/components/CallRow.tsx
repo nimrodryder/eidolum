@@ -175,31 +175,43 @@ function DocketRow({
     ["Target", short(c.target_price)],
     ...(open ? [] : [["Moved", move == null ? "–" : <Move key="m" value={move} />] as [string, React.ReactNode]]),
   ];
+  const checkedLine = (
+    <span>
+      {open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
+      {!open && checkPrice != null && <>, at about {short(checkPrice)}</>}
+    </span>
+  );
   return (
-    <li className="entry py-3">
-      <time dateTime={c.prediction_date?.slice(0, 10)} className="num pt-3 text-small text-muted">
+    <li className="entry entry-wide py-5 lg:py-6">
+      <time dateTime={c.prediction_date?.slice(0, 10)} className="num pt-2.5 text-small text-muted lg:pt-1.5">
         {day(c.prediction_date)}
       </time>
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-4">
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             {who && (
-              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center truncate text-body font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
+              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center truncate text-lead font-extrabold text-ink underline-offset-4 hover:underline lg:min-h-0">
                 {who.name}
               </Link>
             )}
             {(!who || showStock) && (
-              <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-body text-ink">
-                <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{c.ticker}</span>
-                {c.company_name && !who && <span className="truncate text-muted">{company(c.company_name)}</span>}
+              <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-lead text-ink underline-offset-4 hover:underline lg:min-h-0">
+                <span translate="no" className={who ? "font-semibold" : "font-extrabold"}>{c.ticker}</span>
+                {c.company_name && !who && <span className="truncate text-body text-muted">{company(c.company_name)}</span>}
               </Link>
             )}
           </span>
-          <span className="shrink-0">
+          {/* Phones: the verdict at the right of the first line. Desktop: its own column. */}
+          <span className="shrink-0 lg:sr-only">
             <Outcome outcome={c.outcome} big />
           </span>
         </div>
-        <dl className="num mt-1 grid grid-cols-4 gap-x-3 text-body">
+        {quote && (
+          <blockquote className="mt-3 max-w-text border-l-2 border-ink pl-4 text-quote text-ink lg:text-quote-wide">
+            <p>&ldquo;{quote}&rdquo;</p>
+          </blockquote>
+        )}
+        <dl className={`num grid max-w-text grid-cols-4 gap-x-3 text-body ${quote ? "mt-4" : "mt-2"}`}>
           {fields.map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="text-small text-muted">{label}</dt>
@@ -207,16 +219,8 @@ function DocketRow({
             </div>
           ))}
         </dl>
-        {quote && (
-          <blockquote className="mt-2 border-l-2 border-ink pl-3 text-body text-ink">
-            <p>&ldquo;{quote}&rdquo;</p>
-          </blockquote>
-        )}
-        <p className="mt-1 flex flex-wrap items-center gap-x-5 text-small text-muted">
-          <span>
-            {open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
-            {!open && checkPrice != null && <>, at about {short(checkPrice)}</>}
-          </span>
+        <p className="mt-2 flex flex-wrap items-center gap-x-5 text-small text-muted">
+          <span className="lg:sr-only">{checkedLine}</span>
           {proof && (
             <a href={proof.href} rel="nofollow noopener" target="_blank" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
               {proof.label}
@@ -241,6 +245,12 @@ function DocketRow({
             </a>
           )}
         </p>
+      </div>
+      {/* Desktop: the verdict column, with when it was checked under it. Hidden from
+          screen readers: the phone copy above carries the same words. */}
+      <div aria-hidden="true" className="hidden text-right lg:block">
+        <Outcome outcome={c.outcome} big />
+        <p className="num mt-2 text-small text-muted">{checkedLine}</p>
       </div>
     </li>
   );

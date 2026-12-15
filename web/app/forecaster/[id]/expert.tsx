@@ -153,22 +153,24 @@ export async function ExpertPage({
         })}
       />
 
-      <header className="max-w-list pt-8 sm:pt-12">
+      <header className="pt-8 sm:pt-12 lg:pt-16">
         <p className="text-body text-muted">
           <Source platform={f.platform} />
           {f.firm ? `, ${f.firm}` : ""}
         </p>
-        <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">
+        <h1 className="mt-1 max-w-list text-display font-extrabold text-ink sm:text-display-wide">
           {f.name}
         </h1>
         {checked > 0 ? (
           <>
             {/* The record as register fields: the same four columns as every list row. */}
-            <dl className="num mt-4 grid max-w-text grid-cols-4 gap-x-3">
-              {([["Right", right], ["Close", close], ["Wrong", wrong], ["Checked", checked]] as const).map(([label, v]) => (
+            {/* Set large: the record is the picture of this page. The words Right and
+                Wrong carry their result colour; the figures stay ink. */}
+            <dl className="num mt-6 grid grid-cols-4 gap-x-3 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4">
+              {([["Right", right, "text-result-right"], ["Close", close, "text-ink"], ["Wrong", wrong, "text-result-wrong"], ["Checked", checked, "text-muted"]] as const).map(([label, v, tone]) => (
                 <div key={label}>
-                  <dt className="text-small text-muted">{label}</dt>
-                  <dd className="text-number font-extrabold text-ink">{n(v)}</dd>
+                  <dt className={`text-small font-extrabold lg:text-body ${tone}`}>{label}</dt>
+                  <dd className="mt-1 text-figure font-extrabold text-ink lg:text-figure-wide">{n(v)}</dd>
                 </div>
               ))}
             </dl>

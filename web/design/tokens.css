@@ -48,6 +48,28 @@
   --text-display-wide--letter-spacing: -0.025em;
   --text-number: 1.5rem;
   --text-number--line-height: 1.15;
+  /* Bolder round (2026-12-15, "Same brand, bolder"): type does the work, so the
+     record's own words and results are set big (DESIGN.md > Typography). */
+  --text-title-wide: 2rem;
+  --text-title-wide--line-height: 1.15;
+  --text-title-wide--letter-spacing: -0.015em;
+  --text-quote: 1.25rem;
+  --text-quote--line-height: 1.4;
+  --text-quote-wide: 1.625rem;
+  --text-quote-wide--line-height: 1.35;
+  --text-quote-wide--letter-spacing: -0.01em;
+  --text-verdict: 1.625rem;
+  --text-verdict--line-height: 1;
+  --text-verdict--letter-spacing: -0.02em;
+  --text-verdict-wide: 2.25rem;
+  --text-verdict-wide--line-height: 1;
+  --text-verdict-wide--letter-spacing: -0.025em;
+  --text-figure: 2.75rem;
+  --text-figure--line-height: 1;
+  --text-figure--letter-spacing: -0.03em;
+  --text-figure-wide: 4.5rem;
+  --text-figure-wide--line-height: 0.95;
+  --text-figure-wide--letter-spacing: -0.035em;
   /* chart labels: SVG text is scaled with the chart, so this is in chart units, not page pixels */
   --text-chart: 18px;
 
@@ -63,6 +85,9 @@
 
   /* Date column of an entry, and the smallest tap target (Apple guideline). */
   --spacing-margin: 6rem;
+  /* Desktop entry: date column and result column of the register. */
+  --spacing-margin-wide: 8rem;
+  --spacing-verdict: 11rem;
   --spacing-tap: 2.75rem;
   --spacing-sheet: calc(100dvh - 3.5rem); /* tallest a bottom sheet gets: the screen above the tab bar */
 }

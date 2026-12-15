@@ -29,7 +29,7 @@ export async function SiteFooter() {
 
   return (
     <footer className="mt-16 border-t-2 border-ink bg-wash pb-20 sm:pb-0">
-      <div className="mx-auto max-w-list px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-page px-4 py-8 sm:px-6 lg:px-8">
         <p className="max-w-note text-small text-ink">{WORDS.notAdvice}</p>
         {(Number.isFinite(checked) || newest.length > 0) && (
           <p className="mt-3 max-w-note text-small text-muted">

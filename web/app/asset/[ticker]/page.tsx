@@ -80,21 +80,23 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
         })}
       />
 
-      <header className="max-w-list pt-8 sm:pt-12">
+      <header className="pt-8 sm:pt-12 lg:pt-16">
         <p className="text-body text-muted">
           <span translate="no">{t}</span>
           {c.sector ? `, ${c.sector}` : ""}
         </p>
         <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">{nameOf(c)}</h1>
-        <p className="num mt-4 max-w-text text-lead text-ink">
-          {n(total)} public calls on <span translate="no">{t}</span> on the record
-          {c.bullish_count || c.bearish_count ? (
-            <>
-              : {n(c.bullish_count ?? 0)} up, {n(c.bearish_count ?? 0)} down
-              {c.neutral_count ? <>, {n(c.neutral_count)} hold</> : null}
-            </>
-          ) : null}
-          .
+        {/* The size of the record on this stock, set large like a forecaster's record. */}
+        <dl className="num mt-6 grid grid-cols-4 gap-x-3 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4">
+          {([["Calls", total], ["Said up", c.bullish_count ?? 0], ["Said down", c.bearish_count ?? 0], ["Hold", c.neutral_count ?? 0]] as const).map(([label, v]) => (
+            <div key={label}>
+              <dt className="text-small font-extrabold text-ink lg:text-body">{label}</dt>
+              <dd className="mt-1 text-title font-extrabold text-ink sm:text-figure lg:text-figure-wide">{n(v)}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="sr-only">
+          {n(total)} public calls on {t} on the record.
         </p>
         {lastPrice && (
           <p className="mt-2 max-w-text text-small text-muted">
@@ -125,7 +127,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           <ul className="mt-2 divide-y divide-line border-b border-line">
             {(now.calls ?? []).slice(0, 8).map((r) => (
               <li key={`${r.expert.id}-${r.date}`} className="flex items-center justify-between gap-4 py-2">
-                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
+                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-lead font-extrabold text-ink underline-offset-4 hover:underline">
                   {r.expert.name}
                 </Link>
                 <span className="text-small text-muted">
@@ -280,12 +282,12 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
   return (
     <li className="py-3">
       <div className="flex items-start justify-between gap-4">
-        <Link href={expertHref(f)} className="flex min-h-tap min-w-0 flex-col justify-center hover:decoration-2">
-          <span className="block truncate text-body font-extrabold text-ink underline underline-offset-4">{f.name}</span>
+        <Link href={expertHref(f)} className="group flex min-h-tap min-w-0 flex-col justify-center">
+          <span className="block truncate text-lead font-extrabold text-ink underline-offset-4 group-hover:underline">{f.name}</span>
           {who && <span className="block truncate text-small text-muted">{who}</span>}
         </Link>
         <span className="shrink-0 text-right">
-          <span className="num block text-number font-extrabold text-ink">{p}%</span>
+          <span className="num block text-number font-extrabold text-ink lg:text-title-wide">{p}%</span>
           <span className="block text-small text-muted">
             right on {n(count)} checked{count < CAUTION_BELOW ? ", too few to judge" : ""}
           </span>

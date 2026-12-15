@@ -55,3 +55,21 @@ figcaption {
     grid-template-columns: var(--spacing-margin) minmax(0, 1fr);
   }
 }
+
+/* Desktop: the register runs the page width. Date | the call | the verdict. */
+@media (min-width: 64rem) {
+  .entry-wide {
+    grid-template-columns: var(--spacing-margin-wide) minmax(0, 1fr) var(--spacing-verdict);
+    column-gap: 2rem;
+  }
+}
+
+/* Home first screen on desktop: the question and search | one real entry. */
+@utility hero-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+}
+
+/* Desktop forecasters table: rank | name | right | close | wrong | checked | the sorting number. */
+@utility board-cols {
+  grid-template-columns: 3rem minmax(0, 1fr) repeat(4, 4.5rem) 14rem;
+}
