@@ -71,3 +71,19 @@ async def test_decided_soon_one_call_reads_in_the_singular():
     out = data(await call(FakeAPI({"/api/activity/decided-soon": (200, body)}),
                           "eidolum_decided_soon", {"days": 3}))
     assert "1 open call reaches its check date" in out["summary"]
+
+
+async def test_best_investor_questions_point_at_the_board():
+    # Phone test 2026-12-15: "Who was the best investor last year" got a web
+    # search with the plug-in on. Apps that load tools on demand find them by
+    # words, so "investor" must be in the instructions and the board's summary.
+    from mcp import Client
+
+    from eidolum_mcp.server import INSTRUCTIONS, build_server
+
+    assert "best\ninvestor" in INSTRUCTIONS or "best investor" in INSTRUCTIONS
+    assert "not the\n  returns of funds" in INSTRUCTIONS or "not the returns of funds" in INSTRUCTIONS
+    async with Client(build_server(report_usage=False)) as c:
+        tools = {t.name: t for t in (await c.list_tools()).tools}
+    first_line = tools["eidolum_leaderboard"].description.strip().splitlines()[0]
+    assert "investor" in first_line and "stock picker" in first_line
