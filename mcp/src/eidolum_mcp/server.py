@@ -1204,10 +1204,16 @@ def build_server(
         if not matches:
             return None
         chosen = _pick_match(key, matches)
+        # Insider-filing records are left out of "did you mean" too, as in
+        # search, unless the name is exactly what was typed.
+        close = [
+            m
+            for m in shape.close_name_matches(key, matches)
+            if m is not chosen and (not shape.is_filing_entity(m) or shape._name_rank(key, m) == 0)
+        ]
         others = [
             {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
-            for m in shape.close_name_matches(key, matches)
-            if m is not chosen
+            for m in close
         ][:4]
         return chosen["id"], chosen, others
 

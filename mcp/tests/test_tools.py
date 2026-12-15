@@ -2041,3 +2041,17 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
     assert check.index('row("All stocks"') < check.index('row("On "')
+
+
+async def test_did_you_mean_leaves_out_insider_filers():
+    """A call check on 'Goldman' offers other forecasters, not private people
+    known only from insider filings ('GOLDMAN NEAL I')."""
+    rows = [{"id": 1, "name": "Goldman Sachs", "platform": "institutional", "scored_predictions": 900},
+            {"id": 2, "name": "GOLDMAN NEAL I", "platform": "insider", "scored_predictions": 2},
+            {"id": 3, "name": "Ken Goldman", "platform": "institutional", "scored_predictions": 40}]
+    api = FakeAPI({"/api/analysts": (200, rows)})
+    api.routes["/api/forecaster/1"] = (200, dict(fx("forecaster"), id=1, name="Goldman Sachs"))
+    api.routes["/api/forecaster/1/on-ticker/AAPL"] = (200, fx("on_ticker"))
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "goldman", "ticker": "AAPL"}))
+    assert out["forecaster"]["name"] == "Goldman Sachs"
+    assert all(m["id"] != 2 for m in out.get("other_matches", []))
