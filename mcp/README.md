@@ -95,7 +95,9 @@ The other questions have a card too:
 
 - The card draws the same numbers the tool returns and nothing else. It is one
   self-contained page (`src/eidolum_mcp/card.py`): no network requests, no external
-  scripts, fonts or images. A record under 10 calls is marked "too few to judge".
+  scripts, fonts or images. The brand font (Overpass, SIL Open Font License, see
+  `src/eidolum_mcp/OVERPASS-OFL.txt`) travels inside the page as data; an app that
+  blocks that shows its system font. A record under 10 calls is marked "too few to judge".
 - A card for something you named (a forecaster, a call check, a comparison, a watchlist,
   a search) shows what you asked about, whatever its source. A card that picks names
   itself (the stock card, the portfolio card, the leaderboard card, "checked lately") lists Wall St analysts
