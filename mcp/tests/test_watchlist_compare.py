@@ -158,7 +158,7 @@ async def test_watchlist_card_gets_counts_for_every_name_asked():
     assert mt["checked"]["scored_calls"] == 0 and mt["new_calls"]["count"] == 0 and mt["note"]
     assert out["not_found"] == ["Nobody Here"]
     assert "else if (d.period && Array.isArray(d.forecasters)) renderWatch(d);" in CARD_HTML
-    assert '"Not found on Eidolum: " + missing.join(", ") + "."' in CARD_HTML
+    assert '"Not found on Eidolum: " + missing.join(", ") + ". Try the full name or the firm."' in CARD_HTML
     assert "var WATCH_ROWS = 6;" in CARD_HTML
 
 

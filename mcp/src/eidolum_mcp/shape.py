@@ -605,18 +605,8 @@ def leaderboard_row(
     r: dict[str, Any], today: date | None = None, period: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """One row of GET /api/leaderboard. ``period`` is the asked period, when
-    the board was limited to one."""
-    sectors = [
-        _drop_none(
-            {
-                "sector": sector_label(s.get("sector")),
-                "accuracy_pct": accuracy_or_none(s.get("accuracy"), s.get("count")),
-                "scored_calls": num(s.get("count")),
-            }
-        )
-        for s in (r.get("sector_strengths") or [])[:3]
-        if isinstance(s, dict)
-    ]
+    the board was limited to one. No per-row sector list: it made boards
+    up to 33 KB, and eidolum_get_forecaster gives each person's sectors."""
     scored = num(r.get("evaluated_predictions", r.get("scored_count")))
     right, close, wrong = num(r.get("hits")), num(r.get("nears")), num(r.get("misses"))
     # On filtered views (sector, timeframe) the API returns filtered scored
@@ -667,11 +657,39 @@ def leaderboard_row(
             "open_calls": None if period else num(r.get("pending_count")),
             **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
             "last_call_date": day(r.get("last_prediction_at")),
-            "best_sectors": sectors or None,
             "sample_warnings": warnings or None,
             "eidolum_url": forecaster_url(r.get("id")),
         }
     )
+
+
+# The API ranks the return boards on the average pulled toward zero for few
+# calls: average * n / (n + 20) (backend services/alpha_rank.py,
+# ALPHA_SHRINK_K). It never sends that figure, so a row with a higher average
+# could sit below one with a lower average and read as a bug.
+ALPHA_SHRINK_K = 20
+
+
+def add_ranked_as(rows: list[dict[str, Any]], ranked_on: str) -> None:
+    """Give each row of a return board the figure its place rests on
+    (`return_vs_sp500.ranked_as_return_pct`). Left out entirely when the figures do
+    not follow the API's order (the formula changed): better none than wrong."""
+    if ranked_on not in ("return_on_up_calls", "return_on_down_calls"):
+        return
+    down = ranked_on == "return_on_down_calls"
+    key = "avg_13_week_lag_of_stock_vs_sp500_pct" if down else "avg_13_week_return_above_sp500_pct"
+    count = "down_calls_measured" if down else "up_calls_measured"
+    scores = []
+    for r in rows:
+        ret = r.get("return_vs_sp500") or {}
+        a, n = ret.get(key), ret.get(count)
+        if not isinstance(a, (int, float)) or not isinstance(n, int) or n <= 0 or ret.get("covers"):
+            return
+        scores.append(a * n / (n + ALPHA_SHRINK_K))
+    if any(b > a + 0.05 for a, b in zip(scores, scores[1:])):
+        return
+    for r, sc in zip(rows, scores):
+        r["return_vs_sp500"]["ranked_as_return_pct"] = round(sc, 1)
 
 
 def down_return_block(avg: float | None, n: int) -> dict[str, Any]:
@@ -883,7 +901,10 @@ HOW_TO_READ = {
         "the average gap in percentage points. It shows whether following the calls would "
         "have beaten simply holding the index, which accuracy alone does not. On a "
         "down-call board the figure is how far the stocks they called down fell behind "
-        "the S&P 500 (positive = the call was right)."
+        "the S&P 500 (positive = the call was right). On a board ranked by return, "
+        "ranked_as_return_pct is the figure the order rests on: the average pulled toward zero "
+        "for few calls (average x calls / (calls + 20)), so a short record ranks below a "
+        "longer one with a slightly lower average."
     ),
     "vs_always_saying_up": (
         "Stocks rise more often than they fall, so being right on direction is easy in a "
@@ -993,6 +1014,22 @@ def prediction_row(c: dict[str, Any]) -> dict[str, Any]:
             "eidolum_url": call_url(pid),
         }
     )
+
+
+def _point_to_listed(
+    rows: list[dict[str, Any]] | None, listed: list[dict[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """A Wall St row the answer already lists in full is named by its place in
+    that list (`same_as_row`, counted from 1) instead of being repeated."""
+    if rows is None:
+        return None
+    where = {r.get("id"): i for i, r in enumerate(listed, 1) if r.get("id") is not None}
+    return [
+        {"id": r["id"], "name": r.get("name"), "same_as_row": where[r["id"]]}
+        if r.get("id") in where
+        else r
+        for r in rows
+    ]
 
 
 def _who(f: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1224,7 +1261,7 @@ def ticker_calls(
             "most_accurate_on_this_ticker": best,
             "most_accurate_min_calls": min_calls,
             "most_accurate_list_note": list_note,
-            "wall_st_most_accurate_on_this_ticker": wall_st,
+            "wall_st_most_accurate_on_this_ticker": _point_to_listed(wall_st, best),
             "most_accurate_order": "called_it_in_the_last_year_first" if today is not None and best else None,
             "best_wall_st_record_overall": best_overall,
             "most_accurate_note": best_note,
@@ -3115,7 +3152,7 @@ def top_calls_now(
         "how_chosen": (
             f"Top-ranked forecasters = the {num(body.get('best_expert_count')) or 'top'} highest on "
             "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
-            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls. Only their calls still open and made in the last {days} days count, one per "
+            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls and right at least half the time. Only their calls still open and made in the last {days} days count, one per "
             "person per stock. A stock is listed for up or down when at least two thirds of the "
             "top forecasters who called it agree."
         ),
@@ -3214,7 +3251,7 @@ def top_ranked_on_ticker(body: Any, ticker: str) -> dict[str, Any] | None:
         "summary": said,
         "how_chosen": (
             "Top-ranked = the top of Eidolum's ranking whose up calls beat the S&P 500 on average "
-            f"over 13 weeks (last 2 years, at least {TOP_NOW_MIN_UP_CALLS} up calls); eidolum_top_calls_now lists their records. Their newest "
+            f"over 13 weeks (last 2 years, at least {TOP_NOW_MIN_UP_CALLS} up calls, right at least half the time); eidolum_top_calls_now lists their records. Their newest "
             "open call on the stock counts. This is what they say, not a forecast: say how many "
             "people it is and give the dates."
         ),

@@ -101,6 +101,6 @@ async def test_showdown_never_reads_like_advice():
 def test_showdown_card_reads_the_showdown_answer():
     assert "else if (Array.isArray(d.sources) && d.leaders) renderShowdown(d);" in CARD_HTML
     body = CARD_HTML[CARD_HTML.index("function renderShowdown"):CARD_HTML.index("function renderSoon")]
-    assert "middle call" in body and "always up" in body
+    assert "middle call" in body and "saying rise every time" in body
     assert "compare the measures, not the counts" in body
     assert "innerHTML" not in body
