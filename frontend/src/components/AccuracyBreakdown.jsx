@@ -1,4 +1,4 @@
-import { wp } from '../constants/plainWords';
+import { wp, pw } from '../constants/plainWords';
 import { TrendingUp, TrendingDown } from 'lucide-react';
 
 /**
@@ -13,10 +13,10 @@ export default function AccuracyBreakdown({ data }) {
       {/* Direction */}
       {data.direction && (
         <div className="card">
-          <h3 className="text-xs text-muted uppercase tracking-wider mb-3">Bull vs Bear</h3>
+          <h3 className="text-xs text-muted uppercase tracking-wider mb-3">{pw('Up vs down calls', 'Bull vs Bear')}</h3>
           <div className="space-y-3">
-            <DirectionRow label="Bullish" icon={<TrendingUp className="w-4 h-4 text-positive" />} data={data.direction.bullish} color="bg-positive" />
-            <DirectionRow label="Bearish" icon={<TrendingDown className="w-4 h-4 text-negative" />} data={data.direction.bearish} color="bg-negative" />
+            <DirectionRow label={pw('Up calls', 'Bullish')} icon={<TrendingUp className="w-4 h-4 text-positive" />} data={data.direction.bullish} color="bg-positive" />
+            <DirectionRow label={pw('Down calls', 'Bearish')} icon={<TrendingDown className="w-4 h-4 text-negative" />} data={data.direction.bearish} color="bg-negative" />
           </div>
         </div>
       )}

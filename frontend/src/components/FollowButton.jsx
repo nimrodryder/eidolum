@@ -2,23 +2,23 @@ import { useState } from 'react';
 import { UserPlus, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSubscriptions } from '../context/SubscriptionsContext';
-import { useSignInPrompt } from '../hooks/useSignInPrompt';
+import EmailFollowModal from './EmailFollowModal';
 
 /**
  * FollowButton reads/writes through SubscriptionsContext so the
  * /leaderboard's 50-100 button instances share a single bulk fetch
  * instead of each firing /api/analysts/{name}/subscription-status.
  *
- * Auth gate: unauthenticated users see a transient "Sign in to follow"
- * toast on click (preserved from the parallel session's recent
- * change). Legacy localStorage display state is honored so people
+ * Signed in: follows with the account email. Not signed in (2026-12):
+ * opens EmailFollowModal, so anyone can follow with just an email and a
+ * confirm click. Legacy localStorage display state is honored so people
  * with pre-gating follows still see their prior selections.
  */
 export default function FollowButton({ forecaster, compact = false }) {
   const { isAuthenticated } = useAuth();
   const { isFollowing: ctxIsFollowing, subscribe, unsubscribe } = useSubscriptions();
   const [loading, setLoading] = useState(false);
-  const { showPrompt, promptElement } = useSignInPrompt('Sign in to follow forecasters');
+  const [emailOpen, setEmailOpen] = useState(false);
   // Legacy localStorage display for unauthenticated users with
   // pre-sign-in-gate follows. Mutations are blocked behind the toast,
   // but their old "Following" state remains honest.
@@ -40,10 +40,9 @@ export default function FollowButton({ forecaster, compact = false }) {
     e.preventDefault();
     e.stopPropagation();
 
-    // Gate Follow behind sign-in. Unauthenticated clicks surface a
-    // transient prompt — no subscribe API call, no email-modal fallback.
+    // Not signed in: follow by email (confirm link, nothing saved before).
     if (!isAuthenticated) {
-      showPrompt();
+      if (forecaster?.id) setEmailOpen(true);
       return;
     }
 
@@ -107,7 +106,7 @@ export default function FollowButton({ forecaster, compact = false }) {
         )}
       </button>
 
-      {promptElement}
+      {emailOpen && <EmailFollowModal forecaster={forecaster} onClose={() => setEmailOpen(false)} />}
     </>
   );
 }

@@ -16,6 +16,7 @@ import { getSourceBadgeKey } from '../utils/getSourceBadgeKey';
 import { formatReturn } from '../utils/formatReturn';
 import StreakBadge from '../components/StreakBadge';
 import PredictionCard from '../components/PredictionCard';
+import SourceLink from '../components/SourceLink';
 import SourceBadge from '../components/SourceBadge';
 import EvidenceCard, { InlinePlayer, extractYouTubeVideoId } from '../components/EvidenceCard';
 import BookmarkButton from '../components/BookmarkButton';
@@ -273,7 +274,11 @@ export default function ForecasterProfile() {
   })() : undefined;
 
   useSEO({
-    title: data ? `${data.name}'s Vault — ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% on ${data.total_predictions || 0} predictions | Eidolum` : 'The Vault | Eidolum',
+    title: data
+      ? (SIMPLE_MODE
+        ? `${data.name}: right on ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% of ${data.total_predictions || 0} checked calls | Eidolum`
+        : `${data.name}'s Vault — ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% on ${data.total_predictions || 0} predictions | Eidolum`)
+      : (SIMPLE_MODE ? 'Expert | Eidolum' : 'The Vault | Eidolum'),
     description: data ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.` : undefined,
     url: `https://www.eidolum.com/forecaster/${id}`,
     image: data ? `${import.meta.env.VITE_API_BASE}/api/og-image/forecaster/${id}` : undefined,
@@ -368,6 +373,9 @@ export default function ForecasterProfile() {
                   <FollowButton forecaster={data} />
                   <CompareButton forecaster={data} />
                 </div>
+                <p className="text-xs text-muted mt-1.5">
+                  Follow to get an email when they make a new call or one of their calls gets checked.
+                </p>
               </div>
               {/* Wall Street firm link — institutional sources only. The
                   former YouTube/X/Reddit "external link" row was deleted
@@ -466,7 +474,7 @@ export default function ForecasterProfile() {
                     <div className={`font-mono text-xl sm:text-2xl font-bold ${data.alpha >= 0 ? 'text-positive' : 'text-negative'}`}>
                       {data.alpha >= 0 ? '+' : ''}{data.alpha.toFixed(0).replace(/^-0$/, "0")}%
                     </div>
-                    <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">Alpha vs S&P 500 <InfoTip term="alpha" /></div>
+                    <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500'} <InfoTip term="alpha" /></div>
                   </>
                 )}
               </div>
@@ -495,23 +503,23 @@ export default function ForecasterProfile() {
                   />
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px]">
                     {(data.prediction_counts?.hits || data.prediction_counts?.correct || 0) > 0 && (
-                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#34d399' }} /><span className="text-text-secondary">{data.prediction_counts?.hits || data.prediction_counts?.correct} Hits</span></div>
+                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#34d399' }} /><span className="text-text-secondary">{data.prediction_counts?.hits || data.prediction_counts?.correct} {SIMPLE_MODE ? 'right' : 'Hits'}</span></div>
                     )}
                     {(data.prediction_counts?.nears || 0) > 0 && (
-                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#fbbf24' }} /><span className="text-text-secondary">{data.prediction_counts.nears} Nears</span></div>
+                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#fbbf24' }} /><span className="text-text-secondary">{data.prediction_counts.nears} {SIMPLE_MODE ? 'close' : 'Nears'}</span></div>
                     )}
                     {(data.prediction_counts?.misses || data.prediction_counts?.incorrect || 0) > 0 && (
-                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f87171' }} /><span className="text-text-secondary">{data.prediction_counts?.misses || data.prediction_counts?.incorrect} Misses</span></div>
+                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f87171' }} /><span className="text-text-secondary">{data.prediction_counts?.misses || data.prediction_counts?.incorrect} {SIMPLE_MODE ? 'wrong' : 'Misses'}</span></div>
                     )}
                     {(data.prediction_counts?.pending || 0) > 0 && (
-                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#4b5563' }} /><span className="text-text-secondary">{data.prediction_counts.pending} Pending</span></div>
+                      <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#4b5563' }} /><span className="text-text-secondary">{data.prediction_counts.pending} {SIMPLE_MODE ? 'open' : 'Pending'}</span></div>
                     )}
                   </div>
                 </div>
               )}
               {(data.prediction_counts?.bullish > 0 || data.prediction_counts?.bearish > 0 || data.prediction_counts?.neutral > 0) && (
                 <div className="flex flex-col items-center gap-2">
-                  <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">Direction Mix</div>
+                  <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">{SIMPLE_MODE ? 'Up or down' : 'Direction Mix'}</div>
                   <MiniPieChart
                     bullish={data.prediction_counts?.bullish || 0}
                     bearish={data.prediction_counts?.bearish || 0}
@@ -521,16 +529,16 @@ export default function ForecasterProfile() {
                   />
                   <div className="flex gap-3 text-[10px] flex-wrap justify-center">
                     {data.prediction_counts?.bullish > 0 && (
-                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-positive" /><span className="text-text-secondary">{data.prediction_counts.bullish} Bull</span></span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-positive" /><span className="text-text-secondary">{data.prediction_counts.bullish} {SIMPLE_MODE ? 'up' : 'Bull'}</span></span>
                     )}
                     {data.prediction_counts?.neutral > 0 && (
                       <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-warning" /><span className="text-text-secondary">{data.prediction_counts.neutral} Hold</span></span>
                     )}
                     {data.prediction_counts?.bearish > 0 && (
-                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-negative" /><span className="text-text-secondary">{data.prediction_counts.bearish} Bear</span></span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-negative" /><span className="text-text-secondary">{data.prediction_counts.bearish} {SIMPLE_MODE ? 'down' : 'Bear'}</span></span>
                     )}
                     {(data.prediction_counts?.pending || 0) > 0 && (
-                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#4b5563' }} /><span className="text-text-secondary">{data.prediction_counts.pending} Pending</span></span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#4b5563' }} /><span className="text-text-secondary">{data.prediction_counts.pending} {SIMPLE_MODE ? 'open' : 'Pending'}</span></span>
                     )}
                   </div>
                 </div>
@@ -1509,6 +1517,7 @@ function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
         </td>
         <td className="px-3 py-3">
           <SourceBadge verifiedBy={p.verified_by} date={p.prediction_date} />
+          <div><SourceLink prediction={p} /></div>
         </td>
         <td className="px-3 py-3 text-right font-mono text-sm text-text-secondary">{p.entry_price ? `$${p.entry_price.toFixed(2)}` : '-'}</td>
         <td className="px-3 py-3 text-center"><PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} /></td>

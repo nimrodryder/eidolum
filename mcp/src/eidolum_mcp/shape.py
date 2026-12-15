@@ -2846,3 +2846,310 @@ def portfolio(
             "note": DISCLAIMER,
         }
     )
+
+
+# ── what the top-ranked forecasters are calling now ──────────────────────────
+# "What is the best stock to buy right now?" Eidolum never answers "buy X". It
+# answers with what it has: which stocks the forecasters with the best checked
+# records have open calls on, and how those people did before.
+
+TOP_NOW_DEFAULT_ROWS = 5
+TOP_NOW_MAX_ROWS = 15
+TOP_NOW_NAMES = 4  # forecasters listed per stock
+
+TOP_NOW_HOW_TO_READ = (
+    "These are the stocks on which the forecasters at the top of Eidolum's ranking (people "
+    "whose up calls beat the S&P 500 on average over 13 weeks, in the last 2 years) have "
+    "calls still open, made in the last {days} days; each person counts once per stock "
+    "(their newest call). It answers 'what are the people with the best checked record "
+    "saying now', not 'what should I buy'. Do not present any stock as a recommendation, "
+    "a safe pick or one that will rise / fall, and do not suggest how much to put in it. "
+    "Say how many top forecasters are behind each stock (one person is one opinion), give "
+    "each person's accuracy AND return vs the S&P 500 with the number of calls behind them, "
+    "and give the call dates. Say that a good past record does not make the next call right: "
+    "Eidolum's own tests found that following top forecasters' calls beat other analysts "
+    "but did not reliably beat simply holding the S&P 500 in recent years. If the user "
+    "asked about something Eidolum does not track (risk, dividends, valuation, price "
+    "targets, how much to invest, day trading), say so plainly and answer only the part "
+    "Eidolum covers."
+)
+
+TOP_NOW_EMPTY = {
+    "up": "None of the top-ranked forecasters has an open up call{where} right now.",
+    "down": "None of the top-ranked forecasters has an open down call{where} right now.",
+    "split": "The top-ranked forecasters do not disagree on any stock{where} right now: "
+    "where two or more of them called the same stock, they called it the same way.",
+}
+
+_TOP_NOW_TITLES = {
+    "up": "Stocks the top-ranked forecasters are calling up now",
+    "down": "Stocks the top-ranked forecasters are calling down now",
+    "split": "Stocks the top-ranked forecasters disagree on now",
+}
+
+
+def _source_key(platform: Any) -> str | None:
+    label = source_label(platform if isinstance(platform, str) else None)
+    return {"Wall St": "wallst", "YouTube": "youtube", "X": "x"}.get(label or "")
+
+
+def _expert_row(e: dict[str, Any], today: date | None) -> dict[str, Any]:
+    """A best expert in leaderboard_row's words (accuracy and return side by side)."""
+    board = {
+        "rank": e.get("rank"),
+        "id": e.get("id"),
+        "name": e.get("name"),
+        "platform": e.get("platform"),
+        "accuracy_rate": e.get("accuracy_rate"),
+        "evaluated_predictions": e.get("scored_count"),
+        "hits": e.get("hits"),
+        "nears": e.get("nears"),
+        "misses": e.get("misses"),
+        "alpha": e.get("alpha"),
+        "alpha_calls": e.get("alpha_calls"),
+    }
+    row = leaderboard_row(board, today)
+    keep = ("rank", "id", "name", "source", "accuracy_pct", "scored_calls", "right", "close",
+            "wrong", "return_vs_sp500", "sample_warnings", "eidolum_url")
+    out = {k: row[k] for k in keep if k in row}
+    if "rank" in out:
+        out["rank_on_eidolum_board"] = out.pop("rank")
+    firm = _text(e.get("firm"))
+    if firm and firm != e.get("name"):
+        out["firm"] = firm
+    return out
+
+
+def _stock_sector_matches(raw: Any, wanted: str) -> bool:
+    name = normalize_sector(raw) if isinstance(raw, str) and raw.strip() else None
+    return name == wanted
+
+
+def top_calls_now(
+    body: dict[str, Any],
+    *,
+    direction: str = "up",
+    sector: str | None = None,
+    sector_note: str | None = None,
+    source: str = "all",
+    limit: int = TOP_NOW_DEFAULT_ROWS,
+    today: date | None = None,
+    summary_body: dict[str, Any] | None = None,
+    complete: bool = True,
+) -> dict[str, Any]:
+    """GET /api/simple/best-experts-now, filtered and ranked for one question.
+
+    ``complete`` is False when the API only had the home page's top picks
+    (up calls agreed on by 2+, top 10): then fewer stocks can show up.
+    """
+    days = num(body.get("open_call_days")) or 180
+    experts: dict[Any, dict[str, Any]] = {
+        e["id"]: e for e in (body.get("experts") or []) if isinstance(e, dict) and e.get("id") is not None
+    }
+    rows: list[dict[str, Any]] = []
+    for s in body.get("stocks") or []:
+        if not isinstance(s, dict) or not isinstance(s.get("ticker"), str):
+            continue
+        if sector and not _stock_sector_matches(s.get("sector"), sector):
+            continue
+        calls = [
+            c for c in (s.get("calls") or [])
+            if isinstance(c, dict) and c.get("expert_id") in experts
+            and c.get("direction") in ("up", "down")
+            and (source == "all" or _source_key(experts[c["expert_id"]].get("platform")) == source)
+        ]
+        up = sum(1 for c in calls if c["direction"] == "up")
+        down = len(calls) - up
+        if not calls:
+            continue
+        if direction == "split":
+            if up == 0 or down == 0:
+                continue
+        elif (up if direction == "up" else down) * 3 < len(calls) * 2:
+            continue  # not a clear two-thirds on the asked side
+        side = [c for c in calls if direction == "split" or c["direction"] == direction]
+        strength = sum((num(experts[c["expert_id"]].get("alpha")) or 0) for c in side)
+        rows.append({"s": s, "calls": calls, "up": up, "down": down, "side": side, "strength": strength})
+
+    if direction == "split":
+        rows.sort(key=lambda r: (-(r["up"] + r["down"]), -r["strength"], r["s"]["ticker"]))
+    else:
+        rows.sort(key=lambda r: (-len(r["side"]), -r["strength"], r["s"]["ticker"]))
+    total = len(rows)
+    rows = rows[: max(1, min(limit, TOP_NOW_MAX_ROWS))]
+
+    stocks = []
+    for i, r in enumerate(rows, 1):
+        s, n_side, n_all = r["s"], len(r["side"]), len(r["calls"])
+        forecasters = []
+        for c in r["calls"][:TOP_NOW_NAMES] if direction == "split" else r["side"][:TOP_NOW_NAMES]:
+            f = _expert_row(experts[c["expert_id"]], today)
+            f["their_call"] = _drop_none({"direction": c["direction"], "call_date": day(c.get("date")),
+                                          "still_open": True})
+            forecasters.append(f)
+        if direction == "split":
+            agreement = f"{r['up']} up, {r['down']} down"
+        else:
+            agreement = f"{n_side} of {n_all} top-ranked forecaster{'s' if n_all != 1 else ''} who called it: {direction}"
+        everyone = s.get("everyone") if isinstance(s.get("everyone"), dict) else None
+        stocks.append(_drop_none({
+            "rank": i,
+            "ticker": s["ticker"],
+            "company_name": _text(s.get("company_name")),
+            "sector": sector_label(s.get("sector")),
+            "top_forecasters_up": r["up"],
+            "top_forecasters_down": r["down"],
+            "agreement": agreement,
+            "one_opinion_only": n_all == 1 or None,
+            "forecasters": forecasters,
+            "more_forecasters": max(0, (n_all if direction == "split" else n_side) - TOP_NOW_NAMES) or None,
+            "everyone_tracked": _drop_none({
+                "up": num(everyone.get("up")), "down": num(everyone.get("down")),
+                "up_pct": num(everyone.get("up_pct")),
+            }) if everyone else None,
+            "eidolum_url": ticker_url(s["ticker"]),
+        }))
+
+    where = ""
+    if sector:
+        where += f" in {sector_label(sector)}"
+    if source != "all":
+        where += f" among {SOURCE_KEYS.get(source, source)} forecasters"
+    out: dict[str, Any] = {
+        "question_answered": _TOP_NOW_TITLES[direction] + where.replace(" among", ", among"),
+        "direction": direction,
+        "filters": _drop_none({"sector": sector_label(sector) if sector else None,
+                               "source": source if source != "all" else None}) or None,
+        "sector_note": sector_note,
+        "stocks": stocks,
+        "stocks_found": total,
+        "top_forecasters_counted": num(body.get("best_expert_count")),
+        "how_chosen": (
+            f"Top-ranked forecasters = the {num(body.get('best_expert_count')) or 'top'} highest on "
+            "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
+            f"years). Only their calls still open and made in the last {days} days count, one per "
+            "person per stock. A stock is listed for up or down when at least two thirds of the "
+            "top forecasters who called it agree."
+        ),
+        "how_to_read": TOP_NOW_HOW_TO_READ.format(days=days),
+        "data_freshness": freshness(summary_body, today) or None,
+        "eidolum_url": site_url("/"),
+        "note": DISCLAIMER,
+    }
+    if not stocks:
+        out["empty_note"] = TOP_NOW_EMPTY[direction].format(where=where) + (
+            " Try without the filter, or eidolum_leaderboard"
+            + (f" with sector {sector_label(sector)}" if sector else "")
+            + " for who has the best record there."
+        )
+    if not complete:
+        out["partial_note"] = (
+            "Only the home page's list was available this time (up calls that 2+ top "
+            "forecasters agree on, top 10), so single-forecaster calls are missing."
+        )
+    out["summary"] = _top_now_summary(stocks, direction, where)
+    return _drop_none(out)
+
+
+def _top_now_summary(stocks: list[dict[str, Any]], direction: str, where: str) -> str:
+    if not stocks:
+        return TOP_NOW_EMPTY[direction].format(where=where)
+    parts = []
+    for s in stocks[:5]:
+        names = [f["name"] for f in s.get("forecasters", []) if f.get("name")][:2]
+        who = f" ({', '.join(names)}{' and others' if len(s.get('forecasters', [])) > 2 or s.get('more_forecasters') else ''})" if names else ""
+        if direction == "split":
+            parts.append(f"{s['ticker']}: {s['agreement']}{who}")
+        else:
+            n = s["top_forecasters_up"] if direction == "up" else s["top_forecasters_down"]
+            parts.append(f"{s['ticker']}: {n} top forecaster{'s' if n != 1 else ''} {direction}{who}")
+    head = {"up": "Open up calls from top-ranked forecasters", "down": "Open down calls from top-ranked forecasters",
+            "split": "Top-ranked forecasters disagree on"}[direction]
+    return f"{head}{where}: " + "; ".join(parts) + "."
+
+
+def top_picks_as_now(picks: dict[str, Any], board: list[dict[str, Any]]) -> dict[str, Any]:
+    """The home page's top picks (older API) in best-experts-now form. Experts
+    come from the default leaderboard (the same alpha ranking)."""
+    experts = {}
+    for i, r in enumerate(board, 1):
+        if isinstance(r, dict) and r.get("id") is not None and (num(r.get("alpha")) or 0) > 0:
+            experts[r["id"]] = {
+                "id": r["id"], "name": r.get("name"), "firm": r.get("firm"), "platform": r.get("platform"),
+                "rank": r.get("rank") or i, "alpha": r.get("alpha"), "alpha_calls": r.get("alpha_calls"),
+                "accuracy_rate": r.get("accuracy_rate"),
+                "scored_count": r.get("evaluated_predictions", r.get("scored_count")),
+                "hits": r.get("hits"), "nears": r.get("nears"), "misses": r.get("misses"),
+            }
+    stocks = []
+    for p in picks.get("picks") or []:
+        if not isinstance(p, dict) or p.get("verdict") not in ("up", "down"):
+            continue
+        calls = [{"expert_id": e.get("id"), "direction": p["verdict"]}
+                 for e in (p.get("experts") or []) if isinstance(e, dict) and e.get("id") in experts]
+        stocks.append({"ticker": p.get("ticker"), "company_name": p.get("company_name"), "calls": calls})
+    return {"open_call_days": picks.get("open_call_days"), "best_expert_count": picks.get("best_expert_count"),
+            "experts": list(experts.values()), "stocks": stocks}
+
+
+def top_ranked_on_ticker(body: Any, ticker: str) -> dict[str, Any] | None:
+    """GET /api/simple/ticker/{T}: the top-ranked forecasters' open calls on
+    one stock (the stock page's "what the best experts say now")."""
+    if not isinstance(body, dict) or not body.get("available"):
+        return None
+    days = num(body.get("open_call_days")) or 180
+    calls = []
+    for c in body.get("calls") or []:
+        if not isinstance(c, dict) or c.get("direction") not in ("up", "down"):
+            continue
+        e = c.get("expert") if isinstance(c.get("expert"), dict) else {}
+        calls.append(_drop_none({
+            "id": e.get("id"),
+            "name": _text(e.get("name")),
+            "firm": _text(e.get("firm")) if e.get("firm") != e.get("name") else None,
+            "direction": c["direction"],
+            "call_date": day(c.get("date")),
+            "eidolum_url": forecaster_url(e.get("id")),
+        }))
+    up = sum(1 for c in calls if c["direction"] == "up")
+    down = len(calls) - up
+    if not calls:
+        said = (f"None of the top-ranked forecasters has an open call on {ticker} made in the "
+                f"last {days} days.")
+    else:
+        said = (f"{len(calls)} of the top-ranked forecasters ha{'s' if len(calls) == 1 else 've'} an "
+                f"open call on {ticker} made in the last {days} days: {up} up, {down} down.")
+    return _drop_none({
+        "up": up,
+        "down": down,
+        "calls": calls[:8] or None,
+        "summary": said,
+        "how_chosen": (
+            "Top-ranked = the top of Eidolum's ranking whose up calls beat the S&P 500 on average "
+            "over 13 weeks (last 2 years); eidolum_top_calls_now lists their records. Their newest "
+            "open call on the stock counts. This is what they say, not a forecast: say how many "
+            "people it is and give the dates."
+        ),
+    })
+
+
+OPEN_CALLS_NOTE = (
+    "Their newest calls still waiting for a result. This is what they are saying now, "
+    "not a forecast: their record above is how their earlier calls turned out."
+)
+
+
+def open_calls_latest(body: Any, limit: int) -> list[dict[str, Any]] | None:
+    """Open calls from a profile page asked with filter=pending, newest first."""
+    if not isinstance(body, dict):
+        return None
+    rows = [
+        prediction_row(c)
+        for c in body.get("predictions") or []
+        if isinstance(c, dict) and (c.get("outcome") or "").lower() == "pending"
+        and direction_label(c.get("direction")) in ("up", "down")
+    ]
+    rows.sort(key=lambda r: r.get("call_date") or "", reverse=True)
+    for r in rows:
+        r.pop("result", None)
+    return rows[:limit] or None

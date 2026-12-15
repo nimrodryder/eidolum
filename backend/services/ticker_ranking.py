@@ -163,3 +163,56 @@ def ticker_latest_calls(db, ticker: str, forecaster_ids: list[int]) -> dict[int,
         }
         for r in rows
     }
+
+
+def few_calls_forecasters(stats: Iterable[tuple[int, int, int, int]], limit: int = 3) -> list[dict]:
+    """Who has the most checked calls on a stock where nobody reaches the
+    stock minimum (STOCK_MIN_STEPS[-1]). Used for the "not enough calls yet"
+    state: the page names them with counts only ("right 2 of 3"), never a
+    percentage and never as "most accurate".
+
+    stats rows: (forecaster_id, scored, right, close). Sorted by most checked
+    calls, then most right, then id.
+    """
+    rows = [
+        (int(fid), int(scored), int(right), int(close or 0))
+        for fid, scored, right, close in stats
+        if scored and int(scored) > 0
+    ]
+    rows.sort(key=lambda r: (-r[1], -r[2], r[0]))
+    return [
+        {"forecaster_id": fid, "scored": scored, "right": right, "close": close}
+        for fid, scored, right, close in rows[:max(0, int(limit))]
+    ]
+
+
+def up_call_baseline(db, ticker: str) -> dict | None:
+    """How often calls that said "up" on this stock turned out right:
+    {"checked": N, "right_pct": P} with P on the site's three-tier scale
+    (right = 1, close = 0.5), or None when there are none.
+
+    A record on a stock that only went up is easy to get by always saying
+    "up"; this is the yardstick the stock page shows next to each record.
+    Runs in a savepoint and returns None on any error.
+    """
+    from sqlalchemy import text as sql_text
+
+    from routers._prediction_filters import ambiguous_symbol_filter_sql, weak_basket_filter_sql
+    hide = ambiguous_symbol_filter_sql("p") + weak_basket_filter_sql("p")
+    try:
+        with db.begin_nested():
+            row = db.execute(sql_text(f"""
+                SELECT COUNT(*),
+                       COUNT(*) FILTER (WHERE p.outcome IN ('hit', 'correct')),
+                       COUNT(*) FILTER (WHERE p.outcome = 'near')
+                FROM predictions p
+                WHERE p.ticker = :t AND p.direction = 'bullish'
+                  AND p.outcome IN {_SCORED_SQL}{hide}
+            """), {"t": ticker}).first()
+    except Exception:
+        return None
+    checked = int(row[0] or 0) if row else 0
+    if checked == 0:
+        return None
+    return {"checked": checked,
+            "right_pct": three_tier_accuracy(int(row[1] or 0), int(row[2] or 0), checked)}
