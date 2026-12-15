@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.17.0 · 58 promises · 150 automated tests · no AI model is used to check anything
+Version 0.18.0 · 60 promises · 160 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -14,7 +14,7 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 ## Never shares what it must not
 
 - ✅ **No answer contains market prices, price targets, quotes, article links or the name of a data provider.**  
-  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py)
+  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py)
 - ✅ **A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.**  
   Proved by: [`test_guard_blocks`](tests/test_tools.py), [`test_guard_allows_eidolum_links`](tests/test_tools.py)
 - ✅ **It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.**  
@@ -122,6 +122,16 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_portfolio_check_never_grades_or_advises`](tests/test_portfolio.py), [`test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api`](tests/test_portfolio.py), [`test_ticker_calls_rows_carry_the_newest_call_too`](tests/test_portfolio.py), [`test_portfolio_check_says_when_the_newest_call_is_years_old`](tests/test_portfolio.py)
 - ✅ **The portfolio card lists Wall St analysts only, one per holding, and lists holdings without data instead of leaving them out.**  
   Proved by: [`test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only`](tests/test_portfolio.py)
+- ✅ **A pasted YouTube video gets the calls Eidolum checked in it (stock, up or down, date, right / close / wrong or still open) and the person's whole record. Under 5 checked calls it shows counts, never a percentage, always says one video is not skill, and never passes on the video's title or link.**  
+  Proved by: [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py), [`test_five_checked_calls_get_a_percentage`](tests/test_video.py), [`test_video_answer_never_reads_like_advice`](tests/test_video.py), [`test_video_card_reads_the_video_answer`](tests/test_video.py)
+
+## Fails safely
+
+- ✅ **A video Eidolum does not track is a plain answer that says Eidolum does not watch new videos on request, with the date its YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.**  
+  Proved by: [`test_video_check_not_tracked_is_a_plain_answer`](tests/test_video.py), [`test_reads_every_youtube_link_shape`](tests/test_video.py), [`test_rejects_what_is_not_a_video_link`](tests/test_video.py), [`test_video_check_errors_are_actionable`](tests/test_video.py), [`test_video_check_survives_a_missing_profile`](tests/test_video.py)
+
+## Does not overstate
+
 - ✅ **"What is the best stock to buy?" is answered with what the top-ranked forecasters are calling now: the stocks, how many of them agree (a single forecaster is flagged as one opinion), each person's accuracy and return vs the S&P 500 with the calls behind them, and the call dates. It never says buy, never calls a stock safe or says it will rise, and says that following top forecasters did not reliably beat the S&P 500 in recent years.**  
   Proved by: [`test_up_calls_ranked_by_agreement_with_records_and_dates`](tests/test_top_calls_now.py), [`test_never_reads_as_advice`](tests/test_top_calls_now.py), [`test_sector_source_down_and_split`](tests/test_top_calls_now.py), [`test_nothing_found_says_so_and_points_on`](tests/test_top_calls_now.py)
 - ✅ **A stock answer and a forecaster's profile also say what the top-ranked forecasters, or that forecaster, are calling now, with dates and without price targets.**  
