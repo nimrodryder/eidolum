@@ -120,10 +120,22 @@ async def test_video_check_not_tracked_is_a_plain_answer():
     out = data(await call(api, "eidolum_video_check", {"url": VID}))
     assert_no_leaks(out)
     assert out["found"] is False
-    assert "does not watch new videos" in out["summary"]
+    assert "does not watch new videos on the spot" in out["summary"]
+    assert "requested" not in out
     # The YouTube "updated through" date says how far the data reaches.
     assert [f["source"] for f in out["data_freshness"]] == ["YouTube"]
     assert not any(r.url.path.startswith("/api/forecaster/") for r in api.requests)
+
+
+async def test_video_not_tracked_but_requested_says_it_was_added():
+    api = _api({"status": "not_tracked", "video_id": VID, "requested": True})
+    out = data(await call(api, "eidolum_video_check", {"url": f"https://youtu.be/{VID}"}))
+    assert_no_leaks(out)
+    assert out["found"] is False and out["requested"] is True
+    assert "added to Eidolum's list of requested videos" in out["summary"]
+    assert "not checked right away" in out["summary"]
+    # Still a plain GET: the plug-in itself writes nothing.
+    assert all(r.method == "GET" for r in api.requests)
 
 
 async def test_video_with_no_checkable_call():
@@ -164,7 +176,7 @@ def test_video_card_reads_the_video_answer():
     assert 'if (d.video && typeof d.found === "boolean") renderVideo(d);' in CARD_HTML
     body = CARD_HTML[CARD_HTML.index("function renderVideo"):CARD_HTML.index("function render(d)")]
     assert "not skill" in body and "Their whole record" in body
-    assert "does not watch new videos" in body
+    assert "list of requested videos" in body and "d.requested" in body
     assert "innerHTML" not in body  # every value is written as text
 
 

@@ -1969,14 +1969,15 @@ VIDEO_HOW_TO_READ = (
     "vague or hedged remarks are left out, so the video may mention more stocks. A call "
     "is checked when its time window ends: 'open' means the result is not known yet. One "
     "video holds a handful of calls, so it shows what was said there, not whether the "
-    "person is skilled: use the overall record for that. Eidolum only knows videos from "
-    "channels it tracks; it does not watch new videos on request."
+    "person is skilled: use the overall record for that. Eidolum only knows videos it "
+    "has already checked; a video it does not have is saved to a list of requested "
+    "videos and added later, not right away."
 )
 
 NOT_TRACKED_NOTE = (
     "Eidolum has no checked stock calls from this video. Either the channel is not one "
     "Eidolum tracks, the video is newer than Eidolum's YouTube data, or it holds no call "
-    "clear enough to check. Eidolum does not watch new videos on request."
+    "clear enough to check. Eidolum does not watch new videos on the spot."
 )
 
 
@@ -2097,15 +2098,26 @@ def video_check(
     )
 
 
+REQUESTED_NOTE = (
+    "Eidolum has not checked this video yet. It was added to Eidolum's list of requested "
+    "videos, which are added over time, most-asked first; it is not checked right away, "
+    "so ask again in a few days."
+)
+
+
 def video_not_tracked(
-    video_id: str, freshness_rows: list[dict[str, Any]] | None = None
+    video_id: str,
+    freshness_rows: list[dict[str, Any]] | None = None,
+    requested: bool = False,
 ) -> dict[str, Any]:
-    """The video is not in Eidolum: a plain answer, not an error."""
+    """The video is not in Eidolum: a plain answer, not an error. ``requested``
+    when the server saved it on its list of requested videos."""
     return _drop_none(
         {
             "video": {"youtube_video_id": video_id},
             "found": False,
-            "summary": NOT_TRACKED_NOTE,
+            "requested": True if requested else None,
+            "summary": REQUESTED_NOTE if requested else NOT_TRACKED_NOTE,
             "data_freshness": freshness_rows or None,
             "how_to_read": VIDEO_HOW_TO_READ,
             "eidolum_url": site_url("/check"),
