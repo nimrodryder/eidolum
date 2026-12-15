@@ -52,7 +52,7 @@ for (const [sz, vp] of Object.entries(sizes)) {
     // Same state as a returning visitor who closed the welcome card once.
     await context.addInitScript(() => { try { localStorage.setItem('eidolum_onboarding_complete', 'true'); } catch {} });
     const page = await context.newPage();
-    for (const [name, url] of [['home', '/'], ['nvda', '/asset/NVDA'], ['elf', '/asset/ELF']]) {
+    for (const [name, url] of [['home', '/'], ['nvda', '/asset/NVDA'], ['elf', '/asset/ELF'], ['about', '/about']]) {
       if (scheme === 'dark' && name !== 'home') continue;
       const key = `${name}_${sz}_${scheme}`;
       await page.goto(BASE + url, { waitUntil: 'domcontentloaded' });
