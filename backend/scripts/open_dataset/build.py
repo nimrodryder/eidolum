@@ -70,6 +70,9 @@ SECTOR_COLUMNS = (
 SOURCE_SUMMARY_COLUMNS = (
     "source", "forecasters", "checked_calls", "right", "close", "wrong",
     "accuracy_pct", "first_call_date", "last_call_date",
+    "up_calls_13w_last_2y", "avg_13w_vs_sp500_pts_last_2y",
+    "direction_calls_last_2y", "direction_right_pct_last_2y", "always_up_pct_last_2y",
+    "per_forecaster_rows",
 )
 
 FORBIDDEN_WORDS = (
@@ -121,15 +124,23 @@ def _avg(values: list[float], floor: int = MIN_ALPHA_CALLS) -> float | None:
 
 
 def build_tables(calls, names: dict[int, str], as_of: dt.date,
-                 sources=("wallst", "youtube", "x")) -> dict[str, list[dict]]:
+                 sources=("wallst", "youtube", "x"),
+                 summary_only=()) -> dict[str, list[dict]]:
     """Aggregate calls into the four published tables.
 
     ``names`` maps forecaster id to display name. ``sources`` is the set of
-    source groups to publish; groups in NEVER_PUBLISH are dropped anyway.
-    A forecaster belongs to the source group most of their calls come from,
-    and only their calls from that group are counted.
+    source groups published with one row per forecaster. ``summary_only``
+    groups appear only as one total row in summary_by_source (no names, no
+    per-forecaster, year or sector rows). Groups in NEVER_PUBLISH are dropped
+    from both. A forecaster belongs to the source group most of their calls
+    come from, and only their calls from that group are counted.
     """
     sources = [s for s in sources if s in SOURCE_LABELS and s not in NEVER_PUBLISH]
+    summary_only = [s for s in summary_only
+                    if s in SOURCE_LABELS and s not in NEVER_PUBLISH and s not in sources]
+    hidden_labels = {SOURCE_LABELS[s] for s in summary_only}
+    order = [s for s in SOURCE_LABELS if s in sources or s in summary_only]
+    raw: dict[int, dict] = {}
     by_fid: dict[int, list[Call]] = defaultdict(list)
     for c in calls:
         by_fid[c.forecaster_id].append(c)
@@ -139,7 +150,7 @@ def build_tables(calls, names: dict[int, str], as_of: dt.date,
 
     for fid, rows in by_fid.items():
         group = Counter(c.source_group for c in rows).most_common(1)[0][0]
-        if group not in sources:
+        if group not in order:
             continue
         rows = [c for c in rows if c.source_group == group]
         overall = Counter()
@@ -181,6 +192,8 @@ def build_tables(calls, names: dict[int, str], as_of: dt.date,
         if score["checked_calls"] < MIN_SCORED_CALLS:
             continue
 
+        raw[fid] = {"a_sum": sum(alpha_2y), "a_n": len(alpha_2y),
+                    "d_n": dir_n, "d_right": dir_right, "d_rose": dir_rose}
         dir_ok = dir_n >= MIN_ALPHA_CALLS
         right_pct = _pct(dir_right, dir_n) if dir_ok else None
         up_pct = _pct(dir_rose, dir_n) if dir_ok else None
@@ -222,7 +235,7 @@ def build_tables(calls, names: dict[int, str], as_of: dt.date,
     sectors.sort(key=lambda r: (r["forecaster_id"], r["sector"]))
 
     summary = []
-    for label in [SOURCE_LABELS[s] for s in sources]:
+    for label in [SOURCE_LABELS[s] for s in order]:
         rows = [r for r in forecasters if r["source"] == label]
         if not rows:
             continue
@@ -231,9 +244,28 @@ def build_tables(calls, names: dict[int, str], as_of: dt.date,
             c["right"] += r["right"]; c["close"] += r["close"]; c["wrong"] += r["wrong"]
         firsts = [r["first_call_date"] for r in rows if r["first_call_date"]]
         lasts = [r["last_call_date"] for r in rows if r["last_call_date"]]
-        summary.append({"source": label, "forecasters": len(rows), **_score(c),
-                        "first_call_date": min(firsts) if firsts else None,
-                        "last_call_date": max(lasts) if lasts else None})
+        agg = Counter()
+        for r in rows:
+            agg.update(raw[r["forecaster_id"]])
+        d_ok = agg["d_n"] >= MIN_ALPHA_CALLS
+        summary.append({
+            "source": label, "forecasters": len(rows), **_score(c),
+            "first_call_date": min(firsts) if firsts else None,
+            "last_call_date": max(lasts) if lasts else None,
+            "up_calls_13w_last_2y": agg["a_n"],
+            "avg_13w_vs_sp500_pts_last_2y": (round(agg["a_sum"] / agg["a_n"], 2)
+                                             if agg["a_n"] >= MIN_ALPHA_CALLS else None),
+            "direction_calls_last_2y": agg["d_n"],
+            "direction_right_pct_last_2y": _pct(agg["d_right"], agg["d_n"]) if d_ok else None,
+            "always_up_pct_last_2y": _pct(agg["d_rose"], agg["d_n"]) if d_ok else None,
+            "per_forecaster_rows": "no" if label in hidden_labels else "yes",
+        })
+
+    # Summary-only sources leave no trace below the summary row.
+    hidden_ids = {r["forecaster_id"] for r in forecasters if r["source"] in hidden_labels}
+    forecasters = [r for r in forecasters if r["forecaster_id"] not in hidden_ids]
+    years = [r for r in years if r["forecaster_id"] not in hidden_ids]
+    sectors = [r for r in sectors if r["forecaster_id"] not in hidden_ids]
 
     tables = {"forecasters": forecasters, "forecaster_years": years,
               "forecaster_sectors": sectors, "summary_by_source": summary}

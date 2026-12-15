@@ -72,13 +72,18 @@ Totals per source over the published forecasters. Verdict: aggregate.
    the site shows. The card's licence therefore covers only Eidolum's own
    work and says so. Not fully clean until a vendor says yes.
 2. **YouTube rows.** A downloadable file of YouTube accuracy is the most
-   visible form of what YouTube flagged in June 2026. Recommendation: leave
-   YouTube out of v1.
+   visible form of what YouTube flagged in June 2026. v1 publishes YouTube
+   only as one pooled total row, with no channel named.
 3. **X rows.** The scores contain no posts, but they exist because posts were
-   scraped. Recommendation: leave X out of v1.
+   scraped. Kept in v1 by decision; the same scores are on the site today.
+   Most X rows are small personal accounts, so the named-people risk below
+   applies most here.
 4. **Named people.** A wrong score about a named person stays in every
    downloaded copy. Mitigations: 30-call floor, versioned releases, a public
    corrections file, and a contact line in the card.
 
-Recommendation for v1: Wall St only (the export takes `--sources`, so YouTube
-and X can be added in a later version without code changes).
+Decided 2026-12-15 (Nimrod): v1 has rows with names for Wall St and X, and
+YouTube only as one total row in `summary_by_source.csv` (no channel names,
+no per-channel rows). Export defaults: `--sources wallst,x --summary-only
+youtube`. Per-channel YouTube rows can be added in a later version if
+YouTube allows it, with no code change.

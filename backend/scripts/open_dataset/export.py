@@ -114,7 +114,8 @@ def read_calls(url: str):
     return calls, names
 
 
-def write_files(tables, out: Path, as_of: dt.date, version: str, sources) -> dict:
+def write_files(tables, out: Path, as_of: dt.date, version: str, sources,
+                summary_only=()) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     cols = {"forecasters": FORECASTER_COLUMNS, "forecaster_years": YEAR_COLUMNS,
             "forecaster_sectors": SECTOR_COLUMNS, "summary_by_source": SOURCE_SUMMARY_COLUMNS}
@@ -131,6 +132,7 @@ def write_files(tables, out: Path, as_of: dt.date, version: str, sources) -> dic
         "version": version,
         "snapshot_date": as_of.isoformat(),
         "sources": list(sources),
+        "summary_only_sources": list(summary_only),
         "rows": {k: len(v) for k, v in tables.items()},
     }
     (out / "VERSION.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -153,24 +155,40 @@ No corrections yet.
 
 def render_card(tables, meta, contact: str) -> str:
     from scripts.open_dataset.build import MIN_SCORED_CALLS, MIN_SLICE_CALLS, SOURCE_LABELS
+    summary_only = meta.get("summary_only_sources", [])
     labels = [SOURCE_LABELS[s] for s in meta["sources"] if s in SOURCE_LABELS]
-    left_out = [v for k, v in SOURCE_LABELS.items() if k not in meta["sources"]]
+    totals_only = [SOURCE_LABELS[s] for s in summary_only if s in SOURCE_LABELS]
+    left_out = [v for k, v in SOURCE_LABELS.items()
+                if k not in meta["sources"] and k not in summary_only]
     tot = {k: sum(r[k] for r in tables["forecasters"])
            for k in ("checked_calls", "right", "close", "wrong")}
-    limits = (f"This version has {', '.join(labels)} only; "
-              f"{' and '.join(left_out)} are left out for now." if left_out else
-              "Counts per source are in summary_by_source.csv.")
+
+    def _and(xs):
+        return " and ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+    source_list = f"{_and(labels)}, one row per forecaster"
+    if totals_only:
+        source_list += f"; {_and(totals_only)}, one total row only"
+    parts = []
+    if totals_only:
+        parts.append(f"{_and(totals_only)} appears only as one total row in "
+                     "`summary_by_source.csv`, with no names and no per-channel rows.")
+    if left_out:
+        parts.append(f"{_and(left_out)} is left out of this version.")
+    limits = " ".join(parts) or "Counts per source are in `summary_by_source.csv`."
     gaps = {"wallst": "Wall St June to November 2026",
             "youtube": "YouTube July to November 2026",
             "x": "X January to February and July to November 2026"}
-    gap_long = "; ".join(gaps[s] for s in meta["sources"] if s in gaps)
-    gap_short = ("June and November 2026" if meta["sources"] == ["wallst"]
+    shown = [s for s in SOURCE_LABELS if s in meta["sources"] or s in summary_only]
+    gap_long = "; ".join(gaps[s] for s in shown)
+    gap_short = ("June and November 2026" if shown == ["wallst"]
                  else "June and November 2026 (dates per source below)")
-    lead = (f"this version covers {', '.join(labels)} calls only." if left_out
-            else "most calls are Wall Street analyst calls.")
+    lead = f"rows with names cover {_and(labels)} only."
+    if totals_only:
+        lead += f" {_and(totals_only)} is one total row."
     return CARD_TEMPLATE.read_text(encoding="utf-8").format(
         version=meta["version"], snapshot_date=meta["snapshot_date"],
-        source_list=", ".join(labels), min_calls=MIN_SCORED_CALLS, min_slice=MIN_SLICE_CALLS,
+        source_list=source_list, min_calls=MIN_SCORED_CALLS, min_slice=MIN_SLICE_CALLS,
         n_forecasters=f"{len(tables['forecasters']):,}",
         n_years=f"{len(tables['forecaster_years']):,}",
         n_sectors=f"{len(tables['forecaster_sectors']):,}",
@@ -187,16 +205,20 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--as-of", type=dt.date.fromisoformat, default=dt.date.today())
-    ap.add_argument("--sources", default="wallst")
+    ap.add_argument("--sources", default="wallst,x",
+                    help="source groups with one row per forecaster")
+    ap.add_argument("--summary-only", default="youtube",
+                    help="source groups shown only as one total row")
     ap.add_argument("--version", default=None)
     ap.add_argument("--contact", default="see https://www.eidolum.com/about")
     args = ap.parse_args(argv)
     sources = tuple(s.strip() for s in args.sources.split(",") if s.strip())
+    summary_only = tuple(s.strip() for s in args.summary_only.split(",") if s.strip())
     version = args.version or f"v{args.as_of:%Y.%m.%d}"
 
     calls, names = read_calls(_db_url())
-    tables = build_tables(calls, names, args.as_of, sources)
-    meta = write_files(tables, args.out, args.as_of, version, sources)
+    tables = build_tables(calls, names, args.as_of, sources, summary_only)
+    meta = write_files(tables, args.out, args.as_of, version, sources, summary_only)
     (args.out / "README.md").write_text(render_card(tables, meta, args.contact), encoding="utf-8")
     if not (args.out / "CORRECTIONS.md").exists():
         (args.out / "CORRECTIONS.md").write_text(CORRECTIONS_STUB, encoding="utf-8")

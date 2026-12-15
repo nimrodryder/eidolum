@@ -49,10 +49,10 @@ Eidolum reports what was said and what happened. It is not investment advice.
 | `forecasters.csv` | forecaster with {min_calls}+ checked calls | {n_forecasters} |
 | `forecaster_years.csv` | forecaster and year, {min_slice}+ checked calls | {n_years} |
 | `forecaster_sectors.csv` | forecaster and sector, {min_slice}+ checked calls | {n_sectors} |
-| `summary_by_source.csv` | source | {n_summary} |
+| `summary_by_source.csv` | source (totals; YouTube appears only here) | {n_summary} |
 | `VERSION.json`, `SHA256SUMS` | the release | |
 
-As of {snapshot_date}, the published forecasters account for
+As of {snapshot_date}, the forecasters with rows account for
 {total_checked} checked calls:
 {total_right} Right, {total_close} Close, {total_wrong} Wrong.
 
@@ -111,7 +111,7 @@ page on eidolum.com, where their checked calls are listed one by one.
 |---|---|
 | `forecaster_id` | Eidolum's id, the same as in the profile link |
 | `name` | Name of the analyst, channel or account, as they publish it |
-| `source` | Wall St, YouTube or X |
+| `source` | Wall St or X |
 | `eidolum_url` | The forecaster's page on eidolum.com |
 | `first_call_date`, `last_call_date` | First and latest call on the record |
 | `checked_calls`, `right`, `close`, `wrong` | Checked calls and their results |
@@ -125,7 +125,11 @@ page on eidolum.com, where their checked calls are listed one by one.
 (the year the call's window ended), plus `up_calls_13w` and
 `avg_13w_vs_sp500_pts` for up calls whose 13 weeks ended that year.
 `forecaster_sectors.csv` has the counts and accuracy per sector (11 sector
-names plus Crypto). An empty cell means too few calls to show the number.
+names plus Crypto). `summary_by_source.csv` has the same counts, accuracy,
+13-week figure and always-up comparison pooled over all forecasters with
+{min_calls}+ checked calls in one source; `per_forecaster_rows` says whether
+that source also has rows with names. An empty cell means too few calls to
+show the number.
 
 ## What is not in it
 

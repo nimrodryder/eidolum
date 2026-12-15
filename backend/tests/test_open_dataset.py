@@ -56,6 +56,35 @@ class TestInclusion(unittest.TestCase):
         self.assertEqual((r["source"], r["checked_calls"], r["wrong"]), ("YouTube", 35, 0))
 
 
+class TestSummaryOnly(unittest.TestCase):
+    def test_youtube_only_as_a_total_row(self):
+        d = AS_OF - dt.timedelta(days=30)
+        rows = many(40, fid=1, group="wallst") \
+            + many(35, fid=2, group="youtube", outcome="miss") \
+            + many(10, fid=2, group="youtube", outcome="pending", alpha=3.0, close13=d, ret=4.0) \
+            + many(31, fid=3, group="youtube")
+        t = build_tables(rows, {1: "A", 2: "Chan B", 3: "Chan C"}, AS_OF,
+                         sources=("wallst", "x"), summary_only=("youtube",))
+        self.assertEqual([r["forecaster_id"] for r in t["forecasters"]], [1])
+        self.assertTrue(all(r["forecaster_id"] == 1 for r in t["forecaster_years"]))
+        self.assertTrue(all(r["forecaster_id"] == 1 for r in t["forecaster_sectors"]))
+        yt = next(r for r in t["summary_by_source"] if r["source"] == "YouTube")
+        self.assertEqual((yt["forecasters"], yt["checked_calls"], yt["right"], yt["wrong"]),
+                         (2, 66, 31, 35))
+        self.assertEqual((yt["up_calls_13w_last_2y"], yt["avg_13w_vs_sp500_pts_last_2y"]), (10, 3.0))
+        self.assertEqual(yt["per_forecaster_rows"], "no")
+        ws = next(r for r in t["summary_by_source"] if r["source"] == "Wall St")
+        self.assertEqual(ws["per_forecaster_rows"], "yes")
+        flat = repr(t)
+        self.assertNotIn("Chan B", flat)
+        self.assertNotIn("Chan C", flat)
+
+    def test_summary_only_never_overrides_never_publish(self):
+        t = build_tables(many(40, group="community"), {1: "U"}, AS_OF,
+                         sources=(), summary_only=("community",))
+        self.assertEqual(t["summary_by_source"], [])
+
+
 class TestScores(unittest.TestCase):
     def test_accuracy_counts_close_as_half(self):
         rows = many(20, outcome="hit") + many(10, outcome="near") + many(5, outcome="incorrect") \
@@ -152,14 +181,16 @@ class TestCard(unittest.TestCase):
     def _card(self, sources):
         from scripts.open_dataset.export import render_card
         t = build_tables(many(30), {1: "A"}, AS_OF, sources)
-        meta = {"version": "v1", "snapshot_date": "2026-12-15", "sources": list(sources)}
+        meta = {"version": "v1", "snapshot_date": "2026-12-15", "sources": list(sources),
+                "summary_only_sources": ["youtube"] if "youtube" not in sources else []}
         return render_card(t, meta, "hello@example.com")
 
     def test_card_carries_disclaimer_limits_and_licence(self):
-        card = self._card(("wallst",))
+        card = self._card(("wallst", "x"))
         self.assertIn("It is not investment advice.", card)
         self.assertIn("license: cc-by-nc-4.0", card)
-        self.assertIn("covers Wall St calls only", card)
+        self.assertIn("rows with names cover Wall St and X only. YouTube is one total row.", card)
+        self.assertIn("no per-channel rows", card)
         self.assertLess(card.index("## Limits"), card.index("## How a call is checked"))
         self.assertNotIn("{", card.split("---", 2)[2].replace("```", ""))
 

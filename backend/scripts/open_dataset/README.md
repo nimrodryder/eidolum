@@ -18,9 +18,10 @@ cd /tmp/eidolum-od/backend
 uv venv -p 3.11 .venv && uv pip install --python .venv/bin/python sqlalchemy psycopg2-binary
 railway run -s Postgres bash -c \
   'EXPORT_DB_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m scripts.open_dataset.export \
-     --out "$HOME/open-dataset-out/v2026.12.15" --sources wallst'
+     --out "$HOME/open-dataset-out/v2026.12.15"'
 ```
 
 The URL is expanded inside `railway run` and never printed. The session is
-`READ ONLY`. `--sources wallst,youtube,x` adds the other sources (see the
-provenance file before publishing them).
+`READ ONLY`. Defaults (decided 2026-12-15): `--sources wallst,x` (rows with
+names) and `--summary-only youtube` (one total row). See the provenance file
+before changing them.
