@@ -76,7 +76,7 @@ class TestEmail(unittest.TestCase):
     def test_content(self):
         h = self.msg["html"]
         self.assertIn("Jim &lt;Cramer&gt;", h)          # escaped
-        self.assertIn("On Dec 14, 2026, said NVDA will go up (target $150).", h)
+        self.assertIn("On Dec 14, 2026, expected NVDA to go up (target $150).", h)
         self.assertIn("✗ Wrong", h)
         self.assertIn("It went +12% (S&amp;P 500 +3%)", h)
         self.assertIn("✓ Right", h)
@@ -105,7 +105,7 @@ class TestEmail(unittest.TestCase):
     def test_subject_many_experts(self):
         e = [{"id": 1, "name": "A", "new": [_call()], "checked": []},
              {"id": 2, "name": "B", "new": [], "checked": [_call(outcome="near")]}]
-        self.assertEqual(fd.subject_for(e), "Experts you follow: 1 new call, 1 checked")
+        self.assertEqual(fd.subject_for(e), "Forecasters you follow: 1 new call, 1 checked")
 
 
 def _db_with_state(value):
