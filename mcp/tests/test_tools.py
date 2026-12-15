@@ -627,6 +627,8 @@ async def test_leaderboard_market_board_rows():
         "up_calls_measured": 17,
         "avg_13_week_return_above_sp500_pct": 53.01,
         "period": "last_2_years",
+        # The figure the order rests on: 53.01 x 17 / (17 + 20).
+        "ranked_as_return_pct": 24.4,
     }
     assert any("17 up calls" in w for w in first["sample_warnings"])
     assert "sample_warnings" not in out["rows"][1]
@@ -983,6 +985,7 @@ async def test_leaderboard_down_calls():
         "down_calls_measured": 44,
         "avg_13_week_lag_of_stock_vs_sp500_pct": 18.17,
         "period": "last_2_years",
+        "ranked_as_return_pct": 12.5,
     }
     assert "up_calls_measured" not in json.dumps(out["rows"])
     assert out["ranked_by"].startswith("how far the stocks they called down")
@@ -1304,8 +1307,11 @@ async def test_stock_card_gets_five_wall_st_analysts_however_short_the_list():
     assert [b["name"] for b in wall_st] == [
         "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Priya Nair", "Tom Okafor",
     ]
-    assert all(b["source"] == "Wall St" and b["scored_calls_on_this_ticker"] >= 10 for b in wall_st)
-    assert wall_st[0]["right"] + wall_st[0]["close"] + wall_st[0]["wrong"] == 40
+    # Rows already listed above are named by their place there, not repeated.
+    assert [b.get("same_as_row") for b in wall_st] == [2, 3, None, None, None]
+    full = [out["most_accurate_on_this_ticker"][b["same_as_row"] - 1] if b.get("same_as_row") else b for b in wall_st]
+    assert all(b["source"] == "Wall St" and b["scored_calls_on_this_ticker"] >= 10 for b in full)
+    assert full[0]["right"] + full[0]["close"] + full[0]["wrong"] == 40
 
     # No Wall St analyst with a real record: an empty list, so the card says so.
     body = _nvda_body()
@@ -1333,7 +1339,7 @@ def test_stock_card_lists_wall_st_analysts_only():
 
     # The card keeps a row only when its source is Wall St, and shows at most five.
     assert 'b.source === "Wall St"' in CARD_HTML
-    assert "var TICKER_ROWS = 5;" in CARD_HTML
+    assert "var TICKER_ROWS = 5, TICKER_SHOWN = 3;" in CARD_HTML
     assert "else if (d.ticker && d.call_counts) renderTicker(d);" in CARD_HTML
 
 
@@ -1511,7 +1517,7 @@ async def test_leaderboard_card_names_nobody_on_a_youtube_or_x_board():
 def test_leaderboard_card_says_down_calls_whatever_the_ranking():
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'if (down || f.direction === "down") where.push("down calls");' in CARD_HTML
+    assert 'if (down || f.direction === "down") where.push("calls to fall");' in CARD_HTML
 
 
 async def test_check_call_on_a_symbol_nobody_called_is_an_error():
@@ -1573,7 +1579,7 @@ def test_cards_do_not_overstate_thin_or_missing_records():
     assert "if (career.scored_calls >= 10) {" in CARD_HTML
     # A comparison where neither side has calls says so instead of "few calls".
     assert "so there is nothing to compare here." in CARD_HTML and "if (!none) {" in CARD_HTML
-    assert '(acc.scored_calls < 10 ? " \\u26A0 too few to judge" : "")' in CARD_HTML
+    assert '(sampleFlag(acc.scored_calls) ? " " + sampleFlag(acc.scored_calls) : "")' in CARD_HTML
     # Call counts are written with thousands separators.
     assert 'function calls(n, what) { return fmt(n) + " " +' in CARD_HTML
 
@@ -1605,7 +1611,7 @@ def test_checked_lately_card_lists_wall_st_only():
     # One rule for the total, the names and the latest results.
     assert 'wall = function (x) { return x && x.source === "Wall St"; }' in CARD_HTML
     assert "d.by_source.filter(wall)[0]" in CARD_HTML
-    assert "return wall(b) && b.name; }).slice(0, RECENT_NAMES)" in CARD_HTML
+    assert "return wall(b) && b.name && isNum(tb.accuracy_pct) && tb.scored_calls >= RECENT_MIN;" in CARD_HTML
     assert "return wall(c) && c.ticker && c.result;" in CARD_HTML
     # Asked for YouTube or X alone, the card says so instead of ranking them.
     assert "This card lists Wall St calls only. The full list is in the answer." in CARD_HTML
@@ -1632,7 +1638,7 @@ def test_search_card_shows_only_when_the_search_is_the_answer():
             in CARD_HTML)
     assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
     # A record on few calls is flagged on the card too.
-    assert 'n && n < 30 ? "\\u26A0 small sample" : null' in CARD_HTML
+    assert 'sampleFlag(n) || null].filter(Boolean)' in CARD_HTML
 
 
 async def test_overview_card_draws_with_or_without_the_freshness_dates():
@@ -1645,7 +1651,7 @@ async def test_overview_card_draws_with_or_without_the_freshness_dates():
     assert "(Array.isArray(d.data_freshness) ? d.data_freshness : [])" in CARD_HTML
     # A source that is behind is marked, and a collection gap is spelled out.
     assert 'f.is_current === false ? "⚠ behind" : null' in CARD_HTML
-    assert "Silence there is not a quiet market." in CARD_HTML
+    assert "it does not mean nobody made them." in CARD_HTML
 
 
 def test_scorecard_page_is_self_contained():
@@ -1735,7 +1741,7 @@ async def test_leaderboard_says_when_a_word_is_narrower_than_the_sector():
     assert out["filters"]["sector"] == "Technology" and "sector_note" not in out
     from eidolum_mcp.card import CARD_HTML
 
-    assert "caution([d.sector_note," in CARD_HTML
+    assert "d.sector_note, d.list_note," in CARD_HTML
 
 
 async def test_leaderboard_period_before_the_first_year_is_an_error():
@@ -1870,8 +1876,7 @@ def test_a_lag_behind_the_market_is_not_a_bad_percentage():
 def test_stock_card_says_hold_when_every_call_was_a_hold():
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls")' in CARD_HTML
-    assert "if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)" in CARD_HTML
+    assert 'isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral ? "all hold"' in CARD_HTML
 
 
 # --- Round 3: the same fact reads the same in every tool -------------------
@@ -1923,9 +1928,9 @@ def test_card_never_prints_a_missing_value():
 
     assert 'typeof same.direction === "string" && same.direction' in CARD_HTML
     assert 'typeof sec.sector === "string" && sec.sector' in CARD_HTML
-    assert '(s.ticker || "this stock") + ": too few' in CARD_HTML
+    assert 'var T = s.ticker || "this stock";' in CARD_HTML
     assert "per.label || (per.from && per.to)" in CARD_HTML
-    assert "Array.isArray(fresh[0].thin_coverage_months)" in CARD_HTML
+    assert "Array.isArray(f.thin_coverage_months)" in CARD_HTML
     # A long name with no spaces wraps inside the card instead of widening it.
     assert "max-width: 560px; overflow-wrap: anywhere; }" in CARD_HTML
 
@@ -1957,7 +1962,7 @@ async def test_accuracy_list_says_which_minimum_it_used():
 
     from eidolum_mcp.card import CARD_HTML
 
-    assert "caution([d.sector_note, d.list_note," in CARD_HTML
+    assert "d.sector_note, d.list_note, few ?" in CARD_HTML
 
 
 async def test_accuracy_list_can_ask_for_short_records():
@@ -2007,7 +2012,7 @@ async def test_ticker_list_follows_the_api_step_down_to_five():
     assert out["most_accurate_min_calls"] == 5
     from eidolum_mcp.card import CARD_HTML
 
-    assert "caution([d.most_accurate_list_note," in CARD_HTML
+    assert "best.length ? d.most_accurate_list_note : null" in CARD_HTML
 
 
 def test_one_stock_uses_the_stock_thresholds():
@@ -2037,10 +2042,11 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     assert "2 right, 0 close, 1 wrong." in out["summary"] and "%" not in first
     from eidolum_mcp.card import CARD_HTML
 
-    # The card says "2 of 3 right" and lists the sector and all stocks first.
+    # The card says "2 of 3 right". The stock the user asked about comes first
+    # (critique 2026-12-15), then the sector and all stocks.
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
-    assert check.index('row("All stocks"') < check.index('row("On "')
+    assert check.index('hero.appendChild(el("b"') < check.index('row("All their calls on "') < check.index('row("All their calls, every stock"')
 
 
 async def test_did_you_mean_leaves_out_insider_filers():

@@ -56,11 +56,16 @@ def _cached(key, build):
 # could qualify on 16 up calls (live 2026-12-15: Bank of America, +15.5% on
 # 16, career -0.7% on 1,308) and fill most of the "calling now" lists.
 BEST_MIN_CALLS = 30
+# A "top-ranked" forecaster must also be right at least half the time
+# (decided 2026-12-15): beating the S&P 500 while 44% right read as a
+# contradiction next to the accuracy the same answer shows.
+BEST_MIN_ACCURACY = 50.0
 
 
 def best_experts(db: Session) -> dict:
     """{forecaster_id: board row} for ranked experts who beat the market on
-    at least BEST_MIN_CALLS up calls."""
+    at least BEST_MIN_CALLS up calls and are right at least
+    BEST_MIN_ACCURACY percent of the time (rows without an accuracy stay)."""
     from routers.leaderboard import _alpha_leaderboard_cached
 
     rows = _alpha_leaderboard_cached(db, limit=100, min_predictions=BEST_MIN_CALLS) or []
@@ -68,6 +73,7 @@ def best_experts(db: Session) -> dict:
         r["id"]: r for r in rows
         if (r.get("alpha") or 0) > 0
         and (r.get("alpha_calls") is None or (r.get("alpha_calls") or 0) >= BEST_MIN_CALLS)
+        and (r.get("accuracy_rate") is None or float(r.get("accuracy_rate") or 0) >= BEST_MIN_ACCURACY)
     }
 
 
