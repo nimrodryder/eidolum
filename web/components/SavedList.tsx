@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { day } from "@/lib/format";
 import { useEffect, useState } from "react";
 import { type Saved, readSaved, writeSaved } from "@/lib/saved";
 
@@ -58,10 +59,15 @@ export function SavedList({
         <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 py-1.5 sm:px-2">
           <Link
             href={pick ? (pickFor ? `/compare?a=${pickFor}&b=${s.id}` : `/compare?a=${s.id}`) : `/forecaster/${s.id}`}
-            className="inline-flex min-h-tap min-w-0 items-center truncate text-body font-extrabold text-ink underline-offset-4 hover:underline"
+            className="inline-flex min-h-tap min-w-0 items-center truncate text-body font-extrabold text-ink underline underline-offset-4 hover:decoration-2"
           >
             {s.name}
           </Link>
+          {s.record && (
+            <span className="num order-last basis-full pb-1.5 text-small text-muted">
+              {s.record}{s.at ? `, when saved on ${day(s.at)}` : ""}
+            </span>
+          )}
           {!pick && (
             <span className="flex gap-x-4 text-small">
               <Link href={`/compare?a=${s.id}`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">

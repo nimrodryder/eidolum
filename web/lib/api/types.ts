@@ -171,6 +171,17 @@ export type Forecaster = {
     pending?: number;
   };
   predictions?: Call[];
+  /** Only with ?ticker=: this person's calls on that one stock (newer API). */
+  ticker_counts?: {
+    ticker: string;
+    all: number;
+    evaluated: number;
+    hits: number;
+    nears: number;
+    misses: number;
+    pending: number;
+    accuracy_rate: number | null;
+  } | null;
   is_dormant?: boolean;
   last_prediction_at?: string | null;
 };

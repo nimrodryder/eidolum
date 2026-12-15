@@ -159,12 +159,13 @@ async function Pick({ a, q }: { a: number | null; q: string }) {
 type Side = { f: Forecaster; track: TrackRecord | null };
 
 async function Both({ a, b }: { a: number; b: number }) {
-  const [fa, fb, ta, tb, h2h] = await Promise.all([
+  const [fa, fb, ta, tb, h2h, board] = await Promise.all([
     getForecaster(a).catch(() => null),
     getForecaster(b).catch(() => null),
     getTrackRecord(a).catch(() => null),
     getTrackRecord(b).catch(() => null),
     getHeadToHead(a, b).catch(() => []),
+    getBoard({ min_predictions: MIN_RECORD }).catch(() => ({ rows: [] })),
   ]);
   if (!fa?.name || !fb?.name) {
     return (
@@ -182,6 +183,21 @@ async function Both({ a, b }: { a: number; b: number }) {
   }
   const L: Side = { f: fa, track: ta };
   const R: Side = { f: fb, track: tb };
+  // Where each stands on the forecasters list, by the number it is sorted by.
+  const listed = board.rows.filter((r) => (r.scored_count ?? r.total_predictions ?? 0) >= MIN_RECORD);
+  const lead = (f: Forecaster) => {
+    const i = listed.findIndex((r) => r.id === f.id);
+    const row = i >= 0 ? listed[i] : null;
+    if (row?.alpha_score == null) return <span className="text-small font-normal text-muted">Not on the list</span>;
+    return (
+      <>
+        {pct(row.alpha_score, true)}
+        <span className="block text-small font-normal text-muted">
+          number {i + 1} of {listed.length}
+        </span>
+      </>
+    );
+  };
   return (
     <>
       <section className="max-w-list pt-8 sm:pt-12">
@@ -223,9 +239,10 @@ async function Both({ a, b }: { a: number; b: number }) {
             </tr>
           </thead>
           <tbody className="num">
+            <Row label="Weighted lead over the S&P 500 (the order of the forecasters list)" a={lead(fa)} b={lead(fb)} strong />
             <Row label="Checked calls" a={tally(L)} b={tally(R)} />
             <Row label={`Right (${WORDS.closeHalf})`} a={right(L)} b={right(R)} strong />
-            <Row label="Average up call vs the S&P 500, 13 weeks" a={beat(L)} b={beat(R)} strong />
+            <Row label="Average lead per up call over the S&P 500, 13 weeks" a={beat(L)} b={beat(R)} strong />
             <Row label="Stock went the way they said" a={direction(L)} b={direction(R)} />
             <Row label="Saying “up” every time, same calls" a={alwaysUp(L)} b={alwaysUp(R)} />
             <Row label="Waiting to be checked" a={n(fa.prediction_counts?.pending ?? 0)} b={n(fb.prediction_counts?.pending ?? 0)} />

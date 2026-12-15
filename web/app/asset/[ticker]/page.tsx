@@ -294,6 +294,13 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
       <p className="mt-1 text-small">
         <NowLine call={f.latest_call} />
       </p>
+      {isOn("stockCalls") && (
+        <p className="text-small">
+          <Link href={`/forecaster/${f.id}/stock/${t}`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+            Their {count === 1 ? "call" : `${n(count)} checked calls`} on <span translate="no" className="ml-1">{t}</span>
+          </Link>
+        </p>
+      )}
     </li>
   );
 }

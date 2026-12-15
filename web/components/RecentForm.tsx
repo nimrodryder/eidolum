@@ -1,11 +1,12 @@
 import type { Call } from "@/lib/api";
-import { resultKey, WORDS } from "@/lib/words";
+import { resultKey } from "@/lib/words";
+import { Outcome } from "./Marks";
 
 /**
- * The last checked calls, newest first, as a row of result marks (R / C / W) with
- * the words for screen readers and a count line under it. List sites show recent
- * form this way (a last-10 row); here each mark is a letter, so color is never the
- * only signal.
+ * The last checked calls, newest first, as the result words themselves (the only
+ * place the result colours are allowed), with a count line under them and a link
+ * down to the entries. Words, not a coloured strip, so it reads as a record and
+ * not as a form guide.
  */
 export function RecentForm({ calls, max = 10 }: { calls: Call[]; max?: number }) {
   const done = calls.filter((c) => resultKey(c.outcome) !== "open").slice(0, max);
@@ -13,22 +14,20 @@ export function RecentForm({ calls, max = 10 }: { calls: Call[]; max?: number })
   const count = (k: "right" | "close" | "wrong") => done.filter((c) => resultKey(c.outcome) === k).length;
   return (
     <div className="mt-4 max-w-text">
-      <p className="text-small font-semibold text-ink">Last {done.length} checked, newest first</p>
-      <ol className="mt-1 flex gap-1" aria-label={`Last ${done.length} checked calls, newest first`}>
-        {done.map((c) => {
-          const r = resultKey(c.outcome);
-          const cls =
-            r === "right" ? "border-result-right text-result-right" : r === "wrong" ? "border-result-wrong text-result-wrong" : "border-ink text-ink";
-          return (
-            <li key={c.id} className={`num flex h-7 w-7 items-center justify-center rounded-control border-2 text-small font-extrabold ${cls}`}>
-              <span aria-hidden="true">{WORDS.result[r].charAt(0)}</span>
-              <span className="sr-only">{WORDS.result[r]}</span>
-            </li>
-          );
-        })}
-      </ol>
-      <p className="num mt-1 text-small text-muted">
-        {count("right")} right, {count("close")} close, {count("wrong")} wrong. R, C and W stand for Right, Close and Wrong.
+      <p className="text-small font-semibold text-ink">
+        Their last {done.length} checked calls, newest first: {count("right")} right, {count("close")} close, {count("wrong")} wrong.
+      </p>
+      <p className="mt-0.5 text-small">
+        {done.map((c, i) => (
+          <span key={c.id}>
+            {i > 0 && ", "}
+            <Outcome outcome={c.outcome} />
+          </span>
+        ))}
+        .{" "}
+        <a href="#calls" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+          See each call
+        </a>
       </p>
     </div>
   );

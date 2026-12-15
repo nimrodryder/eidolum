@@ -47,7 +47,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
           <p className="mt-1 flex flex-wrap gap-x-5 text-body">
             <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">All forecasters</Link>
             <Link href="/leaderboard?tab=week" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Checked this week</Link>
-            <Link href="/saved" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Your saved forecasters</Link>
+            <Link href="/saved" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Your list</Link>
             <Link href="/compare" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Compare two</Link>
           </p>
           <p className="mt-5 text-small text-muted">
@@ -77,7 +77,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
             {stocks.map((s) => (
               <li key={s.ticker}>
                 <Link href={stockHref(s.ticker)} className="flex min-h-tap items-center gap-3 py-2 hover:bg-wash sm:px-2">
-                  <span translate="no" className="text-body font-extrabold text-ink">{s.ticker}</span>
+                  <span translate="no" className="text-body font-extrabold text-ink underline underline-offset-4">{s.ticker}</span>
                   <span className="truncate text-body text-muted">{s.name}</span>
                 </Link>
               </li>
@@ -91,7 +91,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
             {experts.map((e) => (
               <li key={e.id}>
                 <Link href={`/forecaster/${e.id}`} className="flex min-h-tap items-center justify-between gap-3 py-2 hover:bg-wash sm:px-2">
-                  <span className="truncate text-body font-extrabold text-ink">{e.name}</span>
+                  <span className="truncate text-body font-extrabold text-ink underline underline-offset-4">{e.name}</span>
                   <span className="shrink-0 text-right text-small text-muted">
                     {sourceLabel(e.platform)}
                     {e.scored_predictions ? (

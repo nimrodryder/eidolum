@@ -76,7 +76,7 @@ function MetricBase({ e }: { e: BoardRow }) {
 
 /** What the number at the right of each row means, said once for the whole list. */
 export const METRIC_HEAD: Record<RowMetric, string> = {
-  alpha: "Average up call vs the S&P 500",
+  alpha: "Average lead per up call over the S&P 500",
   hit_rate: `Right, ${WORDS.closeHalf}`,
   avg_return: "Average move their way, per call",
   none: "",

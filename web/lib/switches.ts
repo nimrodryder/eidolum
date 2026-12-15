@@ -25,9 +25,12 @@ export const SWITCHES = {
   methodHelp: true,
   /** Expert page: All / Right / Wrong / Waiting tabs over the calls (/forecaster/[id]/calls/right ...). */
   callFilters: true,
+  // A forecaster's calls on one stock, /forecaster/624/stock/MU. Needs the API's
+  // ?ticker= (backend branch leaderboard-score-and-week): merge that first.
+  stockCalls: true,
   // Two forecasters side by side at /compare?a=&b= (the old site's address). Nimrod said yes 2026-12-15.
   compare: true,
-  // "Your forecasters": save people on this device, at /saved. Nimrod said yes 2026-12-15.
+  // "Your list": save people on this device, at /saved. Nimrod said yes 2026-12-15.
   savedList: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,

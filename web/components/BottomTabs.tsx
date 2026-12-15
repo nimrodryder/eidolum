@@ -11,7 +11,7 @@ const MORE: { group: string; older: boolean; items: { href: string; label: strin
     group: "Yours",
     older: false,
     items: [
-      ...(isOn("savedList") ? [{ href: "/saved", label: "Your saved forecasters" }] : []),
+      ...(isOn("savedList") ? [{ href: "/saved", label: "Your list" }] : []),
       ...(isOn("compare") ? [{ href: "/compare", label: "Compare two forecasters" }] : []),
     ],
   },

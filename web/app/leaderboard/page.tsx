@@ -33,12 +33,12 @@ const SOURCES: [string, string][] = [
   ["x", "X"],
 ];
 const METRICS: [RowMetric, string][] = [
-  ["alpha", "Up calls vs the S&P 500"],
+  ["alpha", "Weighted lead over the S&P 500"],
   ["hit_rate", "Right most often (close counts half)"],
   ["avg_return", "Average move their way, per call"],
 ];
 const SORTS: [RowMetric, string][] = [
-  ["alpha", "vs S&P 500"],
+  ["alpha", "Weighted lead"],
   ["hit_rate", "% right"],
   ["avg_return", "Average move"],
 ];
@@ -53,7 +53,7 @@ const SHORT_SOURCE: Record<string, string> = { all: "All", wallst: "Wall St", yo
 const MIN_CALLS = [10, 30, 50, 100];
 const MIN_CALL_OPTIONS = MIN_CALLS.filter((m) => m >= MIN_RECORD);
 const VIEWS: [string, string][] = [
-  ["best", "Best record"],
+  ["best", "Overall"],
   ["week", "This week"],
   ["recent", "30 days"],
 ];
@@ -329,16 +329,15 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
   const closeHalf = scored.some((f) => f.nears != null);
   return (
     <>
-      <Section id="week-results" title="Results this week" sub={`Calls whose time ran out this week, for people with 5 or more of them. Highest % right first (${closeHalf ? WORDS.closeHalf : "here a close call counts as not right"}). Starts again on Monday.`}>
+      <Section id="week-results" title="Results this week" sub={`Calls whose time ran out this week, for people with 5 or more of them. Highest % right first (${closeHalf ? WORDS.closeHalf : "here a close call counts as not right"}). A week is too short to rank anyone, so there are no places here. Starts again on Monday.`}>
         {scored.length === 0 ? (
           <p className="text-body text-muted">No calls were checked yet this week. Short calls (up to 2 weeks) get checked first.</p>
         ) : (
-          <ol className="divide-y divide-line border-b border-line">
-            {scored.map((f, i) => (
+          <ul className="divide-y divide-line border-b border-line">
+            {scored.map((f) => (
               <WeekLine
                 key={`${f.source ?? "a"}_${f.id}`}
                 f={f}
-                rank={i + 1}
                 detail={
                   f.nears != null
                     ? `${n(f.hits ?? f.correct_predictions ?? 0)} right, ${n(f.nears)} close, ${n(f.misses ?? 0)} wrong of ${n(f.total_predictions ?? 0)}`
@@ -348,7 +347,7 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
                 <span className="num text-number font-extrabold text-ink">{Math.round(share(f) * 100)}%</span>
               </WeekLine>
             ))}
-          </ol>
+          </ul>
         )}
       </Section>
       <HowChecked />
@@ -367,15 +366,14 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
   );
 }
 
-function WeekLine({ f, rank, detail, children }: { f: import("@/lib/api").WeekRow; rank?: number; detail?: string; children: React.ReactNode }) {
+function WeekLine({ f, detail, children }: { f: import("@/lib/api").WeekRow; detail?: string; children: React.ReactNode }) {
   // Community players have profiles on the old site; experts have pages here.
   const href = f.source === "player" ? `/profile/${f.handle}` : `/forecaster/${f.id}`;
   return (
     <li>
       <a href={href} className="flex min-h-tap items-center gap-4 py-3 hover:bg-wash sm:px-2">
-        {rank != null && <span className="num w-8 shrink-0 text-small text-muted">{rank}</span>}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-extrabold text-ink">{f.name}</span>
+          <span className="block truncate text-body font-extrabold text-ink underline underline-offset-4">{f.name}</span>
           <span className="block truncate text-small text-muted">
             <Source platform={f.platform} />
           </span>

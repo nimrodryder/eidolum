@@ -13,6 +13,7 @@ import {
   CALLS_PER_PAGE,
   type CallFilter,
   type Forecaster,
+  getBoard,
   getForecaster,
   getForecasterSectors,
   getRecordLabels,
@@ -22,6 +23,7 @@ import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
 import { SaveForecaster } from "@/components/SaveForecaster";
 import { RecentForm } from "@/components/RecentForm";
+import { StockPick } from "@/components/StockPick";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -78,12 +80,14 @@ export async function ExpertPage({
         Date.parse(b.prediction_date ?? "") -
           Date.parse(a.prediction_date ?? "") || 0,
     );
-  const [track, sectors, labels] = await Promise.all([
+  const [track, sectors, labels, board] = await Promise.all([
     getTrackRecord(f.id).catch(() => null),
     getForecasterSectors(f.id).catch(() => null),
     getRecordLabels(calls.map((c) => c.id)).catch(
       () => ({}) as Record<string, "locked" | "corrected">,
     ),
+    // The forecasters list, to show where this person stands on it (same query as its default view).
+    first ? getBoard({ min_predictions: MIN_RECORD }).catch(() => null) : null,
   ]);
   const pc = f.prediction_counts ?? {};
   const checked = pc.evaluated ?? f.total_predictions ?? 0;
@@ -91,6 +95,12 @@ export async function ExpertPage({
   const close = pc.nears ?? 0;
   const waiting = pc.pending ?? 0;
   const ranked = Boolean(track?.ranked && track.beat_market_pct != null);
+  // Their place on the forecasters list and the number it is sorted by, so the
+  // figure next to their name there is the figure here.
+  const listed = (board?.rows ?? []).filter((r) => (r.scored_count ?? r.total_predictions ?? 0) >= MIN_RECORD);
+  const place = listed.findIndex((r) => r.id === f.id);
+  const listRow = place >= 0 ? listed[place] : null;
+  const lead = listRow?.alpha_score ?? null;
   // The plain yardstick, next to the big numbers so nobody stops at the flattering ones.
   const yd =
     track?.direction_calls && track.direction_calls >= 10 ? track : null;
@@ -199,7 +209,7 @@ export async function ExpertPage({
 
         {(isOn("savedList") || isOn("compare")) && (
           <div className="mt-4 flex flex-wrap items-start gap-x-5">
-            {isOn("savedList") && <SaveForecaster id={f.id} name={f.name} />}
+            {isOn("savedList") && <SaveForecaster id={f.id} name={f.name} record={`${n(right)} right, ${n(close)} close, ${n(wrong)} wrong of ${n(checked)} checked`} />}
             {isOn("compare") && (
               <Link href={`/compare?a=${f.id}`} className="inline-flex min-h-tap items-center text-body font-semibold text-ink underline underline-offset-4 hover:decoration-2">
                 Compare with someone
@@ -212,15 +222,28 @@ export async function ExpertPage({
         {first ? (
           <>
         <StatGrid>
-          <Stat
-            value={beat == null ? "–" : pct(beat, true)}
-            label="Average up call vs the S&P 500"
-            note={
-              ranked
-                ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years, on ${n(track?.recent_calls ?? 0)} up calls.`
-                : "Not enough checked up calls in the last 2 years yet."
-            }
-          />
+          {lead != null && listRow ? (
+            <Stat
+              value={pct(lead, true)}
+              label="Weighted lead over the S&P 500"
+              note={
+                <>
+                  Number {place + 1} of {listed.length} on the forecasters list, which is sorted by this. Their average up call was {pct(listRow.alpha ?? beat, true)} ahead of the S&P 500 on{" "}
+                  {n(listRow.alpha_calls ?? track?.recent_calls ?? 0)} up calls; more calls weigh more.
+                </>
+              }
+            />
+          ) : (
+            <Stat
+              value={beat == null ? "–" : pct(beat, true)}
+              label="Average lead per up call over the S&P 500"
+              note={
+                ranked
+                  ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years, on ${n(track?.recent_calls ?? 0)} up calls.`
+                  : "Not enough checked up calls in the last 2 years yet."
+              }
+            />
+          )}
           <Stat
             value={
               checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"
@@ -356,6 +379,12 @@ export async function ExpertPage({
                 series={track.series}
                 label={`${f.name}'s up calls compared with the S&P 500`}
               />
+            </Section>
+          )}
+
+          {isOn("stockCalls") && (
+            <Section id="by-stock" title="Their calls on one stock" sub={`Every call ${f.name} made on one stock, and how each turned out.`}>
+              <StockPick id={f.id} name={f.name} tickers={[...new Set(calls.map((c) => c.ticker))].slice(0, 6)} />
             </Section>
           )}
 

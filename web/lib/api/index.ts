@@ -63,6 +63,10 @@ export const getForecaster = (id: number, page = 1, show?: CallFilter) =>
     revalidate: FRESH.page,
   });
 
+/** One person's calls on one stock (?ticker=), up to 100, with that stock's counts. */
+export const getForecasterOnStock = (id: number, ticker: string) =>
+  apiGet<Forecaster>(`/forecaster/${id}`, { query: { ticker, limit: 100 }, revalidate: FRESH.page });
+
 export const getForecasterBySlug = (slug: string) =>
   apiGet<Forecaster>(`/forecaster/by-slug/${encodeURIComponent(slug)}`, { query: { limit: 1 }, revalidate: FRESH.page });
 

@@ -1,7 +1,8 @@
-// "Your forecasters": people a reader saved on this device. No account, nothing
+// "Your list": people a reader saved on this device. No account, nothing
 // leaves the browser. Kept small and plain so it can move to accounts later.
 
-export type Saved = { id: number; name: string };
+/** record: their tally when saved ("50 right, 9 close, 21 wrong of 80 checked"); at: that day (YYYY-MM-DD). */
+export type Saved = { id: number; name: string; record?: string; at?: string };
 
 export const SAVED_KEY = "eidolum_saved_forecasters";
 export const SAVED_MAX = 20;

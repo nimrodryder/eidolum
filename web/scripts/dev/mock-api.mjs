@@ -102,6 +102,15 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ scored_this_week: LB.slice(0, 3).map((r, i) => ({ ...r, rank: i + 1, alltime_accuracy: r.accuracy_rate })), new_calls_this_week: LB.slice(3, 6).map((r) => ({ ...r, new_predictions: 4 })) }));
   }
+  // ?ticker=MU on a forecaster: that stock's calls and counts, as the API does.
+  const tk = u.searchParams.get('ticker');
+  if (body && /^forecaster\/\d+$/.test(key) && tk) {
+    const calls = (body.predictions ?? []).filter((c) => c.ticker === tk.toUpperCase());
+    const n = (o) => calls.filter((c) => o.includes(c.outcome)).length;
+    const hits = n(['hit', 'correct']), nears = n(['near']), misses = n(['miss', 'incorrect']), checked = hits + nears + misses;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ ...body, predictions: calls, ticker_counts: { ticker: tk.toUpperCase(), all: calls.length, evaluated: checked, hits, nears, misses, pending: n(['pending']), accuracy_rate: checked ? Math.round(((hits + nears / 2) / checked) * 1000) / 10 : null } }));
+  }
   if (body === undefined) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end('{"detail":"Not found"}'); }
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
