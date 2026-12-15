@@ -170,6 +170,36 @@ def scored_summary(request: Request, days: int = Query(7, ge=1, le=31),
     return value
 
 
+# ── GET /api/activity/decided-soon ──────────────────────────────────────────
+
+_decided_cache: dict = {}
+_DECIDED_CACHE_MAX = 256
+
+
+@router.get("/activity/decided-soon")
+@limiter.limit("60/minute")
+def decided_soon(request: Request,
+                 days: int = Query(7, ge=1, le=60),
+                 source: Optional[str] = Query(None, pattern="^(wallst|youtube|x)$"),
+                 ticker: Optional[str] = Query(None, pattern=r"^[A-Za-z0-9.\-]{1,15}$"),
+                 db: Session = Depends(get_db)):
+    """Open calls whose time window ends in the next `days` days, each with its
+    caller's checked record (solid records first). Outcomes and dates only: no
+    prices, targets, quotes or links. Cached for 15 minutes."""
+    import time as _time
+    from services.decided_soon import build_decided_soon
+
+    key = (days, source, (ticker or "").upper())
+    hit = _decided_cache.get(key)
+    if hit and (_time.time() - hit[1]) < _SUMMARY_TTL_S:
+        return hit[0]
+    value = build_decided_soon(db, days=days, source=source, ticker=ticker)
+    if len(_decided_cache) >= _DECIDED_CACHE_MAX:
+        _decided_cache.clear()
+    _decided_cache[key] = (value, _time.time())
+    return value
+
+
 # ── GET /api/activity/expiring ──────────────────────────────────────────────
 
 
