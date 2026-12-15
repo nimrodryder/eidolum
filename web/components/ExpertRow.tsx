@@ -57,14 +57,21 @@ function MetricValue({ e, metric }: { e: BoardRow; metric: RowMetric }) {
       ? `${Math.round(e.accuracy_rate ?? 0)}%`
       : metric === "avg_return"
         ? signed(Math.round(e.avg_return ?? 0))
-        : e.alpha == null
-          ? "–"
-          : signed(Math.round(e.alpha));
+        : e.alpha_score != null
+          ? signed(Math.round(e.alpha_score))
+          : e.alpha == null
+            ? "–"
+            : signed(Math.round(e.alpha));
   return <span className="num shrink-0 text-number font-extrabold text-ink">{v}</span>;
 }
 
 function MetricBase({ e, metric, checked, basis }: { e: BoardRow; metric: RowMetric; checked: number; basis: string }) {
-  const text = metric === "alpha" && e.alpha_calls ? `on ${n(e.alpha_calls)} up calls` : `on ${n(checked)} calls${basis}`;
+  const text =
+    metric === "alpha" && e.alpha_calls
+      ? e.alpha_score != null && e.alpha != null
+        ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} up calls`
+        : `on ${n(e.alpha_calls)} up calls`
+      : `on ${n(checked)} calls${basis}`;
   return <span className="num shrink-0">{text}</span>;
 }
 
@@ -75,6 +82,9 @@ export const METRIC_HEAD: Record<RowMetric, string> = {
   avg_return: "Average move their way, per call",
   none: "",
 };
+
+/** Said once under the head of a list sorted by the weighted lead. */
+export const WEIGHTED_NOTE = "Sorted by this number: their average lead, weighted by how many up calls it rests on.";
 
 export function ExpertList({
   rows,
@@ -94,16 +104,20 @@ export function ExpertList({
   /** Added to "on N calls", e.g. " in 30 days". */
   basis?: string;
 }) {
+  // The server sends the number it sorts by; show it, so the order can be checked on the page.
+  const weighted = metric === "alpha" && rows.some((r) => r.alpha_score != null);
+  const headRight = weighted ? "Weighted lead over the S&P 500" : METRIC_HEAD[metric];
+  const shownNote = weighted ? WEIGHTED_NOTE : note;
   return (
     <div>
+      {shownNote && <p className="pb-2 text-small text-muted sm:px-2">{shownNote}</p>}
       {metric !== "none" && (
         <p className="flex justify-between gap-3 border-b-2 border-ink pb-2 text-small text-muted sm:px-2">
           <span>{head}</span>
-          <span className="text-right">{METRIC_HEAD[metric]}</span>
+          <span className="text-right">{headRight}</span>
         </p>
       )}
-      {note && <p className="border-b border-line py-1.5 text-small text-muted sm:px-2">{note}</p>}
-      <ol aria-label={metric !== "none" ? `Forecasters, number shown: ${METRIC_HEAD[metric]}` : "Forecasters"} className="divide-y divide-line border-b border-line">
+      <ol aria-label={metric !== "none" ? `Forecasters, number shown: ${headRight}` : "Forecasters"} className="divide-y divide-line border-b border-line">
         {rows.map((e, i) => (
           <ExpertRow key={e.id} e={e} rank={ranked ? i + 1 : undefined} metric={metric} basis={basis} />
         ))}

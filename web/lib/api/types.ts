@@ -15,6 +15,8 @@ export type BoardRow = {
   profile_image_url?: string | null;
   alpha?: number | null; // avg 13-week return above the S&P 500 on their calls, points
   alpha_calls?: number | null;
+  /** The number an alpha-ranked list is sorted by: alpha weighted by how many calls it rests on (server, k = 20). */
+  alpha_score?: number | null;
   ranked_by?: "alpha" | "accuracy" | string | null;
   accuracy_rate?: number | null;
   avg_return?: number | null;
@@ -86,6 +88,10 @@ export type WeekRow = {
   accuracy_rate?: number;
   correct_predictions?: number;
   total_predictions?: number;
+  /** Sent since the week list counts a close call as half (2026-12-15). */
+  hits?: number;
+  nears?: number;
+  misses?: number;
   alltime_accuracy?: number | null;
   new_predictions?: number;
   rank?: number;

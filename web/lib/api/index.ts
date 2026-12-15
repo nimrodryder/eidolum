@@ -78,6 +78,25 @@ export async function getRecordLabels(ids: number[]): Promise<Record<string, "lo
   return res?.labels ?? {};
 }
 
+// ---- Compare two forecasters ----
+
+export type HeadToHead = {
+  ticker: string;
+  a_direction?: string | null;
+  a_outcome?: string | null;
+  b_direction?: string | null;
+  b_outcome?: string | null;
+};
+
+/** Calls both made on the same stock on the same day (the server picks them; at most 20). */
+export async function getHeadToHead(a: number, b: number): Promise<HeadToHead[]> {
+  const res = await apiGet<{ head_to_head?: HeadToHead[]; error?: string }>("/compare/forecasters", {
+    query: { a, b },
+    revalidate: FRESH.page,
+  });
+  return res?.head_to_head ?? [];
+}
+
 // ---- Stock page ----
 
 export const cleanTicker = (t: string) => t.toUpperCase().replace(/[^A-Z0-9.^-]/g, "").slice(0, 12);

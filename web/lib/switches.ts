@@ -25,6 +25,10 @@ export const SWITCHES = {
   methodHelp: true,
   /** Expert page: All / Right / Wrong / Waiting tabs over the calls (/forecaster/[id]/calls/right ...). */
   callFilters: true,
+  // Two forecasters side by side at /compare?a=&b= (the old site's address). Nimrod said yes 2026-12-15.
+  compare: true,
+  // "Your forecasters": save people on this device, at /saved. Nimrod said yes 2026-12-15.
+  savedList: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

@@ -43,6 +43,11 @@ export function HowChecked({ open = false, lead }: { open?: boolean; lead?: Reac
           For each up call: what the stock did in the 13 weeks after it, minus what the S&amp;P 500 did in the same 13 weeks.
           The number is the average over their calls of the last 2 years.
         </dd>
+        <dt className="mt-2 font-semibold">Weighted lead (the order of the lists)</dt>
+        <dd className="text-muted">
+          Their average lead × up calls ÷ (up calls + 20). On 20 calls half the average counts, on 60 three quarters, on
+          180 nine tenths. So a lucky run on a few calls cannot top a long record.
+        </dd>
       </dl>
       <p className="pb-4 text-small">
         <a href={`${OLD_SITE}/how-it-works`} className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">

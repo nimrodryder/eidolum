@@ -25,6 +25,20 @@ export default {
   'forecaster/624/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 66.9, count: 77 }, { sector: 'Communication Services', accuracy: 100, count: 3 }], prediction_counts: { bullish: 90, bearish: 10, neutral: 8 } },
   'record/labels': { labels: { 151080: 'locked', 147986: 'locked', 146059: 'corrected' } },
   'forecaster/by-slug/ruben-roy': { id: 624, name: 'Ruben Roy' },
+  'forecaster/5838': {
+    id: 5838, name: 'Asiya Merchant', slug: 'asiya-merchant', platform: 'institutional', firm: 'Citi', channel_url: '',
+    accuracy_rate: 70.9, total_predictions: 74, correct_predictions: 51, avg_return: 40.1,
+    first_prediction_date: '2019-03-01', total_all_predictions: 97, last_prediction_at: '2026-05-08T00:00:00',
+    prediction_counts: { evaluated: 74, hits: 51, nears: 3, misses: 20, pending: 23 }, predictions: calls.slice(0, 3),
+  },
+  'forecaster/5838/track-record': { available: true, ranked: true, recent_calls: 68, beat_market_pct: 29.04, series, direction_calls: 70, direction_right_pct: 71.4, always_up_pct: 62.9 },
+  'forecaster/5838/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 68.4, count: 68 }], prediction_counts: { bullish: 80, bearish: 12, neutral: 5 } },
+  'compare/forecasters': {
+    head_to_head: [
+      { ticker: 'MU', a_direction: 'bullish', a_outcome: 'hit', b_direction: 'bullish', b_outcome: 'hit' },
+      { ticker: 'WDC', a_direction: 'bullish', a_outcome: 'miss', b_direction: 'neutral', b_outcome: 'near' },
+    ],
+  },
   'asset/MU/consensus': {
     ticker: 'MU', company_name: 'Micron Technology, Inc.', sector: 'Technology', total_all_predictions: 1044,
     bullish_count: 800, bearish_count: 120, neutral_count: 124, pending_count: 250,

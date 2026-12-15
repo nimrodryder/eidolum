@@ -220,7 +220,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                 view === "recent"
                   ? `This list: only calls checked in the last 30 days, and how often each person was right on them (${WORDS.closeHalf}). Highest first.`
                   : metric === "alpha" && rankedBy === "alpha"
-                    ? `This list: how far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years. More calls weigh more, so +35% on a few calls can rank below +29% on many.`
+                    ? `This list: how far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years, weighted by how many calls it rests on.`
                     : metric === "alpha"
                       ? `This list: too few checked calls here to compare with the S&P 500, so it is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
                       : metric === "hit_rate"
@@ -298,12 +298,15 @@ function Select({ name, label, value, options }: { name: string; label: string; 
 
 function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").WeekRow[]; new_calls_this_week?: import("@/lib/api").WeekRow[] } }) {
   // Highest share right first, as the heading says, whatever order the server sent.
-  const share = (f: import("@/lib/api").WeekRow) => (f.total_predictions ? (f.correct_predictions ?? 0) / f.total_predictions : 0);
+  // Close counts half here too once the server sends the close count (backend change of 2026-12-15).
+  const share = (f: import("@/lib/api").WeekRow) =>
+    f.total_predictions ? ((f.hits ?? f.correct_predictions ?? 0) + 0.5 * (f.nears ?? 0)) / f.total_predictions : 0;
   const scored = [...(week?.scored_this_week ?? [])].sort((a, b) => share(b) - share(a) || (b.total_predictions ?? 0) - (a.total_predictions ?? 0));
   const fresh = week?.new_calls_this_week ?? [];
+  const closeHalf = scored.some((f) => f.nears != null);
   return (
     <>
-      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, for people with 5 or more of them. Highest share right first; here a close call counts as not right. Starts again on Monday.">
+      <Section id="week-results" title="Results this week" sub={`Calls whose time ran out this week, for people with 5 or more of them. Highest % right first (${closeHalf ? WORDS.closeHalf : "here a close call counts as not right"}). Starts again on Monday.`}>
         {scored.length === 0 ? (
           <p className="text-body text-muted">No calls were checked yet this week. Short calls (up to 2 weeks) get checked first.</p>
         ) : (
@@ -317,7 +320,9 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
                 <span className="inline-flex flex-col items-end">
                   <span className="num text-number font-extrabold text-ink">{Math.round(share(f) * 100)}%</span>
                   <span className="num text-small text-muted">
-                    {n(f.correct_predictions ?? 0)} of {n(f.total_predictions ?? 0)} Right
+                    {f.nears != null
+                      ? `${n(f.hits ?? f.correct_predictions ?? 0)} right, ${n(f.nears)} close, ${n(f.misses ?? 0)} wrong`
+                      : `${n(f.correct_predictions ?? 0)} of ${n(f.total_predictions ?? 0)} right`}
                   </span>
                 </span>
               </WeekLine>

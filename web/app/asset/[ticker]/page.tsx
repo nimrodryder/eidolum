@@ -174,7 +174,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
             the older stock page
           </a>
           . To see what analysts say about many stocks at once, open{" "}
-          <a href="/consensus" className="font-semibold underline underline-offset-4 hover:decoration-2">
+          <a href={`${OLD_SITE}/consensus`} className="font-semibold underline underline-offset-4 hover:decoration-2">
             What analysts say
             <OlderTag />
           </a>

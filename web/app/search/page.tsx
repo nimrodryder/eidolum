@@ -47,8 +47,12 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
           <p className="mt-1 flex flex-wrap gap-x-5 text-body">
             <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">All forecasters</Link>
             <Link href="/leaderboard?tab=week" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Checked this week</Link>
+            <Link href="/saved" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Your saved forecasters</Link>
+            <Link href="/compare" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Compare two</Link>
           </p>
-          <p className="mt-5 text-small text-muted">Your recent searches show up when you tap the box. On a keyboard, press / on any page to come here.</p>
+          <p className="mt-5 text-small text-muted">
+            Your recent searches show up when you tap the box.<span className="hidden pointer-fine:inline"> Press / on any page to come here.</span>
+          </p>
         </div>
       )}
       {q && failed && stocks.length === 0 && experts.length === 0 && (

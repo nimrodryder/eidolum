@@ -1,12 +1,22 @@
 import { OLD_SITE } from "@/lib/site";
+import { isOn } from "@/lib/switches";
 import { CurrentLink } from "./CurrentLink";
 import { EscCloses } from "./EscCloses";
 
 // Phone-only tab bar: the three places people need, plus "More" for everything
 // else the site has (it opens without JavaScript, using <details>).
-const MORE: { group: string; items: { href: string; label: string }[] }[] = [
+const MORE: { group: string; older: boolean; items: { href: string; label: string }[] }[] = [
+  {
+    group: "Yours",
+    older: false,
+    items: [
+      ...(isOn("savedList") ? [{ href: "/saved", label: "Your saved forecasters" }] : []),
+      ...(isOn("compare") ? [{ href: "/compare", label: "Compare two forecasters" }] : []),
+    ],
+  },
   {
     group: "Explore",
+    older: true,
     items: [
       { href: "/consensus", label: "What analysts say about each stock" },
       { href: "/smart-money", label: "Open calls, with each forecaster's record" },
@@ -16,6 +26,7 @@ const MORE: { group: string; items: { href: string; label: string }[] }[] = [
   },
   {
     group: "About and account",
+    older: true,
     items: [
       { href: "/how-it-works", label: "How calls are checked" },
       { href: "/about", label: "Who we are" },
@@ -50,17 +61,17 @@ export function BottomTabs() {
               More
             </summary>
             <div className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
-              <p className="border-b border-line px-5 py-2 text-small text-muted">
-                These open the older Eidolum site while pages move over.
-              </p>
               {MORE.map((g) => (
                 <div key={g.group}>
-                  <p className="px-5 pt-3 text-small font-semibold text-muted">{g.group}</p>
+                  <p className="px-5 pt-3 text-small font-semibold text-muted">
+                    {g.group}
+                    {g.older && <span className="font-normal"> (older site)</span>}
+                  </p>
                   <ul>
                     {g.items.map((m) => (
                       <li key={m.href}>
                         <a
-                          href={`${OLD_SITE}${m.href}`}
+                          href={g.older ? `${OLD_SITE}${m.href}` : m.href}
                           className="flex min-h-tap items-center border-b border-line px-5 text-body text-ink"
                         >
                           {m.label}

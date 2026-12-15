@@ -20,7 +20,7 @@ import {
 } from "@/lib/api";
 import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
-import { OlderTag } from "@/components/Links";
+import { SaveForecaster } from "@/components/SaveForecaster";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -191,6 +191,17 @@ export async function ExpertPage({
             </a>
           )}
         </p>
+
+        {(isOn("savedList") || isOn("compare")) && (
+          <div className="mt-4 flex flex-wrap items-start gap-x-5">
+            {isOn("savedList") && <SaveForecaster id={f.id} name={f.name} />}
+            {isOn("compare") && (
+              <Link href={`/compare?a=${f.id}`} className="inline-flex min-h-tap items-center text-body font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+                Compare with someone
+              </Link>
+            )}
+          </div>
+        )}
 
         {/* Later and filtered pages keep the header short: the list is what you came for. */}
         {first ? (
@@ -409,14 +420,6 @@ export async function ExpertPage({
             className="font-semibold underline underline-offset-4 hover:decoration-2"
           >
             the older page<span className="sr-only"> for {f.name}</span>
-          </a>
-          . To put two people side by side,{" "}
-          <a
-            href={`/compare`}
-            className="font-semibold underline underline-offset-4 hover:decoration-2"
-          >
-            compare forecasters
-            <OlderTag />
           </a>
           .
         </p>

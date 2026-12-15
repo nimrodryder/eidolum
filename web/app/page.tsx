@@ -108,17 +108,16 @@ export default async function Home() {
                     {p.company_name && <span className="truncate text-muted">{company(p.company_name)}</span>}
                   </Link>
                   {p.experts && p.experts.length > 0 && (
-                    <p className="text-small text-muted">
-                      {p.experts.filter((e) => e.name).slice(0, 3).map((e, i) => (
-                        <span key={e.id}>
-                          {i > 0 && ", "}
+                    <ul className="text-small">
+                      {p.experts.filter((e) => e.name).slice(0, 3).map((e) => (
+                        <li key={e.id}>
                           <Link href={expertHref(e)} className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
                             {e.name}
                           </Link>
-                        </span>
+                        </li>
                       ))}
-                      {p.agree > 3 && ` and ${p.agree - 3} more`}
-                    </p>
+                      {p.agree > 3 && <li className="text-muted">and {p.agree - 3} more</li>}
+                    </ul>
                   )}
                 </div>
                 <div className="shrink-0 pt-2.5 text-right">
