@@ -3,7 +3,7 @@
 Once a day, every address that follows at least one expert gets ONE short
 email, and only when something happened since the last run:
 
-  - a new call by an expert they follow ("Jim Cramer said NVDA will go up")
+  - a new call by an expert they follow ("On Dec 14, 2026, expected NVDA to go up")
   - one of that expert's calls was checked ("✓ Right: ... went +12%, S&P +3%")
 
 Followers come from analyst_subscriptions (the same table the Follow button
@@ -50,8 +50,8 @@ _RIGHT = ("hit", "correct")
 _CLOSE = ("near",)
 _WRONG = ("miss", "incorrect")
 
-NOT_ADVICE = ("Eidolum records what experts said in public and checks it against "
-              "what the stock did. This is not investment advice.")
+NOT_ADVICE = ("Eidolum reports what was said and what happened. "
+              "It is not investment advice.")
 
 
 def emails_enabled() -> bool:
@@ -68,7 +68,7 @@ def daily_cap() -> int:
 # ── wording ──────────────────────────────────────────────────────────────────
 
 def _dir_words(direction: str) -> str:
-    return {"bullish": "will go up", "bearish": "will go down"}.get(direction, "will hold steady")
+    return {"bullish": "to go up", "bearish": "to go down"}.get(direction, "to hold steady")
 
 
 def _pct(v) -> str:
@@ -92,7 +92,7 @@ def _date(d) -> str:
 
 
 def new_call_line(name: str, c: dict) -> str:
-    s = f"On {_date(c.get('prediction_date'))}, said {c['ticker']} {_dir_words(c['direction'])}"
+    s = f"On {_date(c.get('prediction_date'))}, expected {c['ticker']} {_dir_words(c['direction'])}"
     if c.get("target_price"):
         s += f" (target {_money(c['target_price'])})"
     return s + "."
@@ -102,7 +102,7 @@ def checked_line(name: str, c: dict) -> tuple[str, str]:
     """(mark, sentence) for one checked call."""
     o = c.get("outcome")
     mark = "✓ Right" if o in _RIGHT else ("≈ Close" if o in _CLOSE else "✗ Wrong")
-    s = f"On {_date(c.get('prediction_date'))}, said {c['ticker']} {_dir_words(c['direction'])}."
+    s = f"On {_date(c.get('prediction_date'))}, expected {c['ticker']} {_dir_words(c['direction'])}."
     moved = _pct(c.get("actual_return"))
     if moved:
         s += f" It went {moved}"
@@ -122,7 +122,7 @@ def subject_for(experts: list) -> str:
     what = ", ".join(parts)
     if len(experts) == 1:
         return f"{experts[0]['name']}: {what}"
-    return f"Experts you follow: {what}"
+    return f"Forecasters you follow: {what}"
 
 
 def build_email(email: str, experts: list) -> dict:
@@ -167,7 +167,7 @@ def build_email(email: str, experts: list) -> dict:
         '<!doctype html><html><body style="margin:0;background:#fff">'
         '<div style="max-width:560px;margin:0 auto;padding:24px 20px;'
         'font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111">'
-        '<p style="margin:0 0 18px;font-size:13px;color:#555">Eidolum · experts you follow</p>'
+        '<p style="margin:0 0 18px;font-size:13px;color:#555">Eidolum · forecasters you follow</p>'
         f'{"".join(blocks)}'
         '<hr style="border:none;border-top:1px solid #e5e5e5;margin:20px 0">'
         f'<p style="margin:0 0 8px;font-size:12px;color:#666">{esc(NOT_ADVICE)}</p>'
@@ -175,7 +175,7 @@ def build_email(email: str, experts: list) -> dict:
         'Eidolum. At most one email a day. '
         f'<a href="{esc(unsub_url)}" style="color:#666">Unsubscribe</a></p>'
         '</div></body></html>')
-    plain = ("Experts you follow on Eidolum\n\n" + "\n".join(text) + "\n" + NOT_ADVICE +
+    plain = ("Forecasters you follow on Eidolum\n\n" + "\n".join(text) + "\n" + NOT_ADVICE +
              f"\nUnsubscribe: {unsub_url}\n")
     return {"subject": subject_for(experts), "html": html, "text": plain,
             "unsubscribe_url": unsub_url, "one_click_url": one_click}

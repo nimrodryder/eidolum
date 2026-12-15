@@ -136,7 +136,7 @@ export default function WhoWasRight({ ticker, data }) {
     return (
       <section id="who-was-right" data-testid="who-was-right" className="rounded-2xl bg-surface-2 border border-border p-5">
         <h2 className="text-[17px] font-semibold text-text-secondary">Not enough checked calls on {ticker} yet to say who is right</h2>
-        <p className="mt-1 text-[13px] text-text-secondary">We name the most accurate people on a stock only after 5 or more of their calls on it were checked.</p>
+        <p className="mt-1 text-[13px] text-text-secondary">We name the people with the best record on a stock only after 5 or more of their calls on it were checked.</p>
         {few.length > 0 && (
           <ul className="mt-3">
             {few.map(f => (
