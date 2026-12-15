@@ -4,6 +4,7 @@ import { day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
 import { stockHref } from "@/lib/site";
 import { WORDS, dirKey } from "@/lib/words";
+import { OlderTag } from "./Links";
 import { Move, Outcome, Said } from "./Marks";
 
 /**
@@ -106,17 +107,12 @@ export function CallRow({
               </a>
             )}
             {lock === "locked" && (
-              <a
-                href="/record"
-                className="inline-flex min-h-tap items-center text-muted underline underline-offset-4"
-                title="In the sealed record (public timestamps since December 2026). Any change to it is listed."
-              >
-                {WORDS.sealed}
-              </a>
+              <span className="inline-flex min-h-tap items-center text-muted">{WORDS.sealed}</span>
             )}
             {lock === "corrected" && (
               <a href="/record#fixes" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
                 {WORDS.corrected}, see the correction
+                <OlderTag />
               </a>
             )}
           </p>

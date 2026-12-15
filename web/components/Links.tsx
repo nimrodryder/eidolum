@@ -14,11 +14,20 @@ export function TextLink({ href, children, className = "" }: { href: string; chi
   );
 }
 
+/**
+ * The one mark for "this opens the older Eidolum site", used after every such link
+ * text that does not already say so, so nobody lands there by surprise.
+ */
+export function OlderTag() {
+  return <span className="font-normal text-muted"> (older site)</span>;
+}
+
 /** A link to a page that still lives on the old site (same address until the switch-over). */
 export function OldLink({ path, children, className = "" }: { path: string; children: React.ReactNode; className?: string }) {
   return (
     <a href={`${OLD_SITE}${path}`} className={`${LINK} ${className}`}>
       {children}
+      <OlderTag />
     </a>
   );
 }

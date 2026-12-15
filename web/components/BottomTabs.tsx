@@ -4,14 +4,24 @@ import { EscCloses } from "./EscCloses";
 
 // Phone-only tab bar: the three places people need, plus "More" for everything
 // else the site has (it opens without JavaScript, using <details>).
-const MORE = [
-  { href: "/consensus", label: "What analysts say about each stock" },
-  { href: "/smart-money", label: "Open calls, with each forecaster's record" },
-  { href: "/discover", label: "Industries and themes" },
-  { href: "/check", label: "Check a YouTube video" },
-  { href: "/how-it-works", label: "How calls are checked" },
-  { href: "/about", label: "Who we are" },
-  { href: "/login", label: "Log in" },
+const MORE: { group: string; items: { href: string; label: string }[] }[] = [
+  {
+    group: "Explore",
+    items: [
+      { href: "/consensus", label: "What analysts say about each stock" },
+      { href: "/smart-money", label: "Open calls, with each forecaster's record" },
+      { href: "/discover", label: "Industries and themes" },
+      { href: "/check", label: "Check a YouTube video" },
+    ],
+  },
+  {
+    group: "About and account",
+    items: [
+      { href: "/how-it-works", label: "How calls are checked" },
+      { href: "/about", label: "Who we are" },
+      { href: "/login", label: "Log in" },
+    ],
+  },
 ];
 
 export function BottomTabs() {
@@ -43,18 +53,23 @@ export function BottomTabs() {
               <p className="border-b border-line px-5 py-2 text-small text-muted">
                 These open the older Eidolum site while pages move over.
               </p>
-              <ul>
-                {MORE.map((m) => (
-                  <li key={m.href}>
-                    <a
-                      href={`${OLD_SITE}${m.href}`}
-                      className="flex min-h-14 items-center border-b border-line px-5 text-body text-ink"
-                    >
-                      {m.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              {MORE.map((g) => (
+                <div key={g.group}>
+                  <p className="px-5 pt-3 text-small font-semibold text-muted">{g.group}</p>
+                  <ul>
+                    {g.items.map((m) => (
+                      <li key={m.href}>
+                        <a
+                          href={`${OLD_SITE}${m.href}`}
+                          className="flex min-h-tap items-center border-b border-line px-5 text-body text-ink"
+                        >
+                          {m.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
               <EscCloses closeButton />
             </div>
           </details>

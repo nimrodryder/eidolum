@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd } from "@/lib/site";
+import { OlderTag } from "@/components/Links";
 import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
 import { HowChecked } from "@/components/HowChecked";
@@ -173,6 +174,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           . To see what analysts say about many stocks at once, open{" "}
           <a href="/consensus" className="font-semibold underline underline-offset-4 hover:decoration-2">
             What analysts say
+            <OlderTag />
           </a>
           .
         </p>

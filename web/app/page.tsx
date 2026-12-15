@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CallList, CallRow } from "@/components/CallRow";
 import { ExpertList, MIN_RECORD } from "@/components/ExpertRow";
-import { ButtonLink, MoreLink } from "@/components/Links";
+import { MoreLink } from "@/components/Links";
+import { HowChecked } from "@/components/HowChecked";
 import { Said } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
@@ -61,15 +62,14 @@ export default async function Home() {
           <SearchBox />
         </div>
         <p className="mt-4 text-body text-muted">
-          We keep{" "}
-          {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "hundreds of thousands of"} public stock
-          calls from Wall Street analysts, YouTubers and X accounts, and check each one against what the stock did once its time is up
+          {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "Hundreds of thousands of"} public stock calls
+          on the record. Each is checked against what the stock did once its time is up
           {checked ? (
             <>
-              : <span className="num text-ink">{n(roundDown(checked))}</span> checked so far
+              : <span className="num text-ink">{n(roundDown(checked))}</span> so far
             </>
           ) : null}
-          . Most are Wall Street analyst calls; YouTube and X calls are fewer. One rule for everyone.
+          . Most come from Wall Street analysts, the rest from YouTube and X.
         </p>
       </section>
 
@@ -78,11 +78,7 @@ export default async function Home() {
           <CallList>
             <CallRow c={example} who={{ name: example.forecaster_name, href: `/forecaster/${example.forecaster_id}` }} showStock />
           </CallList>
-          <p className="mt-4 flex flex-wrap gap-3">
-            <ButtonLink href={`${OLD_SITE}/how-it-works`} external quiet>
-              How calls are checked (older site)
-            </ButtonLink>
-          </p>
+          <HowChecked />
         </Section>
       )}
 
@@ -90,9 +86,10 @@ export default async function Home() {
         <Section
           id="leaders"
           title="Up calls furthest ahead of the S&P 500"
-          sub={`How far each forecaster's up calls beat the S&P 500, 13 weeks after each call, over the last 2 years. The order also weighs how many calls each number rests on. Only people with ${MIN_RECORD} or more checked calls.`}
+          sub={`Each up call against the S&P 500 over the next 13 weeks, last 2 years. People with ${MIN_RECORD} or more checked calls.`}
         >
-          <ExpertList rows={leaders} />
+          <ExpertList rows={leaders} note="The order also weighs how many calls each number rests on." />
+          <HowChecked lead="More calls weigh more in the order, so +35% on a few calls can rank below +29% on many." />
           <MoreLink href="/leaderboard">See every forecaster</MoreLink>
         </Section>
       )}

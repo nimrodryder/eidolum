@@ -102,8 +102,10 @@ export function SearchBox({
       if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const el = ev.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      // A box hidden at this width (display: none) leaves the key to the site-wide handler.
+      if (!inputRef.current || inputRef.current.offsetParent === null) return;
       ev.preventDefault();
-      inputRef.current?.focus();
+      inputRef.current.focus();
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", slash);
@@ -183,6 +185,7 @@ export function SearchBox({
             aria-controls={showList ? listId : undefined}
             aria-autocomplete="list"
             aria-keyshortcuts="/"
+            data-slash-target=""
             aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
             className="h-tap w-full rounded-control border-2 border-ink bg-page pl-3 pr-tap text-body text-ink placeholder:text-muted"
           />
@@ -200,6 +203,11 @@ export function SearchBox({
             >
               <span aria-hidden="true">×</span>
             </button>
+          )}
+          {!q && (
+            <kbd aria-hidden="true" title="Press / to search from any page" className="pointer-events-none absolute inset-y-0 right-3 my-auto hidden h-6 items-center rounded-control border border-line px-1.5 text-small text-muted sm:flex">
+              /
+            </kbd>
           )}
         </div>
         <button type="submit" className="h-tap shrink-0 rounded-control bg-ink px-4 text-body font-semibold text-page hover:opacity-90">
@@ -221,7 +229,25 @@ export function SearchBox({
       )}
       {showList && (
         <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-control border-2 border-ink bg-page shadow-lg">
-          {showingRecent && <p className="px-4 pt-2 text-small font-semibold text-muted">Recent</p>}
+          {showingRecent && (
+            <p className="flex items-center justify-between gap-3 pl-4 text-small font-semibold text-muted">
+              Recent
+              <button
+                type="button"
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => {
+                  try {
+                    localStorage.removeItem(RECENT_KEY);
+                  } catch {}
+                  setRecent([]);
+                  inputRef.current?.focus();
+                }}
+                className="min-h-tap px-4 font-semibold text-ink underline underline-offset-4 hover:decoration-2"
+              >
+                Clear recent
+              </button>
+            </p>
+          )}
           <ul id={listId} role="listbox" aria-label={showingRecent ? "Recent" : "Suggestions"}>
             {shown.map((s, i) => (
               <li key={keyOf(s)} id={`${listId}-${i}`} role="option" aria-selected={i === active}>

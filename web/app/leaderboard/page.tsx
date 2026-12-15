@@ -213,27 +213,31 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
       ) : (
         <section className="mt-6 max-w-list" aria-label="Forecasters">
           {rows[0]?.min_calls_note && <Note>{rows[0].min_calls_note}</Note>}
-          {rows.length > 0 && view === "recent" && (
-            <p className="mb-3 max-w-note text-small text-muted">
-              Only calls checked in the last 30 days, and how often each person was right on them ({WORDS.closeHalf}). Highest first.
-            </p>
+          {rows.length > 0 && (
+            <HowChecked
+              lead={
+                view === "recent"
+                  ? `This list: only calls checked in the last 30 days, and how often each person was right on them (${WORDS.closeHalf}). Highest first.`
+                  : metric === "alpha" && rankedBy === "alpha"
+                    ? `This list: how far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years. More calls weigh more, so +35% on a few calls can rank below +29% on many.`
+                    : metric === "alpha"
+                      ? `This list: too few checked calls here to compare with the S&P 500, so it is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
+                      : metric === "hit_rate"
+                        ? `This list: sorted by how often each forecaster was right (${WORDS.closeHalf}).`
+                        : "This list: sorted by how far, on average, the stock moved the way each forecaster said, from the call to the check day. A move against them counts as minus."
+              }
+            />
           )}
-          {rows.length > 0 && view === "best" && (
-            <p className="mb-3 max-w-note text-small text-muted">
-              {metric === "alpha" && rankedBy === "alpha"
-                ? `How far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years. More calls weigh more, so +35% on a few calls can rank below +29% on many.`
-                : metric === "alpha"
-                  ? `Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
-                  : metric === "hit_rate"
-                    ? `Sorted by how often each forecaster was right (${WORDS.closeHalf}).`
-                    : "Sorted by how far, on average, the stock moved the way each forecaster said, from the call to the check day. A move against them counts as minus."}
-            </p>
-          )}
-          {rows.length > 0 && <HowChecked />}
-          {ranked.length > 0 && <p className="mb-2 mt-4 text-small text-muted">{n(ranked.length)} ranked{thin.length ? `, ${n(thin.length)} more with too few calls below` : ""}.</p>}
           {rows.length > 0 ? (
             <>
-              <ExpertList rows={ranked} metric={view === "recent" ? "hit_rate" : shownMetric} />
+              <div className="mt-4">
+                <ExpertList
+                  rows={ranked}
+                  metric={view === "recent" ? "hit_rate" : shownMetric}
+                  head={`${n(ranked.length)} ranked`}
+                  note={view === "best" && shownMetric === "alpha" ? "The order also weighs how many calls each number rests on." : undefined}
+                />
+              </div>
               {thin.length > 0 && (
                 <div className="mt-8">
                   <h2 className="text-title font-extrabold text-ink">{WORDS.fewCalls}</h2>
@@ -311,6 +315,7 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
           </ol>
         )}
       </Section>
+      <HowChecked />
       {fresh.length > 0 && (
         <Section id="week-new" title="New calls this week">
           <ul className="divide-y divide-line border-b border-line">
@@ -339,6 +344,7 @@ function WeekLine({ f, rank, detail, children }: { f: import("@/lib/api").WeekRo
             <Source platform={f.platform} />
           </span>
           {detail && <span className="num block text-small text-muted">{detail}</span>}
+          {f.source === "player" && <span className="block text-small text-muted">Profile on the older site</span>}
         </span>
         <span className="shrink-0 text-right">{children}</span>
       </a>

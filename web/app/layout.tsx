@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { BottomTabs } from "@/components/BottomTabs";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SlashSearch } from "@/components/SlashSearch";
 import { SITE } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { overpass } from "./fonts";
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </main>
         <SiteFooter />
         {isOn("bottomTabs") && <BottomTabs />}
+        <SlashSearch />
       </body>
     </html>
   );

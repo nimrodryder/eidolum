@@ -35,10 +35,14 @@ export function ExpertRow({ e, rank, metric = "alpha" }: { e: BoardRow; rank?: n
             <span className="truncate">{who}</span>
             {metric !== "none" && <MetricBase e={e} metric={metric} checked={checked} />}
           </span>
-          <span className="num block text-small text-muted">
-            {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked
-            {few && <span className="text-ink">. {WORDS.fewCalls}</span>}
-          </span>
+          {/* One basis per row: the S&P figure rests on up calls only, so the all-calls
+              tally stays on the person's page instead of sitting under it. */}
+          {metric !== "alpha" && (
+            <span className="num block text-small text-muted">
+              {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked
+              {few && <span className="text-ink">. {WORDS.fewCalls}</span>}
+            </span>
+          )}
         </span>
       </Link>
     </li>
@@ -72,15 +76,30 @@ export const METRIC_HEAD: Record<RowMetric, string> = {
   none: "",
 };
 
-export function ExpertList({ rows, ranked = true, metric = "alpha" }: { rows: BoardRow[]; ranked?: boolean; metric?: RowMetric }) {
+export function ExpertList({
+  rows,
+  ranked = true,
+  metric = "alpha",
+  head = "Forecaster",
+  note,
+}: {
+  rows: BoardRow[];
+  ranked?: boolean;
+  metric?: RowMetric;
+  /** Left side of the list head, e.g. "19 ranked". */
+  head?: string;
+  /** One short line under the head, e.g. how the order is set. */
+  note?: string;
+}) {
   return (
     <div>
       {metric !== "none" && (
-        <p aria-hidden="true" className="flex justify-between gap-3 border-b border-line pb-2 text-small text-muted sm:px-2">
-          <span>Forecaster</span>
+        <p className="flex justify-between gap-3 border-b-2 border-ink pb-2 text-small text-muted sm:px-2">
+          <span>{head}</span>
           <span className="text-right">{METRIC_HEAD[metric]}</span>
         </p>
       )}
+      {note && <p className="border-b border-line py-1.5 text-small text-muted sm:px-2">{note}</p>}
       <ol aria-label={metric !== "none" ? `Forecasters, number shown: ${METRIC_HEAD[metric]}` : "Forecasters"} className="divide-y divide-line border-b border-line">
         {rows.map((e, i) => (
           <ExpertRow key={e.id} e={e} rank={ranked ? i + 1 : undefined} metric={metric} />

@@ -1,4 +1,5 @@
 // The expert page body, shared by /forecaster/[id] and its later pages of calls.
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CallList, CallRow } from "@/components/CallRow";
 import { MIN_RECORD } from "@/components/ExpertRow";
@@ -19,6 +20,7 @@ import {
 } from "@/lib/api";
 import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
+import { OlderTag } from "@/components/Links";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -190,6 +192,9 @@ export async function ExpertPage({
           )}
         </p>
 
+        {/* Later and filtered pages keep the header short: the list is what you came for. */}
+        {first ? (
+          <>
         <StatGrid>
           <Stat
             value={beat == null ? "–" : pct(beat, true)}
@@ -232,7 +237,15 @@ export async function ExpertPage({
             </p>
           </div>
         )}
-        {first && <HowChecked />}
+            <HowChecked />
+          </>
+        ) : (
+          <p className="mt-3 text-body">
+            <Link href={`/forecaster/${f.id}`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+              Their full record and how it is worked out
+            </Link>
+          </p>
+        )}
       </header>
 
       <Section
@@ -403,6 +416,7 @@ export async function ExpertPage({
             className="font-semibold underline underline-offset-4 hover:decoration-2"
           >
             compare forecasters
+            <OlderTag />
           </a>
           .
         </p>
