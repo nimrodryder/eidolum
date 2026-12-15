@@ -37,6 +37,11 @@ const METRICS: [RowMetric, string][] = [
   ["hit_rate", "Right most often (close counts half)"],
   ["avg_return", "Average move their way, per call"],
 ];
+const SORTS: [RowMetric, string][] = [
+  ["alpha", "vs S&P 500"],
+  ["hit_rate", "% right"],
+  ["avg_return", "Average move"],
+];
 const TIMEFRAMES: [string, string][] = [
   ["all", "Any length"],
   ["short", "Up to 3 months"],
@@ -90,7 +95,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
   const thin = rows.filter((e) => checkedOf(e) < MIN_RECORD).sort((a, b) => a.name.localeCompare(b.name));
   const rankedBy = rows[0]?.ranked_by === "alpha" ? "alpha" : "accuracy";
   const shownMetric: RowMetric = metric === "alpha" && rankedBy !== "alpha" ? "hit_rate" : metric;
-  const filters = [sector, source !== "all", timeframe !== "all", minCalls > MIN_RECORD, metric !== "alpha"].filter(Boolean).length;
+  const filters = [sector, source !== "all", timeframe !== "all", minCalls > MIN_RECORD].filter(Boolean).length;
   // The filters in force, in words, so they show even when the panel is folded on a phone.
   const label = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
   const active = [
@@ -98,7 +103,6 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
     sector,
     timeframe !== "all" ? label(TIMEFRAMES, timeframe) : "",
     minCalls > MIN_RECORD ? `at least ${minCalls} checked calls` : "",
-    metric !== "alpha" && view === "best" ? `ranked by ${label(METRICS, metric).toLowerCase()}` : "",
   ].filter(Boolean);
   const keep = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
@@ -160,6 +164,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
             key={`${view}-${sector}-${source}-${metric}-${timeframe}-${minCalls}-${direction}`} action="/leaderboard" className="mt-4">
             {view === "recent" && <input type="hidden" name="tab" value="recent" />}
             {source !== "all" && <input type="hidden" name="source" value={source} />}
+            {metric !== "alpha" && <input type="hidden" name="metric" value={metric} />}
             {/* "Who" is the choice most people want, so it is always in view. */}
             <nav aria-label="Who" className="flex flex-wrap gap-2">
               {SOURCES.map(([k]) => [k, SHORT_SOURCE[k] ?? k] as [string, string]).map(([k, l]) => (
@@ -175,6 +180,24 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                 </Link>
               ))}
             </nav>
+            {/* How the list is sorted, always in view (as list pages like TipRanks and Tradestie do). */}
+            {view === "best" && (
+              <nav aria-label="Sort by" className="mt-2 flex flex-wrap items-center gap-x-1">
+                <span className="mr-1 text-small text-muted">Sort by</span>
+                {SORTS.map(([k, l]) => (
+                  <Link
+                    key={k}
+                    href={keep({ metric: k === "alpha" ? "" : k })}
+                    aria-current={metric === k ? "page" : undefined}
+                    className={`inline-flex min-h-tap items-center px-2 text-small font-semibold underline-offset-4 ${
+                      metric === k ? "text-ink underline decoration-2" : "text-muted hover:text-ink hover:underline"
+                    }`}
+                  >
+                    {l}
+                  </Link>
+                ))}
+              </nav>
+            )}
             <details className="filters group mt-2">
               <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-semibold text-ink [&::-webkit-details-marker]:hidden">
                 More filters{filters - (source !== "all" ? 1 : 0) > 0 ? ` (${filters - (source !== "all" ? 1 : 0)})` : ""}{" "}
@@ -182,7 +205,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
               </summary>
               <div className="grid gap-3 pt-2 sm:grid-cols-3">
                 <Select name="sector" label="Industry" value={sector} options={[["", "All industries"], ...INDUSTRIES.map((s) => [s, s] as [string, string])]} />
-                {view === "best" && <Select name="metric" label="Rank by" value={metric} options={METRICS} />}
+
                 <Select
                   name="timeframe"
                   label="Call length"
@@ -199,7 +222,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
             {active.length > 0 && (
               <p className="mt-2 text-small text-ink">
                 Showing: {active.join(", ")}.{" "}
-                <Link href={view === "recent" ? "/leaderboard?tab=recent" : "/leaderboard"} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
+                <Link href={view === "recent" ? "/leaderboard?tab=recent" : metric !== "alpha" ? `/leaderboard?metric=${metric}` : "/leaderboard"} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
                   Clear filters
                 </Link>
               </p>

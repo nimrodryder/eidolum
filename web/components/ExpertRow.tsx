@@ -37,6 +37,11 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
           </span>
           {/* One basis per row: the S&P figure rests on up calls only, so the all-calls
               tally stays on the person's page instead of sitting under it. */}
+          {metric === "alpha" && checked > 0 && e.accuracy_rate != null && (
+            <span className="num block text-small text-muted">
+              {Math.round(e.accuracy_rate)}% right on {n(checked)} checked calls
+            </span>
+          )}
           {metric !== "alpha" && (
             <span className="num block text-small text-muted">
               {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked

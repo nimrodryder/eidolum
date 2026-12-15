@@ -12,6 +12,10 @@ const calls = [
   call(146059, 'CLS', 'Celestica', 'bullish', '2025-10-29', 'miss'),
   call(140687, 'CIEN', 'Ciena', 'neutral', '2025-09-05', 'near'),
   call(780076, 'PLXS', 'Plexus', 'bullish', '2026-06-22', 'pending'),
+  call(139001, 'MU', 'Micron Technology', 'bullish', '2025-08-14', 'hit'),
+  call(138002, 'WDC', 'Western Digital', 'bullish', '2025-07-30', 'hit'),
+  call(137003, 'AAPL', 'Apple', 'neutral', '2025-07-02', 'miss'),
+  call(136004, 'NVDA', 'NVIDIA', 'bullish', '2025-06-18', 'hit'),
 ];
 const series = Array.from({ length: 40 }, (_, i) => ({ date: `2024-${String((i % 12) + 1).padStart(2, '0')}-01`, expert: i * 12 - 30 + (i % 5) * 9, market: i * 4 }));
 export default {

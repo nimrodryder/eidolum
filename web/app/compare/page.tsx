@@ -81,8 +81,13 @@ async function Pick({ a }: { a: number | null }) {
               <li key={r.id}>
                 <Link href={href(r.id)} className="group flex min-h-tap items-center justify-between gap-3 py-2 hover:bg-wash sm:px-2">
                   <span className="truncate text-body font-extrabold text-ink underline-offset-4 group-hover:underline">{r.name}</span>
-                  <span className="shrink-0 text-small text-muted">
+                  <span className="shrink-0 text-right text-small text-muted">
                     <Source platform={r.platform} />
+                    {r.accuracy_rate != null && (r.scored_count ?? 0) > 0 && (
+                      <span className="num block">
+                        {Math.round(r.accuracy_rate)}% right on {n(r.scored_count ?? 0)} checked
+                      </span>
+                    )}
                   </span>
                 </Link>
               </li>

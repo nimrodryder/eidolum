@@ -21,6 +21,7 @@ import {
 import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
 import { SaveForecaster } from "@/components/SaveForecaster";
+import { RecentForm } from "@/components/RecentForm";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -191,6 +192,8 @@ export async function ExpertPage({
             </a>
           )}
         </p>
+
+        {first && <RecentForm calls={calls} />}
 
         {(isOn("savedList") || isOn("compare")) && (
           <div className="mt-4 flex flex-wrap items-start gap-x-5">
