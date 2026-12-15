@@ -14,6 +14,15 @@ fs.mkdirSync(OUT, { recursive: true });
 const report = { label: LABEL, pages: {} };
 
 async function wire(context) {
+  // Public read-only calls go through the site's edge cache (/api/edge/...),
+  // which only exists on the deployed site: fetch them from there.
+  await context.route(`${BASE}/api/edge/**`, async route => {
+    const u = new URL(route.request().url());
+    try {
+      const r = await route.fetch({ url: 'https://www.eidolum.com' + u.pathname + u.search });
+      await route.fulfill({ response: r });
+    } catch { await route.fulfill({ status: 502, body: '{}' }); }
+  });
   await context.route('https://api.eidolum.com/**', async route => {
     const req = route.request();
     const cors = { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true',
