@@ -1,6 +1,6 @@
 "use client";
 
-// Search for a stock or an expert, with suggestions as you type.
+// Search for a stock or a forecaster, with suggestions as you type.
 // Without JavaScript it is a plain form that opens /search?q=..., so it always works.
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,8 +11,8 @@ type Suggestion =
   | { kind: "expert"; id: number; name: string; platform: string | null };
 
 export function SearchBox({
-  placeholder = "A stock or an expert, like MU or Ruben Roy",
-  button = "Search",
+  placeholder = "NVDA or a name",
+  button = "Check the record",
   autoFocus = false,
   defaultValue = "",
 }: {
@@ -81,7 +81,7 @@ export function SearchBox({
         }}
       >
         <label htmlFor={id} className="sr-only">
-          Search for a stock or an expert
+          Search for a stock or a forecaster
         </label>
         <input
           id={id}
@@ -109,12 +109,12 @@ export function SearchBox({
           placeholder={placeholder}
           role="combobox"
           aria-expanded={showList}
-          aria-controls={listId}
+          aria-controls={showList ? listId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-          className="h-tap min-w-0 flex-1 rounded-control border border-line bg-page px-4 text-lead text-ink placeholder:text-muted focus:border-ink"
+          className="h-tap min-w-0 flex-1 rounded-control border-2 border-ink bg-page px-3 text-body text-ink placeholder:text-muted"
         />
-        <button className="h-tap shrink-0 rounded-control bg-ink px-5 text-body font-semibold text-page hover:bg-brand-ink">
+        <button type="submit" className="h-tap shrink-0 rounded-control bg-ink px-4 text-body font-semibold text-page hover:opacity-90">
           {button}
         </button>
       </form>
@@ -122,7 +122,7 @@ export function SearchBox({
         <ul
           id={listId}
           role="listbox"
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-card border border-line bg-page shadow-lg"
+          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-control border-2 border-ink bg-page shadow-lg"
         >
           {items.map((s, i) => (
             <li key={s.kind === "stock" ? `s-${s.ticker}` : `e-${s.id}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
@@ -133,14 +133,14 @@ export function SearchBox({
                 <span className="min-w-0 truncate text-body text-ink">
                   {s.kind === "stock" ? (
                     <>
-                      <span className="font-semibold">{s.ticker}</span> <span className="text-muted">{s.name}</span>
+                      <span translate="no" className="font-extrabold">{s.ticker}</span> <span className="text-muted">{s.name}</span>
                     </>
                   ) : (
-                    <span className="font-semibold">{s.name}</span>
+                    <span className="font-extrabold">{s.name}</span>
                   )}
                 </span>
                 <span className="shrink-0 text-small text-muted">
-                  {s.kind === "stock" ? "Stock" : ((WORDS.source as Record<string, string>)[s.platform ?? ""] ?? "Expert")}
+                  {s.kind === "stock" ? "Stock" : ((WORDS.source as Record<string, string>)[s.platform ?? ""] ?? "Forecaster")}
                 </span>
               </a>
             </li>

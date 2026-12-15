@@ -42,3 +42,7 @@ next-env.d.ts
 
 # score runs
 score-*.json
+
+# design-drift lock (session-local, per the plugin)
+.design-lock
+.design-cache/

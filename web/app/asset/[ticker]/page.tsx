@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { CallRow } from "@/components/CallRow";
+import { CallList, CallRow } from "@/components/CallRow";
 import { Said } from "@/components/Marks";
 import { PriceChart } from "@/components/PriceChart";
 import { Note, Section } from "@/components/Section";
@@ -28,7 +28,7 @@ export async function generateStaticParams() {
 
 const CAUTION_BELOW = 10;
 const FIRST_ROWS = 3;
-const NOTE = "A good record on one stock does not mean the next call will be right. This is not investment advice.";
+const NOTE = "This is their record, not a recommendation. A good record on one stock does not make the next call right.";
 
 async function load(raw: string) {
   const t = cleanTicker(decodeURIComponent(raw));
@@ -44,7 +44,7 @@ const nameOf = (c: AssetConsensus) => c.company_name || c.ticker;
 export async function generateMetadata({ params }: PageProps<"/asset/[ticker]">): Promise<Metadata> {
   const c = await load((await params).ticker);
   const title = `Who was right about ${nameOf(c)} (${c.ticker}) stock?`;
-  const description = `${n(c.total_all_predictions ?? c.total_predictions ?? 0)} public calls on ${c.ticker} from Wall Street analysts, YouTubers and X accounts, checked against what the stock really did. See who was right before and what they say now.`;
+  const description = `${n(c.total_all_predictions ?? c.total_predictions ?? 0)} public calls on ${c.ticker} from Wall Street analysts, YouTubers and X accounts, each checked against what the stock did next. Who was right before, and what they say now.`;
   return { title, description, alternates: { canonical: `/asset/${c.ticker}` }, openGraph: { title, description } };
 }
 
@@ -76,25 +76,26 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       />
 
       <header className="max-w-list pt-8 sm:pt-12">
-        <p className="text-body text-muted">{[t, c.sector].filter(Boolean).join(", ")}</p>
-        <h1 className="mt-1 text-display font-semibold tracking-tight text-ink">{nameOf(c)}</h1>
-        <p className="mt-2 max-w-text text-body text-muted">
-          {n(total)} public calls on {t} saved so far
+        <p className="text-body text-muted">
+          <span translate="no">{t}</span>
+          {c.sector ? `, ${c.sector}` : ""}
+        </p>
+        <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">{nameOf(c)}</h1>
+        <p className="num mt-4 max-w-text text-lead text-ink">
+          {n(total)} public calls on <span translate="no">{t}</span> on the record
           {c.bullish_count || c.bearish_count ? (
             <>
-              : <span className="text-up">{n(c.bullish_count ?? 0)} up</span>,{" "}
-              <span className="text-down">{n(c.bearish_count ?? 0)} down</span>
+              : {n(c.bullish_count ?? 0)} up, {n(c.bearish_count ?? 0)} down
               {c.neutral_count ? <>, {n(c.neutral_count)} hold</> : null}
             </>
           ) : null}
           .
-          {lastPrice && (
-            <>
-              {" "}
-              Last close we have: <span className="num text-ink">${lastPrice.close.toFixed(2)}</span> on {day(lastPrice.date)}.
-            </>
-          )}
         </p>
+        {lastPrice && (
+          <p className="mt-2 max-w-text text-small text-muted">
+            Last close we have: <span className="num text-ink">${lastPrice.close.toFixed(2)}</span> on {day(lastPrice.date)}.
+          </p>
+        )}
       </header>
 
       {isOn("stockWhoWasRight") && <WhoWasRight c={c} />}
@@ -102,8 +103,8 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       {now?.available && (now.calls?.length ?? 0) > 0 && (
         <Section
           id="top-now"
-          title={`What the top-ranked experts say about ${t} now`}
-          sub={`Open calls from the last ${Math.round((now.open_call_days ?? 180) / 30)} months by experts at the top of our list.`}
+          title={`What forecasters near the top say about ${t} now`}
+          sub={`Open calls from the last ${Math.round((now.open_call_days ?? 180) / 30)} months by forecasters near the top of the record.`}
         >
           <p className="text-lead text-ink">
             {now.verdict === "up" || now.verdict === "down" ? (
@@ -116,10 +117,10 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
               </>
             )}
           </p>
-          <ul className="mt-2 divide-y divide-line border-y border-line">
+          <ul className="mt-2 divide-y divide-line border-b border-line">
             {(now.calls ?? []).slice(0, 8).map((r) => (
               <li key={`${r.expert.id}-${r.date}`} className="flex items-center justify-between gap-4 py-2">
-                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-extrabold text-ink underline-offset-4 hover:underline">
                   {r.expert.name}
                 </Link>
                 <span className="text-small text-muted">
@@ -128,7 +129,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
               </li>
             ))}
           </ul>
-          <Note>This is what they are saying, not advice.</Note>
+          <Note>{WORDS.notAdviceShort}</Note>
         </Section>
       )}
 
@@ -140,36 +141,36 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
 
       {waiting.length > 0 && (
         <Section id="waiting" title="Calls waiting to be checked" sub="Newest first.">
-          <ul className="divide-y divide-line border-y border-line">
+          <CallList>
             {waiting.map((p) => {
               const id = p.prediction_id ?? p.id;
               const who = p.forecaster ?? (p.forecaster_id ? { id: p.forecaster_id, name: p.forecaster_name ?? "" } : null);
               return <CallRow key={id} c={{ ...p, id, ticker: t }} lock={labels[String(id)]} who={who ? { name: who.name, href: `/forecaster/${who.id}` } : undefined} />;
             })}
-          </ul>
+          </CallList>
         </Section>
       )}
 
       {recent.length > 0 && (
         <Section id="checked" title="Just checked" sub="The newest calls on this stock whose time is up, and how they turned out.">
-          <ul className="divide-y divide-line border-y border-line">
+          <CallList>
             {recent.map((p) => {
               const id = p.prediction_id ?? p.id;
               const who = p.forecaster ?? (p.forecaster_id ? { id: p.forecaster_id, name: p.forecaster_name ?? "" } : null);
               return <CallRow key={id} c={{ ...p, id, ticker: t }} lock={labels[String(id)]} who={who ? { name: who.name, href: `/forecaster/${who.id}` } : undefined} />;
             })}
-          </ul>
+          </CallList>
         </Section>
       )}
 
       <Section id="more" title="More about this stock">
         <p className="max-w-text text-body text-ink">
           The discussion and the older full view are on{" "}
-          <a href={`${OLD_SITE}/asset/${t}`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href={`${OLD_SITE}/asset/${t}`} className="font-semibold underline underline-offset-4 hover:decoration-2">
             the full stock page
           </a>
           . To see what every analyst says about many stocks at once, open{" "}
-          <a href="/consensus" className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href="/consensus" className="font-semibold underline underline-offset-4 hover:decoration-2">
             What analysts say
           </a>
           .
@@ -185,17 +186,16 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
   const few = c.few_calls_forecasters ?? [];
   if (top.length === 0) {
     return (
-      <Section id="who-was-right" title={`Not enough checked calls on ${t} yet to say who is right`} sub="We name the most accurate people on a stock only after 5 or more of their calls on it were checked.">
+      <Section id="who-was-right" title={`Too few checked calls on ${t} to judge yet`} sub="We rank people on a stock only after 5 or more of their calls on it were checked.">
         {few.length > 0 && (
-          <ul className="divide-y divide-line border-y border-line">
+          <ul className="divide-y divide-line border-b border-line">
             {few.map((f) => (
               <li key={f.id} className="py-3">
-                <Link href={expertHref(f)} className="inline-flex min-h-tap items-center text-body font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+                <Link href={expertHref(f)} className="inline-flex min-h-tap items-center text-body font-extrabold text-ink underline-offset-4 hover:underline">
                   {f.name}
                 </Link>
                 <span className="text-body text-muted">
-                  : right {f.ticker_right ?? 0} of {f.ticker_predictions ?? 0}
-                  {f.ticker_close ? `, close ${f.ticker_close}` : ""}
+                  : {f.ticker_right ?? 0} right{f.ticker_close ? `, ${f.ticker_close} close` : ""} on {f.ticker_predictions ?? 0} checked calls
                 </span>
                 <p className="text-small">
                   <NowLine call={f.latest_call} />
@@ -215,15 +215,15 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
   const none = top.length - open.length;
   const say = (k: number) => (k === 1 ? "says" : "say");
   const parts = [
-    up ? <span key="u" className="font-semibold text-up">{up} {say(up)} up</span> : null,
-    down ? <span key="d" className="font-semibold text-down">{down} {say(down)} down</span> : null,
+    up ? <span key="u" className="font-semibold">{up} {say(up)} up</span> : null,
+    down ? <span key="d" className="font-semibold">{down} {say(down)} down</span> : null,
     hold ? <span key="h" className="font-semibold">{hold} {say(hold)} hold</span> : null,
     none ? <span key="n">{none} {none === 1 ? "has" : "have"} no open call</span> : null,
   ].filter(Boolean);
   const base = c.up_call_baseline;
 
   return (
-    <Section id="who-was-right" title={`Who was right about ${t} before`} sub="The most accurate people on this stock, and what they say now.">
+    <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`Ranked by how often their checked calls on ${t} were right (${WORDS.closeHalf}). Then what each one says now.`}>
       <p className="text-lead text-ink">
         Right now:{" "}
         {parts.map((p, i) => (
@@ -234,14 +234,14 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
         ))}
         .
       </p>
-      <ul className="mt-2 divide-y divide-line border-y border-line">
+      <ul className="mt-2 divide-y divide-line border-b border-line">
         {top.slice(0, FIRST_ROWS).map((f) => (
           <RecordRow key={f.id} f={f} t={t} />
         ))}
       </ul>
       {top.length > FIRST_ROWS && (
         <details className="group">
-          <summary className="flex min-h-tap cursor-pointer list-none items-center font-semibold text-ink underline decoration-line underline-offset-4 group-open:hidden [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-tap cursor-pointer list-none items-center font-semibold text-ink underline underline-offset-4 group-open:hidden [&::-webkit-details-marker]:hidden">
             Show {top.length - FIRST_ROWS} more
           </summary>
           <ul className="divide-y divide-line border-b border-line">
@@ -274,14 +274,14 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
   return (
     <li className="py-3">
       <div className="flex items-start justify-between gap-4">
-        <Link href={expertHref(f)} className="flex min-h-tap min-w-0 flex-col justify-center hover:underline hover:decoration-brand hover:underline-offset-4">
-          <span className="block truncate text-lead font-semibold text-ink">{f.name}</span>
+        <Link href={expertHref(f)} className="flex min-h-tap min-w-0 flex-col justify-center underline-offset-4 hover:underline">
+          <span className="block truncate text-body font-extrabold text-ink">{f.name}</span>
           {who && <span className="block truncate text-small text-muted">{who}</span>}
         </Link>
         <span className="shrink-0 text-right">
-          <span className={`num block text-number font-semibold ${p > 50 ? "text-up" : "text-down"}`}>{p}% right</span>
-          <span className="block text-small text-muted" title={`${count} of their calls on ${t} were checked`}>
-            {n(count)} calls checked{count < CAUTION_BELOW ? ", few, could be luck" : ""}
+          <span className="num block text-number font-extrabold text-ink">{p}%</span>
+          <span className="block text-small text-muted">
+            right on {n(count)} checked{count < CAUTION_BELOW ? ", too few to judge" : ""}
           </span>
         </span>
       </div>
@@ -293,7 +293,7 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
 }
 
 function NowLine({ call }: { call?: { direction: string; outcome?: string | null; prediction_date: string } | null }) {
-  if (!call) return <span className="text-muted">No call found</span>;
+  if (!call) return <span className="text-muted">Their latest call on this stock is not on the record.</span>;
   if (call.outcome === "pending") {
     return (
       <span>

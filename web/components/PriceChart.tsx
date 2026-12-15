@@ -13,12 +13,11 @@ export function PriceChart({ prices, label }: { prices: { date: string; close: n
   const x = (i: number) => P.l + (i / (prices.length - 1)) * (W - P.l - P.r);
   const y = (v: number) => P.t + (1 - (v - min) / span) * (H - P.t - P.b);
   const d = prices.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.close).toFixed(1)}`).join("");
-  const up = vals[vals.length - 1] >= vals[0];
   const money = (v: number) => `$${v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2)}`;
   const first = prices[0];
   const last = prices[prices.length - 1];
   return (
-    <figure>
+    <figure className="max-w-text">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="h-auto w-full">
         {[min, max].map((v) => (
           <g key={v}>
@@ -28,7 +27,7 @@ export function PriceChart({ prices, label }: { prices: { date: string; close: n
             </text>
           </g>
         ))}
-        <path d={d} fill="none" className={up ? "stroke-up" : "stroke-down"} strokeWidth="2.5" />
+        <path d={d} fill="none" className="stroke-ink" strokeWidth="2.5" />
         <text x={P.l} y={H - 6} className="fill-muted text-chart">
           {shortDay(first.date)} {first.date.slice(0, 4)}
         </text>
@@ -36,6 +35,11 @@ export function PriceChart({ prices, label }: { prices: { date: string; close: n
           {shortDay(last.date)} {last.date.slice(0, 4)}
         </text>
       </svg>
+      <figcaption className="mt-2 text-small text-muted">
+        Closed at <span className="num text-ink">{money(last.close)}</span> on {shortDay(last.date)} {last.date.slice(0, 4)}, from{" "}
+        <span className="num text-ink">{money(first.close)}</span> on {shortDay(first.date)} {first.date.slice(0, 4)}. Lowest{" "}
+        <span className="num text-ink">{money(min)}</span>, highest <span className="num text-ink">{money(max)}</span>.
+      </figcaption>
     </figure>
   );
 }

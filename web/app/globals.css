@@ -9,16 +9,34 @@ html {
 body {
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 
-/* Brand kit: figures (scores, %, counts) are even width so columns line up. Prose dates stay natural. */
+/* Figures (counts, %, dates in the margin) are even width so columns line up. */
 .num {
   font-variant-numeric: tabular-nums;
 }
 
+/* Headings break into even lines instead of leaving one word alone. */
+h1,
+h2 {
+  text-wrap: balance;
+}
+
+/* Body text pulls a word down instead of leaving one alone on the last line. */
+p {
+  text-wrap: pretty;
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-brand-ink);
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
+}
+
+/* Room for the phone tab bar when the page scrolls to an anchor. */
+html {
+  scroll-padding-bottom: 4.5rem;
 }
 
 /* Filter panels: a "Filters" button on phones, always open on wider screens. */
@@ -26,5 +44,18 @@ body {
   details.filters::details-content {
     content-visibility: visible;
     display: contents;
+  }
+}
+
+/* An entry of the register: date in the margin, the call beside it.
+   On very narrow phones the date sits above (DESIGN.md > Layout). */
+.entry {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: 1rem;
+}
+@media (min-width: 22.5rem) {
+  .entry {
+    grid-template-columns: var(--spacing-margin) minmax(0, 1fr);
   }
 }

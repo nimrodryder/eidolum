@@ -1,95 +1,83 @@
 /*
  * Eidolum design tokens: the ONE file that decides how the site looks.
  *
- * Colors, font, type sizes, spacing and corners live here and nowhere else.
- * Pages and components use these names (text-ink, bg-wash, text-title, rounded-card...)
- * and a check (npm run check:design) fails any page that writes a raw color or size.
- * A redesign next time = edit this file (and design/words.json for wording).
+ * Values mirror web/DESIGN.md (the site's design system), which follows the
+ * approved brand in web/design/BRAND.md (spec 0.3.0, approved by Nimrod
+ * 2026-12-15). Change DESIGN.md first, then this file; design-drift reads
+ * DESIGN.md to check every page.
  *
- * The plug-in's cards (mcp/src/eidolum_mcp/card.py) are Python and cannot import this,
- * so they read the same values from this file by name. Keep the names stable.
+ * Pages and components use these names (text-ink, bg-wash, text-title,
+ * rounded-control...) and `npm run check:design` fails any page that writes a
+ * raw color or a one-off size. The plug-in cards (mcp/src/eidolum_mcp/card.py)
+ * read the same values by name. Keep the names stable.
  */
 @theme {
   /*
-   * Brand: "Scoreboard", picked by Nimrod 2026-12-14. Kit with rules:
-   * /mnt/project-files/brand/kit/README.md (tokens.json there = same values for the plug-in).
-   * Gold is for the logo and marking only (2.2:1 on white): never text or buttons.
+   * One ink on white paper. No brand hue. Colour appears only in a result:
+   * Right and Wrong, always next to the word. Never on a direction, a return,
+   * a link or a button.
    */
-  --color-brand: #d4a843;
-  --color-brand-ink: #86651a; /* gold for text on white (5.4:1) */
-  --color-brand-wash: #faf5e8;
-  --color-highlight: #f3dfa2; /* highlighter behind key words, ink text on top (13:1) */
+  --color-ink: #212121; /* Ink, mandatory. 16:1 on paper */
+  --color-page: #ffffff; /* Paper, mandatory. White, not cream */
+  --color-muted: #595959; /* second ink, 7:1 on paper: dates, counts, sources */
+  --color-line: #dedede; /* rules between entries only, never text */
+  --color-wash: #f4f4f4; /* footer and hover only */
+  --color-link: #212121;
+  --color-result-right: #107932; /* the word "Right" only. 5.5:1 on paper */
+  --color-result-wrong: #c72b2a; /* the word "Wrong" only. 5.5:1 on paper */
 
-  /* Text and surfaces. Buttons are ink with page-colored text. */
-  --color-ink: #1b1a17;
-  --color-muted: #57595f; /* 7:1 on white */
-  --color-line: #e7e7e4;
-  --color-wash: #f7f7f5;
-  --color-page: #ffffff;
-  --color-link: #1b1a17;
+  /* Overpass, served from our own address (app/fonts.ts). */
+  --font-sans: var(--font-overpass), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 
-  /* Meaning colors: only for "went up / was right" and "went down / was wrong". */
-  --color-up: #15803d;
-  --color-up-wash: #eef7f1; /* up on it 4.6:1 */
-  --color-down: #b91c1c;
-  --color-down-wash: #fbeceb; /* down on it 5.6:1 */
-
-  /* One font for the whole site, loaded from our own server (see app/fonts.ts). */
-  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-
-  /* Type scale: size / line height. Few sizes, clear steps. */
-  --text-small: 0.875rem;
-  --text-small--line-height: 1.35rem;
-  --text-body: 1rem;
-  --text-body--line-height: 1.6rem;
-  --text-lead: 1.125rem;
-  --text-lead--line-height: 1.75rem;
-  --text-title: 1.375rem;
-  --text-title--line-height: 1.8rem;
-  --text-display: 2.25rem;
-  --text-display--line-height: 2.6rem;
+  /* Type scale (DESIGN.md > Typography). */
+  --text-small: 0.9375rem;
+  --text-small--line-height: 1.45;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.55;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.45;
+  --text-title: 1.5rem;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.01em;
+  --text-display: 2.375rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.02em;
+  --text-display-wide: 3.25rem;
+  --text-display-wide--line-height: 1.02;
+  --text-display-wide--letter-spacing: -0.025em;
   --text-number: 1.5rem;
-  --text-number--line-height: 1.8rem;
-  --text-hero-number: 2.75rem;
-  --text-hero-number--line-height: 3rem;
+  --text-number--line-height: 1.15;
   /* chart labels: SVG text is scaled with the chart, so this is in chart units, not page pixels */
   --text-chart: 18px;
 
-  /* Corners */
-  --radius-card: 0.75rem;
-  --radius-control: 0.625rem;
-  --radius-pill: 999px;
+  /* Corners: square, 4 px on inputs and buttons. */
+  --radius-control: 0.25rem;
 
-  /* Widths: lists and tables run wide, reading text stays narrow. */
+  /* Widths: lists run wide, reading text stays narrow. */
   --container-text: 40rem;
   --container-list: 56rem;
   --container-page: 72rem;
 
-  /* Smallest tap target (Apple guideline). */
+  /* Date column of an entry, and the smallest tap target (Apple guideline). */
+  --spacing-margin: 6rem;
   --spacing-tap: 2.75rem;
 }
 
 /*
- * Dark colors, used when the phone or computer is set to dark and the
- * darkMode switch (lib/switches.ts) is on. Same names as above, so pages need
- * no change. Values from the brand kit. Contrast on --color-page: ink 16:1,
- * muted 8:1, up 10.6:1, down 6.7:1, brand-ink 8.3:1.
+ * Dark colors, used when the phone or computer is set to dark and the darkMode
+ * switch (lib/switches.ts) is on. Same names, so pages need no change. Values
+ * from the brand's Leonardo run (2026-12-15).
  */
 @media (prefers-color-scheme: dark) {
   html[data-dark="auto"] {
     color-scheme: dark;
-    --color-page: #121417;
-    --color-ink: #f4f1ea;
-    --color-muted: #a9abaf;
-    --color-line: #2a2e33;
-    --color-wash: #1a1d21;
-    --color-link: #f4f1ea;
-    --color-up: #4ade80;
-    --color-up-wash: #13261b;
-    --color-down: #f87171;
-    --color-down-wash: #2b1513;
-    --color-brand-ink: #d4a843;
-    --color-brand-wash: #262013;
-    --color-highlight: #5a4a1f;
+    --color-page: #171717;
+    --color-ink: #ebeaeb;
+    --color-muted: #a2a1a2;
+    --color-line: #3b3b3b;
+    --color-wash: #212121;
+    --color-link: #ebeaeb;
+    --color-result-right: #5b9d66;
+    --color-result-wrong: #dd6d63;
   }
 }

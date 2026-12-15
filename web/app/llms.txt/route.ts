@@ -10,8 +10,8 @@ export function GET() {
 > Eidolum saves public stock calls from Wall Street analysts, YouTubers and X accounts, checks each one against what the stock really did, and ranks people by results. It reports track records; it never recommends buying or selling.
 
 ## Main pages
-- [Experts ranked](${SITE}/leaderboard): ranked by how much their calls beat the S&P 500 over 13 weeks (last 2 years), with how often they were right. Filters: ?sector=, ?source=wallst|youtube|x, ?metric=hit_rate|avg_return, ?timeframe=short|medium|long.
-- Expert page: ${SITE}/forecaster/{id}: record, every call with a link to where it was made, record by industry, comparison with always saying "up".
+- [Forecasters ranked](${SITE}/leaderboard): ranked by how much their calls beat the S&P 500 over 13 weeks (last 2 years), with how often they were right. Filters: ?sector=, ?source=wallst|youtube|x, ?metric=hit_rate|avg_return, ?timeframe=short|medium|long.
+- Forecaster page: ${SITE}/forecaster/{id}: record, every call with a link to where it was made, record by industry, comparison with always saying "up".
 - Stock page: ${SITE}/asset/{SYMBOL}: who was right about this stock before, and what they say now.
 - [How calls are checked](${SITE}/how-it-works)
 - [Locked record](${SITE}/record): every call is time-stamped so it cannot be changed later.

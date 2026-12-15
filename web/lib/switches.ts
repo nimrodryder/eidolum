@@ -3,12 +3,13 @@
 // site's frontend/src/config/uiSwitches.js. Nothing is deleted to hide it.
 
 export const SWITCHES = {
-  /** Home: "What the top experts are calling now" (stocks where 2+ top experts agree). */
+  /** Home: "Where forecasters near the top agree" (stocks where 2+ of them made the same call). */
   homeTopCalls: true,
-  /** Home: "Experts disagree" (stocks split between up and down). */
+  /** Home: "Where forecasters are split" (stocks split between up and down). */
   homeExpertsDisagree: true,
-  /** Home: the weekly email button. */
-  homeWeeklyEmail: true,
+  /** Home: the weekly email link. OFF 2026-12-15: the email is a "top picks" product and the
+   *  approved brand says no "top picks" wording; needs Nimrod's wording before it comes back. */
+  homeWeeklyEmail: false,
   /** Experts list: "This week" and "Just checked" views. */
   boardExtraViews: true,
   /** Expert page: chart of their record against the S&P 500. */

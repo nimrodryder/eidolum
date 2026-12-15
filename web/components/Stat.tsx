@@ -1,25 +1,15 @@
-// A headline number with a plain-words label and an optional line under it.
-export function Stat({
-  value,
-  label,
-  note,
-  tone = "ink",
-}: {
-  value: React.ReactNode;
-  label: React.ReactNode;
-  note?: React.ReactNode;
-  tone?: "ink" | "up" | "down" | "muted";
-}) {
-  const color = tone === "up" ? "text-up" : tone === "down" ? "text-down" : tone === "muted" ? "text-muted" : "text-ink";
+// The record as a short register: one line per number, the label on the left,
+// the figure on the right, and what it rests on under it. Not a grid of tiles.
+export function Stat({ value, label, note }: { value: React.ReactNode; label: React.ReactNode; note?: React.ReactNode }) {
   return (
-    <div className="border-t border-line pt-3">
-      <dd className={`num text-hero-number font-semibold ${color}`}>{value}</dd>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-line py-3">
       <dt className="text-body font-semibold text-ink">{label}</dt>
-      {note && <p className="mt-0.5 text-small text-muted">{note}</p>}
+      <dd className="num shrink-0 text-number font-extrabold text-ink">{value}</dd>
+      {note && <dd className="mt-0.5 basis-full text-small text-muted">{note}</dd>}
     </div>
   );
 }
 
 export function StatGrid({ children }: { children: React.ReactNode }) {
-  return <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">{children}</dl>;
+  return <dl className="mt-6 max-w-text border-t-2 border-ink">{children}</dl>;
 }

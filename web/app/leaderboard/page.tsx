@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AutoSubmit } from "@/components/AutoSubmit";
 import { ExpertList, type RowMetric } from "@/components/ExpertRow";
 import { Source } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
+import { WORDS } from "@/lib/words";
 import { Note, Section } from "@/components/Section";
 import { type BoardQuery, getBoard, getTimeframes } from "@/lib/api";
 import { n } from "@/lib/format";
@@ -14,9 +14,9 @@ import { isOn } from "@/lib/switches";
 // plug-in and from emails (for example ?sector=Real+Estate) keep working.
 
 export const metadata: Metadata = {
-  title: "The experts whose stock calls beat the market",
+  title: "Forecasters: whose stock calls beat the S&P 500",
   description:
-    "Wall Street analysts, YouTubers and X accounts ranked by how much their stock calls beat the S&P 500, with how often they were right next to it.",
+    "Wall Street analysts, YouTubers and X accounts on one record: how much their stock calls beat the S&P 500, and how many were right, close or wrong.",
   alternates: { canonical: "/leaderboard" },
 };
 
@@ -32,8 +32,8 @@ const SOURCES: [string, string][] = [
 ];
 const METRICS: [RowMetric, string][] = [
   ["alpha", "Beat the S&P 500"],
-  ["hit_rate", "Right most often"],
-  ["avg_return", "Gain per call"],
+  ["hit_rate", "Right most often (close counts half)"],
+  ["avg_return", "Average per call, if followed"],
 ];
 const TIMEFRAMES: [string, string][] = [
   ["all", "Any length"],
@@ -43,7 +43,7 @@ const TIMEFRAMES: [string, string][] = [
 ];
 const MIN_CALLS = [10, 30, 50, 100];
 const VIEWS: [string, string][] = [
-  ["best", "Best"],
+  ["best", "Best record"],
   ["week", "This week"],
   ["recent", "Just checked"],
 ];
@@ -99,7 +99,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
         dangerouslySetInnerHTML={jsonLd({
           "@context": "https://schema.org",
           "@type": "ItemList",
-          name: "Experts ranked by how much their stock calls beat the S&P 500",
+          name: "Forecasters ranked by how much their stock calls beat the S&P 500",
           url: `${SITE}/leaderboard`,
           itemListElement: rows.slice(0, 20).map((e, i) => ({
             "@type": "ListItem",
@@ -110,12 +110,12 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
         })}
       />
       <section className="max-w-list pt-8 sm:pt-12">
-        <h1 className="text-display font-semibold tracking-tight text-ink">Experts</h1>
-        <p className="mt-2 max-w-text text-lead text-muted">
-          Everyone whose public stock calls we check, best first.
+        <h1 className="text-display font-extrabold text-ink sm:text-display-wide">Forecasters</h1>
+        <p className="mt-3 max-w-text text-lead text-ink">
+          Analysts, YouTubers and X accounts, checked by one rule. A title or a subscriber count gets no head start.
         </p>
         <div className="mt-5">
-          <SearchBox placeholder="Find an expert or a stock" button="Find" />
+          <SearchBox placeholder="A name or a stock" button="Find" />
         </div>
 
         <nav aria-label="Views" className="mt-6 flex gap-2 border-b border-line">
@@ -124,7 +124,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
               key={k}
               href={k === "best" ? keep({ tab: "" }) : `/leaderboard?tab=${k}`}
               aria-current={view === k ? "page" : undefined}
-              className={`-mb-px flex min-h-tap items-center border-b-2 px-3 text-body font-semibold ${
+              className={`-mb-px flex min-h-tap items-center whitespace-nowrap border-b-4 px-3 text-body font-semibold ${
                 view === k ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
@@ -136,7 +136,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
         {view !== "week" && (
           <form action="/leaderboard" className="mt-4">
             {view === "recent" && <input type="hidden" name="tab" value="recent" />}
-            <details className="filters group" open={filters > 0 ? true : undefined}>
+            <details className="filters group">
               <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-semibold text-ink sm:hidden [&::-webkit-details-marker]:hidden">
                 Filters{filters > 0 ? ` (${filters})` : ""} <span aria-hidden="true" className="group-open:rotate-180">▾</span>
               </summary>
@@ -150,12 +150,11 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                   value={timeframe}
                   options={TIMEFRAMES.filter(([k]) => k === "all" || !timeframes || timeframes[k as "short"] !== false)}
                 />
-                <Select name="min_preds" label="At least" value={String(minCalls)} options={MIN_CALLS.map((m) => [String(m), `${m} checked calls`] as [string, string])} />
+                <Select name="min_preds" label="At least" value={String(minCalls)} options={MIN_CALLS.map((m) => [String(m), m < 30 ? `${m} checked calls (too few to judge)` : `${m} checked calls`] as [string, string])} />
               </div>
-              <button data-nojs className="mt-3 min-h-tap rounded-control bg-ink px-5 text-body font-semibold text-page">
-                Show
+              <button type="submit" className="mt-3 min-h-tap rounded-control bg-ink px-5 text-body font-semibold text-page">
+                Show the list
               </button>
-              <AutoSubmit />
             </details>
           </form>
         )}
@@ -164,32 +163,32 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
       {view === "week" ? (
         <WeekView week={board.week} />
       ) : (
-        <section className="mt-6 max-w-list" aria-label="Experts">
+        <section className="mt-6 max-w-list" aria-label="Forecasters">
           {rows[0]?.min_calls_note && <Note>{rows[0].min_calls_note}</Note>}
           {rows.length > 0 && view === "best" && (
             <p className="mb-3 max-w-text text-small text-muted">
               {metric === "alpha" && rankedBy === "alpha"
-                ? `How much more each expert's ${direction === "bearish" ? "down" : "up"} calls made than the S&P 500, 13 weeks after the call (last 2 years). Experts with few calls rank lower until they prove it.`
+                ? `How much each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after the call, over the last 2 years. People with fewer calls rank lower until the record grows.`
                 : metric === "alpha"
-                  ? "Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each expert was right."
+                  ? `Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
                   : metric === "hit_rate"
-                    ? "Sorted by how often each expert's calls came true."
-                    : "Sorted by the average gain of each expert's calls."}
+                    ? `Sorted by how often each forecaster was right (${WORDS.closeHalf}).`
+                    : "Sorted by the average result of each forecaster's calls, if you had followed each one."}
             </p>
           )}
           {rows.length > 0 ? (
             <ExpertList rows={rows} metric={view === "recent" ? "hit_rate" : shownMetric} />
           ) : (
-            <p className="rounded-card border border-line p-6 text-body text-muted">
+            <p className="border-b border-line py-6 text-body text-muted">
               {board.message ??
                 (filters > 0
-                  ? "Nobody here has enough checked calls yet. Try a wider choice."
-                  : "The list could not be loaded right now. Please try again in a minute.")}
+                  ? "Nobody here has enough checked calls yet. Try fewer filters."
+                  : "The list could not load. Our data server did not answer. Try again in a minute.")}
             </p>
           )}
           {filters > 0 && (
             <p className="mt-3">
-              <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+              <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
                 Clear filters
               </Link>
             </p>
@@ -203,11 +202,11 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
 function Select({ name, label, value, options }: { name: string; label: string; value: string; options: [string, string][] }) {
   return (
     <label className="block">
-      <span className="text-small text-muted">{label}</span>
+      <span className="text-small font-semibold text-ink">{label}</span>
       <select
         name={name}
         defaultValue={value}
-        className="mt-1 block h-tap w-full rounded-control border border-line bg-page px-3 text-body text-ink"
+        className="mt-1 block h-tap w-full rounded-control border-2 border-ink bg-page px-2 text-body text-ink"
       >
         {options.map(([v, l]) => (
           <option key={v} value={v}>
@@ -224,16 +223,16 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
   const fresh = week?.new_calls_this_week ?? [];
   return (
     <>
-      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, and how each person did. Resets on Monday.">
+      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, and how each person did. Starts again on Monday.">
         {scored.length === 0 ? (
           <p className="text-body text-muted">No calls were checked yet this week. Short calls (up to 2 weeks) get checked first.</p>
         ) : (
-          <ol className="divide-y divide-line border-y border-line">
+          <ol className="divide-y divide-line border-b border-line">
             {scored.map((f, i) => (
               <WeekLine key={`${f.source ?? "a"}_${f.id}`} f={f} rank={f.rank ?? i + 1}>
-                <span className="num text-number font-semibold text-ink">{Math.round(f.accuracy_rate ?? 0)}%</span>
+                <span className="num text-number font-extrabold text-ink">{Math.round(f.accuracy_rate ?? 0)}%</span>
                 <span className="num block text-small text-muted">
-                  right on {f.correct_predictions} of {f.total_predictions}
+                  right on {f.correct_predictions} of {f.total_predictions}, {WORDS.closeHalf}
                 </span>
               </WeekLine>
             ))}
@@ -242,10 +241,10 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
       </Section>
       {fresh.length > 0 && (
         <Section id="week-new" title="New calls this week">
-          <ul className="divide-y divide-line border-y border-line">
+          <ul className="divide-y divide-line border-b border-line">
             {fresh.map((f) => (
               <WeekLine key={`${f.source ?? "a"}_${f.id}`} f={f}>
-                <span className="num text-body font-semibold text-ink">{n(f.new_predictions ?? 0)} new</span>
+                <span className="num text-body font-semibold text-ink">{n(f.new_predictions ?? 0)} new calls</span>
               </WeekLine>
             ))}
           </ul>
@@ -261,9 +260,9 @@ function WeekLine({ f, rank, children }: { f: import("@/lib/api").WeekRow; rank?
   return (
     <li>
       <a href={href} className="flex min-h-tap items-center gap-4 py-3 hover:bg-wash sm:px-2">
-        {rank != null && <span className="num w-7 shrink-0 text-right text-muted">{rank}</span>}
+        {rank != null && <span className="num w-8 shrink-0 text-small text-muted">{rank}</span>}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-lead font-semibold text-ink">{f.name}</span>
+          <span className="block truncate text-body font-extrabold text-ink">{f.name}</span>
           <span className="text-small text-muted">
             <Source platform={f.platform} />
           </span>

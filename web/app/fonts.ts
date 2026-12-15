@@ -1,11 +1,14 @@
-import { Public_Sans } from "next/font/google";
+import localFont from "next/font/local";
 
-// One font for the whole site (brand kit: Public Sans 400/600/700, OFL).
-// next/font downloads it at build time and serves it from our own address:
-// no request to Google when a visitor opens a page.
-export const publicSans = Public_Sans({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
+// One font for the whole site: Overpass 400/600/800 (brand: BRAND.md > Typefaces).
+// SIL Open Font License 1.1, see app/fonts/OFL.txt (from @fontsource/overpass 5.3.1).
+// Served from our own address: no request to an outside font host.
+export const overpass = localFont({
+  src: [
+    { path: "./fonts/overpass-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/overpass-latin-600-normal.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/overpass-latin-800-normal.woff2", weight: "800", style: "normal" },
+  ],
   display: "swap",
-  variable: "--font-public-sans",
+  variable: "--font-overpass",
 });

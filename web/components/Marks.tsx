@@ -1,41 +1,45 @@
 // Small marks used in every list: what someone said, how it turned out, where they said it.
+// Colour rule (DESIGN.md > Colors): only the result words "Right" and "Wrong" get colour.
+// Directions, returns and "beat the S&P 500" are ink.
 import { WORDS, dirKey, resultKey, sourceLabel } from "@/lib/words";
 
 export function Said({ direction }: { direction: string | null | undefined }) {
   const d = dirKey(direction);
-  const cls = d === "up" ? "text-up" : d === "down" ? "text-down" : "text-muted";
-  const arrow = d === "up" ? "▲ " : d === "down" ? "▼ " : "";
-  return (
-    <span className={`font-semibold ${cls}`}>
-      {arrow}
-      {WORDS.direction[d]}
-    </span>
-  );
+  return <span className="font-semibold text-ink">{WORDS.direction[d]}</span>;
 }
 
 export function Outcome({ outcome }: { outcome: string | null | undefined }) {
   const r = resultKey(outcome);
-  const cls =
-    r === "right" ? "bg-up-wash text-up" : r === "wrong" ? "bg-down-wash text-down" : "bg-wash text-muted";
-  return <span className={`inline-block rounded-pill px-2.5 py-0.5 text-small font-semibold ${cls}`}>{WORDS.result[r]}</span>;
+  const cls = r === "right" ? "text-result-right" : r === "wrong" ? "text-result-wrong" : r === "close" ? "text-ink" : "text-muted";
+  return <span className={`font-extrabold ${cls}`}>{WORDS.result[r]}</span>;
 }
 
 export function Source({ platform }: { platform: string | null | undefined }) {
   return <span>{sourceLabel(platform)}</span>;
 }
 
-/** "+28%" in green or red, with "vs S&P 500" under it. */
-export function BeatSp({ value, size = "number" }: { value: number | null | undefined; size?: "number" | "hero" }) {
+/** "+28%" with "vs the S&P 500" under it. Ink: a return is not a result. */
+export function BeatSp({ value }: { value: number | null | undefined }) {
   if (value == null) return null;
   const r = Math.round(value);
-  const cls = r >= 0 ? "text-up" : "text-down";
   return (
     <span className="inline-flex flex-col items-end">
-      <span className={`num font-semibold ${size === "hero" ? "text-hero-number" : "text-number"} ${cls}`}>
+      <span className="num text-number font-extrabold text-ink">
         {r > 0 ? "+" : ""}
         {r}%
       </span>
       <span className="text-small text-muted">{WORDS.beatSp}</span>
+    </span>
+  );
+}
+
+/** A signed whole-number move: "+12%" / "-8%". Ink, never green or red. */
+export function Move({ value }: { value: number }) {
+  const r = Math.round(value);
+  return (
+    <span className="num font-semibold text-ink">
+      {r > 0 ? "+" : ""}
+      {r}%
     </span>
   );
 }

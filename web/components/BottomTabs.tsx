@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
+import { EscCloses } from "./EscCloses";
 
 // Phone-only tab bar: the three places people need, plus "More" for everything
 // else the site has (it opens without JavaScript, using <details>).
 const MORE = [
   { href: "/consensus", label: "What analysts say about each stock" },
-  { href: "/smart-money", label: "Calls from the most accurate experts" },
+  { href: "/smart-money", label: "Open calls from forecasters with the best record" },
   { href: "/discover", label: "Industries, themes and heat map" },
   { href: "/check", label: "Check a YouTube video" },
-  { href: "/how-it-works", label: "How we check every call" },
+  { href: "/how-it-works", label: "How calls are checked" },
   { href: "/about", label: "Who we are" },
   { href: "/login", label: "Log in" },
 ];
@@ -21,15 +22,16 @@ export function BottomTabs() {
     >
       <ul className="grid grid-cols-4">
         <Tab href="/" label="Home" icon="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />
-        <Tab href="/leaderboard" label="Experts" icon="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3" />
+        <Tab href="/leaderboard" label="Forecasters" icon="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
         <Tab href="/search" label="Search" icon="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5" />
         <li>
           <details className="group">
-            <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-muted [&::-webkit-details-marker]:hidden">
+            <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink [&::-webkit-details-marker]:hidden">
               <Icon d="M4 6h16M4 12h16M4 18h16" />
               More
             </summary>
-            <ul className="absolute inset-x-0 bottom-full border-t border-line bg-page shadow-lg">
+            <EscCloses />
+            <ul className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
               {MORE.map((m) => (
                 <li key={m.href}>
                   <a href={`${OLD_SITE}${m.href}`} className="flex min-h-14 items-center border-b border-line px-5 text-body text-ink">
@@ -48,7 +50,7 @@ export function BottomTabs() {
 function Tab({ href, label, icon }: { href: string; label: string; icon: string }) {
   return (
     <li>
-      <Link href={href} className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-muted hover:text-ink">
+      <Link href={href} className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-ink">
         <Icon d={icon} />
         {label}
       </Link>

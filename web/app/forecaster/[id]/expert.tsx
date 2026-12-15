@@ -1,6 +1,7 @@
 // The expert page body, shared by /forecaster/[id] and its later pages of calls.
 import { notFound } from "next/navigation";
-import { CallRow } from "@/components/CallRow";
+import { CallList, CallRow } from "@/components/CallRow";
+import { MIN_RECORD } from "@/components/ExpertRow";
 import { FollowEmail } from "@/components/FollowEmail";
 import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
@@ -37,7 +38,7 @@ export function expertTitle(f: Forecaster) {
 export function expertDescription(f: Forecaster) {
   const checked = f.prediction_counts?.evaluated ?? f.total_predictions ?? 0;
   const right = f.prediction_counts?.hits ?? f.correct_predictions ?? 0;
-  return `Every public stock call by ${f.name} that Eidolum checked against what the stock really did: right on ${n(right)} of ${n(checked)} checked calls, with links to where each call was made.`;
+  return `The public record of ${f.name}'s stock calls: ${n(right)} right on ${n(checked)} checked calls, each with its date, what the stock did next, and a link to where it was said.`;
 }
 
 export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
@@ -54,7 +55,8 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
   const waiting = pc.pending ?? 0;
   const ranked = Boolean(track?.ranked && track.beat_market_pct != null);
   const beat = ranked ? (track?.beat_market_pct ?? null) : null;
-  const few = checked < 30;
+  const few = checked < MIN_RECORD;
+  const wrong = pc.misses ?? Math.max(0, checked - right - close);
   const allCalls = f.total_all_predictions ?? checked + waiting;
   const pages = Math.max(1, Math.ceil(allCalls / CALLS_PER_PAGE));
   const strengths = (sectors?.sector_strengths ?? []).filter((s) => s.count > 0).slice(0, 8);
@@ -82,13 +84,23 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           <Source platform={f.platform} />
           {f.firm ? `, ${f.firm}` : ""}
         </p>
-        <h1 className="mt-1 text-display font-semibold tracking-tight text-ink">{f.name}</h1>
-        <p className="mt-2 text-body text-muted">
+        <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">{f.name}</h1>
+        <p className="num mt-4 max-w-text text-lead text-ink">
+          {checked > 0 ? (
+            <>
+              <span className="font-extrabold">{n(right)} right, {n(close)} close, {n(wrong)} wrong</span> on {n(checked)} checked calls.
+              {few && <> {WORDS.fewCalls}.</>}
+            </>
+          ) : (
+            <>Every call is still running, so nothing is checked. {WORDS.fewCalls}.</>
+          )}
+        </p>
+        <p className="mt-2 text-small text-muted">
           {f.first_prediction_date && <>Calls since {year(f.first_prediction_date)}. </>}
           {f.last_prediction_at && <>Newest call we have: {day(f.last_prediction_at)}. </>}
           {f.channel_url && /^https?:\/\//.test(f.channel_url) && (
-            <a href={f.channel_url} rel="nofollow noopener" target="_blank" className="font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
-              Their channel
+            <a href={f.channel_url} rel="nofollow noopener" target="_blank" className="font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+              Their channel<span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
         </p>
@@ -96,8 +108,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
         <StatGrid>
           <Stat
             value={beat == null ? "–" : pct(beat, true)}
-            tone={beat == null ? "muted" : beat >= 0 ? "up" : "down"}
-            label="Beat the S&P 500 by"
+            label="Up calls vs the S&P 500"
             note={
               ranked
                 ? `Each up call against the S&P 500, 3 months later, last 2 years (${n(track?.recent_calls ?? 0)} calls).`
@@ -105,19 +116,14 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
             }
           />
           <Stat
-            value={f.accuracy_rate != null ? pct(f.accuracy_rate) : checked ? pct((100 * right) / checked) : "–"}
+            value={checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"}
             label="Right"
-            note={
-              <>
-                On {n(right)} of {n(checked)} checked calls{close > 0 ? `, and close on ${n(close)} (${WORDS.closeHalf})` : ""}.{few && <span className="text-ink"> {WORDS.fewCalls}.</span>}
-              </>
-            }
+            note={`On ${n(checked)} checked calls, ${WORDS.closeHalf}.`}
           />
           <Stat
             value={f.avg_return == null ? "–" : pct(f.avg_return, true)}
-            tone={f.avg_return == null ? "muted" : f.avg_return >= 0 ? "up" : "down"}
-            label="Average gain per call"
-            note="If you had followed each call from the day it was made to the day we checked it."
+            label="Average per call, if followed"
+            note={`From the day each call was made to the day we checked it, on ${n(checked)} checked calls.`}
           />
           <Stat value={n(waiting)} label="Waiting" note="Calls whose time is not up yet." />
         </StatGrid>
@@ -154,16 +160,16 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           )}
 
           {strengths.length > 0 && (
-            <Section id="industries" title="Where they are right" sub="How often their checked calls came true, by industry.">
-              <ul className="max-w-text divide-y divide-line border-y border-line">
+            <Section id="industries" title="By industry" sub={`How often their checked calls were right in each industry (${WORDS.closeHalf}).`}>
+              <ul className="max-w-text divide-y divide-line border-b border-line">
                 {strengths.map((s) => (
                   <li key={s.sector} className="flex items-center justify-between gap-4 py-3">
-                    <a href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`} className="min-h-tap content-center text-body text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+                    <a href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`} className="min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline">
                       {s.sector}
                     </a>
                     <span className="num text-right text-body">
-                      <span className="font-semibold text-ink">{pct(s.accuracy)}</span>{" "}
-                      <span className="text-small text-muted">of {n(s.count)}</span>
+                      <span className="font-extrabold text-ink">{pct(s.accuracy)} right</span>{" "}
+                      <span className="text-small text-muted">on {n(s.count)}{s.count < MIN_RECORD ? ", too few to judge" : ""}</span>
                     </span>
                   </li>
                 ))}
@@ -174,7 +180,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           {split && (split.bullish || split.bearish) ? (
             <Section id="up-down" title="Up and down calls">
               <p className="num max-w-text text-body text-ink">
-                <span className="text-up">{n(split.bullish ?? 0)} up</span>, <span className="text-down">{n(split.bearish ?? 0)} down</span>
+                {n(split.bullish ?? 0)} up, {n(split.bearish ?? 0)} down
                 {split.neutral ? <>, {n(split.neutral)} hold</> : null}.
               </p>
             </Section>
@@ -196,20 +202,20 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
         {calls.length === 0 ? (
           <p className="text-body text-muted">No calls on this page.</p>
         ) : (
-          <ul className="divide-y divide-line border-y border-line">
+          <CallList>
             {calls.map((c) => (
               <CallRow key={c.id} c={c} lock={labels[String(c.id)]} />
             ))}
-          </ul>
+          </CallList>
         )}
         <nav aria-label="Pages of calls" className="mt-4 flex flex-wrap gap-3">
           {page > 1 && (
-            <a href={page === 2 ? `/forecaster/${f.id}#calls` : `/forecaster/${f.id}/calls/${page - 1}`} className="inline-flex min-h-tap items-center rounded-control border border-line px-4 font-semibold text-ink hover:bg-wash">
+            <a href={page === 2 ? `/forecaster/${f.id}#calls` : `/forecaster/${f.id}/calls/${page - 1}`} className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash">
               Newer calls
             </a>
           )}
           {page < pages && (
-            <a href={`/forecaster/${f.id}/calls/${page + 1}`} className="inline-flex min-h-tap items-center rounded-control border border-line px-4 font-semibold text-ink hover:bg-wash">
+            <a href={`/forecaster/${f.id}/calls/${page + 1}`} className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash">
               Older calls
             </a>
           )}
@@ -218,13 +224,13 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
 
       <Section id="more" title="More about this record">
         <p className="max-w-text text-body text-ink">
-          The portfolio simulator, monthly report cards, reported trades and the list of their current picks are on{" "}
-          <a href={`${OLD_SITE}/forecaster/${f.id}`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
-            the full expert page
+          The portfolio simulator, monthly report cards, reported trades and their open calls are on{" "}
+          <a href={`${OLD_SITE}/forecaster/${f.id}`} className="font-semibold underline underline-offset-4 hover:decoration-2">
+            the full page for {f.name}
           </a>
-          . To put two experts side by side,{" "}
-          <a href={`/compare`} className="font-semibold underline decoration-line underline-offset-4 hover:decoration-brand">
-            compare them
+          . To put two people side by side,{" "}
+          <a href={`/compare`} className="font-semibold underline underline-offset-4 hover:decoration-2">
+            compare forecasters
           </a>
           .
         </p>

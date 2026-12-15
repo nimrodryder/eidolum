@@ -28,7 +28,7 @@ export async function SiteFooter() {
   }).filter(Boolean);
 
   return (
-    <footer className="mt-16 border-t border-line bg-wash pb-20 sm:pb-0">
+    <footer className="mt-16 border-t-2 border-ink bg-wash pb-20 sm:pb-0">
       <div className="mx-auto max-w-page px-4 py-8 sm:px-6">
         <p className="max-w-text text-small text-ink">{WORDS.notAdvice}</p>
         {(Number.isFinite(checked) || newest.length > 0) && (
@@ -42,25 +42,25 @@ export async function SiteFooter() {
           {[
             ["/about", "Who we are"],
             ["/how-it-works", "How calls are checked"],
-            ["/record", "Locked record"],
+            ["/record", "Sealed record and fixes"],
             ["/terms", "Terms"],
             ["/privacy", "Privacy"],
           ].map(([href, label]) => (
             <li key={href}>
-              <a href={`${OLD_SITE}${href}`} className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+              <a href={`${OLD_SITE}${href}`} className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
                 {label}
               </a>
             </li>
           ))}
           <li>
-            <a href="mailto:nimrodryder@gmail.com" className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+            <a href="mailto:nimrodryder@gmail.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
               Contact
             </a>
           </li>
         </ul>
         <p className="mt-2 text-small text-muted">
           Built by{" "}
-          <a href="https://nimrodryder.com" className="inline-flex min-h-tap items-center text-ink underline decoration-line underline-offset-4 hover:decoration-brand">
+          <a href="https://nimrodryder.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
             Nimrod Ryder
           </a>
           .

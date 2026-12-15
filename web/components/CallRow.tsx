@@ -3,89 +3,122 @@ import type { Call } from "@/lib/api";
 import { day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
 import { stockHref } from "@/lib/site";
-import { Outcome, Said } from "./Marks";
+import { WORDS } from "@/lib/words";
+import { Move, Outcome, Said } from "./Marks";
 
 /**
- * One call: the stock, what they said and when, the price that day, how it turned
- * out, a link to where they said it, and the locked-record tag.
+ * One call, set as an entry in a register (DESIGN.md > Components > Entry):
+ * the date in the margin; then who or which stock, what they said, what the
+ * stock did, the result word, a link to where they said it, and "Sealed" only
+ * when the sealed record (since 2026-12-09) holds this call.
  */
 export function CallRow({
   c,
   lock,
   who,
+  showStock = false,
 }: {
   c: Call;
   lock?: "locked" | "corrected";
   who?: { name: string; href: string };
+  /** With `who`: also name the stock ("Said Up on NVDA"). */
+  showStock?: boolean;
 }) {
   const proof = proofLink(c);
   const open = !c.outcome || c.outcome === "pending";
   return (
-    <li className="py-3.5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+    <li className="entry py-2.5">
+      <time dateTime={c.prediction_date?.slice(0, 10)} className="num pt-3.5 text-small text-muted">
+        {day(c.prediction_date)}
+      </time>
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-4">
           {who ? (
-            <Link href={who.href} className="inline-flex min-h-tap items-center text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
+            <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center truncate text-body font-extrabold text-ink underline-offset-4 hover:underline">
               {who.name}
             </Link>
           ) : (
-            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap items-center text-lead font-semibold text-ink hover:underline hover:decoration-brand hover:underline-offset-4">
-              {c.ticker}
-              {c.company_name && <span className="ml-2 text-body font-normal text-muted">{c.company_name}</span>}
+            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center truncate text-body text-ink underline-offset-4 hover:underline">
+              <span translate="no" className="font-extrabold">{c.ticker}</span>
+              {c.company_name && <span className="ml-2 text-muted">{c.company_name}</span>}
             </Link>
           )}
-          <p className="text-small text-muted">
-            Said <Said direction={c.direction} /> on {day(c.prediction_date)}
-            {c.entry_price ? <>. Price then ${c.entry_price.toFixed(2)}</> : null}
-            {c.target_price ? <>. Target ${c.target_price.toFixed(2)}</> : null}
-          </p>
-          <p className="text-small text-muted">
-            {open
-              ? c.evaluation_date
-                ? `We check it on ${day(c.evaluation_date)}`
-                : "Not checked yet"
-              : c.evaluation_date
-                ? `Checked ${day(c.evaluation_date)}`
-                : "Checked"}
-            {!open && c.actual_return != null && (
-              <>
-                {". "}Stock moved{" "}
-                <span className={`num font-semibold ${c.actual_return >= 0 ? "text-up" : "text-down"}`}>
-                  {c.actual_return >= 0 ? "+" : ""}
-                  {Math.round(c.actual_return)}%
-                </span>
-              </>
-            )}
-          </p>
+          <span className="shrink-0">
+            <Outcome outcome={c.outcome} />
+          </span>
         </div>
-        <div className="shrink-0 pt-1 text-right">
-          <Outcome outcome={c.outcome} />
-        </div>
-      </div>
-      {(proof || lock) && (
-        <p className="mt-1 flex flex-wrap gap-x-4 text-small">
-          {proof && (
-            <a
-              href={proof.href}
-              rel="nofollow noopener"
-              target="_blank"
-              className="inline-flex min-h-tap items-center font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-brand sm:min-h-0"
-            >
-              {proof.label}
-            </a>
-          )}
-          {lock === "locked" && (
-            <a href="/record" className="inline-flex min-h-tap items-center text-muted underline decoration-line underline-offset-4 sm:min-h-0" title="This call has not changed since we saved it.">
-              Locked
-            </a>
-          )}
-          {lock === "corrected" && (
-            <a href="/record#fixes" className="inline-flex min-h-tap items-center text-down underline decoration-line underline-offset-4 sm:min-h-0" title="We fixed this call after locking it.">
-              Fixed after locking
-            </a>
+        <p className="mt-0.5 text-body text-ink">
+          Said <Said direction={c.direction} />
+          {who && showStock && (
+            <>
+              {" "}on{" "}
+              <Link href={stockHref(c.ticker)} className="font-semibold underline underline-offset-4 hover:decoration-2">
+                <span translate="no">{c.ticker}</span>
+              </Link>
+              {c.company_name ? <span className="text-muted">, {c.company_name}</span> : null}
+            </>
           )}
         </p>
-      )}
+        {(c.entry_price || c.target_price) && (
+          <p className="num text-small text-muted">
+            {c.entry_price ? `Price that day $${c.entry_price.toFixed(2)}.` : null}
+            {c.entry_price && c.target_price ? " " : null}
+            {c.target_price ? `Target $${c.target_price.toFixed(2)}.` : null}
+          </p>
+        )}
+        <p className="text-small text-muted">
+          {open ? (
+            c.evaluation_date ? (
+              `We check it on ${day(c.evaluation_date)}.`
+            ) : (
+              "Not checked yet."
+            )
+          ) : (
+            <>
+              {c.actual_return != null && (
+                <>
+                  Then the stock moved <Move value={c.actual_return} />.{" "}
+                </>
+              )}
+              {c.evaluation_date ? `Checked ${day(c.evaluation_date)}.` : "Checked."}
+            </>
+          )}
+        </p>
+        {(proof || lock) && (
+          <p className="flex flex-wrap gap-x-5 text-small">
+            {proof && (
+              <a
+                href={proof.href}
+                rel="nofollow noopener"
+                target="_blank"
+                className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2"
+              >
+                {proof.label}
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            )}
+            {lock === "locked" && (
+              <a
+                href="/record"
+                className="inline-flex min-h-tap items-center text-muted underline underline-offset-4"
+                title="In the sealed record (public timestamps since December 2026). Any change to it is listed."
+              >
+                {WORDS.sealed}
+              </a>
+            )}
+            {lock === "corrected" && (
+              <a href="/record#fixes" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4" title="We fixed this call after it was sealed. The fix is listed.">
+                {WORDS.corrected}, see the fix
+              </a>
+            )}
+          </p>
+        )}
+      </div>
     </li>
   );
+}
+
+/** A list of entries, under a 2 px rule from the section heading. */
+export function CallList({ children }: { children: React.ReactNode }) {
+  return <ul className="divide-y divide-line border-b border-line">{children}</ul>;
 }
