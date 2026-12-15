@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.16.0 · 60 promises · 153 automated tests · no AI model is used to check anything
+Version 0.20.0 · 64 promises · 172 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -137,6 +137,23 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_decided_soon_passes_filters_and_validates_the_symbol`](tests/test_decided_soon.py), [`test_decided_soon_limit_and_empty_period`](tests/test_decided_soon.py), [`test_decided_soon_on_an_older_server_says_so`](tests/test_decided_soon.py)
 - ✅ **A video Eidolum does not track is a plain answer that says Eidolum does not watch new videos on request, with the date its YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.**  
   Proved by: [`test_video_check_not_tracked_is_a_plain_answer`](tests/test_video.py), [`test_reads_every_youtube_link_shape`](tests/test_video.py), [`test_rejects_what_is_not_a_video_link`](tests/test_video.py), [`test_video_check_errors_are_actionable`](tests/test_video.py), [`test_video_check_survives_a_missing_profile`](tests/test_video.py)
+
+## Does not overstate
+
+- ✅ **"What is the best stock to buy?" is answered with what the top-ranked forecasters are calling now: the stocks, how many of them agree (a single forecaster is flagged as one opinion), each person's accuracy and return vs the S&P 500 with the calls behind them, and the call dates. It never says buy, never calls a stock safe or says it will rise, and says that following top forecasters did not reliably beat the S&P 500 in recent years.**  
+  Proved by: [`test_up_calls_ranked_by_agreement_with_records_and_dates`](tests/test_top_calls_now.py), [`test_never_reads_as_advice`](tests/test_top_calls_now.py), [`test_sector_source_down_and_split`](tests/test_top_calls_now.py), [`test_nothing_found_says_so_and_points_on`](tests/test_top_calls_now.py)
+- ✅ **A stock answer and a forecaster's profile also say what the top-ranked forecasters, or that forecaster, are calling now, with dates and without price targets.**  
+  Proved by: [`test_stock_answer_says_what_top_ranked_say_now`](tests/test_top_calls_now.py), [`test_profile_lists_open_calls_newest_first`](tests/test_top_calls_now.py), [`test_now_card_reads_the_answer_and_names_wall_st_only`](tests/test_top_calls_now.py)
+
+## Answers how people really ask
+
+- ✅ **A bank of 130+ ways people ask what to buy, sell or invest in (English and Hebrew, typos, sectors, time frames, things Eidolum does not track) names the tool that answers each, and every entry is a real tool with arguments it accepts.**  
+  Proved by: [`test_every_intent_is_asked_in_english_and_hebrew_where_people_ask_it`](tests/test_question_bank.py), [`test_every_entry_is_a_real_tool_with_arguments_it_accepts`](tests/test_question_bank.py)
+
+## Fails safely
+
+- ✅ **On an Eidolum API from before the "calls now" page, the answer falls back to the home page's top picks and says what is missing; a stock answer without it is unchanged.**  
+  Proved by: [`test_older_api_falls_back_to_the_home_top_picks`](tests/test_top_calls_now.py), [`test_stock_answer_without_the_simple_page_is_unchanged`](tests/test_top_calls_now.py)
 - ✅ **A portfolio check looks up at most 15 holdings with one stock page each, names the ones left out, and one holding that fails or is not a symbol does not sink the rest.**  
   Proved by: [`test_portfolio_check_caps_holdings_and_keeps_going_when_one_fails`](tests/test_portfolio.py), [`test_portfolio_check_company_names_and_garbage`](tests/test_portfolio.py)
 - ✅ **A watchlist longer than 10 names is not an error: the first 10 are checked and the rest are named.**  

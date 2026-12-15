@@ -152,6 +152,8 @@ async def results() -> list[dict]:
             ("eidolum_video_check", {"url": "https://youtu.be/Ab3_dEf-9hI"}),
             ("eidolum_decided_soon", {}),
             ("eidolum_source_showdown", {}),
+            ("eidolum_top_calls_now", {}),
+            ("eidolum_top_calls_now", {"direction": "split"}),
         ):
             if tool == "eidolum_source_showdown":
                 api.routes["/api/sources/showdown"] = (200, _showdown_body())

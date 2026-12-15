@@ -19,6 +19,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from . import __version__
 from .client import EidolumClient
+from .entra_auth import EntraConfig, EntraTokenVerifier, KeyResolver, auth_settings, config_from_env
 from .server import build_server
 
 # Successful API reads are reused for this long across all users, which keeps
@@ -64,9 +65,18 @@ padding:2px 6px;border-radius:4px}</style></head><body>
 def create_app(
     client_factory: Callable[[], EidolumClient] | None = None,
     report_usage: bool | None = None,
+    entra: EntraConfig | None = None,
+    resolve_key: KeyResolver | None = None,
 ) -> Starlette:
-    """Build the ASGI app. Tests pass a fake API client."""
+    """Build the ASGI app. Tests pass a fake API client.
+
+    ``entra`` (default: read from the environment, normally None) requires an
+    Entra ID bearer token on /mcp; see entra_auth.py.
+    """
+    entra = entra if entra is not None else config_from_env()
     server = build_server(
+        token_verifier=EntraTokenVerifier(entra, resolve_key) if entra else None,
+        auth=auth_settings(entra) if entra else None,
         client_factory=client_factory or _shared_client,
         mode="hosted",
         report_usage=report_usage,

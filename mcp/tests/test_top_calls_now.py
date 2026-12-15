@@ -1,0 +1,172 @@
+"""'What is the best stock to buy now?': what the top-ranked forecasters are
+calling, never a pick. Names below are made up."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from eidolum_mcp import shape
+from quality.invariants import problems
+from quality.question_bank import ADVICE_WORDS
+from tests.test_tools import FakeAPI, assert_no_leaks, call, data, fx
+
+
+def _words(out: dict) -> str:
+    """What the answer says in its own words (not the instructions to the assistant)."""
+    bits = [out.get("summary") or "", out.get("empty_note") or ""]
+    for s in out.get("stocks", []):
+        bits.append(s.get("agreement") or "")
+    return " ".join(bits).lower()
+
+
+async def test_up_calls_ranked_by_agreement_with_records_and_dates():
+    out = data(await call(FakeAPI(), "eidolum_top_calls_now", {}))
+    assert_no_leaks(out)
+    assert problems(out) == []
+    assert out["direction"] == "up"
+    # Most agreeing top forecasters first, then the stronger records.
+    assert [s["ticker"] for s in out["stocks"]] == ["NVDA", "JPM", "AMD", "BTC"]
+    nv = out["stocks"][0]
+    assert (nv["top_forecasters_up"], nv["top_forecasters_down"]) == (3, 0)
+    assert nv["agreement"] == "3 of 3 top-ranked forecasters who called it: up"
+    assert nv["everyone_tracked"] == {"up": 120, "down": 9, "up_pct": 93}
+    dana = nv["forecasters"][0]
+    assert dana["name"] == "Dana Whitfield" and dana["firm"] == "Northbank"
+    assert dana["source"] == "Wall St" and dana["rank_on_eidolum_board"] == 1
+    # Accuracy and the market comparison side by side, with what they rest on.
+    assert dana["accuracy_pct"] == 66.3 and dana["scored_calls"] == 95
+    assert dana["return_vs_sp500"]["avg_13_week_return_above_sp500_pct"] == 21.4
+    assert dana["return_vs_sp500"]["up_calls_measured"] == 64
+    assert dana["their_call"] == {"direction": "up", "call_date": "2026-11-20", "still_open": True}
+    # A stock one person called is flagged as one opinion.
+    assert out["stocks"][2]["one_opinion_only"] is True
+    # A small record says so.
+    lena = out["stocks"][1]["forecasters"][1]
+    assert lena["name"] == "Lena Fischer" and lena["sample_warnings"]
+    # An expert the API did not describe is never shown.
+    assert "ZZZ" not in [s["ticker"] for s in out["stocks"]]
+    assert "NVDA: 3 top forecasters up (Dana Whitfield, Omar Reyes and others)" in out["summary"]
+    assert out["data_freshness"][0]["source"] == "Wall St"
+    assert out["note"] == shape.DISCLAIMER
+
+
+async def test_never_reads_as_advice():
+    for args in ({}, {"direction": "down"}, {"direction": "split"}, {"sector": "utilities"}):
+        out = data(await call(FakeAPI(), "eidolum_top_calls_now", args))
+        text = _words(out)
+        for w in ADVICE_WORDS:
+            assert not re.search(w, text), (args, w)
+        assert "not 'what should I buy'" in out["how_to_read"]
+        assert "did not reliably beat simply holding the S&P 500" in out["how_to_read"]
+
+
+async def test_sector_source_down_and_split():
+    tech = data(await call(FakeAPI(), "eidolum_top_calls_now", {"sector": "chips"}))
+    assert [s["ticker"] for s in tech["stocks"]] == ["NVDA", "AMD"]
+    assert tech["filters"] == {"sector": "Technology"}
+    assert tech["sector_note"]  # "chips" is counted as all of Technology
+
+    crypto = data(await call(FakeAPI(), "eidolum_top_calls_now", {"sector": "crypto"}))
+    assert [s["ticker"] for s in crypto["stocks"]] == ["BTC"]
+
+    wall = data(await call(FakeAPI(), "eidolum_top_calls_now", {"source": "wallst"}))
+    nv = wall["stocks"][0]
+    assert nv["ticker"] == "NVDA" and nv["top_forecasters_up"] == 2  # the YouTube channel is left out
+    assert all(f["source"] == "Wall St" for s in wall["stocks"] for f in s["forecasters"])
+
+    down = data(await call(FakeAPI(), "eidolum_top_calls_now", {"direction": "down"}))
+    assert [s["ticker"] for s in down["stocks"]] == ["XOM"]
+    assert down["stocks"][0]["agreement"].endswith(": down")
+
+    split = data(await call(FakeAPI(), "eidolum_top_calls_now", {"direction": "split"}))
+    assert [s["ticker"] for s in split["stocks"]] == ["PYPL"]
+    assert {f["their_call"]["direction"] for f in split["stocks"][0]["forecasters"]} == {"up", "down"}
+
+
+async def test_nothing_found_says_so_and_points_on():
+    out = data(await call(FakeAPI(), "eidolum_top_calls_now", {"sector": "utilities"}))
+    assert out["stocks"] == [] and out["stocks_found"] == 0
+    assert "None of the top-ranked forecasters has an open up call in Utilities" in out["empty_note"]
+    assert "eidolum_leaderboard" in out["empty_note"]
+
+
+async def test_unknown_sector_is_a_plain_error():
+    r = await call(FakeAPI(), "eidolum_top_calls_now", {"sector": "no such thing"})
+    assert r.is_error and "Unknown sector" in r.content[0].text
+
+
+async def test_older_api_falls_back_to_the_home_top_picks():
+    picks = {"available": True, "open_call_days": 180, "best_expert_count": 100, "picks": [
+        {"ticker": "MU", "verdict": "up", "agree": 2, "total": 2, "avg_target": 300.0,
+         "company_name": "Micron", "experts": [{"id": 9, "name": "Ann Lee", "alpha": 20.0}, {"id": 10, "name": "Bo Kim", "alpha": 8.0}]},
+    ]}
+    board = [
+        {"id": 9, "name": "Ann Lee", "platform": "institutional", "alpha": 20.0, "alpha_calls": 40,
+         "accuracy_rate": 60.0, "evaluated_predictions": 50, "hits": 28, "nears": 4, "misses": 18},
+        {"id": 10, "name": "Bo Kim", "platform": "institutional", "alpha": 8.0, "alpha_calls": 31,
+         "accuracy_rate": 55.0, "evaluated_predictions": 40, "hits": 20, "nears": 4, "misses": 16},
+    ]
+    api = FakeAPI({"/api/simple/best-experts-now": (404, {"detail": "Not Found"}),
+                   "/api/simple/top-picks": (200, picks), "/api/leaderboard": (200, board)})
+    out = data(await call(api, "eidolum_top_calls_now", {}))
+    assert [s["ticker"] for s in out["stocks"]] == ["MU"]
+    assert [f["name"] for f in out["stocks"][0]["forecasters"]] == ["Ann Lee", "Bo Kim"]
+    assert out["partial_note"]
+    assert_no_leaks(out)  # the picks' avg_target never comes through
+    r = await call(api, "eidolum_top_calls_now", {"sector": "tech"})
+    assert r.is_error and "not available" in r.content[0].text
+
+
+async def test_stock_answer_says_what_top_ranked_say_now():
+    out = data(await call(FakeAPI(), "eidolum_ticker_calls", {"ticker": "AAPL"}))
+    now = out["top_ranked_forecasters_now"]
+    assert (now["up"], now["down"]) == (2, 0)
+    assert [c["name"] for c in now["calls"]] == ["Dana Whitfield", "Lena Fischer"]
+    assert now["calls"][0]["call_date"] == "2026-11-20"
+    assert "2 of the top-ranked forecasters have an open call on AAPL" in now["summary"]
+    assert_no_leaks(out)  # no target prices
+
+
+async def test_stock_answer_without_the_simple_page_is_unchanged():
+    api = FakeAPI({"/api/simple/ticker/AAPL": (500, {"detail": "boom"})})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": "AAPL"}))
+    assert "top_ranked_forecasters_now" not in out and out["call_counts"]
+
+
+async def test_profile_lists_open_calls_newest_first():
+    def profile(request):
+        body = dict(fx("forecaster"))
+        if request.url.params.get("filter") == "pending":
+            body["predictions"] = [
+                {"id": 7, "ticker": "MSFT", "direction": "bullish", "outcome": "pending",
+                 "prediction_date": "2026-10-01T00:00:00", "target_price": 500.0},
+                {"id": 8, "ticker": "INTC", "direction": "bearish", "outcome": "pending",
+                 "prediction_date": "2026-11-03T00:00:00"},
+                {"id": 9, "ticker": "KO", "direction": "neutral", "outcome": "pending",
+                 "prediction_date": "2026-11-04T00:00:00"},
+            ]
+        return 200, body
+
+    out = data(await call(FakeAPI({"/api/forecaster/1106": profile}), "eidolum_get_forecaster",
+                          {"forecaster": "1106"}))
+    assert [(c["ticker"], c["direction"]) for c in out["open_calls_latest"]] == [("INTC", "down"), ("MSFT", "up")]
+    assert "not a forecast" in out["open_calls_note"]
+    assert_no_leaks(out)
+
+
+@pytest.mark.parametrize("limit", [1, 15])
+async def test_limit(limit):
+    out = data(await call(FakeAPI(), "eidolum_top_calls_now", {"limit": limit}))
+    assert len(out["stocks"]) == min(limit, 4) and out["stocks_found"] == 4
+
+
+def test_now_card_reads_the_answer_and_names_wall_st_only():
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "else if (Array.isArray(d.stocks) && d.how_chosen && d.direction) renderNow(d);" in CARD_HTML
+    assert 'return p.source === "Wall St"; }).slice(0, NOW_NAMES)' in CARD_HTML
+    assert "not a forecast" in CARD_HTML
+    # The stock card says what the top-ranked forecasters are calling on it now.
+    assert "d.top_ranked_forecasters_now" in CARD_HTML

@@ -39,7 +39,8 @@ class TestHelpers(unittest.TestCase):
 
         out = ss.build_summary(Db(), days=7, now=NOW)
         self.assertEqual(out["scored"]["scored"], 0)
-        self.assertEqual(len(captured), 5)
+        self.assertEqual(len(captured), 6)
+        self.assertIsNone(out["last_checked_at"])
         for sql in captured:
             self.assertIn("source_timestamp_seconds IS NULL", sql)
             self.assertIn("is_reported_speech", sql)
@@ -69,7 +70,7 @@ class TestSqlOnPostgres(unittest.TestCase):
                 "window_days int, source_type text, verified_by text, source_timestamp_seconds int, "
                 "conviction_level text, is_reported_speech boolean, is_ambiguous_symbol boolean, "
                 "is_weak_basket_call boolean, is_holding_disclosure boolean, is_no_claim boolean, "
-                "is_no_gradeable_claim boolean)"))
+                "is_no_gradeable_claim boolean, evaluated_at timestamp)"))
             for fid, name, firm in [(1, "Ann Lee", "Big Bank"), (2, "Tube Guy", None),
                                     (3, "x_person", None), (4, "Site User", None)]:
                 c.execute(text("INSERT INTO forecasters VALUES (:i, :n, :f, 61.5)"),
@@ -85,12 +86,14 @@ class TestSqlOnPostgres(unittest.TestCase):
         cols = {"f": fid, "t": ticker, "o": outcome, "st": source_type, "vb": verified_by, "ts": ts,
                 "pd": NOW - dt.timedelta(days=called_days_ago),
                 "ed": NOW - dt.timedelta(days=due_days_ago),
-                "rs": flags.get("reported", False)}
+                "rs": flags.get("reported", False),
+                "ea": (NOW - dt.timedelta(hours=flags["checked_hours_ago"]))
+                if flags.get("checked_hours_ago") is not None else None}
         with self.engine.begin() as c:
             c.execute(self.text(
                 "INSERT INTO predictions (forecaster_id, ticker, direction, outcome, prediction_date, "
                 "evaluation_date, window_days, source_type, verified_by, source_timestamp_seconds, "
-                "is_reported_speech) VALUES (:f, :t, 'bullish', :o, :pd, :ed, 90, :st, :vb, :ts, :rs)"),
+                "is_reported_speech, evaluated_at) VALUES (:f, :t, 'bullish', :o, :pd, :ed, 90, :st, :vb, :ts, :rs, :ea)"),
                 cols)
 
     def test_scored_window_sources_and_ranking(self):
@@ -144,6 +147,16 @@ class TestSqlOnPostgres(unittest.TestCase):
                          (3, 0, 1, 1))
         self.assertEqual(fr["youtube"]["latest_call_date"], "2026-12-09")
         self.assertIsNone(fr["x"]["latest_call_date"])
+
+    def test_last_checked_is_newest_scoring_time_within_30_days(self):
+        self.assertIsNone(ss.build_last_checked(self.db, NOW))
+        self._add(1, "hit", 40, checked_hours_ago=24 * 40)          # too old to count
+        self.assertIsNone(ss.build_last_checked(self.db, NOW))
+        self._add(1, "miss", 3, checked_hours_ago=30)
+        self._add(1, "hit", 2, checked_hours_ago=5)
+        self._add(1, "hit", 2, checked_hours_ago=1, reported=True)  # hidden row: ignored
+        self._add(1, "hit", 2, checked_hours_ago=-2)                # future: ignored
+        self.assertEqual(ss.build_last_checked(self.db, NOW), "2026-12-10T04:00:00Z")
 
 
 if __name__ == "__main__":

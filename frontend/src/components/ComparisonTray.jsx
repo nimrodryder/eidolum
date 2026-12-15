@@ -2,13 +2,13 @@ import { Link } from 'react-router-dom';
 import { X, ArrowLeftRight } from 'lucide-react';
 import { useCompare } from '../context/CompareContext';
 import { useFeatures } from '../context/FeatureContext';
-import { HIDE_COMMUNITY } from '../config/uiSwitches';
+import { HIDE_COMPARE } from '../config/uiSwitches';
 
 export default function ComparisonTray() {
   const { tray, removeFromCompare, clearCompare } = useCompare();
   const features = useFeatures();
 
-  if (HIDE_COMMUNITY || !features.compare_analysts) return null;
+  if (HIDE_COMPARE || !features.compare_analysts) return null;
   if (tray.length === 0) return null;
 
   const compareUrl = tray.length >= 2

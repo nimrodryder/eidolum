@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from rate_limit import limiter
 from routers._prediction_filters import hedged_filter_sql
+from services.ticker_display import resolve_ticker_display_sector
 
 router = APIRouter()
 
@@ -288,6 +289,94 @@ def build_stocks(db: Session) -> dict:
         "counts": {v: sum(1 for s in stocks if s["verdict"] == v) for v in ("up", "down", "split")},
         "stocks": stocks,
     }
+
+
+def _ticker_info(db: Session, tickers: list) -> dict:
+    """{ticker: (company_name, sector)} from ticker_sectors."""
+    if not tickers:
+        return {}
+    try:
+        rows = db.execute(sql_text(
+            "SELECT ticker, company_name, sector FROM ticker_sectors WHERE ticker = ANY(:t)"
+        ), {"t": tickers}).fetchall()
+        return {r[0]: (r[1], r[2]) for r in rows}
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {}
+
+
+def _expert_record(row: dict) -> dict:
+    """A best expert with the board's own numbers (for the AI plug-in, which
+    must give accuracy and the market comparison side by side)."""
+    def _int(v):
+        try:
+            return int(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    return {
+        "id": row["id"], "name": row.get("name"), "slug": row.get("slug"),
+        "firm": row.get("firm"), "platform": row.get("platform"),
+        "rank": _int(row.get("rank")),
+        "alpha": row.get("alpha"), "alpha_calls": _int(row.get("alpha_calls")),
+        "accuracy_rate": row.get("accuracy_rate"),
+        "scored_count": _int(row.get("evaluated_predictions", row.get("scored_count"))),
+        "hits": _int(row.get("hits")), "nears": _int(row.get("nears")),
+        "misses": _int(row.get("misses")),
+    }
+
+
+def build_best_experts_now(db: Session) -> dict:
+    """Every stock at least one best expert has an open call on, with who.
+
+    The same experts and open calls as the home's top picks (one definition of
+    "best" and of "open"), but nothing is cut: no 2-expert minimum, no top 10,
+    down and split stocks included, each stock with its sector. The plug-in
+    filters by sector / direction / source and words the answer itself.
+    """
+    experts = best_experts(db)
+    calls = _latest_open_calls(db, list(experts))
+    by_ticker: dict = {}
+    for fid, ticker, direction, _target, date in calls:
+        if fid not in experts:
+            continue
+        s = by_ticker.setdefault(ticker, {"up": 0, "down": 0, "calls": []})
+        s["up" if direction == "bullish" else "down"] += 1
+        s["calls"].append({
+            "expert_id": fid,
+            "direction": "up" if direction == "bullish" else "down",
+            "date": date.isoformat() if date else None,
+        })
+    tickers = sorted(by_ticker)
+    info = _ticker_info(db, tickers)
+    everyone = _everyone_counts(db, tickers) if tickers else {}
+    stocks = []
+    for t in tickers:
+        s = by_ticker[t]
+        s["calls"].sort(key=lambda c: -(experts[c["expert_id"]].get("alpha") or 0))
+        name, raw_sector = info.get(t, (None, None))
+        sector = resolve_ticker_display_sector(t, raw_sector)
+        stocks.append({
+            "ticker": t, "company_name": name, "sector": sector,
+            "up": s["up"], "down": s["down"], "verdict": _verdict(s["up"], s["down"]),
+            "calls": s["calls"], "everyone": _everyone(everyone.get(t)),
+        })
+    stocks.sort(key=lambda s: (-(s["up"] + s["down"]), s["ticker"]))
+    return {
+        "available": bool(experts),
+        "open_call_days": OPEN_CALL_DAYS,
+        "best_expert_count": len(experts),
+        "experts": [_expert_record(r) for r in experts.values()],
+        "stocks": stocks,
+    }
+
+
+@router.get("/simple/best-experts-now")
+@limiter.limit("60/minute")
+def get_best_experts_now(request: Request, db: Session = Depends(get_db)):
+    return _cached("best-experts-now", lambda: build_best_experts_now(db))
 
 
 @router.get("/simple/top-picks")

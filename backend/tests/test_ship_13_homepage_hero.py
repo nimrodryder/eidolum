@@ -192,7 +192,9 @@ class HeroComponentRendersTests(unittest.TestCase):
         # Simple mode swaps HeroBand for the WhatYouGet headline (2026-12-09).
         self.assertIn("{heroEnabled && !SIMPLE_MODE && <HeroBand />}", src)
         self.assertIn("{SIMPLE_MODE && <WhatYouGet />}", src)
-        self.assertIn("{heroEnabled && <HowItWorks />}", src)
+        # Simple mode keeps only the bottom "how we check calls" strip
+        # (2026-12-14: the 1-2-3 steps appeared twice on the home page).
+        self.assertIn("{heroEnabled && !SIMPLE_MODE && <HowItWorks />}", src)
         # First-call CTA exists and is flag-gated.
         self.assertIn("Make your first call", src)
         self.assertIn("showFirstCallCta", src)

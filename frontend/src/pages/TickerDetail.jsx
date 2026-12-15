@@ -8,6 +8,7 @@ import StockChart from '../components/StockChart';
 import StockPrice from '../components/StockPrice';
 import TickerLogo from '../components/TickerLogo';
 import Footer from '../components/Footer';
+import SourceLink from '../components/SourceLink';
 import TickerDiscussionSection from '../components/TickerDiscussionSection';
 import { ExplainerLine } from '../utils/predictionExplainer';
 import ScoringBreakdown from '../components/ScoringBreakdown';
@@ -18,6 +19,7 @@ import { formatDate } from '../utils/formatDate';
 import { getTickerDetail, getSimpleTicker } from '../api';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Verdict } from './StockSimple';
+import WhoWasRight from '../components/simple/WhoWasRight';
 import EtfTip from '../components/EtfTip';
 import { OUTCOME_TEXT, pw, wp } from '../constants/plainWords';
 
@@ -144,6 +146,11 @@ export default function TickerDetail() {
           </div>
         </div>
 
+        {/* ── WHO WAS RIGHT ABOUT THIS STOCK (simple mode) ──────────────── */}
+        {SIMPLE_MODE && data && (
+          <div className="mb-6"><WhoWasRight ticker={ticker} data={data} /></div>
+        )}
+
         {/* ── STATS BAR ─────────────────────────────────────────────────── */}
         {SIMPLE_MODE && verdict?.available && (
           <div className="mb-6"><Verdict data={verdict} /></div>
@@ -182,7 +189,8 @@ export default function TickerDetail() {
           </div>
         )}
 
-        {stats.top_forecaster && stats.top_forecaster.name && (() => {
+        {/* Simple mode shows the full "who was right" box above instead. */}
+        {!SIMPLE_MODE && stats.top_forecaster && stats.top_forecaster.name && (() => {
           // Require ≥5 evaluated calls before promoting anyone as "top analyst on TICKER".
           // 1-of-1 or 1-of-2 is statistically meaningless and brand-damaging.
           const evaluated = stats.top_forecaster.predictions || stats.top_forecaster.ticker_predictions || 0;
@@ -403,7 +411,10 @@ function PredictionItem({ p, showOutcome = false }) {
 
       {/* ── Footer (always visible) ──────────────────────────── */}
       <div className="flex items-center justify-between mt-1.5 text-[10px] text-muted">
-        <span>{formatDate(p.prediction_date, { relative: true })}</span>
+        <span className="inline-flex items-center gap-2">
+          {formatDate(p.prediction_date, { relative: true })}
+          <SourceLink prediction={p} />
+        </span>
         {!isScored && (p.days_remaining != null || p.evaluation_date) && (() => {
           const tr = formatTimeRemaining(p.evaluation_date, p.days_remaining);
           if (tr.isEvaluating) return <span className="font-mono text-accent font-semibold">Evaluating</span>;
@@ -483,14 +494,6 @@ function PredictionItem({ p, showOutcome = false }) {
           {/* Scoring breakdown */}
           {isScored && <ScoringBreakdown prediction={p} />}
 
-          {/* Source link */}
-          {p.source_url && (
-            <a href={p.source_url} target="_blank" rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-              onClick={e => e.stopPropagation()}>
-              View source
-            </a>
-          )}
         </div>
       )}
     </div>

@@ -4216,6 +4216,9 @@ app.include_router(themes_router.router, prefix="/api")
 from routers import investor as investor_router  # weekly investor email: public scorecard + sign-up
 app.include_router(investor_router.router, prefix="/api")
 
+from routers import follow_email as follow_email_router  # follow an expert with just an email
+app.include_router(follow_email_router.router, prefix="/api")
+
 
 @app.get("/health")
 @app.get("/api/health")
@@ -5144,7 +5147,7 @@ def sitemap_xml():
         # Static pages
         for path, priority in [("/", "1.0"), ("/leaderboard", "0.9"), ("/consensus", "0.8"),
                                 ("/activity", "0.7"), ("/discover", "0.7"), ("/compare", "0.6"),
-                                ("/how-it-works", "0.5")]:
+                                ("/how-it-works", "0.5"), ("/about", "0.5"), ("/record", "0.5")]:
             urls.append(f"  <url><loc>https://www.eidolum.com{path}</loc><lastmod>{today}</lastmod><priority>{priority}</priority></url>")
 
         # Forecaster profiles (10+ evaluated)
