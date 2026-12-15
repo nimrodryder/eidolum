@@ -33,6 +33,7 @@ TOOLS = frozenset({
     "eidolum_compare",
     "eidolum_portfolio_check",
     "eidolum_video_check",
+    "eidolum_decided_soon",
     "eidolum_top_calls_now",
 })
 MODES = frozenset({"hosted", "local"})

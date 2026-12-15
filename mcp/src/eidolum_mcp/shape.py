@@ -1664,6 +1664,119 @@ def check_call(
     )
 
 
+# ── decided soon: open calls whose check date is close ──────────────────────
+
+DECIDED_SOON_HOW_TO_READ = (
+    "These calls are still open: their result is not known yet. Each one is checked "
+    "on its check date, so this lists who is about to be proven right or wrong, with "
+    "each caller's checked record beside the call. It is not a forecast: a good past "
+    "record does not make this call more likely to be right, and several callers on "
+    "one stock is not a consensus. Records with 30+ checked calls are listed first, "
+    "best accuracy first. Use eidolum_recently_scored after the date to see how they "
+    "turned out."
+)
+
+
+def decided_soon(
+    body: dict[str, Any], limit: int, today: date | None, freshness_rows: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """GET /api/activity/decided-soon -> open calls checked in the next N days."""
+    by_source = body.get("by_source") if isinstance(body.get("by_source"), dict) else {}
+    src = body.get("source")
+    calls: list[dict[str, Any]] = []
+    for c in body.get("calls") or []:
+        if not isinstance(c, dict) or not _text(c.get("ticker")):
+            continue
+        rec = c.get("record") if isinstance(c.get("record"), dict) else {}
+        right, close, wrong = (int(num(rec.get(k)) or 0) for k in ("right", "close", "wrong"))
+        record = ev.accuracy_block(right, close, wrong)
+        if record["scored_calls"] == 0:
+            record = {"scored_calls": 0, "note": "No checked calls yet."}
+        calls.append(
+            _drop_none(
+                {
+                    "ticker": c["ticker"],
+                    "company": _text(c.get("company_name")),
+                    "direction": direction_label(c.get("direction")),
+                    "call_date": day(c.get("prediction_date")),
+                    "check_date": day(c.get("evaluation_date")),
+                    "days_left": num(c.get("days_left")),
+                    "window_days": num(c.get("window_days")),
+                    "forecaster": _drop_none(
+                        {
+                            "id": c.get("forecaster_id"),
+                            "name": _text(c.get("forecaster_name")),
+                            "firm": _text(c.get("firm")),
+                            "source": SOURCE_KEYS.get(c.get("source")),
+                            "eidolum_url": forecaster_url(c.get("forecaster_id")),
+                        }
+                    ),
+                    "forecaster_record": record,
+                    "eidolum_url": call_url(c.get("id")),
+                }
+            )
+        )
+        if len(calls) >= limit:
+            break
+
+    total = int(num(body.get("open_calls_decided")) or 0)
+    days = num(body.get("window_days"))
+    label = SOURCE_KEYS.get(src or "") or "All sources"
+    ticker = _text(body.get("ticker"))
+    where = f" on {ticker}" if ticker else ""
+    who = "" if label == "All sources" else f" {label}"
+    if total == 0:
+        summary = (
+            f"No open{who} calls{where} reach their check date in the next {days} days "
+            "in Eidolum's data."
+        )
+    else:
+        summary = (
+            f"{total} open{who} {ev._plural(total, 'calls')}{where} reach their check date in "
+            f"the next {days} days ({body.get('from')} to {body.get('to')})."
+        )
+        solid = [
+            c for c in calls
+            if (c["forecaster_record"].get("scored_calls") or 0) >= ev.SMALL_SAMPLE
+        ]
+        if solid:
+            c = solid[0]
+            r = c["forecaster_record"]
+            summary += (
+                f" The best record among them with 30+ checked calls: {c['forecaster'].get('name')} "
+                f"({r['accuracy_pct']}% accuracy on {r['scored_calls']} checked calls), whose "
+                f"{c['ticker']} {c.get('direction', '')} call is checked on {c.get('check_date')}."
+            )
+        summary += " Nothing here says which way a stock will go."
+    notes = [f.get("freshness_note") for f in (freshness_rows or []) if f.get("freshness_note")]
+    if notes:
+        summary += (
+            " Calls made while a source was thin are missing, so a quiet list can mean "
+            "missing data, not few calls."
+        )
+
+    return _drop_none(
+        {
+            "period": _drop_none({"from": body.get("from"), "to": body.get("to"), "days": days}),
+            "source": label,
+            "ticker": ticker,
+            "open_calls_decided": total,
+            "by_source": None
+            if src
+            else [
+                {"source": SOURCE_KEYS[k], "open_calls": int(num(by_source.get(k)) or 0)}
+                for k in SOURCE_KEYS
+            ],
+            "summary": summary,
+            "calls": calls,
+            "data_freshness": freshness_rows or None,
+            "how_to_read": DECIDED_SOON_HOW_TO_READ,
+            "eidolum_url": ticker_url(ticker) if ticker else site_url("/activity"),
+            "note": DISCLAIMER,
+        }
+    )
+
+
 # ── paste a YouTube video: what was said in it, and how it turned out ─────
 
 YOUTUBE_ID_RE = re.compile(
