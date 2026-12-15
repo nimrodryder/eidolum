@@ -26,7 +26,7 @@ function Point({ icon: Icon, title, children }) {
 export default function About() {
   useSEO({
     title: 'Who We Are | Eidolum',
-    description: 'Who runs Eidolum, and how you can check every number: a link to where each call was made, results checked against real prices, and a locked record.',
+    description: 'Who runs Eidolum, and how you can check every number: a link to where each call was made, results checked against real prices, and a sealed record.',
   });
 
   return (
@@ -90,9 +90,14 @@ export default function About() {
               When a call&apos;s time is up, we compare it with the real stock price and mark it
               right, close or wrong. <Link to="/how-it-works" className="text-accent hover:underline">How we check</Link>
             </Point>
-            <Point icon={Lock} title="Calls can't be quietly changed">
-              Every saved call is locked, so nobody, including us, can edit it without it showing.
-              Every fix we made is listed in public. <Link to="/record" className="text-accent hover:underline">See the locked record</Link>
+            {/* 2026-12-15: the seal started on 9 Dec 2026. It shows any change
+                made after that date; it cannot show that older calls were saved
+                on the day they were made, so the page must not say so. */}
+            <Point icon={Lock} title="Sealed since 9 December 2026">
+              On 9 December 2026 we sealed every call we had, and we seal new calls within hours.
+              Since then, nobody, including us, can change a sealed call without it showing. The
+              seal does not prove when older calls were first saved. Every fix since then is
+              listed in public. <Link to="/record" className="text-accent hover:underline">See the sealed record</Link>
             </Point>
             <Point icon={RefreshCw} title="You can see how fresh the data is">
               We show when results were last checked and the date of the newest call from each source.

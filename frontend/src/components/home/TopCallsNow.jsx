@@ -26,9 +26,9 @@ export default function TopCallsNow() {
 
   return (
     <section className="max-w-2xl mx-auto mt-2 mb-8 text-left" data-testid="top-calls-now">
-      <h2 className="text-[17px] font-semibold text-text-primary">What the top experts are calling now</h2>
+      <h2 className="text-[17px] font-semibold text-text-primary">What the top-ranked forecasters are calling now</h2>
       <p className="mt-1 text-[13px] text-text-secondary">
-        Stocks where 2 or more of the experts at the top of our leaderboard made the same call in the last 6 months.
+        Stocks where 2 or more forecasters from the top of our leaderboard made the same call in the last 6 months.
       </p>
       <div className="mt-3 border-t border-border">
         {picks.slice(0, 5).map(p => {
@@ -54,7 +54,7 @@ export default function TopCallsNow() {
               </div>
               <Link to={`/asset/${p.ticker}`} className="text-right shrink-0">
                 <div className="text-[15px]"><Direction dir={p.verdict} /></div>
-                <div className="text-[13px] text-text-secondary">{p.agree} of {p.total} top experts</div>
+                <div className="text-[13px] text-text-secondary">{p.agree} of {p.total} top forecasters</div>
               </Link>
             </div>
           );
