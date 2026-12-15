@@ -89,7 +89,8 @@ async def test_nothing_found_says_so_and_points_on():
     out = data(await call(FakeAPI(), "eidolum_top_calls_now", {"sector": "utilities"}))
     assert out["stocks"] == [] and out["stocks_found"] == 0
     assert "None of the top-ranked forecasters has an open up call in Utilities" in out["empty_note"]
-    assert "eidolum_leaderboard" in out["empty_note"]
+    assert "eidolum_leaderboard" in out["next_step"]
+    assert "eidolum_" not in out["empty_note"]
 
 
 async def test_unknown_sector_is_a_plain_error():
@@ -186,3 +187,15 @@ async def test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked():
     names = {f["name"] for s in out["stocks"] for f in s["forecasters"]}
     assert "Lena Fischer" not in names
     assert "at least 30 up calls" in out["how_chosen"]
+
+
+async def test_buy_answer_says_what_the_other_questions_would_find():
+    # One call is enough for "what should I buy": the answer already says
+    # whether any open down calls or disagreements exist (Nimrod's phone
+    # test 2026-12-15: a second 'down' call drew an empty second card).
+    up = data(await call(FakeAPI(), "eidolum_top_calls_now", {}))
+    other = up["other_directions"]
+    assert other["down_stocks"] == 1 and other["split_stocks"] == 1 and "up_stocks" not in other
+    assert "do not call again with direction='down'" in other["note"]
+    down = data(await call(FakeAPI(), "eidolum_top_calls_now", {"direction": "down"}))
+    assert "down_stocks" not in down["other_directions"] and "up_stocks" in down["other_directions"]
