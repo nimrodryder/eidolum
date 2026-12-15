@@ -1292,6 +1292,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     card.setAttribute("aria-label", "Eidolum");
     card.appendChild(logo());
     var why = p && p.content && p.content[0] && typeof p.content[0].text === "string" ? p.content[0].text.replace(/^Error executing tool \w+:\s*/, "") : "";
+    // The error text is written for the model: keep tool and field names
+    // (eidolum_search_forecasters, date_from) off the card.
+    why = why.replace(/\bdate_from\b/g, "the start date").replace(/\bdate_to\b/g, "the end date")
+      .replace(/\s*\([^)]*\b[a-z]+_[a-z_]+\b[^)]*\)/g, "");
+    why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x); }).join("").trim();
+    if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
     if (why.length > 240) why = why.slice(0, 240).replace(/\s+\S*$/, "") + "\u2026";
     card.appendChild(el("div", "partial", why || "Eidolum could not answer this one. The reply says why."));
     card.appendChild(el("div", "split", /not found|no forecaster|did you mean|unknown name/i.test(why) ? "Try the full name, or the firm\u2019s name."
