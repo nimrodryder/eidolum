@@ -63,6 +63,7 @@ async function Pick({ a }: { a: number | null }) {
         <h2 className="text-body font-semibold text-ink">From your list</h2>
         <div className="mt-2">
           <SavedList
+            pick
             pickFor={first?.id ?? undefined}
             empty={
               <p className="border-y border-line py-3 text-small text-muted">
@@ -153,7 +154,7 @@ async function Both({ a, b }: { a: number; b: number }) {
               </th>
               {[fa, fb].map((f) => (
                 <th key={f.id} scope="col" className="py-2 pl-3 align-bottom text-body font-extrabold text-ink">
-                  <Link href={`/forecaster/${f.id}`} className="underline-offset-4 hover:underline">
+                  <Link href={`/forecaster/${f.id}`} className="inline-flex min-h-tap items-end underline decoration-1 underline-offset-4 hover:decoration-2">
                     {f.name}
                   </Link>
                   <span className="block text-small font-normal text-muted">
@@ -185,6 +186,12 @@ async function Both({ a, b }: { a: number; b: number }) {
         {h2h.length === 0 ? (
           <p className="py-3 text-body text-muted">They never made a checked call on the same stock on the same day.</p>
         ) : (
+          <>
+          <p aria-hidden="true" className="flex gap-3 border-b border-line pb-2 text-small font-semibold text-muted sm:px-2">
+            <span className="w-16 shrink-0">Stock</span>
+            <span className="flex-1">{fa.name}</span>
+            <span className="flex-1">{fb.name}</span>
+          </p>
           <ul className="divide-y divide-line border-b border-line">
             {h2h.map((h, i) => (
               <li key={`${h.ticker}-${i}`} className="flex items-baseline gap-3 py-2.5 sm:px-2">
@@ -202,6 +209,7 @@ async function Both({ a, b }: { a: number; b: number }) {
               </li>
             ))}
           </ul>
+          </>
         )}
         <Note>{WORDS.notAdviceShort}</Note>
       </Section>

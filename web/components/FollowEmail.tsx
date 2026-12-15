@@ -8,7 +8,7 @@ import { type FollowState, followByEmail } from "@/app/forecaster/follow-action"
 export function FollowEmail({ id, name }: { id: number; name: string }) {
   const [state, action, pending] = useActionState<FollowState, FormData>(followByEmail, {});
   return (
-    <form action={action} className="max-w-text">
+    <form action={action} noValidate className="max-w-text">
       <input type="hidden" name="forecaster_id" value={id} />
       <p id="follow-email-what" className="text-body text-ink">
         One short email on days {name} makes a new call or one of their calls gets checked.

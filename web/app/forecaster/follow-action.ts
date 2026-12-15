@@ -12,6 +12,7 @@ export async function followByEmail(_prev: FollowState, form: FormData): Promise
   const email = String(form.get("email") ?? "").trim().slice(0, 200);
   const forecasterId = Number(form.get("forecaster_id"));
   if (!email || !Number.isInteger(forecasterId)) return { error: true, message: "Type your email address, like you@example.com." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: true, message: "That address is missing a part, like the bit after @. Check it and press the button again.", email };
   // Our own words only: the API's messages are written for developers, not readers.
   const failed = (message: string): FollowState => ({ error: true, message, email });
   // The API limits sign-ups per visitor, so pass along who the visitor is.

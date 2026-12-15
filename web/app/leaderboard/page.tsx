@@ -50,7 +50,7 @@ const MIN_CALL_OPTIONS = MIN_CALLS.filter((m) => m >= MIN_RECORD);
 const VIEWS: [string, string][] = [
   ["best", "Best record"],
   ["week", "This week"],
-  ["recent", "Last 30 days"],
+  ["recent", "30 days"],
 ];
 
 type SP = Record<string, string | string[] | undefined>;
@@ -146,7 +146,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
               key={k}
               href={k === "week" ? "/leaderboard?tab=week" : keep({ tab: k === "best" ? "" : k })}
               aria-current={view === k ? "page" : undefined}
-              className={`-mb-px flex min-h-tap shrink-0 items-center whitespace-nowrap border-b-4 px-2.5 text-body font-semibold sm:px-3 ${
+              className={`-mb-px flex min-h-tap shrink-0 items-center whitespace-nowrap border-b-4 px-2 text-body font-semibold sm:px-3 ${
                 view === k ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
@@ -316,15 +316,13 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
                 key={`${f.source ?? "a"}_${f.id}`}
                 f={f}
                 rank={i + 1}
+                detail={
+                  f.nears != null
+                    ? `${n(f.hits ?? f.correct_predictions ?? 0)} right, ${n(f.nears)} close, ${n(f.misses ?? 0)} wrong of ${n(f.total_predictions ?? 0)}`
+                    : `${n(f.correct_predictions ?? 0)} of ${n(f.total_predictions ?? 0)} right`
+                }
               >
-                <span className="inline-flex flex-col items-end">
-                  <span className="num text-number font-extrabold text-ink">{Math.round(share(f) * 100)}%</span>
-                  <span className="num text-small text-muted">
-                    {f.nears != null
-                      ? `${n(f.hits ?? f.correct_predictions ?? 0)} right, ${n(f.nears)} close, ${n(f.misses ?? 0)} wrong`
-                      : `${n(f.correct_predictions ?? 0)} of ${n(f.total_predictions ?? 0)} right`}
-                  </span>
-                </span>
+                <span className="num text-number font-extrabold text-ink">{Math.round(share(f) * 100)}%</span>
               </WeekLine>
             ))}
           </ol>

@@ -8,6 +8,7 @@ import { type Saved, readSaved, writeSaved } from "@/lib/saved";
 export function SaveForecaster({ id, name }: Saved) {
   const [saved, setSaved] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
+  const [touched, setTouched] = useState(false);
   useEffect(() => {
     const sync = () => setSaved(readSaved().some((s) => s.id === id));
     sync();
@@ -26,6 +27,7 @@ export function SaveForecaster({ id, name }: Saved) {
           const now = readSaved().some((s) => s.id === id);
           setFailed(now === saved);
           setSaved(now);
+          setTouched(true);
         }}
         className={`min-h-tap rounded-control border-2 border-ink px-4 font-semibold ${saved ? "bg-ink text-page" : "text-ink hover:bg-wash"}`}
       >
@@ -35,7 +37,7 @@ export function SaveForecaster({ id, name }: Saved) {
         Your forecasters
       </Link>
       <span role="status" className="basis-full text-small text-muted">
-        {failed ? "This browser does not let us save. Private mode can block it." : saved ? `${name} is on your list, on this device only. Press again to remove.` : ""}
+        {failed ? "This browser does not let us save. Private mode can block it." : saved ? `${name} is on your list, on this device only. Press again to remove.` : touched ? `${name} is off your list.` : ""}
       </span>
     </p>
   );

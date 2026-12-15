@@ -122,14 +122,14 @@ export function SearchBox({
   const shown = showingRecent ? recent : items;
   const showList = open && shown.length > 0;
   const noMatch = open && !loading && !showingRecent && items.length === 0 && q.trim() !== "" && doneFor === q.trim();
-  const status = noMatch ? `Nothing matches ${q.trim()}.` : loading ? "Searching…" : showList ? `${shown.length} ${showingRecent ? "recent" : "suggestions"}, use the arrow keys to pick one.` : "";
+  const status = emptyHint ? "Type a stock symbol like NVDA, or part of a name, then press the button." : noMatch ? `Nothing matches ${q.trim()}.` : loading ? "Searching…" : showList ? `${shown.length} ${showingRecent ? "recent" : "suggestions"}, use the arrow keys to pick one.` : "";
 
   return (
     <div ref={boxRef} className="relative">
       <form
         action="/search"
         role="search"
-        className="flex gap-2"
+        className="flex flex-wrap gap-2"
         noValidate
         onSubmit={(ev) => {
           if (q.trim() === "") {
@@ -148,7 +148,7 @@ export function SearchBox({
         <label htmlFor={id} className="sr-only">
           Search for a stock or a forecaster
         </label>
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-48 flex-1">
           <input
             ref={inputRef}
             id={id}
@@ -226,7 +226,7 @@ export function SearchBox({
         {status}
       </p>
       {emptyHint && !showList && (
-        <p className="mt-2 text-small font-semibold text-ink">Type a stock symbol like NVDA, or part of a name, then press the button.</p>
+        <p aria-hidden="true" className="mt-2 text-small font-semibold text-ink">Type a stock symbol like NVDA, or part of a name, then press the button.</p>
       )}
       {loading && !showList && (
         <p aria-hidden="true" className="absolute inset-x-0 top-full z-20 mt-1 rounded-control border-2 border-ink bg-page px-4 py-2.5 text-small text-muted">
