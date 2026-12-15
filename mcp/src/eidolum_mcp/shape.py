@@ -989,9 +989,21 @@ def forecaster_summary(
 _COIN_NAMES = {"BTC": "Bitcoin", "ETH": "Ethereum"}
 
 
+# Listing words some feeds append to the name: "Tesla, Inc. Common Stock",
+# "Palantir Technologies Inc. Class A Common Stock", "Flex Ltd. Ordinary Shares".
+_SHARE_CLASS_TAIL = re.compile(
+    r"\s*[-,]?\s*(?:(?:Class|Series)\s+[A-Z]\s+)?(?:Common\s+Stock|Ordinary\s+Shares|"
+    r"Common\s+Shares|American\s+Depositary\s+(?:Shares|Receipts)|Depositary\s+Shares|ADS|ADR)\s*$",
+    re.I,
+)
+
+
 def company_name(ticker: Any, name: Any) -> str | None:
-    """The company name for a call row, with a coin named as the coin."""
+    """The company name for a call row, with a coin named as the coin and no
+    listing words ("Common Stock", "Class A Ordinary Shares") at the end."""
     text = _text(name)
+    if text:
+        text = _SHARE_CLASS_TAIL.sub("", text).strip() or text
     coin = _COIN_NAMES.get(str(ticker or "").upper())
     if coin and text and coin.lower() in text.lower() and re.search(r"\b(trust|etf|fund)\b", text, re.I):
         return coin
@@ -1242,7 +1254,7 @@ def ticker_calls(
     return _drop_none(
         {
             "ticker": ticker,
-            "company": body.get("company_name"),
+            "company": company_name(body.get("ticker"), body.get("company_name")),
             "sector": sector_label(body.get("sector")),
             "eidolum_url": ticker_url(ticker) if ticker else None,
             "call_counts": _drop_none(
@@ -1590,7 +1602,7 @@ def check_call(
     sector = sector_label(body.get("sector")) or sector_label((consensus or {}).get("sector"))
     # The stock page's name first, so this tool and the stock tool never
     # name one symbol differently (BTC is Bitcoin on both).
-    company = _text((consensus or {}).get("company_name")) or _text(body.get("company_name"))
+    company = company_name(body.get("ticker"), (consensus or {}).get("company_name") or body.get("company_name"))
 
     # 1. this exact stock
     stock: dict[str, Any] | None = None
@@ -1975,7 +1987,7 @@ def decided_soon(
             _drop_none(
                 {
                     "ticker": c["ticker"],
-                    "company": _text(c.get("company_name")),
+                    "company": company_name(c.get("ticker"), c.get("company_name")),
                     "direction": direction_label(c.get("direction")),
                     "call_date": day(c.get("prediction_date")),
                     "check_date": day(c.get("evaluation_date")),
@@ -2011,7 +2023,8 @@ def decided_soon(
         )
     else:
         summary = (
-            f"{total} open{who} {ev._plural(total, 'calls')}{where} reach their check date in "
+            f"{total} open{who} {ev._plural(total, 'calls')}{where} "
+            f"{'reaches its' if total == 1 else 'reach their'} check date in "
             f"the next {days} days ({body.get('from')} to {body.get('to')})."
         )
         solid = [
@@ -3128,7 +3141,7 @@ def top_calls_now(
         stocks.append(_drop_none({
             "rank": i,
             "ticker": s["ticker"],
-            "company_name": _text(s.get("company_name")),
+            "company_name": company_name(s.get("ticker"), s.get("company_name")),
             "sector": sector_label(s.get("sector")),
             "top_forecasters_up": r["up"],
             "top_forecasters_down": r["down"],
@@ -3158,8 +3171,10 @@ def top_calls_now(
         "stocks_found": total,
         "top_forecasters_counted": num(body.get("best_expert_count")),
         "how_chosen": (
-            f"Top-ranked forecasters = the {num(body.get('best_expert_count')) or 'top'} highest on "
-            "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
+            ("Top-ranked forecasters = the "
+             + (f"{num(body.get('best_expert_count'))} " if num(body.get('best_expert_count')) else "")
+             + "highest on ")
+            + "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
             f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls and right at least half the time. Only their calls still open and made in the last {days} days count, one per "
             "person per stock. A stock is listed for up or down when at least two thirds of the "
             "top forecasters who called it agree."
@@ -3225,6 +3240,8 @@ def _top_now_summary(stocks: list[dict[str, Any]], direction: str, where: str) -
             parts.append(f"{s['ticker']}: {n} top forecaster{'s' if n != 1 else ''} {direction}{who}")
     head = {"up": "Open up calls from top-ranked forecasters", "down": "Open down calls from top-ranked forecasters",
             "split": "Top-ranked forecasters disagree on"}[direction]
+    if direction == "split":
+        return f"{head} these stocks{where}: " + "; ".join(parts) + "."
     return f"{head}{where}: " + "; ".join(parts) + "."
 
 

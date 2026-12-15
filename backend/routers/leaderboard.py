@@ -1429,6 +1429,16 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
     return results
 
 
+def _mark_fallback(rows: list, fell_back: bool) -> list:
+    """Rows of the accuracy board served because the asked alpha board could
+    not be built say so (ranked_by "accuracy_fallback"), so a client can tell
+    a failed ranking from a thin slice that is ranked by accuracy on purpose.
+    Copies: cached rows are never changed."""
+    if not fell_back:
+        return rows
+    return [dict(r, ranked_by="accuracy_fallback") if isinstance(r, dict) else r for r in rows]
+
+
 @router.get("/leaderboard")
 @limiter.limit("60/minute")
 def get_leaderboard(
@@ -1475,6 +1485,7 @@ def get_leaderboard(
     # ranking. When the alpha board is unavailable or the slice is too thin,
     # fall through to the accuracy ranking below.
     eff_sort = sort or "alpha"
+    fell_back = False  # the alpha board was asked for but could not be built
     # The site's "30+ calls" choice: 30 measured calls first, 20 then 10 only
     # when the board would be too thin (same steps as the accuracy lists).
     auto_steps = min_predictions == ACCURACY_MIN_STEPS[0]
@@ -1496,6 +1507,7 @@ def get_leaderboard(
                 r["rank"] = i + 1
             return _apply_dormancy(db, shown, True)[:limit]
         eff_sort = "accuracy"
+        fell_back = True
     sort = eff_sort
 
     # Any filter/sort beyond default -> use SQL-based filtered leaderboard
@@ -1507,7 +1519,7 @@ def get_leaderboard(
 
         cached = _filtered_cache.get(cache_key)
         if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
-            return _apply_dormancy(db, list(cached[0]), _include_dormant)[:limit]
+            return _mark_fallback(_apply_dormancy(db, list(cached[0]), _include_dormant)[:limit], fell_back)
 
         sliced = bool(sector or call_type or timeframe or source or period)
         if min_predictions and not (auto_steps and (sort or "accuracy") == "accuracy"):
@@ -1536,14 +1548,14 @@ def get_leaderboard(
                 timeframe=timeframe, source=source, period=period,
             )
         _filtered_cache_put(cache_key, results)
-        return _apply_dormancy(db, list(results), _include_dormant)[:limit]
+        return _mark_fallback(_apply_dormancy(db, list(results), _include_dormant)[:limit], fell_back)
 
     # Periodic stats integrity check
     _check_stats_integrity(db)
 
     # Default all-time: use cache
     if _leaderboard_cache and (_time.time() - _cache_time) < CACHE_TTL:
-        return _apply_dormancy(db, list(_leaderboard_cache), include_dormant)[:limit]
+        return _mark_fallback(_apply_dormancy(db, list(_leaderboard_cache), include_dormant)[:limit], fell_back)
 
     try:
         result = _refresh_leaderboard(db)
@@ -1553,7 +1565,7 @@ def get_leaderboard(
         _cache_time = _time.time()
     except Exception as e:
         print(f"[Leaderboard] Query error: {e}")
-    return _apply_dormancy(db, list(_leaderboard_cache or []), include_dormant)[:limit]
+    return _mark_fallback(_apply_dormancy(db, list(_leaderboard_cache or []), include_dormant)[:limit], fell_back)
 
 
 @router.get("/sectors")
