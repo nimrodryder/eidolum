@@ -155,7 +155,8 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
         </nav>
 
         {view !== "week" && (
-          <form action="/leaderboard" className="mt-4">
+          <form // keyed on the choices in force, so after "Clear filters" the selects show the defaults again
+            key={`${view}-${sector}-${source}-${metric}-${timeframe}-${minCalls}-${direction}`} action="/leaderboard" className="mt-4">
             {view === "recent" && <input type="hidden" name="tab" value="recent" />}
             {source !== "all" && <input type="hidden" name="source" value={source} />}
             {/* "Who" is the choice most people want, so it is always in view. */}
