@@ -835,6 +835,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     }
     card.appendChild(el("div", "fine", "One video is a handful of calls: it shows what was said there, not skill."));
     card.appendChild(footer(f.eidolum_url || d.eidolum_url, "Open " + (f.name || "the record") + " on Eidolum"));
+  }
+
   // What the top-ranked forecasters are calling now ("what is the best stock to buy").
   // It picks names itself, so the names under each stock are Wall St analysts only;
   // the stocks and the counts are the whole answer's.

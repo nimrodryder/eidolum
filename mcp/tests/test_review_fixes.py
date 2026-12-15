@@ -72,3 +72,24 @@ def test_card_uses_the_approved_brand():
     assert "Accuracy counts a close call as half." in CARD_HTML
     # The caution note is plain text, not a coloured side stripe.
     assert "border-left" not in CARD_HTML
+
+
+def test_card_script_parses(tmp_path):
+    """A missing brace once left every card blank while all other tests
+    passed (2026-12-15). Node checks the card's script for syntax errors."""
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    scripts = re.findall(r"<script>(.*?)</script>", CARD_HTML, re.S)
+    assert scripts
+    for i, js in enumerate(scripts):
+        f = tmp_path / f"card{i}.js"
+        f.write_text(js)
+        res = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr
