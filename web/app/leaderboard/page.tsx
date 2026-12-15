@@ -165,7 +165,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                   key={k}
                   href={keep({ source: k === "all" ? "" : k, ...(view === "recent" ? { tab: "recent" } : {}) })}
                   aria-current={source === k ? "page" : undefined}
-                  className={`inline-flex min-h-tap items-center rounded-control border-2 px-3 text-small font-semibold ${
+                  className={`inline-flex min-h-tap min-w-tap items-center justify-center rounded-control border-2 px-3 text-small font-semibold ${
                     source === k ? "border-ink bg-ink text-page" : "border-line text-ink hover:border-ink"
                   }`}
                 >

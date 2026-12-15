@@ -286,7 +286,7 @@ export async function ExpertPage({
               href={
                 page === 2
                   ? `/forecaster/${f.id}#calls`
-                  : `/forecaster/${f.id}/calls/${page - 1}`
+                  : `/forecaster/${f.id}/calls/${page - 1}#calls`
               }
               className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash"
             >
@@ -295,7 +295,7 @@ export async function ExpertPage({
           )}
           {!show && page < pages && (
             <a
-              href={`/forecaster/${f.id}/calls/${page + 1}`}
+              href={`/forecaster/${f.id}/calls/${page + 1}#calls`}
               className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash"
             >
               Older calls

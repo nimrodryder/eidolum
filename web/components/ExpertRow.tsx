@@ -67,7 +67,7 @@ function Metric({ e, metric }: { e: BoardRow; metric: RowMetric }) {
       </span>
     );
   }
-  return <BeatSp value={e.alpha} />;
+  return <BeatSp value={e.alpha} calls={e.alpha_calls} />;
 }
 
 export function ExpertList({ rows, ranked = true, metric }: { rows: BoardRow[]; ranked?: boolean; metric?: RowMetric }) {

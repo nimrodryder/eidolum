@@ -19,7 +19,7 @@ export function Source({ platform }: { platform: string | null | undefined }) {
 }
 
 /** "+28%" with "vs the S&P 500" under it. Ink: a return is not a result. */
-export function BeatSp({ value }: { value: number | null | undefined }) {
+export function BeatSp({ value, calls }: { value: number | null | undefined; calls?: number | null }) {
   if (value == null) return null;
   const r = Math.round(value);
   return (
@@ -28,7 +28,9 @@ export function BeatSp({ value }: { value: number | null | undefined }) {
         {r > 0 ? "+" : ""}
         {r}%
       </span>
-      <span className="max-w-32 text-right text-small text-muted">{WORDS.beatSpRow}</span>
+      <span className="max-w-32 text-right text-small text-muted">
+        {calls ? `${WORDS.beatSp}, on ${calls.toLocaleString("en-US")} up calls` : WORDS.beatSpRow}
+      </span>
     </span>
   );
 }
