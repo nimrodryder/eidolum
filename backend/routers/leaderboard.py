@@ -1168,8 +1168,23 @@ def _build_filtered_leaderboard(db: Session, sector=None, call_type=None, sort="
 # to the accuracy ranking. Rows carry ranked_by so the UI can say which one
 # it is showing.
 ALPHA_MIN_BOARD = 10
-_ALPHA_RETRY_AFTER = 600          # seconds to wait after the alpha query errors
+_ALPHA_RETRY_AFTER = 600          # seconds to wait after the alpha table turned out missing
 _alpha_unavailable_until: float = 0
+# Any other error (most often the 5 s statement timeout while worker jobs load
+# the database) is not a reason to switch the ranking off. Live 2026-12-15
+# ~21:40 UTC: one such error turned every alpha board, the site's default
+# included, into the old accuracy list (analysts last seen in 2018 on top)
+# for 10 minutes at a time. Now that board keeps its last good answer, tries
+# again after a short pause, and builds with a longer timeout.
+_ALPHA_KEY_RETRY_AFTER = 60       # seconds before one board is tried again after an error
+_ALPHA_BUILD_TIMEOUT_MS = 15000   # the build runs about once per 10 minutes per board
+_alpha_last_good: dict[str, tuple] = {}     # cache_key -> (results, built_at), kept past the TTL
+_alpha_key_retry_at: dict[str, float] = {}  # cache_key -> time of the next try after an error
+
+
+def _alpha_table_missing(e: Exception) -> bool:
+    msg = str(e).lower()
+    return "prediction_alpha_13w" in msg and ("does not exist" in msg or "undefinedtable" in msg)
 
 
 def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100,
@@ -1372,24 +1387,45 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
         return cached[0]
     if _time.time() < _alpha_unavailable_until:
         return None
+    last_good = _alpha_last_good.get(cache_key)
+    if _time.time() < _alpha_key_retry_at.get(cache_key, 0):
+        return last_good[0] if last_good else None
     try:
+        try:
+            # SET LOCAL ends with this request's transaction.
+            db.execute(sql_text(f"SET LOCAL statement_timeout = '{int(_ALPHA_BUILD_TIMEOUT_MS)}'"))
+        except Exception:
+            try: db.rollback()
+            except Exception: pass
         results = _build_alpha_leaderboard(
             db, sector=sector, call_type=call_type, limit=limit,
             min_calls=min_predictions, direction=direction, timeframe=timeframe,
             source=source, period=period,
         )
     except Exception as e:
-        # Most likely the prediction_alpha_13w table has not been created yet
-        # (migration 0026). Back off so a missing table costs one failed query
-        # per window, not one per request.
-        print(f"[Leaderboard] Alpha ranking unavailable, using accuracy: {e}")
         try: db.rollback()
         except Exception: pass
-        _alpha_unavailable_until = _time.time() + _ALPHA_RETRY_AFTER
-        return None
+        if _alpha_table_missing(e):
+            # The prediction_alpha_13w table has not been created yet
+            # (migration 0026). Back off so a missing table costs one failed
+            # query per window, not one per request.
+            print(f"[Leaderboard] Alpha table missing, using accuracy: {e}")
+            _alpha_unavailable_until = _time.time() + _ALPHA_RETRY_AFTER
+            return None
+        # A timeout or another passing error: this board only, briefly, and
+        # its last good answer stands in meanwhile.
+        print(f"[Leaderboard] Alpha board {cache_key} failed, "
+              f"{'keeping the last good one' if last_good else 'no earlier board'}: {e}")
+        _alpha_key_retry_at[cache_key] = _time.time() + _ALPHA_KEY_RETRY_AFTER
+        return last_good[0] if last_good else None
     if results is not None and len(results) < ALPHA_MIN_BOARD:
         results = None
+    _alpha_key_retry_at.pop(cache_key, None)
     _filtered_cache_put(cache_key, results)
+    if results is not None:
+        _alpha_last_good[cache_key] = (results, _time.time())
+        while len(_alpha_last_good) > FILTERED_CACHE_MAX:
+            _alpha_last_good.pop(min(_alpha_last_good, key=lambda k: _alpha_last_good[k][1]), None)
     return results
 
 

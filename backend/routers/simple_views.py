@@ -47,6 +47,12 @@ def _cached(key, build):
     if hit and (_time.time() - hit[1]) < _CACHE_TTL:
         return hit[0]
     value = build()
+    if isinstance(value, dict) and value.get("available") is False:
+        # No ranking to build on (it failed or is being rebuilt): answer this
+        # once without keeping it, and serve the last good answer if there is
+        # one, so "the top experts say nothing" is never repeated for 10
+        # minutes after a passing database error.
+        return hit[0] if hit else value
     _cache[key] = (value, _time.time())
     return value
 
