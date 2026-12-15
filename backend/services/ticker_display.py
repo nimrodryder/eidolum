@@ -14,12 +14,16 @@ These helpers centralize the override at the API-serialization layer:
   canonical crypto name from `CRYPTO_NAMES` when the ticker is on the
   crypto allowlist, otherwise returns `fallback`.
 - `resolve_ticker_display_sector(ticker, fallback)` — returns
-  "Cryptocurrency" for crypto tickers, otherwise `fallback`.
+  "Cryptocurrency" for crypto tickers, otherwise `fallback` turned into
+  one of Eidolum's sector names (raw SEC/SIC strings such as
+  "PRINTED CIRCUIT BOARDS" become "Technology"; a string nobody can place
+  becomes None, so the site leaves the sector out instead of showing it).
 
 The DB rows in `ticker_sectors` are intentionally untouched — this
 module is the single place that decides what the user sees.
 """
 from crypto_prices import CRYPTO_NAMES, is_crypto
+from utils.sector import DISPLAY_OTHER, display_sector
 
 
 CRYPTO_SECTOR_LABEL = "Cryptocurrency"
@@ -34,7 +38,12 @@ def resolve_ticker_display_name(ticker: str | None, fallback: str | None) -> str
 def resolve_ticker_display_sector(ticker: str | None, fallback: str | None) -> str | None:
     if ticker and is_crypto(ticker):
         return CRYPTO_SECTOR_LABEL
-    return fallback
+    if fallback is None or not str(fallback).strip():
+        return None
+    if str(fallback).strip().lower() in ("crypto", "cryptocurrency"):
+        return CRYPTO_SECTOR_LABEL
+    label = display_sector(fallback)
+    return None if label == DISPLAY_OTHER else label
 
 
 __all__ = [

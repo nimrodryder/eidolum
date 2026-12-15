@@ -1,0 +1,241 @@
+{
+ "available": true,
+ "open_call_days": 180,
+ "best_expert_count": 5,
+ "experts": [
+  {
+   "id": 201,
+   "name": "Dana Whitfield",
+   "slug": "dana-whitfield",
+   "firm": "Northbank",
+   "platform": "institutional",
+   "rank": 1,
+   "alpha": 21.4,
+   "alpha_calls": 64,
+   "accuracy_rate": 66.3,
+   "scored_count": 95,
+   "hits": 58,
+   "nears": 10,
+   "misses": 27
+  },
+  {
+   "id": 202,
+   "name": "Omar Reyes",
+   "slug": "omar-reyes",
+   "firm": "Harbor Securities",
+   "platform": "institutional",
+   "rank": 2,
+   "alpha": 17.9,
+   "alpha_calls": 51,
+   "accuracy_rate": 61.0,
+   "scored_count": 82,
+   "hits": 46,
+   "nears": 8,
+   "misses": 28
+  },
+  {
+   "id": 203,
+   "name": "Chip Channel",
+   "slug": "chip-channel",
+   "firm": null,
+   "platform": "youtube",
+   "rank": 3,
+   "alpha": 15.2,
+   "alpha_calls": 40,
+   "accuracy_rate": 58.0,
+   "scored_count": 50,
+   "hits": 27,
+   "nears": 4,
+   "misses": 19
+  },
+  {
+   "id": 204,
+   "name": "Lena Fischer",
+   "slug": "lena-fischer",
+   "firm": "Pier Capital",
+   "platform": "institutional",
+   "rank": 4,
+   "alpha": 12.1,
+   "alpha_calls": 22,
+   "accuracy_rate": 63.6,
+   "scored_count": 22,
+   "hits": 13,
+   "nears": 2,
+   "misses": 7
+  },
+  {
+   "id": 205,
+   "name": "Macro Poster",
+   "slug": "macro-poster",
+   "firm": null,
+   "platform": "x",
+   "rank": 5,
+   "alpha": 9.0,
+   "alpha_calls": 35,
+   "accuracy_rate": 55.0,
+   "scored_count": 40,
+   "hits": 20,
+   "nears": 4,
+   "misses": 16
+  }
+ ],
+ "stocks": [
+  {
+   "ticker": "NVDA",
+   "company_name": "NVIDIA Corp",
+   "sector": "Technology",
+   "up": 3,
+   "down": 0,
+   "verdict": "up",
+   "calls": [
+    {
+     "expert_id": 201,
+     "direction": "up",
+     "date": "2026-11-20T00:00:00"
+    },
+    {
+     "expert_id": 202,
+     "direction": "up",
+     "date": "2026-10-02T00:00:00"
+    },
+    {
+     "expert_id": 203,
+     "direction": "up",
+     "date": "2026-09-15T00:00:00"
+    }
+   ],
+   "everyone": {
+    "up": 120,
+    "down": 9,
+    "total": 129,
+    "up_pct": 93
+   }
+  },
+  {
+   "ticker": "JPM",
+   "company_name": "JPMorgan Chase",
+   "sector": "Financial Services",
+   "up": 2,
+   "down": 0,
+   "verdict": "up",
+   "calls": [
+    {
+     "expert_id": 202,
+     "direction": "up",
+     "date": "2026-11-01T00:00:00"
+    },
+    {
+     "expert_id": 204,
+     "direction": "up",
+     "date": "2026-08-12T00:00:00"
+    }
+   ],
+   "everyone": {
+    "up": 30,
+    "down": 4,
+    "total": 34,
+    "up_pct": 88
+   }
+  },
+  {
+   "ticker": "XOM",
+   "company_name": "Exxon Mobil",
+   "sector": "Energy",
+   "up": 0,
+   "down": 2,
+   "verdict": "down",
+   "calls": [
+    {
+     "expert_id": 201,
+     "direction": "down",
+     "date": "2026-11-11T00:00:00"
+    },
+    {
+     "expert_id": 205,
+     "direction": "down",
+     "date": "2026-10-20T00:00:00"
+    }
+   ],
+   "everyone": {
+    "up": 10,
+    "down": 12,
+    "total": 22,
+    "up_pct": 45
+   }
+  },
+  {
+   "ticker": "PYPL",
+   "company_name": "PayPal",
+   "sector": "Financial Services",
+   "up": 1,
+   "down": 1,
+   "verdict": "split",
+   "calls": [
+    {
+     "expert_id": 201,
+     "direction": "up",
+     "date": "2026-11-02T00:00:00"
+    },
+    {
+     "expert_id": 202,
+     "direction": "down",
+     "date": "2026-10-30T00:00:00"
+    }
+   ],
+   "everyone": null
+  },
+  {
+   "ticker": "BTC",
+   "company_name": "Bitcoin",
+   "sector": "Cryptocurrency",
+   "up": 1,
+   "down": 0,
+   "verdict": "up",
+   "calls": [
+    {
+     "expert_id": 205,
+     "direction": "up",
+     "date": "2026-11-25T00:00:00"
+    }
+   ],
+   "everyone": {
+    "up": 40,
+    "down": 5,
+    "total": 45,
+    "up_pct": 89
+   }
+  },
+  {
+   "ticker": "AMD",
+   "company_name": "Advanced Micro Devices",
+   "sector": "Technology",
+   "up": 1,
+   "down": 0,
+   "verdict": "up",
+   "calls": [
+    {
+     "expert_id": 204,
+     "direction": "up",
+     "date": "2026-07-01T00:00:00"
+    }
+   ],
+   "everyone": null
+  },
+  {
+   "ticker": "ZZZ",
+   "company_name": "Unknown Expert Co",
+   "sector": "Technology",
+   "up": 1,
+   "down": 0,
+   "verdict": "up",
+   "calls": [
+    {
+     "expert_id": 999,
+     "direction": "up",
+     "date": "2026-07-01T00:00:00"
+    }
+   ],
+   "everyone": null
+  }
+ ]
+}

@@ -22,6 +22,10 @@ on:
         type: choice
         options: ["off", "1/4", "2/4", "3/4", "4/4"]
         default: "off"
+      bank:
+        description: "Ask the question bank: 'what should I buy?' asked 130+ ways (mcp/quality/question_bank.py)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,4 +62,17 @@ jobs:
           python scripts/live_sweep.py ${{ inputs.answers && '--answers' || '' }} > sweep.out || code=$?
           grep -v '^ANSWER ' sweep.out | tee -a "$GITHUB_STEP_SUMMARY"
           grep '^ANSWER ' sweep.out || true
+          exit ${code:-0}
+      # Every week, and on demand: each tool + arguments the question bank
+      # routes "what should I buy?" questions to, with the no-advice check.
+      - name: Question bank
+        if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.bank)) }}
+        continue-on-error: true
+        env:
+          EIDOLUM_SWEEP_BANK: "1"
+        run: |
+          set -o pipefail
+          python scripts/live_sweep.py ${{ inputs.answers && '--answers' || '' }} > bank.out || code=$?
+          grep -v '^ANSWER ' bank.out | tee -a "$GITHUB_STEP_SUMMARY"
+          grep '^ANSWER ' bank.out || true
           exit ${code:-0}

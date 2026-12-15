@@ -1,0 +1,41 @@
+{
+ "ticker": "AAPL",
+ "company_name": "Apple Inc.",
+ "available": true,
+ "open_call_days": 180,
+ "verdict": "up",
+ "up": 2,
+ "down": 0,
+ "avg_target": 250.0,
+ "calls": [
+  {
+   "expert": {
+    "id": 201,
+    "name": "Dana Whitfield",
+    "slug": "dana-whitfield",
+    "firm": "Northbank",
+    "alpha": 21.4
+   },
+   "direction": "up",
+   "target_price": 260.0,
+   "date": "2026-11-20T00:00:00"
+  },
+  {
+   "expert": {
+    "id": 204,
+    "name": "Lena Fischer",
+    "firm": "Pier Capital",
+    "alpha": 12.1
+   },
+   "direction": "up",
+   "target_price": 240.0,
+   "date": "2026-10-01T00:00:00"
+  }
+ ],
+ "everyone": {
+  "up": 50,
+  "down": 5,
+  "total": 55,
+  "up_pct": 91
+ }
+}

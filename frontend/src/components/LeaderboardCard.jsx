@@ -177,7 +177,7 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
                   <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f87171]" />{hasOutcome ? misses : fallbackMiss} {pw('wrong', 'Misses')} ({p(hasOutcome ? misses : fallbackMiss, outcomeTotal)}%)</div>
                 )}
                 {pending > 0 && (
-                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#4b5563]" />{pending} Pending ({p(pending, outcomeTotal)}%)</div>
+                  <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#4b5563]" />{pending} {pw('open', 'Pending')} ({p(pending, outcomeTotal)}%)</div>
                 )}
               </div>
             </div>
@@ -191,13 +191,13 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
                 <MiniPieChart bullish={bullish} bearish={bearish} neutral={neutral} size={64} showCenter />
                 <div className="space-y-1 text-[10px]">
                   {bullish > 0 && (
-                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#34d399]" />{bullish} Bull ({p(bullish, dirTotal)}%)</div>
+                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#34d399]" />{bullish} {pw('up', 'Bull')} ({p(bullish, dirTotal)}%)</div>
                   )}
                   {neutral > 0 && (
                     <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#fbbf24]" />{neutral} Hold ({p(neutral, dirTotal)}%)</div>
                   )}
                   {bearish > 0 && (
-                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f87171]" />{bearish} Bear ({p(bearish, dirTotal)}%)</div>
+                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f87171]" />{bearish} {pw('down', 'Bear')} ({p(bearish, dirTotal)}%)</div>
                   )}
                 </div>
               </div>

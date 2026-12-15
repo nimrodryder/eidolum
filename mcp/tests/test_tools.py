@@ -55,6 +55,8 @@ class FakeAPI:
             "/api/forecaster/1106/activity": (200, fx("activity")),
             "/api/forecasters/compare": (200, fx("compare")),
             "/api/simple/video-check": (200, {"status": "not_tracked", "video_id": "dQw4w9WgXcQ"}),
+            "/api/simple/best-experts-now": (200, fx("best_experts_now")),
+            "/api/simple/ticker/AAPL": (200, fx("simple_ticker")),
         }
         self.routes.update(overrides or {})
 
@@ -130,6 +132,7 @@ async def test_lists_read_only_tools():
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
         "eidolum_ticker_calls",
+        "eidolum_top_calls_now",
         "eidolum_video_check",
         "eidolum_watchlist",
     ]
@@ -382,6 +385,8 @@ async def test_periods_use_the_api_exact_counts_not_a_capped_page():
     pages_seen = []
 
     def profile(request):
+        if request.url.params.get("filter") == "pending":  # the open-calls list
+            return 200, {"predictions": []}
         page = int(request.url.params.get("page", "1"))
         pages_seen.append(page)
         body = dict(fx("forecaster"))
@@ -417,6 +422,8 @@ async def test_capped_period_says_how_many_calls_it_counted():
     answer must say so, with the number, instead of passing 500 off as the total."""
 
     def profile(request):
+        if request.url.params.get("filter") == "pending":  # the open-calls list
+            return 200, {"predictions": []}
         page = int(request.url.params.get("page", "1"))
         body = dict(fx("forecaster"))
         body["predictions"] = _page(100, TODAY - timedelta(days=page), 0)
@@ -462,6 +469,8 @@ async def test_pages_back_far_enough_and_reports_coverage():
     pages_seen = []
 
     def profile(request):
+        if request.url.params.get("filter") == "pending":  # the open-calls list
+            return 200, {"predictions": []}
         page = int(request.url.params.get("page", "1"))
         pages_seen.append(page)
         assert (
@@ -793,6 +802,8 @@ async def test_paging_stops_at_first_open_call():
     pages_seen = []
 
     def profile(request):
+        if request.url.params.get("filter") == "pending":  # the open-calls list
+            return 200, {"predictions": []}
         page = int(request.url.params.get("page", "1"))
         pages_seen.append(page)
         body = dict(fx("forecaster"))
@@ -847,7 +858,7 @@ async def test_ticker_best_list_needs_ten_calls_and_asks_api_for_it():
     assert best[0]["firm"] == "UBS"
     assert (best[0]["right"], best[0]["close"], best[0]["wrong"]) == (27, 4, 9)
     assert "short streak" in out["most_accurate_note"]
-    q = api.requests[-1].url.params
+    q = [r for r in api.requests if r.url.path.endswith("/consensus")][-1].url.params
     # The API applies its own minimum now; an older API without top_min_used
     # still gets the 10-call filter here (Tiny Bank's 4 calls are left out).
     assert "top_min_scored" not in q and q["top_limit"] == "25"
@@ -1021,7 +1032,7 @@ async def test_ticker_other_spellings(given, path):
     body["ticker"] = path.split("/")[3]
     api = FakeAPI({path: (200, body)})
     out = data(await call(api, "eidolum_ticker_calls", {"ticker": given}))
-    assert api.requests[-1].url.path == path
+    assert [r.url.path for r in api.requests if r.url.path.startswith("/api/asset/")][-1] == path
     assert out["ticker"] == body["ticker"]
     if given.upper().replace("/", ".") != body["ticker"]:
         assert out["looked_up_as"] == body["ticker"]
@@ -1030,7 +1041,8 @@ async def test_ticker_other_spellings(given, path):
 async def test_ticker_first_spelling_is_one_request():
     api = FakeAPI()
     data(await call(api, "eidolum_ticker_calls", {"ticker": "AAPL"}))
-    assert [r.url.path for r in api.requests] == ["/api/asset/AAPL/consensus"]
+    # One stock page, plus the stock page's "top-ranked forecasters now" line.
+    assert [r.url.path for r in api.requests] == ["/api/asset/AAPL/consensus", "/api/simple/ticker/AAPL"]
 
 
 async def test_ticker_known_but_no_calls():
@@ -1216,6 +1228,7 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
         "eidolum_ticker_calls",
+        "eidolum_top_calls_now",
         "eidolum_video_check",
         "eidolum_watchlist",
     ]

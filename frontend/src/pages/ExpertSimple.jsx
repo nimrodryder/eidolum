@@ -226,7 +226,10 @@ export default function ExpertSimple() {
 
         <AlwaysUpCheck track={track} first={first} />
 
-        <div className="mb-8"><FollowButton forecaster={data} /></div>
+        <div className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <FollowButton forecaster={data} />
+          <span className="text-xs text-muted">Get an email when {first} makes a new call or a call gets checked.</span>
+        </div>
 
         {/* What they say now */}
         <h2 className="text-sm font-semibold text-text-secondary mb-1">What {first} says now</h2>
