@@ -113,7 +113,8 @@ export function CallRow({
                 className="inline-flex min-h-tap items-center text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
               >
                 {WORDS.sealed}
-                <span className="sr-only">: what this means (older site)</span>
+                <span className="sr-only">: what this means</span>
+                <OlderTag />
               </a>
             )}
             {lock === "corrected" && (

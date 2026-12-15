@@ -272,7 +272,7 @@ export async function ExpertPage({
         {isOn("callFilters") && (
           <nav
             aria-label="Show calls"
-            className="mb-2 flex overflow-x-auto border-b border-line"
+            className="mb-2 flex flex-wrap border-b border-line"
           >
             {(
               [

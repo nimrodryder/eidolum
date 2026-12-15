@@ -63,8 +63,8 @@ export function BottomTabs() {
               <HereMark paths={MORE[0].items.map((m) => m.href)}>More</HereMark>
             </summary>
             {/* Dims the page while the sheet is open; a tap on it closes the sheet. */}
-            <div data-scrim aria-hidden="true" className="fixed inset-x-0 top-0 bottom-14 bg-ink/40" />
-            <div className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
+            <div data-scrim aria-hidden="true" className="fixed inset-x-0 top-0 bottom-14 bg-scrim" />
+            <div className="absolute inset-x-0 bottom-full max-h-sheet overflow-y-auto overscroll-contain border-t-2 border-ink bg-page shadow-lg">
               {MORE.map((g) => (
                 <div key={g.group}>
                   <p className="px-5 pt-3 text-small font-semibold text-muted">

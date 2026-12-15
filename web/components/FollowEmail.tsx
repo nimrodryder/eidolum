@@ -30,7 +30,7 @@ export function FollowEmail({ id, name }: { id: number; name: string }) {
           required
           autoComplete="email"
           aria-describedby="follow-email-what follow-email-status"
-          aria-invalid={state.error ? true : undefined}
+          aria-invalid={state.error === "input" ? true : undefined}
           defaultValue={state.email}
           key={state.email ?? ""}
           placeholder="you@example.com"

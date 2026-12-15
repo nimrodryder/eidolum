@@ -3,7 +3,8 @@
 import { headers } from "next/headers";
 import { apiUrl, siteHeaders } from "@/lib/api/client";
 
-export type FollowState = { ok?: boolean; error?: boolean; message?: string; email?: string };
+/** error "input": the address itself is wrong (the box is marked invalid); true: sending failed. */
+export type FollowState = { ok?: boolean; error?: boolean | "input"; message?: string; email?: string };
 
 // Follow an expert by email (no account): the API sends one confirmation email
 // and saves nothing until the link in it is opened. Runs on our server, so it
@@ -11,8 +12,8 @@ export type FollowState = { ok?: boolean; error?: boolean; message?: string; ema
 export async function followByEmail(_prev: FollowState, form: FormData): Promise<FollowState> {
   const email = String(form.get("email") ?? "").trim().slice(0, 200);
   const forecasterId = Number(form.get("forecaster_id"));
-  if (!email || !Number.isInteger(forecasterId)) return { error: true, message: "Type your email address, like you@example.com." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: true, message: "That address is missing a part, like the bit after @. Check it and press the button again.", email };
+  if (!email || !Number.isInteger(forecasterId)) return { error: "input", message: "Type your email address, like you@example.com." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "input", message: "That address is missing a part, like the bit after @. Check it and press the button again.", email };
   // Our own words only: the API's messages are written for developers, not readers.
   const failed = (message: string): FollowState => ({ error: true, message, email });
   // The API limits sign-ups per visitor, so pass along who the visitor is.

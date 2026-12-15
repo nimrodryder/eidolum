@@ -22,6 +22,7 @@
   --color-muted: #595959; /* second ink, 7:1 on paper: dates, counts, sources */
   --color-line: #dedede; /* rules between entries only, never text */
   --color-wash: #f4f4f4; /* footer and hover only */
+  --color-scrim: rgb(0 0 0 / 0.5); /* behind an open sheet; the same in dark mode, so it always dims */
   --color-link: #212121;
   --color-result-right: #107932; /* the word "Right" only. 5.5:1 on paper */
   --color-result-wrong: #c72b2a; /* the word "Wrong" only. 5.5:1 on paper */
@@ -63,6 +64,7 @@
   /* Date column of an entry, and the smallest tap target (Apple guideline). */
   --spacing-margin: 6rem;
   --spacing-tap: 2.75rem;
+  --spacing-sheet: calc(100dvh - 3.5rem); /* tallest a bottom sheet gets: the screen above the tab bar */
 }
 
 /*
