@@ -194,8 +194,11 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
       setPendingActivate(false);
       // Stocks only: a typed symbol the search did not list still opens
       // its page (the page says if we have no calls on it).
+      // People and stocks: only when it was typed as a ticker (capitals),
+      // so a name like "kevin" never jumps to a stock page.
       const sym = query.trim().toUpperCase();
-      if (stocksOnly && /^[A-Z][A-Z.\-]{0,5}$/.test(sym)) go(`/asset/${sym}`);
+      const typedAsTicker = stocksOnly || query.trim() === sym;
+      if (typedAsTicker && /^[A-Z][A-Z.\-]{0,5}$/.test(sym)) go(`/asset/${sym}`);
     }
   }, [pendingActivate, ranked, loading, results]);
 
@@ -261,7 +264,11 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
             <div className="px-4 py-2.5 text-xs text-muted italic">Searching…</div>
           )}
           {!loading && showEmptyState && (
-            <div className="px-4 py-2.5 text-xs text-muted italic">No results for "{query.trim()}"</div>
+            <div className="px-4 py-2.5 text-sm text-text-secondary" role="status">
+              {stocksOnly
+                ? <>No stock named &ldquo;{query.trim()}&rdquo; on the record yet. Try a ticker, like NVDA.</>
+                : <>No stock or person named &ldquo;{query.trim()}&rdquo; on the record yet. Try a ticker like NVDA, or part of a name.</>}
+            </div>
           )}
           {/* Ranked flat list. Section headers dropped to match
               UniversalSearch's d4f651c relevance ranking — a ticker

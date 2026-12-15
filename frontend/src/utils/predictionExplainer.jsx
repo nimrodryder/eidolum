@@ -131,7 +131,9 @@ export function simpleExplainer(prediction, currentPrice = null) {
 
   const livePrice = (typeof currentPrice === 'number' && currentPrice > 0) ? currentPrice : null;
 
-  if (target) {
+  // A hold call with a target is explained as a hold (below), not as up or
+  // down from where the target happens to sit.
+  if (target && (p.direction || '').toLowerCase() !== 'neutral') {
     // Price math uses the live price when available; we only fall back to
     // entry to decide directional copy (bullish/bearish) — never to claim
     // it's the current price.
@@ -141,34 +143,42 @@ export function simpleExplainer(prediction, currentPrice = null) {
     let priceInfo = `Expected price $${target.toFixed(0)}`;
     // No price to compare with: fall back to the call's own direction (a down
     // call used to read "Sees upside").
-    const targetAbove = livePrice ? target > livePrice : (entry && entry > 0 ? target > entry : p.direction !== 'bearish');
+    // Up or down is about the call itself: the target against the price
+    // when the call was made (entry), never against today's price. Using
+    // today's price turned an Up call whose stock had since passed its
+    // target into "will go down" (ELF, 2026-12-15 review). The stored
+    // direction wins when there is one, so this line always matches the
+    // Up/Down badge next to it.
+    const stated = (p.direction || '').toLowerCase();
+    const targetAbove = entry && entry > 0 ? target > entry : (livePrice ? target > livePrice : stated !== 'bearish');
+    const saysUp = stated === 'bullish' ? true : stated === 'bearish' ? false : targetAbove;
 
     // CASE 1: Downgrade but target ABOVE current (less optimistic, still sees upside)
     if (isDowngrade && targetAbove) {
-      return `In simple terms: Less positive on ${ticker}, but still thinks it will go up. ${ratingCap ? `Lowered rating to ${ratingCap}. ` : ''}${priceInfo}`;
+      return `In simple terms: Less positive on ${ticker}, but still expects a rise. ${ratingCap ? `Lowered rating to ${ratingCap}. ` : ''}${priceInfo}`;
     }
     // CASE 2: Upgrade but target BELOW current (more positive, but target still below)
     if (isUpgrade && !targetAbove) {
-      return `In simple terms: More positive on ${ticker}, but still expects a price below today's. ${ratingCap ? `Raised rating to ${ratingCap}. ` : ''}${priceInfo}`;
+      return `In simple terms: More positive on ${ticker}, but the target is still below the price when the call was made. ${ratingCap ? `Raised rating to ${ratingCap}. ` : ''}${priceInfo}`;
     }
     // CASE 3: Downgrade and target BELOW current (straightforward bearish)
     if (isDowngrade && !targetAbove) {
-      return `In simple terms: Thinks ${ticker} will go down. Lowered rating and expects a drop. ${priceInfo}`;
+      return `In simple terms: Expects ${ticker} to go down. Lowered the rating. ${priceInfo}`;
     }
     // CASE 4: Upgrade and target ABOVE current (straightforward bullish)
     if (isUpgrade && targetAbove) {
-      return `In simple terms: Thinks ${ticker} will go up. Raised rating and expects a rise. ${priceInfo}`;
+      return `In simple terms: Expects ${ticker} to go up. Raised the rating. ${priceInfo}`;
     }
     // CASE 5: Maintains with target
     if (isMaintain) {
-      return `In simple terms: Still ${targetAbove ? 'positive' : 'cautious'} on ${ticker}. Same rating as before. ${priceInfo}`;
+      return `In simple terms: Still ${saysUp ? 'positive' : 'cautious'} on ${ticker}. Same rating as before. ${priceInfo}`;
     }
     // CASE 6: Initiates coverage
     if (isInitiate) {
       return `In simple terms: First opinion on ${ticker}${ratingCap ? `: ${ratingCap}` : ''}. ${priceInfo}`;
     }
     // Default with target
-    return `In simple terms: Thinks ${ticker} will go ${targetAbove ? 'up' : 'down'}. ${priceInfo}`;
+    return `In simple terms: Expects ${ticker} to go ${saysUp ? 'up' : 'down'}. ${priceInfo}`;
   }
 
   // No price target — directional only

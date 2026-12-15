@@ -83,7 +83,7 @@ function RecordRow({ f, ticker }) {
           {who(f) && <div className="text-[12px] text-muted truncate">{who(f)}</div>}
         </Link>
         <div className="text-right shrink-0">
-          <div className={`text-[17px] font-bold tabular-nums ${pct >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>{pct}% right</div>
+          <div className={`text-[17px] font-bold tabular-nums ${pct >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>{pct}% right on {ticker}</div>
           <div className="text-[12px] text-muted" title={`${n} of their calls on ${ticker} were checked`}>
             {n} calls checked{n < CAUTION_BELOW ? ' · few, could be luck' : ''}
           </div>
@@ -124,7 +124,7 @@ function Yardstick({ base, ticker }) {
   );
 }
 
-const FOOTNOTE = 'A good record on one stock does not mean the next call will be right. This is not investment advice.';
+const FOOTNOTE = 'A close call counts as half right. A good record on one stock does not mean the next call will be right. This is not investment advice.';
 
 export default function WhoWasRight({ ticker, data }) {
   const [all, setAll] = useState(false);
