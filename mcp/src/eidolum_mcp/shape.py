@@ -3330,3 +3330,44 @@ def open_calls_latest(body: Any, limit: int) -> list[dict[str, Any]] | None:
     for r in rows:
         r.pop("result", None)
     return rows[:limit] or None
+
+
+# ── gap notes: what an answer lacked (server._note_gap, usage.py) ───────────
+
+GAP_COUNTED_NAME = (
+    "Eidolum does not track this name yet. The name was counted anonymously "
+    "(nothing about the user is sent), and the most-asked names are added first."
+)
+GAP_COUNTED_TICKER = (
+    "Eidolum has no calls on this yet. The symbol was counted anonymously "
+    "(nothing about the user is sent), and the most-asked are collected first."
+)
+GAP_COUNTED_CALL = (
+    "If this call is new, Eidolum does not have it yet: its latest call from this "
+    "source on this stock is older. Who made it, the stock and the direction were "
+    "noted anonymously so Eidolum looks for the call in its own sources and checks it. "
+    "Nothing the user typed is added to the record."
+)
+# A quoted call counts as missing when Eidolum's latest call from that source
+# on that stock is older than this.
+QUOTED_CALL_RECENT_DAYS = 14
+
+
+def quoted_call_missing(on_ticker: Any, today: date) -> bool:
+    """True when Eidolum's newest call from this forecaster on this stock is
+    older than QUOTED_CALL_RECENT_DAYS (or there is none), so a call the user
+    quotes as news is probably not in Eidolum yet."""
+    body = on_ticker if isinstance(on_ticker, dict) else {}
+    rec = body.get("on_ticker") if isinstance(body.get("on_ticker"), dict) else {}
+    dates = [day(rec.get("last_call_date"))] + [
+        day(c.get("prediction_date"))
+        for c in (body.get("calls") or [])
+        if isinstance(c, dict)
+    ]
+    newest = max((d for d in dates if d), default=None)
+    if newest is None:
+        return True
+    try:
+        return (today - date.fromisoformat(newest)).days > QUOTED_CALL_RECENT_DAYS
+    except ValueError:
+        return True

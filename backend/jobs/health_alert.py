@@ -137,6 +137,22 @@ def build_report(db, now: datetime | None = None) -> dict:
             db.rollback()
         except Exception:
             pass
+    # Info only: what plug-in users asked for that Eidolum does not cover yet.
+    try:
+        from services.plugin_demand import summary_line as gaps_line
+        line = gaps_line(db, now)
+        if line:
+            info.append({"name": "מה ביקשו בתוסף ואין לנו", "detail": line})
+        from jobs.plugin_demand_pickup import summary_line as pickup_line
+        line = pickup_line(db)
+        if line:
+            info.append({"name": "סרטונים שביקשו -> תור היוטיוב", "detail": line})
+    except Exception as e:
+        log.warning(f"[HealthAlert] plug-in gaps read failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
     return {"generated_at": now, "checks": checks, "red": red, "ok": not red, "info": info}
 
 
