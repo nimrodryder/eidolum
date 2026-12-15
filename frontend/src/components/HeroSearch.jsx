@@ -20,6 +20,16 @@ const MAX_SUGGESTIONS = 8;
 //    400  query is a prefix of the field as a whole
 //    200  query is a substring of the field, no stronger match
 //      0  no match
+// Checked calls and % right for a person row. Ticker rows have neither.
+function checkedCalls(d) {
+  return d ? (d.scored_predictions ?? d.total_predictions ?? 0) : 0;
+}
+function rightPct(f) {
+  const acc = f.accuracy_rate ?? f.accuracy;
+  if (acc == null || checkedCalls(f) < 10) return null;
+  return Math.round(acc);
+}
+
 function scoreMatch(item, q) {
   if (!q) return 0;
   let fields;
@@ -154,6 +164,9 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
     if (!results) return [];
     const raw = [];
     for (const f of (results.forecasters || [])) {
+      // People with no checked calls have no record to show (2026-12-15
+      // review: "Henry" listed eight empty profiles before Invest with Henry).
+      if (!checkedCalls(f)) continue;
       raw.push({ kind: 'forecaster', key: `forecaster-${f.id}`, data: f, originalIdx: raw.length });
     }
     for (const t of (results.tickers || [])) {
@@ -163,7 +176,9 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
     if (!q) return raw.slice(0, MAX_SUGGESTIONS);
     return raw
       .map(item => ({ item, score: scoreMatch(item, q) }))
-      .sort((a, b) => b.score - a.score || a.item.originalIdx - b.item.originalIdx)
+      .sort((a, b) => b.score - a.score
+        || checkedCalls(b.item.data) - checkedCalls(a.item.data)
+        || a.item.originalIdx - b.item.originalIdx)
       .map(r => r.item)
       .slice(0, MAX_SUGGESTIONS);
   }, [results, query]);
@@ -249,8 +264,8 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
           aria-autocomplete="list"
           aria-activedescendant={highlightedIdx >= 0 && ranked[highlightedIdx]
             ? `hs-row-${ranked[highlightedIdx].key}` : undefined}
-          placeholder={placeholder || (stocksOnly ? 'Type a stock, like NVDA or Apple' : 'Search an expert or a stock...')}
-          aria-label={stocksOnly ? 'Search a stock' : 'Search an expert or a stock'}
+          placeholder={placeholder || (stocksOnly ? 'Type a stock, like NVDA or Apple' : 'Search a stock or a person…')}
+          aria-label={stocksOnly ? 'Search a stock' : 'Search a stock or a person'}
           className={`w-full ${compact ? 'pl-10 pr-4 py-3 text-sm' : 'pl-12 pr-4 py-4 text-lg'} bg-surface border border-border rounded-xl text-text-primary placeholder:text-muted/50 focus:outline-none focus:border-accent/50 transition-colors`}
         />
       </div>
@@ -298,10 +313,15 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
                     {f.firm && <span className="text-[10px] text-muted hidden sm:inline">{f.firm}</span>}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`font-mono text-xs font-semibold ${(f.accuracy_rate || 0) >= 60 ? 'text-positive' : 'text-negative'}`}>
-                      {(f.accuracy_rate || 0).toFixed(0).replace(/^-0$/, "0")}%
-                    </span>
-                    <span className="text-[10px] text-muted font-mono">{pluralize(f.total_predictions || 0, 'call')}</span>
+                    {/* /forecasters/all sends `accuracy`, not `accuracy_rate`, so
+                        every person used to show a red "0%". A % shows only
+                        from 10 checked calls (the leaderboard's own bar). */}
+                    {rightPct(f) != null && (
+                      <span className="font-mono text-xs text-text-secondary" title="How often this person was right. A close call counts as half.">
+                        {rightPct(f)}% right
+                      </span>
+                    )}
+                    <span className="text-xs text-text-secondary font-mono">{pluralize(checkedCalls(f), 'call')} checked</span>
                   </div>
                 </button>
               );
@@ -327,7 +347,7 @@ export default function HeroSearch({ compact = false, stocksOnly = false, placeh
           {hasAny && !stocksOnly && (
             <div className="px-4 py-2 border-t border-border/50">
               <Link to="/leaderboard" className="text-xs text-muted hover:text-accent transition-colors" onClick={() => setOpen(false)}>
-                or see all experts &rarr;
+                or see all forecasters &rarr;
               </Link>
             </div>
           )}

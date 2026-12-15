@@ -41,7 +41,7 @@ export default function WhatYouGet() {
         to="/investor#weekly-email"
         className="inline-flex items-center gap-1.5 mt-4 min-h-[44px] text-sm text-text-secondary underline underline-offset-4 hover:text-accent"
       >
-        <Mail className="w-4 h-4" aria-hidden="true" /> Weekly email: calls from the forecasters with the best record
+        <Mail className="w-4 h-4" aria-hidden="true" /> Get the weekly email
       </Link>
     </section>
   );
