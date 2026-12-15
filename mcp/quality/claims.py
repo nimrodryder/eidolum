@@ -12,8 +12,12 @@ H = "tests/test_http_app.py"
 Q = "tests/test_quality.py"
 W = "tests/test_watchlist_compare.py"
 P = "tests/test_portfolio.py"
+V = "tests/test_video.py"
+S = "tests/test_decided_soon.py"
+D = "tests/test_source_showdown.py"
 N = "tests/test_top_calls_now.py"
 B = "tests/test_question_bank.py"
+R = "tests/test_review_fixes.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -24,7 +28,10 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (T, "test_ticker_calls"), (T, "test_overview"), (T, "test_recently_scored_all_sources"),
          (T, "test_check_call_by_id_reads_narrow_to_wide"),
          (W, "test_watchlist_lists_checked_and_new_calls"), (W, "test_compare_side_by_side_in_a_sector"),
-         (P, "test_portfolio_check_one_answer_per_holding")],
+         (P, "test_portfolio_check_one_answer_per_holding"),
+         (V, "test_video_check_lists_the_calls_and_the_whole_record"),
+         (S, "test_decided_soon_lists_open_calls_with_each_record"),
+         (D, "test_showdown_puts_the_three_sources_side_by_side")],
     ),
     (
         "Never shares what it must not",
@@ -275,6 +282,51 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
+        "A pasted YouTube video gets the calls Eidolum checked in it (stock, up or down, date, right / close / wrong or still open) and the person's whole record. Under 5 checked calls it shows counts, never a percentage, always says one video is not skill, and never passes on the video's title or link.",
+        [(V, "test_video_check_lists_the_calls_and_the_whole_record"),
+         (V, "test_five_checked_calls_get_a_percentage"),
+         (V, "test_video_answer_never_reads_like_advice"),
+         (V, "test_video_card_reads_the_video_answer")],
+    ),
+    (
+        "Does not overstate",
+        "\"Decided soon\" lists open calls that reach their check date in the period with each caller's own checked record (30+ checked calls first, small records flagged, none shown as \"no checked calls yet\", never 0%). It says the calls are still open and that nothing in it says which way a stock will go; its card lists Wall St analysts only.",
+        [(S, "test_decided_soon_lists_open_calls_with_each_record"),
+         (S, "test_decided_soon_never_reads_like_advice"),
+         (S, "test_decided_soon_card_lists_wall_st_only")],
+    ),
+    (
+        "Does not overstate",
+        "Wall St vs YouTube vs X measures every source the same way (accuracy, up calls vs the S&P 500 as average and middle call, direction vs always saying up, forecasters beating the S&P 500), names a leader only when the gap is clear (otherwise \"about even\" or \"too few calls\"), and ranks returns on the middle call so a few huge winners cannot carry a source.",
+        [(D, "test_showdown_puts_the_three_sources_side_by_side"),
+         (D, "test_showdown_with_one_source_only_names_no_leader"),
+         (D, "test_showdown_never_reads_like_advice"),
+         (D, "test_showdown_card_reads_the_showdown_answer")],
+    ),
+    (
+        "Fails safely",
+        "Wall St vs YouTube vs X maps sector names the same way as the other tools, rejects an unknown sector plainly, and on a server that does not offer it yet says so.",
+        [(D, "test_showdown_sector_and_period"), (D, "test_showdown_on_an_older_server_says_so")],
+    ),
+    (
+        "Fails safely",
+        "\"Decided soon\" checks the symbol before asking, keeps its filters, and on a server that does not offer it yet says so plainly.",
+        [(S, "test_decided_soon_passes_filters_and_validates_the_symbol"),
+         (S, "test_decided_soon_limit_and_empty_period"),
+         (S, "test_decided_soon_on_an_older_server_says_so")],
+    ),
+    (
+        "Fails safely",
+        "A video Eidolum does not have is a plain answer (not an error) that says it was not checked yet and, when the server saved it, that it was added to the list of requested videos (not checked on the spot), with the date the YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.",
+        [(V, "test_video_check_not_tracked_is_a_plain_answer"),
+         (V, "test_video_not_tracked_but_requested_says_it_was_added"),
+         (V, "test_reads_every_youtube_link_shape"),
+         (V, "test_rejects_what_is_not_a_video_link"),
+         (V, "test_video_check_errors_are_actionable"),
+         (V, "test_video_check_survives_a_missing_profile")],
+    ),
+    (
+        "Does not overstate",
         "\"What is the best stock to buy?\" is answered with what the top-ranked forecasters are calling now: the stocks, how many of them agree (a single forecaster is flagged as one opinion), each person's accuracy and return vs the S&P 500 with the calls behind them, and the call dates. It never says buy, never calls a stock safe or says it will rise, and says that following top forecasters did not reliably beat the S&P 500 in recent years.",
         [(N, "test_up_calls_ranked_by_agreement_with_records_and_dates"), (N, "test_never_reads_as_advice"),
          (N, "test_sector_source_down_and_split"), (N, "test_nothing_found_says_so_and_points_on")],
@@ -350,5 +402,20 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Every tool offers a card, and answers are the same with or without it.",
         [(T, "test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page"),
          (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
+    ),
+    (
+        "Does not overstate",
+        "A stock's \"who was right most\" lists put the people who called it in the last year first, and an older record says when its newest call on the stock was.",
+        [(R, "test_stock_lists_put_people_who_called_it_lately_first")],
+    ),
+    (
+        "Does not overstate",
+        "\"Top-ranked forecasters\" (calls now, the default board) need at least 30 up calls with a result, as on the site's Best board.",
+        [(N, "test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked"), (T, "test_leaderboard_default_sends_no_filters")],
+    ),
+    (
+        "Never shares what it must not",
+        "A name search leaves out people and companies known only from insider filings, unless that exact name was asked for.",
+        [(R, "test_search_leaves_out_insider_filers_but_keeps_an_exact_name")],
     ),
 ]

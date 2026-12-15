@@ -54,6 +54,11 @@ class FakeAPI:
             "/api/forecaster/8188": (200, fx("forecaster_8188")),
             "/api/forecaster/1106/activity": (200, fx("activity")),
             "/api/forecasters/compare": (200, fx("compare")),
+            "/api/simple/video-check": (200, {"status": "not_tracked", "video_id": "dQw4w9WgXcQ"}),
+            "/api/activity/decided-soon": (200, {"window_days": 7, "from": "2026-12-09", "to": "2026-12-16",
+                                                 "open_calls_decided": 0, "by_source": {}, "calls": []}),
+            "/api/sources/showdown": (200, {"period": "2y", "from": "2024-12-09", "to": "2026-12-09",
+                                            "sources": {}}),
             "/api/simple/best-experts-now": (200, fx("best_experts_now")),
             "/api/simple/ticker/AAPL": (200, fx("simple_ticker")),
         }
@@ -124,14 +129,17 @@ async def test_lists_read_only_tools():
     assert names == [
         "eidolum_check_call",
         "eidolum_compare",
+        "eidolum_decided_soon",
         "eidolum_get_forecaster",
         "eidolum_leaderboard",
         "eidolum_overview",
         "eidolum_portfolio_check",
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
+        "eidolum_source_showdown",
         "eidolum_ticker_calls",
         "eidolum_top_calls_now",
+        "eidolum_video_check",
         "eidolum_watchlist",
     ]
     for t in tools:
@@ -149,6 +157,9 @@ async def test_only_get_requests_are_sent():
         ("eidolum_overview", {}),
         ("eidolum_recently_scored", {}),
         ("eidolum_check_call", {"forecaster": "1106", "ticker": "WAL"}),
+        ("eidolum_video_check", {"url": "https://youtu.be/dQw4w9WgXcQ"}),
+        ("eidolum_decided_soon", {"ticker": "nvda"}),
+        ("eidolum_source_showdown", {"sector": "tech"}),
     ]:
         data(await call(api, tool, args))
     assert api.requests and all(r.method == "GET" for r in api.requests)
@@ -1219,14 +1230,17 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
     assert with_card == sorted(tools) == [
         "eidolum_check_call",
         "eidolum_compare",
+        "eidolum_decided_soon",
         "eidolum_get_forecaster",
         "eidolum_leaderboard",
         "eidolum_overview",
         "eidolum_portfolio_check",
         "eidolum_recently_scored",
         "eidolum_search_forecasters",
+        "eidolum_source_showdown",
         "eidolum_ticker_calls",
         "eidolum_top_calls_now",
+        "eidolum_video_check",
         "eidolum_watchlist",
     ]
     for n in with_card:

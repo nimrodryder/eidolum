@@ -76,6 +76,9 @@ export default function VideoCheckSimple() {
           {res?.status === 'not_tracked' && (
             <div className="rounded-2xl bg-surface-2 border border-border p-5">
               <div className="text-[17px] font-semibold text-text-primary">We don&apos;t track this video yet</div>
+              {res.requested && (
+                <p className="mt-1 text-sm text-text-secondary">We added it to our list of requested videos. It isn&apos;t checked right away, so try again in a few days.</p>
+              )}
               <p className="mt-1 text-sm text-text-secondary">Search for the channel or the stock instead, or see the <Link to="/leaderboard" className="text-accent font-medium">best experts</Link>.</p>
             </div>
           )}

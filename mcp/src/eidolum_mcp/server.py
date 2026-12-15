@@ -85,8 +85,19 @@ When you answer:
   now" is eidolum_get_forecaster.
 - For "what happened lately / this week / who was just proven right or
   wrong", use eidolum_recently_scored.
+- For "what gets decided this week / soon", "which calls are about to be
+  proven right or wrong", use eidolum_decided_soon. Those calls are still
+  open: report who said what and when it is checked, never as a forecast
+  or a consensus about the stock.
 - When the user quotes one specific call ("X just upgraded Y", "Z says buy
   W", a headline), use eidolum_check_call with who made it and the ticker.
+- When the user pastes a YouTube link or asks about one video ("is this
+  video right?", "check what he said here"), use eidolum_video_check with
+  the link. Report the calls Eidolum found in it and how each turned out,
+  then the person's overall record. Never present one video's calls as
+  skill. If the video is not found, say Eidolum has not checked it yet and,
+  when the answer says it was requested, that it was added to the list of
+  requested videos (not checked right away).
 - When the user follows some forecasters and asks what happened with them
   lately, use eidolum_watchlist with their names (Eidolum keeps no list:
   remember the names from the conversation and pass them each time).
@@ -94,6 +105,11 @@ When you answer:
   eidolum_compare. Report both measures and the head-to-head; if a lead is
   "about even" or "too few calls", say that rather than picking a winner.
   Repeat any sector_note (e.g. "chips" is counted as all of Technology).
+- For "are YouTubers better than Wall Street?", "who is more accurate,
+  analysts or influencers?", or any source-vs-source question, use
+  eidolum_source_showdown. Give accuracy and return vs the S&P 500
+  together, say how many calls each rests on, and repeat a leader of
+  "about even" as about even.
 - A filtered "most accurate" list counts only forecasters with 30+ checked
   calls there. If it returns list_note, it had to go lower: repeat the note.
 - If a tool returns other_matches, the name was ambiguous: say which
@@ -222,7 +238,7 @@ def build_server(
         CARD_HTML,
         name="eidolum_scorecard",
         title="Eidolum scorecard",
-        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, the leaderboard, recent results, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, Wall St vs YouTube vs X, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -963,6 +979,67 @@ def build_server(
         return _safe(shape.recently_checked(body, source, limit, today()))
 
     @mcp.tool(
+        name="eidolum_decided_soon",
+        title="Which calls are decided soon?",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def decided_soon(
+        ctx: Context,
+        days: Annotated[
+            int,
+            Field(ge=1, le=60, description="How many days ahead to look. 7 is the coming week."),
+        ] = 7,
+        source: Annotated[
+            Literal["wallst", "youtube", "x"] | None,
+            Field(description="Only one kind of forecaster. Leave empty for all."),
+        ] = None,
+        ticker: Annotated[
+            str | None,
+            Field(max_length=15, description="Only calls on this stock, e.g. 'NVDA'. Leave empty for all."),
+        ] = None,
+        limit: Annotated[int, Field(ge=1, le=30, description="How many calls to list.")] = 10,
+    ) -> dict[str, Any]:
+        """Open stock calls that reach their check date soon: who is about to be proven right or wrong.
+
+        Use this for "what gets decided this week", "which calls are about
+        to be checked", "what's coming up on NVDA". Returns how many open
+        calls are checked in the period (per source) and the calls
+        themselves (stock, up or down, the date it was made and the date it
+        is checked), each with the caller's own checked record; callers
+        with 30+ checked calls come first, best accuracy first. The calls
+        are still open: this is not a forecast for any stock.
+        """
+        sym = None
+        if ticker and ticker.strip():
+            sym = _symbol(ticker)
+            if sym is None:
+                raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B', or leave ticker empty.")
+        client = _client(ctx)
+
+        async def _soon() -> Any:
+            try:
+                return await client.get(
+                    "/api/activity/decided-soon", {"days": days, "source": source, "ticker": sym}
+                )
+            except NotFound as e:
+                raise ToolError(
+                    "Eidolum's server does not offer this yet. Try again later."
+                ) from e
+            except EidolumAPIError as e:
+                raise ToolError(str(e)) from e
+
+        body, summary = await asyncio.gather(
+            _soon(), _optional(client, "/api/activity/scored-summary", {"days": 7})
+        )
+        if not isinstance(body, dict):
+            raise ToolError("Eidolum returned an unexpected response.")
+        fresh = shape.freshness(summary, today())
+        if source:
+            fresh = [f for f in fresh if f.get("source") == shape.SOURCE_KEYS[source]]
+        return _safe(shape.decided_soon(body, limit, today(), fresh))
+
+    @mcp.tool(
         name="eidolum_check_call",
         title="Should I trust this call?",
         annotations=READ_ONLY,
@@ -1058,6 +1135,62 @@ def build_server(
                 other_matches,
             )
         )
+
+    @mcp.tool(
+        name="eidolum_video_check",
+        title="Check a YouTube video's stock calls",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def video_check(
+        url: Annotated[
+            str,
+            Field(
+                min_length=11,
+                max_length=500,
+                description="The YouTube video link as the user gave it (youtube.com/watch?v=..., "
+                "youtu.be/..., /shorts/...) or the 11-character video id.",
+            ),
+        ],
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Paste a YouTube video: which stock calls were made in it, and how each one turned out.
+
+        Use this when the user shares a YouTube link or asks "was this
+        video right?", "what did he call in this video?", "should I listen
+        to this YouTuber?". Returns every call Eidolum could check in that
+        video (stock, up or down, date, right / close / wrong or still
+        open) and the person's overall record with return vs the S&P 500.
+        A video Eidolum has not checked yet is saved to its list of
+        requested videos and added later, not right away.
+        """
+        vid = shape.youtube_video_id(url)
+        if vid is None:
+            raise ToolError(
+                "That is not a YouTube video link. Pass a link such as "
+                "https://www.youtube.com/watch?v=... or https://youtu.be/..."
+            )
+        client = _client(ctx)
+        body, summary = await asyncio.gather(
+            _get(ctx, "/api/simple/video-check", {"url": vid}),
+            _optional(client, "/api/activity/scored-summary", {"days": 7}),
+        )
+        fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]
+        status = body.get("status") if isinstance(body, dict) else None
+        if status == "not_tracked":
+            return _safe(shape.video_not_tracked(vid, fresh, body.get("requested") is True))
+        if status == "bad_link":
+            raise ToolError("Eidolum could not read that video link. Check it and try again.")
+        if status != "found":
+            raise ToolError("Eidolum could not check this video right now. Try again in a minute.")
+        fid = (body.get("expert") or {}).get("id") if isinstance(body.get("expert"), dict) else None
+        profile = track = None
+        if isinstance(fid, int):
+            profile, track = await asyncio.gather(
+                _optional(client, f"/api/forecaster/{fid}", {"limit": 1, "page": 1}),
+                _optional(client, f"/api/forecaster/{fid}/track-record"),
+            )
+        return _safe(shape.video_check(body, profile, track, today(), fresh))
 
     async def _resolve(
         ctx: Context, key: str
@@ -1269,6 +1402,72 @@ def build_server(
                 sector_name,
                 sector_note,
                 today(),
+            )
+        )
+
+    @mcp.tool(
+        name="eidolum_source_showdown",
+        title="Wall St vs YouTube vs X",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def source_showdown(
+        ctx: Context,
+        period: Annotated[
+            Literal["last_12_months", "last_2_years", "all_time"],
+            Field(description="Which calls to count, by the date they were checked."),
+        ] = "last_2_years",
+        sector: Annotated[
+            str | None,
+            Field(
+                max_length=60,
+                description="Only calls on this sector's stocks. One of: "
+                + ", ".join(shape.SECTORS)
+                + ". Common names ('chips', 'banks', 'Health Care') are mapped to these.",
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Who is right more often: Wall Street analysts, YouTubers or X accounts? The same yardsticks side by side.
+
+        Use for "are YouTubers better than Wall Street?", "should I trust
+        finfluencers or analysts?", "which source is best on tech stocks?".
+        Returns, per source: accuracy over checked calls, how up calls did
+        against the S&P 500 over 13 weeks (average and middle call), how
+        often calls went the stated way vs always saying up, and how many
+        forecasters beat the S&P 500 on average; plus which source leads on
+        each measure (or "about even").
+        """
+        sector_name = sector_note = None
+        if sector and sector.strip():
+            sector_name = shape.normalize_sector(sector)
+            if sector_name is None:
+                raise ToolError(
+                    f"Unknown sector '{sector.strip()}'. Use one of: "
+                    + ", ".join(shape.SECTORS)
+                    + "."
+                )
+            sector_note = shape.sector_scope_note(sector, sector_name)
+        client = _client(ctx)
+
+        async def _board() -> Any:
+            try:
+                return await client.get(
+                    "/api/sources/showdown",
+                    {"period": shape.SHOWDOWN_PERIODS[period], "sector": sector_name},
+                )
+            except NotFound as e:
+                raise ToolError("Eidolum's server does not offer this yet. Try again later.") from e
+            except EidolumAPIError as e:
+                raise ToolError(str(e)) from e
+
+        body, summary = await asyncio.gather(
+            _board(), _optional(client, "/api/activity/scored-summary", {"days": 7})
+        )
+        if not isinstance(body, dict) or not isinstance(body.get("sources"), dict):
+            raise ToolError("Eidolum returned an unexpected response.")
+        return _safe(
+            shape.source_showdown(
+                body, period, sector_name, sector_note, shape.freshness(summary, today())
             )
         )
 

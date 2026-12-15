@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.17.0 · 58 promises · 156 automated tests · no AI model is used to check anything
+Version 0.21.0 · 67 promises · 179 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -14,7 +14,7 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 ## Never shares what it must not
 
 - ✅ **No answer contains market prices, price targets, quotes, article links or the name of a data provider.**  
-  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py)
+  Proved by: [`test_search`](tests/test_tools.py), [`test_get_forecaster_by_id_and_slug`](tests/test_tools.py), [`test_leaderboard_filters_and_shape`](tests/test_tools.py), [`test_ticker_calls`](tests/test_tools.py), [`test_overview`](tests/test_tools.py), [`test_recently_scored_all_sources`](tests/test_tools.py), [`test_check_call_by_id_reads_narrow_to_wide`](tests/test_tools.py), [`test_watchlist_lists_checked_and_new_calls`](tests/test_watchlist_compare.py), [`test_compare_side_by_side_in_a_sector`](tests/test_watchlist_compare.py), [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py), [`test_decided_soon_lists_open_calls_with_each_record`](tests/test_decided_soon.py), [`test_showdown_puts_the_three_sources_side_by_side`](tests/test_source_showdown.py)
 - ✅ **A second guard stops any forbidden field or non-Eidolum link, even if a tool tried to return one.**  
   Proved by: [`test_guard_blocks`](tests/test_tools.py), [`test_guard_allows_eidolum_links`](tests/test_tools.py)
 - ✅ **It only reads. Every request to Eidolum is a plain GET with no login and no cookies, and every tool is marked read-only.**  
@@ -122,6 +122,24 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_portfolio_check_one_answer_per_holding`](tests/test_portfolio.py), [`test_portfolio_check_never_grades_or_advises`](tests/test_portfolio.py), [`test_portfolio_check_newest_call_from_the_listed_calls_on_an_older_api`](tests/test_portfolio.py), [`test_ticker_calls_rows_carry_the_newest_call_too`](tests/test_portfolio.py), [`test_portfolio_check_says_when_the_newest_call_is_years_old`](tests/test_portfolio.py)
 - ✅ **The portfolio card lists Wall St analysts only, one per holding, and lists holdings without data instead of leaving them out.**  
   Proved by: [`test_portfolio_card_reads_the_portfolio_answer_and_lists_wall_st_only`](tests/test_portfolio.py)
+- ✅ **A pasted YouTube video gets the calls Eidolum checked in it (stock, up or down, date, right / close / wrong or still open) and the person's whole record. Under 5 checked calls it shows counts, never a percentage, always says one video is not skill, and never passes on the video's title or link.**  
+  Proved by: [`test_video_check_lists_the_calls_and_the_whole_record`](tests/test_video.py), [`test_five_checked_calls_get_a_percentage`](tests/test_video.py), [`test_video_answer_never_reads_like_advice`](tests/test_video.py), [`test_video_card_reads_the_video_answer`](tests/test_video.py)
+- ✅ **"Decided soon" lists open calls that reach their check date in the period with each caller's own checked record (30+ checked calls first, small records flagged, none shown as "no checked calls yet", never 0%). It says the calls are still open and that nothing in it says which way a stock will go; its card lists Wall St analysts only.**  
+  Proved by: [`test_decided_soon_lists_open_calls_with_each_record`](tests/test_decided_soon.py), [`test_decided_soon_never_reads_like_advice`](tests/test_decided_soon.py), [`test_decided_soon_card_lists_wall_st_only`](tests/test_decided_soon.py)
+- ✅ **Wall St vs YouTube vs X measures every source the same way (accuracy, up calls vs the S&P 500 as average and middle call, direction vs always saying up, forecasters beating the S&P 500), names a leader only when the gap is clear (otherwise "about even" or "too few calls"), and ranks returns on the middle call so a few huge winners cannot carry a source.**  
+  Proved by: [`test_showdown_puts_the_three_sources_side_by_side`](tests/test_source_showdown.py), [`test_showdown_with_one_source_only_names_no_leader`](tests/test_source_showdown.py), [`test_showdown_never_reads_like_advice`](tests/test_source_showdown.py), [`test_showdown_card_reads_the_showdown_answer`](tests/test_source_showdown.py)
+
+## Fails safely
+
+- ✅ **Wall St vs YouTube vs X maps sector names the same way as the other tools, rejects an unknown sector plainly, and on a server that does not offer it yet says so.**  
+  Proved by: [`test_showdown_sector_and_period`](tests/test_source_showdown.py), [`test_showdown_on_an_older_server_says_so`](tests/test_source_showdown.py)
+- ✅ **"Decided soon" checks the symbol before asking, keeps its filters, and on a server that does not offer it yet says so plainly.**  
+  Proved by: [`test_decided_soon_passes_filters_and_validates_the_symbol`](tests/test_decided_soon.py), [`test_decided_soon_limit_and_empty_period`](tests/test_decided_soon.py), [`test_decided_soon_on_an_older_server_says_so`](tests/test_decided_soon.py)
+- ✅ **A video Eidolum does not have is a plain answer (not an error) that says it was not checked yet and, when the server saved it, that it was added to the list of requested videos (not checked on the spot), with the date the YouTube data reaches; a link that is not a YouTube video gets a plain message, and only the video id is sent to Eidolum.**  
+  Proved by: [`test_video_check_not_tracked_is_a_plain_answer`](tests/test_video.py), [`test_video_not_tracked_but_requested_says_it_was_added`](tests/test_video.py), [`test_reads_every_youtube_link_shape`](tests/test_video.py), [`test_rejects_what_is_not_a_video_link`](tests/test_video.py), [`test_video_check_errors_are_actionable`](tests/test_video.py), [`test_video_check_survives_a_missing_profile`](tests/test_video.py)
+
+## Does not overstate
+
 - ✅ **"What is the best stock to buy?" is answered with what the top-ranked forecasters are calling now: the stocks, how many of them agree (a single forecaster is flagged as one opinion), each person's accuracy and return vs the S&P 500 with the calls behind them, and the call dates. It never says buy, never calls a stock safe or says it will rise, and says that following top forecasters did not reliably beat the S&P 500 in recent years.**  
   Proved by: [`test_up_calls_ranked_by_agreement_with_records_and_dates`](tests/test_top_calls_now.py), [`test_never_reads_as_advice`](tests/test_top_calls_now.py), [`test_sector_source_down_and_split`](tests/test_top_calls_now.py), [`test_nothing_found_says_so_and_points_on`](tests/test_top_calls_now.py)
 - ✅ **A stock answer and a forecaster's profile also say what the top-ranked forecasters, or that forecaster, are calling now, with dates and without price targets.**  
@@ -162,6 +180,18 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_one_retry_when_the_api_times_out_on_its_side`](tests/test_tools.py)
 - ✅ **Every tool offers a card, and answers are the same with or without it.**  
   Proved by: [`test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
+
+## Does not overstate
+
+- ✅ **A stock's "who was right most" lists put the people who called it in the last year first, and an older record says when its newest call on the stock was.**  
+  Proved by: [`test_stock_lists_put_people_who_called_it_lately_first`](tests/test_review_fixes.py)
+- ✅ **"Top-ranked forecasters" (calls now, the default board) need at least 30 up calls with a result, as on the site's Best board.**  
+  Proved by: [`test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked`](tests/test_top_calls_now.py), [`test_leaderboard_default_sends_no_filters`](tests/test_tools.py)
+
+## Never shares what it must not
+
+- ✅ **A name search leaves out people and companies known only from insider filings, unless that exact name was asked for.**  
+  Proved by: [`test_search_leaves_out_insider_filers_but_keeps_an_exact_name`](tests/test_review_fixes.py)
 
 ## Check it yourself
 
