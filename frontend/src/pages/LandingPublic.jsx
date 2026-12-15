@@ -74,7 +74,6 @@ export default function LandingPublic() {
         {SIMPLE_MODE ? (
           <div className="relative max-w-3xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20">
             <WhatYouGet />
-            <TopCallsNow />
           </div>
         ) : (
         <div className="relative max-w-3xl mx-auto px-4 sm:px-6 pt-20 sm:pt-32 pb-12 sm:pb-20 text-center">
@@ -91,8 +90,14 @@ export default function LandingPublic() {
         )}
       </section>
 
-      {/* Outside the hero: its overflow-hidden would clip the suggestions. */}
+      {/* Outside the hero: its overflow-hidden would clip the suggestions.
+          Search first (the main action), then what top forecasters call now. */}
       {SIMPLE_MODE && <StockAnswerSearch />}
+      {SIMPLE_MODE && (
+        <div className="max-w-3xl mx-auto px-4 sm:px-6">
+          <TopCallsNow />
+        </div>
+      )}
 
       {/* -- HOW IT WORKS -- */}
       <section className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14">

@@ -382,9 +382,15 @@ function PredictionItem({ p, showOutcome = false }) {
             </Link>
           )}
           {fc?.firm && <span className="text-[10px] text-muted hidden sm:inline">at {fc.firm}</span>}
+          {/* The person's record on ALL stocks, not this one, so it says
+              "overall". Hidden on phones, where it pushed the name out
+              ("Oppenheim...") and read as a score on this stock. */}
           {fc?.accuracy_rate > 0 && (
-            <span className={`text-[10px] font-mono px-1 py-0.5 rounded border ${accuracyColor(fc.accuracy_rate)}`}>
-              {fc.accuracy_rate.toFixed(0)}%
+            <span
+              className={`hidden sm:inline text-[11px] font-mono px-1 py-0.5 rounded border whitespace-nowrap ${accuracyColor(fc.accuracy_rate)}`}
+              title="How often this person was right across all the stocks they called. A close call counts as half."
+            >
+              {fc.accuracy_rate.toFixed(0)}% right overall
             </span>
           )}
         </div>

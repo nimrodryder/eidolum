@@ -23,7 +23,7 @@ export default function WhatYouGet() {
   const count = total ? `${(Math.floor(total / step) * step).toLocaleString('en-US')} ` : '';
 
   return (
-    <section className="pt-8 sm:pt-14 pb-6 sm:pb-10 text-center" data-testid="what-you-get">
+    <section className="pt-6 sm:pt-14 pb-2 sm:pb-6 text-center" data-testid="what-you-get">
       <h1
         className="headline-serif text-accent mb-4"
         style={{ fontSize: 'clamp(2.1rem, 6vw, 3.8rem)', lineHeight: 1.08 }}
@@ -34,11 +34,14 @@ export default function WhatYouGet() {
         We track {count}predictions from Wall Street analysts, YouTubers and X, and score every one
         against the real market. See who to trust, and what the best ones are buying.
       </p>
+      {/* 2026-12-15 review: this was the page's only big button, so on a
+          phone it pushed the search (the main action) off the first screen.
+          It stays, as a plain link; the search now comes right after. */}
       <Link
         to="/investor#weekly-email"
-        className="btn-primary inline-flex items-center gap-2 mt-6 px-5 py-2.5 text-sm sm:text-base"
+        className="inline-flex items-center gap-1.5 mt-4 min-h-[44px] text-sm text-text-secondary underline underline-offset-4 hover:text-accent"
       >
-        <Mail className="w-4 h-4" /> Get the top analysts&rsquo; picks every week
+        <Mail className="w-4 h-4" aria-hidden="true" /> Get the weekly email
       </Link>
     </section>
   );
