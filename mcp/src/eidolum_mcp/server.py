@@ -323,10 +323,13 @@ def build_server(
         then gives the full track record. Names that start with what was typed
         come first, then by how many calls were scored.
         """
-        rows, used = await _find(ctx, query, limit, loose=True)
-        found = shape.by_name_match(used, rows)
-        matches = [shape.search_row(r) for r in found]
+        # Fetch extra rows: insider-filing names are left out below.
+        rows, used = await _find(ctx, query, min(25, limit * 2), loose=True)
+        found, hidden = shape.hide_filing_entities(used, shape.by_name_match(used, rows))
+        matches = [shape.search_row(r) for r in found[:limit]]
         out: dict[str, Any] = {"query": query.strip(), "matches": matches}
+        if hidden:
+            out["insider_filers_left_out"] = hidden
         if matches and used.lower() != " ".join(query.split()).lower():
             # Say so: these are matches for another spelling of what was typed.
             out["searched_as"] = used
@@ -466,7 +469,7 @@ def build_server(
 
     @mcp.tool(
         name="eidolum_leaderboard",
-        title="Most accurate stock forecasters",
+        title="Stock forecasters ranked by checked record",
         annotations=READ_ONLY,
         meta=CARD_META,
     )
@@ -586,6 +589,11 @@ def build_server(
             params["sort"] = "accuracy"
             if min_calls:
                 params["min_predictions"] = min_calls
+        else:
+            # 30 up calls with a 13-week result, as on the site's Best board;
+            # the API steps down to 20 then 10 only when the board would be
+            # too thin, and says so on each row (Nimrod, 2026-12-15: "bar 30").
+            params["min_predictions"] = shape.BOARD_MIN_UP_CALLS
         rows = await _get(ctx, "/api/leaderboard", params)
         if isinstance(rows, dict):  # e.g. an info object instead of a list
             rows = rows.get("leaderboard") or rows.get("results") or []
@@ -644,7 +652,7 @@ def build_server(
             "ranked_by": shape.leaderboard_ranking(raw, sort, period),
             "ranked_on": shape.board_ranked_on(raw, sort),
             "rows": out_rows,
-            "wall_st_top": shape.wall_st_board(all_rows, source),
+            "wall_st_top": shape.wall_st_board(all_rows, source, out_rows),
             "how_to_read": shape.HOW_TO_READ,
             "eidolum_url": shape.board_url(source, sector_name, timeframe, direction, sort),
             "note": shape.DISCLAIMER,
@@ -653,7 +661,10 @@ def build_server(
         # (30 by default, fewer only when the list would be short).
         floor = shape.board_min_calls(fetched)
         if floor is not None:
-            out["min_checked_calls"] = floor
+            if out["ranked_on"] == "accuracy":
+                out["min_checked_calls"] = floor
+            else:
+                out["min_up_calls"] = floor
             out["list_note"] = shape.board_min_calls_note(fetched)
         if period and out_rows:
             by_return = out["ranked_on"] != "accuracy"
@@ -661,8 +672,8 @@ def build_server(
                 "Accuracy, call counts and return vs the S&P 500 on each row cover only "
                 "calls that match the filters and fall in the period. "
                 + (
-                    "A forecaster needs at least 10 calls with a 13-week result in the "
-                    "period to be listed, so a row can show fewer than 10 checked calls."
+                    f"A forecaster needs at least {floor or 10} calls with a 13-week result in "
+                    "the period to be listed, so a row can show fewer checked calls than that."
                     if by_return
                     else f"A forecaster needs at least {floor or min_calls or 10} checked "
                     "calls in the period to be listed."
@@ -839,7 +850,7 @@ def build_server(
             )
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response for this ticker.")
-        out = shape.ticker_calls(body, limit, include_open)
+        out = shape.ticker_calls(body, limit, include_open, today())
         if out.get("ticker") and out["ticker"] != sym:
             out["looked_up_as"] = out["ticker"]
         stored = out.get("ticker") or sym

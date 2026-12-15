@@ -60,6 +60,13 @@ class TestSimpleViews(unittest.TestCase):
     def test_best_experts_only_beat_market(self):
         self.assertEqual(set(sv.best_experts(MagicMock())), {1, 2, 3})
 
+    def test_best_experts_need_30_up_calls(self):
+        board = BOARD + [{"id": 5, "name": "Firm", "slug": "firm", "alpha": 15.5, "alpha_calls": 16},
+                         {"id": 6, "name": "Long", "slug": "long", "alpha": 3.0, "alpha_calls": 30}]
+        with patch("routers.leaderboard._alpha_leaderboard_cached", return_value=board) as m:
+            self.assertEqual(set(sv.best_experts(MagicMock())), {1, 2, 3, 6})
+            self.assertEqual(m.call_args.kwargs.get("min_predictions"), sv.BEST_MIN_CALLS)
+
     def test_open_call_query_filters(self):
         db, captured = _db([])
         sv.build_top_picks(db)
