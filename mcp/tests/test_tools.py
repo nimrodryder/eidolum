@@ -1651,7 +1651,7 @@ async def test_overview_card_draws_with_or_without_the_freshness_dates():
     assert "(Array.isArray(d.data_freshness) ? d.data_freshness : [])" in CARD_HTML
     # A source that is behind is marked, and a collection gap is spelled out.
     assert 'f.is_current === false ? "⚠ behind" : null' in CARD_HTML
-    assert "Silence there is not a quiet market." in CARD_HTML
+    assert "it does not mean nobody made them." in CARD_HTML
 
 
 def test_scorecard_page_is_self_contained():
@@ -2046,7 +2046,7 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     # (critique 2026-12-15), then the sector and all stocks.
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
-    assert check.index('row("Their calls that "') < check.index('row("All their calls on "') < check.index('row("All their calls, every stock"')
+    assert check.index('hero.appendChild(el("b"') < check.index('row("All their calls on "') < check.index('row("All their calls, every stock"')
 
 
 async def test_did_you_mean_leaves_out_insider_filers():

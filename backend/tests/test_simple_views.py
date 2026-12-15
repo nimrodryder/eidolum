@@ -67,6 +67,12 @@ class TestSimpleViews(unittest.TestCase):
             self.assertEqual(set(sv.best_experts(MagicMock())), {1, 2, 3, 6})
             self.assertEqual(m.call_args.kwargs.get("min_predictions"), sv.BEST_MIN_CALLS)
 
+    def test_best_experts_need_half_right(self):
+        board = BOARD + [{"id": 7, "name": "Low", "slug": "low", "alpha": 8.7, "alpha_calls": 46, "accuracy_rate": 44.6},
+                         {"id": 8, "name": "Even", "slug": "even", "alpha": 2.0, "alpha_calls": 40, "accuracy_rate": 50.0}]
+        with patch("routers.leaderboard._alpha_leaderboard_cached", return_value=board):
+            self.assertEqual(set(sv.best_experts(MagicMock())), {1, 2, 3, 8})
+
     def test_open_call_query_filters(self):
         db, captured = _db([])
         sv.build_top_picks(db)

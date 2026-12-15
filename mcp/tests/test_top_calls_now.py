@@ -166,7 +166,7 @@ def test_now_card_reads_the_answer_and_names_wall_st_only():
     from eidolum_mcp.card import CARD_HTML
 
     assert "else if (Array.isArray(d.stocks) && d.how_chosen && d.direction) renderNow(d);" in CARD_HTML
-    assert 'return p.source === "Wall St"; }).slice(0, NOW_NAMES)' in CARD_HTML
+    assert 'var p = fs.filter(function (q) { return q.source === "Wall St"; })[0];' in CARD_HTML
     assert "not a forecast" in CARD_HTML
     # The stock card says what the top-ranked forecasters are calling on it now.
     assert "d.top_ranked_forecasters_now" in CARD_HTML

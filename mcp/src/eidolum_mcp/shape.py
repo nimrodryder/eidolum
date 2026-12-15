@@ -3152,7 +3152,7 @@ def top_calls_now(
         "how_chosen": (
             f"Top-ranked forecasters = the {num(body.get('best_expert_count')) or 'top'} highest on "
             "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
-            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls. Only their calls still open and made in the last {days} days count, one per "
+            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls and right at least half the time. Only their calls still open and made in the last {days} days count, one per "
             "person per stock. A stock is listed for up or down when at least two thirds of the "
             "top forecasters who called it agree."
         ),
@@ -3251,7 +3251,7 @@ def top_ranked_on_ticker(body: Any, ticker: str) -> dict[str, Any] | None:
         "summary": said,
         "how_chosen": (
             "Top-ranked = the top of Eidolum's ranking whose up calls beat the S&P 500 on average "
-            f"over 13 weeks (last 2 years, at least {TOP_NOW_MIN_UP_CALLS} up calls); eidolum_top_calls_now lists their records. Their newest "
+            f"over 13 weeks (last 2 years, at least {TOP_NOW_MIN_UP_CALLS} up calls, right at least half the time); eidolum_top_calls_now lists their records. Their newest "
             "open call on the stock counts. This is what they say, not a forecast: say how many "
             "people it is and give the dates."
         ),
