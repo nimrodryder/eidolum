@@ -11,11 +11,10 @@ import { Outcome } from "./Marks";
 export function RecentForm({ calls, max = 10 }: { calls: Call[]; max?: number }) {
   const done = calls.filter((c) => resultKey(c.outcome) !== "open").slice(0, max);
   if (done.length < 5) return null;
-  const count = (k: "right" | "close" | "wrong") => done.filter((c) => resultKey(c.outcome) === k).length;
   return (
     <div className="mt-4 max-w-text">
       <p className="text-small font-semibold text-ink">
-        Their last {done.length} checked calls, newest first: {count("right")} right, {count("close")} close, {count("wrong")} wrong.
+        Last {done.length} checked, newest first
       </p>
       <p className="mt-0.5 text-small">
         {done.map((c, i) => (

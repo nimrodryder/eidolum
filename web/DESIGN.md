@@ -246,12 +246,24 @@ No pills, no circles, no round avatars.
 
 - **Search box:** ink 2 px outline, 44 px tall, button "Check the record" in
   ink with paper text. Suggestions list stocks and forecasters.
-- **Entry (call row):** date | stock or name, "Said Up on ...", "Then: the
-  stock moved +12% by Jan 3", result word, "Open the source" link, "Sealed" tag
-  only when the API says the call is sealed.
-- **Forecaster row:** whole row is one link, at least 44 px.
+- **Entry (call row), a line of the register:** date in the margin | name
+  and/or stock on the first line with the result word at the right, in
+  `type.lead` and the result colour. Under it four fixed fields with small
+  second-ink labels and ink values: Said, From, Target, Moved (a waiting call
+  drops Moved). Prices from $100 up have no cents. Then the person's own words
+  as a quote (2 px ink rule on the left, cut at 180 characters) when the API
+  sends them. Last, one small line: "Checked Dec 2, 2026, at about $305", the
+  source link, and "Sealed" only when the API says the call is sealed. No
+  explaining sentences inside an entry. Switch `docketEntries` (off = the
+  older sentence entry).
+- **Forecaster row:** whole row is one link, at least 44 px. Name and the
+  number the list sorts by on line one, who they are on line two, then the
+  record as four aligned columns: right, close, wrong, checked (number in
+  ink, word in second ink).
 - **Record line:** "31 right, 6 close, 15 wrong on 52 checked calls" then the
   percentage with "(close counts half)".
+- **Section heads:** heading and 2 px ink rule only. No sentence under a
+  heading that repeats it; say what a number means once, in the list head.
 - **Buttons:** primary = ink fill; secondary = ink outline. Text says what
   happens ("Check the record", "Follow by email", "Older calls").
 - **Charts:** plain SVG, ink line for the forecaster, dashed second-ink line for

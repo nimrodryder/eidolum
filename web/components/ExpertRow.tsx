@@ -38,10 +38,16 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
           {/* The record in counts, the same line on every list, so "% right" is never
               read as a plain share when close calls count half. */}
           {checked > 0 && (
-            <span className="num block text-small text-muted">
-              {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked{basis}
-              {few && metric !== "none" && <span className="text-ink">. {WORDS.fewCalls}</span>}
-            </span>
+            <>
+              {/* Fixed columns, so the counts line up down the list like a register. */}
+              <span className="num mt-1 grid grid-cols-4 gap-x-3 text-small text-muted">
+                <span><b className="font-semibold text-ink">{n(right)}</b> right</span>
+                <span><b className="font-semibold text-ink">{n(close)}</b> close</span>
+                <span><b className="font-semibold text-ink">{n(wrong)}</b> wrong</span>
+                <span>of <b className="font-semibold text-ink">{n(checked)}</b></span>
+              </span>
+              {few && metric !== "none" && <span className="block text-small text-ink">{WORDS.fewCalls}</span>}
+            </>
           )}
         </span>
       </Link>

@@ -161,22 +161,24 @@ export async function ExpertPage({
         <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">
           {f.name}
         </h1>
-        <p className="num mt-4 max-w-text text-lead text-ink">
-          {checked > 0 ? (
-            <>
-              <span className="font-extrabold">
-                {n(right)} right, {n(close)} close, {n(wrong)} wrong
-              </span>{" "}
-              on {n(checked)} checked calls.
-              {few && <> {WORDS.fewCalls}.</>}
-            </>
-          ) : (
-            <>
-              Every call is still running, so nothing is checked.{" "}
-              {WORDS.fewCalls}.
-            </>
-          )}
-        </p>
+        {checked > 0 ? (
+          <>
+            {/* The record as register fields: the same four columns as every list row. */}
+            <dl className="num mt-4 grid max-w-text grid-cols-4 gap-x-3">
+              {([["Right", right], ["Close", close], ["Wrong", wrong], ["Checked", checked]] as const).map(([label, v]) => (
+                <div key={label}>
+                  <dt className="text-small text-muted">{label}</dt>
+                  <dd className="text-number font-extrabold text-ink">{n(v)}</dd>
+                </div>
+              ))}
+            </dl>
+            {few && <p className="mt-1 text-small text-ink">{WORDS.fewCalls}.</p>}
+          </>
+        ) : (
+          <p className="num mt-4 max-w-text text-lead text-ink">
+            Every call is still running, so nothing is checked. {WORDS.fewCalls}.
+          </p>
+        )}
         <p className="mt-2 text-small text-muted">
           {f.first_prediction_date && (
             <>Calls since {year(f.first_prediction_date)}</>
@@ -185,12 +187,12 @@ export async function ExpertPage({
             <>
               {f.first_prediction_date ? ": " : "Calls: "}
               {n(split.bullish ?? 0)} up, {n(split.bearish ?? 0)} down
-              {split.neutral ? <>, {n(split.neutral)} hold (keep the stock as it is)</> : null}
+              {split.neutral ? <>, {n(split.neutral)} hold</> : null}
             </>
           ) : null}
           {f.first_prediction_date || split ? ". " : null}
           {f.last_prediction_at && (
-            <>Newest call we have: {day(f.last_prediction_at)}. </>
+            <>Newest: {day(f.last_prediction_at)}. </>
           )}
           {f.channel_url && /^https?:\/\//.test(f.channel_url) && (
             <a
@@ -228,7 +230,7 @@ export async function ExpertPage({
               label="Weighted lead over the S&P 500"
               note={
                 <>
-                  Number {place + 1} of {listed.length} on the forecasters list, which is sorted by this. Their average up call was {pct(listRow.alpha ?? beat, true)} ahead of the S&P 500 on{" "}
+                  Number {place + 1} of {listed.length} on the list. {pct(listRow.alpha ?? beat, true)} average on{" "}
                   {n(listRow.alpha_calls ?? track?.recent_calls ?? 0)} up calls; more calls weigh more.
                 </>
               }
@@ -249,12 +251,12 @@ export async function ExpertPage({
               checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"
             }
             label="Right, close counts half"
-            note={`(${n(right)} right + half of ${n(close)} close) ÷ ${n(checked)} checked calls.`}
+            note={`(${n(right)} + half of ${n(close)}) ÷ ${n(checked)}`}
           />
           <Stat
             value={n(waiting)}
             label="Waiting"
-            note="Calls whose time is not up yet."
+            note="Time not up yet."
           />
         </StatGrid>
         {yardstick && (

@@ -228,7 +228,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
   const base = c.up_call_baseline;
 
   return (
-    <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`People with ${c.top_min_used || 10} or more checked calls on ${t}, ranked by how often those calls were right (${WORDS.closeHalf}). Then what each one says now.`}>
+    <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`${c.top_min_used || 10}+ checked calls on ${t}, sorted by % right (${WORDS.closeHalf}).`}>
       <p className="text-body text-ink">
         Of these {top.length} people, right now:{" "}
         {parts.map((p, i) => (
