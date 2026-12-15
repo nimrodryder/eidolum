@@ -1339,7 +1339,7 @@ def test_stock_card_lists_wall_st_analysts_only():
 
     # The card keeps a row only when its source is Wall St, and shows at most five.
     assert 'b.source === "Wall St"' in CARD_HTML
-    assert "var TICKER_ROWS = 5;" in CARD_HTML
+    assert "var TICKER_ROWS = 5, TICKER_SHOWN = 3;" in CARD_HTML
     assert "else if (d.ticker && d.call_counts) renderTicker(d);" in CARD_HTML
 
 
@@ -1517,7 +1517,7 @@ async def test_leaderboard_card_names_nobody_on_a_youtube_or_x_board():
 def test_leaderboard_card_says_down_calls_whatever_the_ranking():
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'if (down || f.direction === "down") where.push("down calls");' in CARD_HTML
+    assert 'if (down || f.direction === "down") where.push("calls to fall");' in CARD_HTML
 
 
 async def test_check_call_on_a_symbol_nobody_called_is_an_error():
@@ -1611,7 +1611,7 @@ def test_checked_lately_card_lists_wall_st_only():
     # One rule for the total, the names and the latest results.
     assert 'wall = function (x) { return x && x.source === "Wall St"; }' in CARD_HTML
     assert "d.by_source.filter(wall)[0]" in CARD_HTML
-    assert "return wall(b) && b.name; }).slice(0, RECENT_NAMES)" in CARD_HTML
+    assert "return wall(b) && b.name && isNum(tb.accuracy_pct) && tb.scored_calls >= RECENT_MIN;" in CARD_HTML
     assert "return wall(c) && c.ticker && c.result;" in CARD_HTML
     # Asked for YouTube or X alone, the card says so instead of ranking them.
     assert "This card lists Wall St calls only. The full list is in the answer." in CARD_HTML
@@ -1638,7 +1638,7 @@ def test_search_card_shows_only_when_the_search_is_the_answer():
             in CARD_HTML)
     assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
     # A record on few calls is flagged on the card too.
-    assert 'n && n < 30 ? "\\u26A0 small sample" : null' in CARD_HTML
+    assert 'sampleFlag(n) || null].filter(Boolean)' in CARD_HTML
 
 
 async def test_overview_card_draws_with_or_without_the_freshness_dates():
@@ -1741,7 +1741,7 @@ async def test_leaderboard_says_when_a_word_is_narrower_than_the_sector():
     assert out["filters"]["sector"] == "Technology" and "sector_note" not in out
     from eidolum_mcp.card import CARD_HTML
 
-    assert "caution([d.sector_note," in CARD_HTML
+    assert "d.sector_note, d.list_note," in CARD_HTML
 
 
 async def test_leaderboard_period_before_the_first_year_is_an_error():
@@ -1876,8 +1876,7 @@ def test_a_lag_behind_the_market_is_not_a_bad_percentage():
 def test_stock_card_says_hold_when_every_call_was_a_hold():
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls")' in CARD_HTML
-    assert "if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)" in CARD_HTML
+    assert 'isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral ? "all hold"' in CARD_HTML
 
 
 # --- Round 3: the same fact reads the same in every tool -------------------
@@ -1929,7 +1928,7 @@ def test_card_never_prints_a_missing_value():
 
     assert 'typeof same.direction === "string" && same.direction' in CARD_HTML
     assert 'typeof sec.sector === "string" && sec.sector' in CARD_HTML
-    assert '(s.ticker || "this stock") + ": too few' in CARD_HTML
+    assert 'var T = s.ticker || "this stock";' in CARD_HTML
     assert "per.label || (per.from && per.to)" in CARD_HTML
     assert "Array.isArray(f.thin_coverage_months)" in CARD_HTML
     # A long name with no spaces wraps inside the card instead of widening it.
@@ -1963,7 +1962,7 @@ async def test_accuracy_list_says_which_minimum_it_used():
 
     from eidolum_mcp.card import CARD_HTML
 
-    assert "caution([d.sector_note, d.list_note," in CARD_HTML
+    assert "d.sector_note, d.list_note, few ?" in CARD_HTML
 
 
 async def test_accuracy_list_can_ask_for_short_records():
@@ -2013,7 +2012,7 @@ async def test_ticker_list_follows_the_api_step_down_to_five():
     assert out["most_accurate_min_calls"] == 5
     from eidolum_mcp.card import CARD_HTML
 
-    assert "caution([d.most_accurate_list_note," in CARD_HTML
+    assert "best.length ? d.most_accurate_list_note : null" in CARD_HTML
 
 
 def test_one_stock_uses_the_stock_thresholds():
@@ -2047,7 +2046,7 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     # (critique 2026-12-15), then the sector and all stocks.
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
-    assert check.index('row("Their "') < check.index('row("All their calls on "') < check.index('row("All stocks"')
+    assert check.index('row("Their calls that "') < check.index('row("All their calls on "') < check.index('row("All their calls, every stock"')
 
 
 async def test_did_you_mean_leaves_out_insider_filers():
