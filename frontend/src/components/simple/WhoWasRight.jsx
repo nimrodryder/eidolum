@@ -83,9 +83,9 @@ function RecordRow({ f, ticker }) {
           {who(f) && <div className="text-[12px] text-muted truncate">{who(f)}</div>}
         </Link>
         <div className="text-right shrink-0">
-          <div className={`text-[17px] font-bold tabular-nums ${pct >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>{pct}% right on {ticker}</div>
+          <div className={`text-[17px] font-bold tabular-nums ${pct >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>{pct}% right</div>
           <div className="text-[12px] text-muted" title={`${n} of their calls on ${ticker} were checked`}>
-            {n} calls checked{n < CAUTION_BELOW ? ' · few, could be luck' : ''}
+            on {n} {ticker} call{n === 1 ? '' : 's'}{n < CAUTION_BELOW ? ' · few, could be luck' : ''}
           </div>
         </div>
       </div>
@@ -156,7 +156,7 @@ export default function WhoWasRight({ ticker, data }) {
   return (
     <section id="who-was-right" data-testid="who-was-right" className="rounded-2xl bg-surface border border-border p-5">
       <h2 className="text-[17px] font-semibold text-text-primary">Who was right about {ticker} before</h2>
-      <p className="mt-0.5 mb-2 text-[13px] text-text-secondary">Most accurate on this stock, and what they say now.</p>
+      <p className="mt-0.5 mb-2 text-[13px] text-text-secondary">Best record on this stock, and what they say now.</p>
       <NowSummary rows={top} />
       <ul className="mt-2">
         {(all ? top : top.slice(0, FIRST_ROWS)).map(f => <RecordRow key={f.id} f={f} ticker={ticker} />)}
