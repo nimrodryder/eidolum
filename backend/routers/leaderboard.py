@@ -1781,6 +1781,62 @@ _homepage_data_cache = None
 _homepage_data_cache_time = 0
 
 
+# Homepage "Top experts" (2026-12-14, trust fixes): the first rows of the
+# default leaderboard, minus anyone right on half their checked calls or
+# fewer. The leaderboard ranks by how much the up calls beat the S&P 500,
+# which is a fair ranking, but a first-time visitor reads a "top expert" at
+# 48% right as a coin flip and stops trusting the page. Rows with no checked
+# call are dropped too (nothing to show but the ranking). Ranks are 1..N in
+# the order kept.
+HOMEPAGE_MIN_RIGHT_PCT = 50.0
+
+
+def homepage_top_experts(rows: list, n: int = 5) -> list:
+    kept = []
+    for r in rows or []:
+        if not r.get("evaluated_predictions"):
+            continue
+        if float(r.get("accuracy_rate") or 0) <= HOMEPAGE_MIN_RIGHT_PCT:
+            continue
+        kept.append(r)
+        if len(kept) >= n:
+            break
+    return kept
+
+
+# Homepage "Most divided" (2026-12-14). The old query counted every call ever
+# made on a symbol, so it surfaced London-listed codes for US companies
+# (0KE0.L, 0IJR.L ...) whose few calls split exactly 43/43 or 5/5. Now:
+#   - each expert counts once, with their LATEST up/down call on the stock;
+#   - only calls from the last MOST_DIVIDED_DAYS days ("right now");
+#   - at least MOST_DIVIDED_MIN_PEOPLE different experts;
+#   - only plain US-style symbols (AAPL, BRK.B, BRK-B), never codes that
+#     start with a digit or carry an exchange suffix;
+#   - ties on the split go to the stock more experts cover.
+MOST_DIVIDED_DAYS = 365
+MOST_DIVIDED_MIN_PEOPLE = 8
+_MOST_DIVIDED_SQL = """
+    WITH latest AS (
+        SELECT DISTINCT ON (forecaster_id, ticker) ticker, direction
+        FROM predictions
+        WHERE direction IN ('bullish', 'bearish')
+          AND prediction_date >= CURRENT_DATE - make_interval(days => :days)
+          AND ticker ~ '^[A-Z]{{1,5}}([.-][A-Z])?$'{hedged}
+        ORDER BY forecaster_id, ticker, prediction_date DESC
+    )
+    SELECT ticker,
+           COUNT(*) AS total,
+           SUM(CASE WHEN direction = 'bullish' THEN 1 ELSE 0 END) AS bullish,
+           SUM(CASE WHEN direction = 'bearish' THEN 1 ELSE 0 END) AS bearish
+    FROM latest
+    GROUP BY ticker
+    HAVING COUNT(*) >= :min_people
+    ORDER BY ABS(SUM(CASE WHEN direction = 'bullish' THEN 1 ELSE 0 END) * 1.0 / COUNT(*) - 0.5),
+             COUNT(*) DESC, ticker ASC
+    LIMIT 5
+"""
+
+
 def compute_homepage_payload(db: Session) -> dict:
     """Full /homepage-data payload compute (stats, top 5, biggest calls, most
     divided, featured). Runs in the worker cron (jobs/refresh_homepage_data)
@@ -1800,9 +1856,15 @@ def compute_homepage_payload(db: Session) -> dict:
     top5 = []
     try:
         global _leaderboard_cache, _cache_time
-        # Alpha board first (the default leaderboard ranking); accuracy board
-        # only as the same fallback the /leaderboard endpoint uses.
-        lb_list = _alpha_leaderboard_cached(db)
+        # Alpha board first (the default leaderboard ranking, with the same
+        # 30 -> 20 -> 10 checked-call steps the site's default "30+ calls"
+        # view uses); accuracy board only as the same fallback the
+        # /leaderboard endpoint uses.
+        lb_list = None
+        for alpha_min in ACCURACY_MIN_STEPS:
+            lb_list = _alpha_leaderboard_cached(db, min_predictions=alpha_min)
+            if lb_list:
+                break
         if not lb_list:
             lb_list = _leaderboard_cache
             if not (lb_list and (_time.time() - _cache_time) < CACHE_TTL):
@@ -1811,12 +1873,12 @@ def compute_homepage_payload(db: Session) -> dict:
                     lb_list = refreshed
                     _leaderboard_cache = refreshed
                     _cache_time = _time.time()
-        ranked = _apply_dormancy(db, list(lb_list or []), include_dormant=False)
+        ranked = homepage_top_experts(_apply_dormancy(db, list(lb_list or []), include_dormant=False))
         if len(ranked) < 5:
             # The leaderboard itself shows dormant forecasters (2026-06-16), so
             # when the non-dormant set cannot fill the widget, show the same
             # top rows the leaderboard does rather than an empty/stale card.
-            ranked = _apply_dormancy(db, list(lb_list or []), include_dormant=True)
+            ranked = homepage_top_experts(_apply_dormancy(db, list(lb_list or []), include_dormant=True))
         top5 = [dict(a) for a in ranked[:5]]
         for i, a in enumerate(top5):
             a["rank"] = i + 1
@@ -1918,21 +1980,13 @@ def compute_homepage_payload(db: Session) -> dict:
     except Exception:
         pass
 
-    # Most Divided: tickers with bull/bear split closest to 50/50
+    # Most Divided: stocks where the experts' CURRENT views split closest to
+    # 50/50. See _MOST_DIVIDED_SQL for why it counts people, not calls.
     most_divided = []
     try:
-        md_rows = db.execute(sql_text(f"""
-            SELECT ticker,
-                   COUNT(*) as total,
-                   SUM(CASE WHEN direction = 'bullish' THEN 1 ELSE 0 END) as bullish,
-                   SUM(CASE WHEN direction = 'bearish' THEN 1 ELSE 0 END) as bearish
-            FROM predictions
-            WHERE direction IN ('bullish', 'bearish'){_HEDGED_NA}
-            GROUP BY ticker
-            HAVING COUNT(*) >= 10
-            ORDER BY ABS(SUM(CASE WHEN direction='bullish' THEN 1 ELSE 0 END) * 1.0 / COUNT(*) - 0.5)
-            LIMIT 5
-        """)).fetchall()
+        md_rows = db.execute(sql_text(_MOST_DIVIDED_SQL.format(hedged=_HEDGED_NA)), {
+            "days": MOST_DIVIDED_DAYS, "min_people": MOST_DIVIDED_MIN_PEOPLE,
+        }).fetchall()
         for r in md_rows:
             ticker = r[0]
             total = r[1]

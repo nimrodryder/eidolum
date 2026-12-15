@@ -217,7 +217,8 @@ def get_firm(slug: str, request: Request, db: Session = Depends(get_db)):
         recent_rows = db.execute(sql_text(f"""
             SELECT p.id, p.ticker, p.direction, p.target_price, p.entry_price,
                    p.outcome, p.actual_return, p.prediction_date, p.evaluation_date,
-                   f.id, f.name, f.slug
+                   f.id, f.name, f.slug,
+                   p.source_url, p.source_type, p.url_quality
             FROM predictions p
             JOIN forecasters f ON f.id = p.forecaster_id
             WHERE f.firm IN ({placeholders}){_HEDGED_P}
@@ -234,6 +235,8 @@ def get_firm(slug: str, request: Request, db: Session = Depends(get_db)):
                 "prediction_date": r[7].isoformat() if r[7] else None,
                 "evaluation_date": r[8].isoformat() if r[8] else None,
                 "forecaster_id": r[9], "forecaster_name": r[10], "forecaster_slug": r[11],
+                # Where the call was made, so the page can link to it.
+                "source_url": r[12], "source_type": r[13], "url_quality": r[14],
             }
             for r in recent_rows
         ]

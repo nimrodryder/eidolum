@@ -9,9 +9,9 @@ import { compareForecasters, searchForecasters } from '../api';
 const METRICS = [
   { key: 'accuracy', label: pw('Right', 'Accuracy'), fmt: v => `${wp(v)}%`, higher: true },
   { key: 'total_scored', label: pw('Calls checked', 'Predictions Scored'), fmt: v => v, higher: true },
-  { key: 'hit_count', label: 'Hits', fmt: v => v, higher: true },
-  { key: 'near_count', label: 'Nears', fmt: v => v, higher: true },
-  { key: 'miss_count', label: 'Misses', fmt: v => v, higher: false },
+  { key: 'hit_count', label: pw('Right', 'Hits'), fmt: v => v, higher: true },
+  { key: 'near_count', label: pw('Close', 'Nears'), fmt: v => v, higher: true },
+  { key: 'miss_count', label: pw('Wrong', 'Misses'), fmt: v => v, higher: false },
   { key: 'avg_return', label: pw('Average gain per call', 'Avg Return'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
   { key: 'alpha', label: pw('Beat S&P 500 by', 'Alpha vs S&P'), fmt: v => `${v >= 0 ? '+' : ''}${wp(v)}%`, higher: true },
   { key: 'simulated_10k', label: '$10K Simulated', fmt: v => `$${Number(v).toLocaleString()}`, higher: true },

@@ -14,6 +14,8 @@ W = "tests/test_watchlist_compare.py"
 P = "tests/test_portfolio.py"
 V = "tests/test_video.py"
 S = "tests/test_decided_soon.py"
+N = "tests/test_top_calls_now.py"
+B = "tests/test_question_bank.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -305,6 +307,29 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (V, "test_rejects_what_is_not_a_video_link"),
          (V, "test_video_check_errors_are_actionable"),
          (V, "test_video_check_survives_a_missing_profile")],
+    ),
+    (
+        "Does not overstate",
+        "\"What is the best stock to buy?\" is answered with what the top-ranked forecasters are calling now: the stocks, how many of them agree (a single forecaster is flagged as one opinion), each person's accuracy and return vs the S&P 500 with the calls behind them, and the call dates. It never says buy, never calls a stock safe or says it will rise, and says that following top forecasters did not reliably beat the S&P 500 in recent years.",
+        [(N, "test_up_calls_ranked_by_agreement_with_records_and_dates"), (N, "test_never_reads_as_advice"),
+         (N, "test_sector_source_down_and_split"), (N, "test_nothing_found_says_so_and_points_on")],
+    ),
+    (
+        "Does not overstate",
+        "A stock answer and a forecaster's profile also say what the top-ranked forecasters, or that forecaster, are calling now, with dates and without price targets.",
+        [(N, "test_stock_answer_says_what_top_ranked_say_now"), (N, "test_profile_lists_open_calls_newest_first"),
+         (N, "test_now_card_reads_the_answer_and_names_wall_st_only")],
+    ),
+    (
+        "Answers how people really ask",
+        "A bank of 130+ ways people ask what to buy, sell or invest in (English and Hebrew, typos, sectors, time frames, things Eidolum does not track) names the tool that answers each, and every entry is a real tool with arguments it accepts.",
+        [(B, "test_every_intent_is_asked_in_english_and_hebrew_where_people_ask_it"),
+         (B, "test_every_entry_is_a_real_tool_with_arguments_it_accepts")],
+    ),
+    (
+        "Fails safely",
+        "On an Eidolum API from before the \"calls now\" page, the answer falls back to the home page's top picks and says what is missing; a stock answer without it is unchanged.",
+        [(N, "test_older_api_falls_back_to_the_home_top_picks"), (N, "test_stock_answer_without_the_simple_page_is_unchanged")],
     ),
     (
         "Fails safely",

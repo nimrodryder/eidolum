@@ -491,6 +491,11 @@ function _mergeConsensus(ticker, c) {
       avg_target_price: null,
       top_forecaster: c.top_accurate_forecasters?.[0] || null,
     },
+    // "Who was right about this stock" box (simple mode).
+    top_accurate: c.top_accurate_forecasters || [],
+    top_min_used: c.top_min_used ?? null,
+    few_calls: c.few_calls_forecasters || [],
+    up_call_baseline: c.up_call_baseline || null,
     pending_predictions: pendingPreds,
     recent_evaluated: recent,
   };
@@ -923,6 +928,20 @@ export function unsubscribeAnalyst(name, email) {
   const params = email ? { email } : {};
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   return api.delete(`/analysts/${encodeURIComponent(name)}/subscribe`, { headers, params }).then(r => r.data);
+}
+
+// Follow an expert with just an email (no account). Step 1 sends a confirm
+// link; nothing is saved until the link is opened (step 2).
+export function followByEmailStart(email, forecasterId) {
+  return api.post('/follow-email/start', { email, forecaster_id: forecasterId }).then(r => r.data);
+}
+
+export function followByEmailConfirm(token) {
+  return api.post('/follow-email/confirm', { token }).then(r => r.data);
+}
+
+export function followEmailUnsubscribe(token) {
+  return api.post('/follow-email/unsubscribe', { token }).then(r => r.data);
 }
 
 export function getMyAnalystSubscriptions() {
@@ -1398,6 +1417,13 @@ export function deleteSectorAlias(id) {
 
 export function setYouTubeSectorTraffic(pct) {
   return api.post('/admin/sector-calls/traffic', { pct }, { headers: authHeaders() }).then(r => r.data);
+}
+
+// ——— Data freshness ———
+// When results were last checked and the newest call per source. Same data
+// the AI plug-in uses; the API caches it for 15 minutes, we keep it 10.
+export function getSiteFreshness() {
+  return cachedGet('/activity/scored-summary?days=7', 600000).then(r => r.data);
 }
 
 // ——— Locked record ———

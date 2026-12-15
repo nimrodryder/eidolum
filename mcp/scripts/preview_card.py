@@ -150,6 +150,8 @@ async def results() -> list[dict]:
             ("eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY", "LUMI.TA", "VOO"]}),
             ("eidolum_video_check", {"url": "https://youtu.be/Ab3_dEf-9hI"}),
             ("eidolum_decided_soon", {}),
+            ("eidolum_top_calls_now", {}),
+            ("eidolum_top_calls_now", {"direction": "split"}),
         ):
             if tool == "eidolum_decided_soon":
                 api.routes["/api/activity/decided-soon"] = (200, _soon_body())

@@ -20,6 +20,7 @@ from jobs.prediction_validator import (
     resolve_forecaster_alias,
 )
 from jobs.news_scraper import find_forecaster, archive_url, SCRAPER_LOCK
+from services.article_ticker import article_is_about
 
 ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_KEY", "")
 
@@ -78,6 +79,13 @@ def _av_inner(db: Session):
                 source = article.get("source", "")
 
                 if not url or not title:
+                    continue
+
+                # The feed returns every article whose ticker list includes
+                # this ticker. File it here only when the feed ranks this
+                # ticker as the article's main subject AND the headline names
+                # the company (2026-12-14: NVDA had calls about Hormel, Intel...).
+                if not article_is_about(article, ticker):
                     continue
 
                 # Apply Layer 1 strict filter

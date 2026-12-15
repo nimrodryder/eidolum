@@ -4,14 +4,15 @@ Apps that support MCP Apps (Claude, ChatGPT, VS Code and others) load this
 page in a sandboxed frame and hand it the same result the assistant gets from
 a tool, and the page draws the card that fits that result: a forecaster's
 record, a call check, a comparison, a stock, a portfolio, a YouTube video,
-calls decided soon, the leaderboard, what was checked lately, a watchlist,
-search matches or the overview. Apps that do not support it ignore it; the
-tools answer exactly the same either way.
+calls decided soon, the leaderboard, what top-ranked forecasters are calling
+now, what was checked lately, a watchlist, search matches or the overview.
+Apps that do not support it ignore it; the tools answer exactly the same
+either way.
 
 Two kinds of card. A card for something the user named (a forecaster, a
 comparison, a watchlist, a search, a video) shows what was asked, whatever
 its source. A card that picks names itself (leaderboard, stock, portfolio,
-checked lately, decided soon) lists Wall St analysts only.
+calls now, checked lately, decided soon) lists Wall St analysts only.
 
 The page is one self-contained file: no network requests, no external
 scripts, fonts or images. It only draws numbers that already passed the
@@ -409,6 +410,11 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     else if (isNum(cc.up_pct))
       box.appendChild(tile("Said up", pct(cc.up_pct), isNum(cc.down_pct) ? pct(cc.down_pct) + " said down" : null));
     if (box.firstChild) card.appendChild(box);
+    var now = d.top_ranked_forecasters_now;
+    if (now && isNum(now.up) && isNum(now.down))
+      card.appendChild(el("div", "partial", (now.up + now.down)
+        ? "Top-ranked forecasters with an open call on " + t + ": " + now.up + " up, " + now.down + " down."
+        : "None of the top-ranked forecasters has an open call on " + t + " right now."));
     if (best.length) {
       card.appendChild(el("div", "fine", "Wall St analysts with " + min + " or more checked calls on " + t + ". Longer records count for more than short streaks."));
       // A thinly covered stock lists records from 5 calls: say so.
@@ -782,6 +788,67 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     }
     card.appendChild(el("div", "fine", "One video is a handful of calls: it shows what was said there, not skill."));
     card.appendChild(footer(f.eidolum_url || d.eidolum_url, "Open " + (f.name || "the record") + " on Eidolum"));
+  // What the top-ranked forecasters are calling now ("what is the best stock to buy").
+  // It picks names itself, so the names under each stock are Wall St analysts only;
+  // the stocks and the counts are the whole answer's.
+  var NOW_ROWS = 5, NOW_NAMES = 2;
+  var NOW_TITLE = { up: "What top-ranked forecasters are calling up now", down: "What top-ranked forecasters are calling down now", split: "Where top-ranked forecasters disagree now" };
+  function nowRecord(f) {
+    var ret = f.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct, bits = [];
+    if (isNum(a)) bits.push(signed(a) + " vs S&P 500");
+    if (isNum(f.accuracy_pct) && f.scored_calls) bits.push(pct(f.accuracy_pct) + " right on " + calls(f.scored_calls, "checked calls"));
+    return bits.join(" \u00B7 ");
+  }
+  function renderNow(d) {
+    var dir = NOW_TITLE[d.direction] ? d.direction : "up", f = d.filters || {};
+    var sub = [];
+    if (f.sector) sub.push(sectorLabel(f.sector));
+    if (f.source) sub.push({ wallst: "Wall St only", youtube: "YouTube only", x: "X only" }[f.source] || f.source);
+    sub.push("open calls, newest per person");
+    card.appendChild(header(NOW_TITLE[dir], sub.join(" \u00B7 ")));
+    var all = d.stocks.filter(function (x) { return x && x.ticker; });
+    var rows = el("div", "rows"), one = false;
+    all.slice(0, NOW_ROWS).forEach(function (x, i) {
+      var r = el("div", "row"), top = el("div", "top");
+      top.appendChild(el("span", "name", (i + 1) + ". " + x.ticker + (x.company_name ? " \u00B7 " + x.company_name : "")));
+      var val = el("span", "val");
+      if (dir === "split") {
+        val.appendChild(el("b", "up", x.top_forecasters_up + " up"));
+        val.appendChild(el("small", "", " / "));
+        val.appendChild(el("b", "down", x.top_forecasters_down + " down"));
+      } else {
+        var n = dir === "up" ? x.top_forecasters_up : x.top_forecasters_down, tot = (x.top_forecasters_up || 0) + (x.top_forecasters_down || 0);
+        if (isNum(n)) {
+          val.appendChild(el("b", dir, n + (tot && tot !== n ? " of " + tot : "") + (n === 1 && !(tot && tot !== n) ? " says " : " say ") + dir));
+        }
+      }
+      top.appendChild(val);
+      r.appendChild(top);
+      var fs = (Array.isArray(x.forecasters) ? x.forecasters : []).filter(function (p) { return p && p.name; });
+      var wall = fs.filter(function (p) { return p.source === "Wall St"; }).slice(0, NOW_NAMES);
+      wall.forEach(function (p) {
+        var line = p.name + (p.firm ? " (" + p.firm + ")" : ""), rec = nowRecord(p);
+        var call = p.their_call && p.their_call.call_date ? "called " + (DIR[p.their_call.direction] || "") + " on " + String(p.their_call.call_date).replace(/-/g, "\u2011") : "";
+        r.appendChild(el("div", "split", [line, rec, call].filter(Boolean).join(" \u00B7 ")));
+      });
+      var others = fs.length - wall.length + (isNum(x.more_forecasters) ? x.more_forecasters : 0);
+      if (others > 0) r.appendChild(el("div", "split", "+ " + others + (wall.length ? " more" : (others === 1 ? " forecaster" : " forecasters")) + " (names in the answer)"));
+      if (x.one_opinion_only) { one = true; r.appendChild(el("div", "split", "\u26A0 one forecaster only")); }
+      rows.appendChild(r);
+    });
+    if (!all.length) rows.appendChild(el("div", "partial", d.empty_note || "Nothing to show for this question right now."));
+    else if (all.length > NOW_ROWS) rows.appendChild(el("div", "partial", "+ " + (all.length - NOW_ROWS) + " more in the answer."));
+    card.appendChild(rows);
+    card.appendChild(el("div", "fine", "Top-ranked = highest on Eidolum's ranking, whose up calls beat the S&P 500 over 13 weeks. Names shown: Wall St analysts. This is what they are saying, not a forecast: a good record does not make the next call right."));
+    var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (q) { return q && q.source === "Wall St"; })[0];
+    var c = caution([
+      d.sector_note,
+      ws && ws.is_current === false && ws.updated_through ? "Wall St calls are updated through " + ws.updated_through + ": anything said after that is not in yet." : null,
+      one ? "Some of these rest on one forecaster's call: one opinion, not agreement." : null,
+      d.partial_note
+    ]);
+    if (c) card.appendChild(c);
+    card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
   }
 
   function render(d) {
@@ -794,6 +861,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       else if (d.stock && d.forecaster) renderCheck(d);
       else if (d.accuracy && d.forecaster) renderProfile(d);
       else if (Array.isArray(d.holdings) && d.portfolio) renderPortfolio(d);
+      else if (Array.isArray(d.stocks) && d.how_chosen && d.direction) renderNow(d);
       else if (d.ticker && d.call_counts) renderTicker(d);
       else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);
       else if (d.period && d.checked && Array.isArray(d.latest_checked_calls)) renderRecent(d);

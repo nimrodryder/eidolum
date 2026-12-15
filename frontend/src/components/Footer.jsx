@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import EidolumLogo from './EidolumLogo';
+import DataFreshness from './DataFreshness';
 import { useAuth } from '../context/AuthContext';
 import { SHOW_PLATFORM_PAGES, SHOW_INVESTOR_LINK, SIMPLE_MODE, HIDE_COMMUNITY } from '../config/uiSwitches';
 
@@ -53,6 +54,7 @@ export default function Footer() {
               redirects there). /platforms shows the data sources we track. */}
           <Column title="Trust">
             <FLink to="/how-it-works">How It Works</FLink>
+            <FLink to="/about">Who we are</FLink>
             <FLink to="/record">Locked record</FLink>
             {SHOW_INVESTOR_LINK && <FLink to="/investor">Investor Scorecard</FLink>}
             {SHOW_PLATFORM_PAGES && <FLink to="/platforms">Platforms</FLink>}
@@ -67,7 +69,9 @@ export default function Footer() {
           </Column>
         </div>
 
-        <div className="border-t border-border mt-8 pt-6 text-center">
+        <DataFreshness className="mt-8" />
+
+        <div className="border-t border-border mt-6 pt-6 text-center">
           <p className="text-[11px] text-muted">
             &copy; 2026 Eidolum. All rights reserved.
           </p>

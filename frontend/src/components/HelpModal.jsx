@@ -6,15 +6,25 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import useLockBodyScroll from '../hooks/useLockBodyScroll';
-import { SIMPLE_MODE } from '../config/uiSwitches';
+import { SIMPLE_MODE, HIDE_COMMUNITY } from '../config/uiSwitches';
 
 // ── How It Works carousel cards ──────────────────────────────────────────────
 
-const HOW_CARDS = [
+// With user calls hidden, the carousel explains how the experts' calls are
+// checked instead of inviting the reader to make calls.
+const EXPERT_HOW_CARDS = [
+  { icon: <Crosshair className="w-10 h-10 text-accent" />, title: 'An expert makes a call', desc: 'A Wall Street analyst, YouTuber or X account says a stock will go up or down.' },
+  { icon: <Check className="w-10 h-10 text-positive" />, title: 'We check it', desc: 'When the time is up, we compare the call with the real price. Nobody can change it after.' },
+  { icon: <Trophy className="w-10 h-10 text-warning" />, title: 'See who is right', desc: 'Experts are ranked by how much their calls beat the S&P 500.' },
+];
+
+const USER_HOW_CARDS = [
   { icon: <Crosshair className="w-10 h-10 text-accent" />, title: 'Make a Call', desc: 'Pick a stock, say up or down, and choose the price you expect and when to check.' },
   { icon: <Check className="w-10 h-10 text-positive" />, title: 'Get checked', desc: 'When the time is up, we compare your call with the real price. No faking it.' },
   { icon: <Trophy className="w-10 h-10 text-warning" />, title: 'Climb the list', desc: 'The more often you are right, the higher you rank.' },
 ];
+
+const HOW_CARDS = HIDE_COMMUNITY ? EXPERT_HOW_CARDS : USER_HOW_CARDS;
 
 // ── Feature sections ────────────────────────────────────────────────────────
 
@@ -23,9 +33,9 @@ const SECTIONS = [
     title: 'Main features',
     items: [
       { icon: TrendingUp, label: 'Analysts', desc: 'See which Wall Street analysts are actually right, and how often.', link: '/analysts' },
-      { icon: BarChart3, label: 'Experts', desc: 'The top 100 experts, ranked by how much their calls beat the S&P 500. Only experts with 10 or more calls.', link: '/leaderboard' },
+      { icon: BarChart3, label: 'Experts', desc: 'The top 100 experts, ranked by how much their calls beat the S&P 500. Only experts with 30 or more checked calls.', link: '/leaderboard' },
       { icon: Users, label: 'What analysts say', desc: 'For any stock: how many say up and how many say down.', link: '/consensus' },
-      { icon: Crosshair, label: 'Submit a Call', desc: 'Make your own call. It is saved with the date and can\'t be changed.', link: '/submit' },
+      ...(HIDE_COMMUNITY ? [] : [{ icon: Crosshair, label: 'Submit a Call', desc: 'Make your own call. It is saved with the date and can\'t be changed.', link: '/submit' }]),
     ],
   },
   {

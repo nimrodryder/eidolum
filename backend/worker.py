@@ -356,6 +356,16 @@ def _health_alert():
     except Exception as e:
         log.error(f"[health_alert] {e}", exc_info=True)
 
+def _follow_digest():
+    """Once-a-day email to people who follow an expert (jobs/follow_digest.py)."""
+    try:
+        from jobs.follow_digest import run_follow_digest
+        db = BgSessionLocal()
+        try: log.info(f"[follow_digest] {run_follow_digest(db)}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[follow_digest] {e}", exc_info=True)
+
 def _analyst_feed_daily():
     """Wall St rating changes (MarketBeat via Apify). OFF unless ANALYST_FEED_MODE has 'daily'."""
     try:
@@ -2910,6 +2920,10 @@ def main():
     sched.add_job(_weekly_digest, "cron", day_of_week="mon", hour=13, minute=0, id="site_weekly_digest", executor='default')
     # Daily data-health email (read-only). 05:30 UTC, after the 02:00 price job.
     sched.add_job(_health_alert, "cron", hour=5, minute=30, timezone="UTC", id="health_alert",
+                  misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
+    # "Experts you follow" email: once a day, 13:15 UTC (8:15 New York). Skips
+    # itself if it already ran in the last 20h; FOLLOW_EMAILS=off stops it.
+    sched.add_job(_follow_digest, "cron", hour=13, minute=15, timezone="UTC", id="follow_digest",
                   misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
     # Analyst ratings feed (moved off the laptop cron). Both jobs return at once
     # unless ANALYST_FEED_MODE enables them. Daily: after the US close, with a

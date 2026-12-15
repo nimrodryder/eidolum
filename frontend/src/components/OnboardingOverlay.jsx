@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Crosshair, Check, Trophy, BarChart3, Users, Target } from 'lucide-react';
 import { OUTCOME_SHORT } from '../constants/plainWords';
+import { HIDE_COMMUNITY } from '../config/uiSwitches';
 
 const STEPS = [
   {
@@ -54,10 +55,12 @@ const STEPS = [
           <Users className="w-5 h-5 text-accent shrink-0" />
           <div><span className="text-sm font-medium text-text-primary">Consensus</span><span className="text-sm text-muted ml-1.5">— What Wall Street thinks about any stock</span></div>
         </div>
+        {!HIDE_COMMUNITY && (
         <div className="flex items-center gap-3">
           <Crosshair className="w-5 h-5 text-accent shrink-0" />
           <div><span className="text-sm font-medium text-text-primary">Submit</span><span className="text-sm text-muted ml-1.5">— Make predictions and build your track record</span></div>
         </div>
+        )}
       </div>
     ),
     icon: <Trophy className="w-12 h-12 text-warning" />,
@@ -66,7 +69,9 @@ const STEPS = [
     title: 'Ready?',
     body: (
       <p className="text-text-secondary text-sm leading-relaxed">
-        Sign up to make calls, follow analysts, and see how often you're right. Or just browse — the data is free.
+        {HIDE_COMMUNITY
+          ? 'Sign up to follow experts and get their new calls. Or just browse. The data is free.'
+          : "Sign up to make calls, follow analysts, and see how often you're right. Or just browse — the data is free."}
       </p>
     ),
     icon: <Crosshair className="w-12 h-12 text-accent" />,
