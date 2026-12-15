@@ -73,3 +73,8 @@ figcaption {
 @utility board-cols {
   grid-template-columns: 3rem minmax(0, 1fr) repeat(4, 4.5rem) 14rem;
 }
+
+/* Notes under a figure (Stat) are <dd>, not <p>: same rule, no lone last word. */
+dd {
+  text-wrap: pretty;
+}
