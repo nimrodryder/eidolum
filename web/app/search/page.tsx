@@ -29,7 +29,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
 
   return (
     <section className="max-w-list pt-8 sm:pt-12">
-      <h1 className="text-display font-extrabold text-ink">Search the record</h1>
+      <h1 className="text-display font-extrabold text-ink">{q ? <>Results for &ldquo;{q}&rdquo;</> : "Search the record"}</h1>
       <div className="mt-5">
         <SearchBox defaultValue={q} autoFocus={!q} />
       </div>

@@ -91,13 +91,17 @@ export async function ExpertPage({
     track?.direction_calls && track.direction_calls >= 10 ? track : null;
   const yardstick =
     yd && yd.direction_right_pct != null && yd.always_up_pct != null
-      ? `On ${n(yd.direction_calls ?? 0)} calls that said up or down, the stock went the way ${f.name} said ${pct(yd.direction_right_pct)} of the time. Saying "up" every time on the same stocks and days would have been right ${pct(yd.always_up_pct)} of the time. ${
-          yd.direction_right_pct > yd.always_up_pct + 2
-            ? "So their calls added something beyond a rising market."
-            : yd.direction_right_pct < yd.always_up_pct - 2
-              ? "So simply saying up would have done better."
-              : "So they did about as well as simply saying up."
-        }`
+      ? {
+          calls: yd.direction_calls ?? 0,
+          theirs: yd.direction_right_pct,
+          alwaysUp: yd.always_up_pct,
+          verdict:
+            yd.direction_right_pct > yd.always_up_pct + 2
+              ? "Their calls added something beyond a rising market."
+              : yd.direction_right_pct < yd.always_up_pct - 2
+                ? "Simply saying up would have done better."
+                : "About as well as simply saying up.",
+        }
       : null;
   const beat = ranked ? (track?.beat_market_pct ?? null) : null;
   const few = checked < MIN_RECORD;
@@ -210,15 +214,23 @@ export async function ExpertPage({
           />
         </StatGrid>
         {yardstick && (
-          <p className="mt-4 max-w-text text-body text-ink">
-            <span className="font-semibold">
-              Better than always saying up?{" "}
-            </span>
-            {yardstick}{" "}
-            <span className="text-muted">
-              (This only asks whether the stock went their way, so it is not the same as the % right above.)
-            </span>
-          </p>
+          <div className="mt-4 max-w-text">
+            <p className="text-body font-semibold text-ink">Better than always saying up?</p>
+            <dl className="num mt-1 text-body text-ink">
+              <div className="flex justify-between gap-4">
+                <dt>Stock went the way they said</dt>
+                <dd className="font-semibold">{pct(yardstick.theirs)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt>Saying &ldquo;up&rdquo; every time</dt>
+                <dd className="font-semibold">{pct(yardstick.alwaysUp)}</dd>
+              </div>
+            </dl>
+            <p className="mt-1 text-body text-ink">{yardstick.verdict}</p>
+            <p className="mt-1 max-w-note text-small text-muted">
+              On {n(yardstick.calls)} calls that said up or down, same stocks and days. Only the direction counts here, so this is not the % right above.
+            </p>
+          </div>
         )}
         {first && <HowChecked />}
       </header>

@@ -101,7 +101,7 @@ export default async function Home() {
         <Section
           id="agree"
           title="Where forecasters near the top agree"
-          sub={`Stocks where 2 or more forecasters near the top of the record made the same call in the last ${Math.round((picks?.open_call_days ?? 180) / 30)} months.`}
+          sub={`"Near the top" means the ${picks?.best_expert_count ? n(picks.best_expert_count) : "highest-ranked"} forecasters furthest ahead of the S&P 500. These are stocks where 2 or more of them have an open call from the last ${Math.round((picks?.open_call_days ?? 180) / 30)} months, and most point the same way.`}
         >
           <ul className="divide-y divide-line border-b border-line">
             {topCalls.map((p) => (
@@ -128,7 +128,7 @@ export default async function Home() {
                 <div className="shrink-0 pt-2.5 text-right">
                   <Said direction={p.verdict} />
                   <p className="num text-small text-muted">
-                    {p.agree} of {p.total} agree
+                    {p.agree} of {p.total} with a call
                   </p>
                 </div>
               </li>

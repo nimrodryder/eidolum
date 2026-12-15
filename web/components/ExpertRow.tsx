@@ -2,8 +2,7 @@ import Link from "next/link";
 import type { BoardRow } from "@/lib/api";
 import { n } from "@/lib/format";
 import { expertHref } from "@/lib/site";
-import { WORDS } from "@/lib/words";
-import { BeatSp, Source } from "./Marks";
+import { WORDS, sourceLabel } from "@/lib/words";
 
 export type RowMetric = "alpha" | "hit_rate" | "avg_return" | "none";
 
@@ -11,9 +10,10 @@ export type RowMetric = "alpha" | "hit_rate" | "avg_return" | "none";
 export const MIN_RECORD = 30;
 
 /**
- * One forecaster in a list. The whole row is one link (big tap target).
- * Rank in the margin, name and source, the record in counts, and one number
- * at the right with its label. Every percentage says what it rests on.
+ * One forecaster in a list: a line of the register, not a league-table card.
+ * Rank in the margin; name and the one number on the first line; who they are
+ * and the record in counts below. What the number means is said once, in the
+ * list head, and how many calls it rests on sits right under it.
  */
 export function ExpertRow({ e, rank, metric = "alpha" }: { e: BoardRow; rank?: number; metric?: RowMetric }) {
   const right = e.hits ?? e.correct_predictions ?? 0;
@@ -21,61 +21,71 @@ export function ExpertRow({ e, rank, metric = "alpha" }: { e: BoardRow; rank?: n
   const checked = e.scored_count ?? e.total_predictions ?? 0;
   const wrong = e.misses ?? Math.max(0, checked - right - close);
   const few = checked < MIN_RECORD;
+  const who = [sourceLabel(e.platform), e.firm].filter(Boolean).join(", ");
   return (
     <li>
-      <Link href={expertHref(e)} className="group flex min-h-tap items-center gap-3 py-3.5 hover:bg-wash sm:px-2">
-        {rank != null && <span className="num w-8 shrink-0 text-small text-muted">{rank}</span>}
+      <Link href={expertHref(e)} className="group flex min-h-tap gap-3 py-3 hover:bg-wash sm:px-2">
+        {rank != null && <span className="num w-7 shrink-0 pt-0.5 text-small text-muted">{rank}</span>}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-extrabold text-ink underline-offset-4 group-hover:underline">{e.name}</span>
-          <span className="block truncate text-small text-muted">
-            <Source platform={e.platform} />
-            {e.firm ? `, ${e.firm}` : ""}
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="truncate text-body font-extrabold text-ink underline-offset-4 group-hover:underline">{e.name}</span>
+            {metric !== "none" && <MetricValue e={e} metric={metric} />}
+          </span>
+          <span className="flex items-baseline justify-between gap-3 text-small text-muted">
+            <span className="truncate">{who}</span>
+            {metric !== "none" && <MetricBase e={e} metric={metric} checked={checked} />}
           </span>
           <span className="num block text-small text-muted">
-            {n(right)} right, {n(close)} close, {n(wrong)} wrong on {n(checked)} checked calls
+            {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked
             {few && <span className="text-ink">. {WORDS.fewCalls}</span>}
           </span>
         </span>
-        {metric !== "none" && (
-          <span className="shrink-0 text-right">
-            <Metric e={e} metric={metric} />
-          </span>
-        )}
       </Link>
     </li>
   );
 }
 
-function Metric({ e, metric }: { e: BoardRow; metric: RowMetric }) {
-  if (metric === "hit_rate") {
-    return (
-      <span className="inline-flex flex-col items-end">
-        <span className="num text-number font-extrabold text-ink">{Math.round(e.accuracy_rate ?? 0)}%</span>
-        <span className="text-small text-muted">right, {WORDS.closeHalf}</span>
-      </span>
-    );
-  }
-  if (metric === "avg_return") {
-    const v = Math.round(e.avg_return ?? 0);
-    return (
-      <span className="inline-flex flex-col items-end">
-        <span className="num text-number font-extrabold text-ink">
-          {v > 0 ? "+" : ""}
-          {v}%
-        </span>
-        <span className="text-small text-muted">average stock move after their calls</span>
-      </span>
-    );
-  }
-  return <BeatSp value={e.alpha} calls={e.alpha_calls} />;
+const signed = (v: number) => `${v > 0 ? "+" : ""}${v}%`;
+
+function MetricValue({ e, metric }: { e: BoardRow; metric: RowMetric }) {
+  const v =
+    metric === "hit_rate"
+      ? `${Math.round(e.accuracy_rate ?? 0)}%`
+      : metric === "avg_return"
+        ? signed(Math.round(e.avg_return ?? 0))
+        : e.alpha == null
+          ? "–"
+          : signed(Math.round(e.alpha));
+  return <span className="num shrink-0 text-number font-extrabold text-ink">{v}</span>;
 }
 
-export function ExpertList({ rows, ranked = true, metric }: { rows: BoardRow[]; ranked?: boolean; metric?: RowMetric }) {
+function MetricBase({ e, metric, checked }: { e: BoardRow; metric: RowMetric; checked: number }) {
+  const text = metric === "alpha" && e.alpha_calls ? `on ${n(e.alpha_calls)} up calls` : `on ${n(checked)} calls`;
+  return <span className="num shrink-0">{text}</span>;
+}
+
+/** What the number at the right of each row means, said once for the whole list. */
+export const METRIC_HEAD: Record<RowMetric, string> = {
+  alpha: "Up calls vs the S&P 500",
+  hit_rate: `Right, ${WORDS.closeHalf}`,
+  avg_return: "Average move their way, per call",
+  none: "",
+};
+
+export function ExpertList({ rows, ranked = true, metric = "alpha" }: { rows: BoardRow[]; ranked?: boolean; metric?: RowMetric }) {
   return (
-    <ol className="divide-y divide-line border-b border-line">
-      {rows.map((e, i) => (
-        <ExpertRow key={e.id} e={e} rank={ranked ? i + 1 : undefined} metric={metric} />
-      ))}
-    </ol>
+    <div>
+      {metric !== "none" && (
+        <p aria-hidden="true" className="flex justify-between gap-3 border-b border-line pb-2 text-small text-muted sm:px-2">
+          <span>Forecaster</span>
+          <span className="text-right">{METRIC_HEAD[metric]}</span>
+        </p>
+      )}
+      <ol aria-label={metric !== "none" ? `Forecasters, number shown: ${METRIC_HEAD[metric]}` : "Forecasters"} className="divide-y divide-line border-b border-line">
+        {rows.map((e, i) => (
+          <ExpertRow key={e.id} e={e} rank={ranked ? i + 1 : undefined} metric={metric} />
+        ))}
+      </ol>
+    </div>
   );
 }

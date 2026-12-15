@@ -60,6 +60,7 @@ export type ExpertBrief = { id: number; name?: string | null; slug?: string | nu
 export type TopPicks = {
   available?: boolean;
   open_call_days?: number;
+  best_expert_count?: number;
   picks?: {
     ticker: string;
     company_name?: string | null;

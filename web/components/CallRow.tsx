@@ -3,7 +3,7 @@ import type { Call } from "@/lib/api";
 import { day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
 import { stockHref } from "@/lib/site";
-import { WORDS } from "@/lib/words";
+import { WORDS, dirKey } from "@/lib/words";
 import { Move, Outcome, Said } from "./Marks";
 
 /**
@@ -25,6 +25,13 @@ export function CallRow({
   showStock?: boolean;
 }) {
   const proof = proofLink(c);
+  // The API stores actual_return in the call's own frame: a winning "down" call is
+  // positive. The reader needs what the STOCK did, so a down call's value is flipped.
+  // (backend/jobs/evaluator.py: signed_return = -raw_move for bearish.)
+  const move = c.actual_return == null ? null : dirKey(c.direction) === "down" ? -c.actual_return : c.actual_return;
+  // Price on the check day, worked out from the price that day and the move. Only when
+  // the move is well inside the server's caps (50% is the smallest), so it is never a clipped value.
+  const checkPrice = move != null && c.entry_price && Math.abs(move) < 50 ? c.entry_price * (1 + move / 100) : null;
   const open = !c.outcome || c.outcome === "pending";
   return (
     <li className="entry py-2.5">
@@ -75,9 +82,10 @@ export function CallRow({
             )
           ) : (
             <>
-              {c.actual_return != null && (
+              {move != null && (
                 <>
-                  Then the stock moved <Move value={c.actual_return} />.{" "}
+                  Then the stock moved <Move value={move} />
+                  {checkPrice != null && <>, to about <span className="num text-ink">${checkPrice.toFixed(2)}</span></>}.{" "}
                 </>
               )}
               {c.evaluation_date ? `Checked ${day(c.evaluation_date)}.` : "Checked."}

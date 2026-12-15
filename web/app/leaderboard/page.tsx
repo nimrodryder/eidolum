@@ -35,7 +35,7 @@ const SOURCES: [string, string][] = [
 const METRICS: [RowMetric, string][] = [
   ["alpha", "Up calls vs the S&P 500"],
   ["hit_rate", "Right most often (close counts half)"],
-  ["avg_return", "Biggest average stock move after their calls"],
+  ["avg_return", "Average move their way, per call"],
 ];
 const TIMEFRAMES: [string, string][] = [
   ["all", "Any length"],
@@ -197,7 +197,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
             {active.length > 0 && (
               <p className="mt-2 text-small text-ink">
                 Showing: {active.join(", ")}.{" "}
-                <Link href={view === "recent" ? "/leaderboard?tab=recent" : "/leaderboard"} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
+                <Link href={`/leaderboard?${new URLSearchParams({ ...(view === "recent" ? { tab: "recent" } : {}), ...(source !== "all" ? { source } : {}) })}`.replace(/\?$/, "")} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
                   Clear filters
                 </Link>
               </p>
@@ -225,10 +225,11 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                   ? `Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
                   : metric === "hit_rate"
                     ? `Sorted by how often each forecaster was right (${WORDS.closeHalf}).`
-                    : "Sorted by how much the stock moved, on average, from each call to the day it was checked."}
+                    : "Sorted by how far, on average, the stock moved the way each forecaster said, from the call to the check day. A move against them counts as minus."}
             </p>
           )}
           {rows.length > 0 && <HowChecked />}
+          {ranked.length > 0 && <p className="mb-2 mt-4 text-small text-muted">{n(ranked.length)} ranked{thin.length ? `, ${n(thin.length)} more with too few calls below` : ""}.</p>}
           {rows.length > 0 ? (
             <>
               <ExpertList rows={ranked} metric={view === "recent" ? "hit_rate" : shownMetric} />
