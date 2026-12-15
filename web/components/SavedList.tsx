@@ -9,7 +9,18 @@ import { type Saved, readSaved, writeSaved } from "@/lib/saved";
  * compare (the second one when `pickFor` is set); otherwise rows open the person,
  * compare, or remove.
  */
-export function SavedList({ pick = false, pickFor, empty }: { pick?: boolean; pickFor?: number; empty?: React.ReactNode }) {
+export function SavedList({
+  pick = false,
+  pickFor,
+  empty,
+  emptyOther,
+}: {
+  pick?: boolean;
+  pickFor?: number;
+  empty?: React.ReactNode;
+  /** Shown instead of `empty` when the only saved person is the one already picked. */
+  emptyOther?: React.ReactNode;
+}) {
   const [list, setList] = useState<Saved[] | null>(null);
   const [removed, setRemoved] = useState<{ item: Saved; at: number } | null>(null);
   useEffect(() => {
@@ -38,7 +49,7 @@ export function SavedList({ pick = false, pickFor, empty }: { pick?: boolean; pi
       </button>
     </p>
   );
-  if (rows.length === 0) return <>{undo}{empty ?? null}</>;
+  if (rows.length === 0) return <>{undo}{list.length > 0 && emptyOther ? emptyOther : (empty ?? null)}</>;
   return (
     <>
     {undo}

@@ -53,8 +53,8 @@ export async function searchExperts(q: string) {
 
 export const CALLS_PER_PAGE = 25;
 
-/** Which calls a forecaster page lists. The API's own filter names: hit, miss, pending. */
-export const CALL_FILTERS = { right: "hit", wrong: "miss", waiting: "pending" } as const;
+/** Which calls a forecaster page lists. The API's own filter names: hit, near, miss, pending. */
+export const CALL_FILTERS = { right: "hit", close: "near", wrong: "miss", waiting: "pending" } as const;
 export type CallFilter = keyof typeof CALL_FILTERS;
 
 export const getForecaster = (id: number, page = 1, show?: CallFilter) =>
@@ -86,6 +86,8 @@ export type HeadToHead = {
   a_outcome?: string | null;
   b_direction?: string | null;
   b_outcome?: string | null;
+  /** The day both made the call (newer API only). */
+  date?: string | null;
 };
 
 /** Calls both made on the same stock on the same day (the server picks them; at most 20). */

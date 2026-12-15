@@ -237,21 +237,6 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
       ) : (
         <section className="mt-6 max-w-list" aria-label="Forecasters">
           {rows[0]?.min_calls_note && <Note>{rows[0].min_calls_note}</Note>}
-          {rows.length > 0 && (
-            <HowChecked
-              lead={
-                view === "recent"
-                  ? `This list: only calls checked in the last 30 days, and how often each person was right on them (${WORDS.closeHalf}). Highest first.`
-                  : metric === "alpha" && rankedBy === "alpha"
-                    ? `This list: how far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years, weighted by how many calls it rests on.`
-                    : metric === "alpha"
-                      ? `This list: too few checked calls here to compare with the S&P 500, so it is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
-                      : metric === "hit_rate"
-                        ? `This list: sorted by how often each forecaster was right (${WORDS.closeHalf}).`
-                        : "This list: sorted by how far, on average, the stock moved the way each forecaster said, from the call to the check day. A move against them counts as minus."
-              }
-            />
-          )}
           {rows.length > 0 ? (
             <>
               <div className="mt-4">
@@ -267,6 +252,21 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                         : undefined
                   }
                   basis={view === "recent" ? " in 30 days" : ""}
+                />
+              </div>
+              <div className="mt-6">
+                <HowChecked
+                  lead={
+                    view === "recent"
+                      ? `This list: only calls checked in the last 30 days, and how often each person was right on them (${WORDS.closeHalf}). Highest first.`
+                      : metric === "alpha" && rankedBy === "alpha"
+                        ? `This list: how far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years, weighted by how many calls it rests on.`
+                        : metric === "alpha"
+                          ? `This list: too few checked calls here to compare with the S&P 500, so it is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
+                          : metric === "hit_rate"
+                            ? `This list: sorted by how often each forecaster was right (${WORDS.closeHalf}).`
+                            : "This list: sorted by how far, on average, the stock moved the way each forecaster said, from the call to the check day. A move against them counts as minus."
+                  }
                 />
               </div>
               {thin.length > 0 && (

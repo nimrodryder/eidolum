@@ -228,7 +228,8 @@ word in a heading, no highlighted word.
 - Section rhythm: 48 px above a section heading, 12 px between heading and the
   list, 16 px inside an entry.
 - The search box appears on the first phone screen of the home page and the
-  forecasters list; every page has a search link in the header.
+  search page; on phones the forecasters list leaves it to the Search tab, so
+  its list starts higher. Every page has a search link in the header or tabs.
 - Phones get a bottom tab bar (Home, Forecasters, Search, More).
 
 ## Elevation & Depth

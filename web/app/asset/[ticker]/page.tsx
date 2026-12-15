@@ -125,7 +125,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           <ul className="mt-2 divide-y divide-line border-b border-line">
             {(now.calls ?? []).slice(0, 8).map((r) => (
               <li key={`${r.expert.id}-${r.date}`} className="flex items-center justify-between gap-4 py-2">
-                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-extrabold text-ink underline-offset-4 hover:underline">
+                <Link href={expertHref(r.expert)} className="min-h-tap content-center text-body font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
                   {r.expert.name}
                 </Link>
                 <span className="text-small text-muted">
@@ -196,7 +196,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
           <ul className="divide-y divide-line border-b border-line">
             {few.map((f) => (
               <li key={f.id} className="py-3">
-                <Link href={expertHref(f)} className="inline-flex min-h-tap items-center text-body font-extrabold text-ink underline-offset-4 hover:underline">
+                <Link href={expertHref(f)} className="inline-flex min-h-tap items-center text-body font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
                   {f.name}
                 </Link>
                 <span className="text-body text-muted">
@@ -228,7 +228,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
   const base = c.up_call_baseline;
 
   return (
-    <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`Ranked by how often their checked calls on ${t} were right (${WORDS.closeHalf}). Then what each one says now.`}>
+    <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`People with ${c.top_min_used || 10} or more checked calls on ${t}, ranked by how often those calls were right (${WORDS.closeHalf}). Then what each one says now.`}>
       <p className="text-body text-ink">
         Of these {top.length} people, right now:{" "}
         {parts.map((p, i) => (
@@ -280,8 +280,8 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
   return (
     <li className="py-3">
       <div className="flex items-start justify-between gap-4">
-        <Link href={expertHref(f)} className="flex min-h-tap min-w-0 flex-col justify-center underline-offset-4 hover:underline">
-          <span className="block truncate text-body font-extrabold text-ink">{f.name}</span>
+        <Link href={expertHref(f)} className="flex min-h-tap min-w-0 flex-col justify-center hover:decoration-2">
+          <span className="block truncate text-body font-extrabold text-ink underline underline-offset-4">{f.name}</span>
           {who && <span className="block truncate text-small text-muted">{who}</span>}
         </Link>
         <span className="shrink-0 text-right">

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Call } from "@/lib/api";
 import { company, day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
-import { stockHref } from "@/lib/site";
+import { OLD_SITE, stockHref } from "@/lib/site";
 import { WORDS, dirKey } from "@/lib/words";
 import { OlderTag } from "./Links";
 import { Move, Outcome, Said } from "./Marks";
@@ -107,10 +107,17 @@ export function CallRow({
               </a>
             )}
             {lock === "locked" && (
-              <span className="inline-flex min-h-tap items-center text-muted">{WORDS.sealed}</span>
+              <a
+                href={`${OLD_SITE}/record`}
+                title="Timestamped in public when we recorded it, so a later change would show."
+                className="inline-flex min-h-tap items-center text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
+              >
+                {WORDS.sealed}
+                <span className="sr-only">: what this means (older site)</span>
+              </a>
             )}
             {lock === "corrected" && (
-              <a href="/record#fixes" className="inline-block min-h-tap py-2.5 text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
+              <a href={`${OLD_SITE}/record#fixes`} className="inline-block min-h-tap py-2.5 text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
                 {WORDS.corrected}, see the correction
                 <OlderTag />
               </a>

@@ -39,8 +39,8 @@ export default {
   'forecaster/5838/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 68.4, count: 68 }], prediction_counts: { bullish: 80, bearish: 12, neutral: 5 } },
   'compare/forecasters': {
     head_to_head: [
-      { ticker: 'MU', a_direction: 'bullish', a_outcome: 'hit', b_direction: 'bullish', b_outcome: 'hit' },
-      { ticker: 'WDC', a_direction: 'bullish', a_outcome: 'miss', b_direction: 'neutral', b_outcome: 'near' },
+      { ticker: 'MU', a_direction: 'bullish', a_outcome: 'hit', b_direction: 'bullish', b_outcome: 'hit', date: '2025-08-14' },
+      { ticker: 'WDC', a_direction: 'bullish', a_outcome: 'miss', b_direction: 'neutral', b_outcome: 'near', date: '2025-06-02' },
     ],
   },
   'asset/MU/consensus': {

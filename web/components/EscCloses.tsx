@@ -15,9 +15,10 @@ export function EscCloses({ closeButton = false }: { closeButton?: boolean }) {
         details.querySelector("summary")?.focus();
       }
     };
-    // A tap outside, or scrolling the page, closes it too (it covers the page).
+    // A tap outside, or on the dimmed page behind it, closes it.
     const onTap = (ev: Event) => {
-      if (details.open && !details.contains(ev.target as Node)) details.open = false;
+      const t = ev.target as Element;
+      if (details.open && (!details.contains(t) || t.closest?.("[data-scrim]"))) details.open = false;
     };
     // While it is open the page behind it stays still.
     const onToggle = () => {

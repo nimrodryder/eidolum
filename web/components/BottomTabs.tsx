@@ -2,6 +2,7 @@ import { OLD_SITE } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { CurrentLink } from "./CurrentLink";
 import { EscCloses } from "./EscCloses";
+import { HereMark } from "./HereMark";
 
 // Phone-only tab bar: the three places people need, plus "More" for everything
 // else the site has (it opens without JavaScript, using <details>).
@@ -51,15 +52,18 @@ export function BottomTabs() {
         />
         <Tab
           href="/search"
+          also={["/asset"]}
           label="Search"
           icon="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5"
         />
         <li>
           <details className="group">
-            <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink decoration-2 underline-offset-4 group-open:font-semibold group-open:underline [&::-webkit-details-marker]:hidden">
+            <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink decoration-2 underline-offset-4 group-open:font-semibold [&::-webkit-details-marker]:hidden">
               <Icon d="M4 6h16M4 12h16M4 18h16" />
-              More
+              <HereMark paths={MORE[0].items.map((m) => m.href)}>More</HereMark>
             </summary>
+            {/* Dims the page while the sheet is open; a tap on it closes the sheet. */}
+            <div data-scrim aria-hidden="true" className="fixed inset-x-0 top-0 bottom-14 bg-ink/40" />
             <div className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
               {MORE.map((g) => (
                 <div key={g.group}>

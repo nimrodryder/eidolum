@@ -48,11 +48,13 @@ export function expertDescription(f: Forecaster) {
 
 const SHOW_LABEL: Record<CallFilter, string> = {
   right: "Right calls",
+  close: "Close calls",
   wrong: "Wrong calls",
   waiting: "Calls waiting to be checked",
 };
 const SHOW_OUTCOMES: Record<CallFilter, string[]> = {
   right: ["hit", "correct"],
+  close: ["near"],
   wrong: ["miss", "incorrect"],
   waiting: ["pending"],
 };
@@ -112,7 +114,7 @@ export async function ExpertPage({
   const allCalls = f.total_all_predictions ?? checked + waiting;
   const pages = Math.max(1, Math.ceil(allCalls / CALLS_PER_PAGE));
   // A filtered list (right / wrong / waiting) pages the same way, using the record's own counts.
-  const showCount = show === "right" ? right : show === "wrong" ? wrong : show === "waiting" ? waiting : 0;
+  const showCount = show === "right" ? right : show === "close" ? close : show === "wrong" ? wrong : show === "waiting" ? waiting : 0;
   const showPages = Math.max(1, Math.ceil(showCount / CALLS_PER_PAGE));
   const strengths = (sectors?.sector_strengths ?? [])
     .filter((s) => s.count > 0)
@@ -223,8 +225,8 @@ export async function ExpertPage({
             value={
               checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"
             }
-            label="Right"
-            note={`On ${n(checked)} checked calls, ${WORDS.closeHalf}.`}
+            label="Right, close counts half"
+            note={`(${n(right)} right + half of ${n(close)} close) ÷ ${n(checked)} checked calls.`}
           />
           <Stat
             value={n(waiting)}
@@ -235,19 +237,9 @@ export async function ExpertPage({
         {yardstick && (
           <div className="mt-4 max-w-text">
             <p className="text-body font-semibold text-ink">Better than always saying up?</p>
-            <dl className="num mt-1 text-body text-ink">
-              <div className="flex justify-between gap-4">
-                <dt>Stock went the way they said</dt>
-                <dd className="font-semibold">{pct(yardstick.theirs)}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt>Saying &ldquo;up&rdquo; every time</dt>
-                <dd className="font-semibold">{pct(yardstick.alwaysUp)}</dd>
-              </div>
-            </dl>
-            <p className="mt-1 text-body text-ink">{yardstick.verdict}</p>
-            <p className="mt-1 max-w-note text-small text-muted">
-              On {n(yardstick.calls)} calls that said up or down, same stocks and days. Only the direction counts here, so this is not the % right above.
+            <p className="num mt-1 max-w-text text-body text-ink">
+              On {n(yardstick.calls)} calls that said up or down, the stock went their way {pct(yardstick.theirs)} of the time.
+              Always saying up on the same stocks and days: {pct(yardstick.alwaysUp)}. {yardstick.verdict}
             </p>
           </div>
         )}
@@ -280,16 +272,17 @@ export async function ExpertPage({
         {isOn("callFilters") && (
           <nav
             aria-label="Show calls"
-            className="mb-2 flex flex-wrap gap-x-1 border-b border-line"
+            className="mb-2 flex overflow-x-auto border-b border-line"
           >
             {(
               [
-                ["", "All"],
-                ["right", "Right"],
-                ["wrong", "Wrong"],
-                ["waiting", "Waiting"],
-              ] as [CallFilter | "", string][]
-            ).map(([k, label]) => (
+                ["", "All", allCalls],
+                ["right", "Right", right],
+                ["close", "Close", close],
+                ["wrong", "Wrong", wrong],
+                ["waiting", "Waiting", waiting],
+              ] as [CallFilter | "", string, number][]
+            ).map(([k, label, count]) => (
               <a
                 key={k || "all"}
                 href={
@@ -298,13 +291,14 @@ export async function ExpertPage({
                     : `/forecaster/${f.id}#calls`
                 }
                 aria-current={(show ?? "") === k ? "page" : undefined}
-                className={`-mb-px flex min-h-tap items-center border-b-4 px-3 text-body font-semibold ${
+                className={`-mb-px flex min-h-tap shrink-0 items-center whitespace-nowrap border-b-4 px-2 text-body font-semibold sm:px-3 ${
                   (show ?? "") === k
                     ? "border-ink text-ink"
                     : "border-transparent text-muted hover:text-ink"
                 }`}
               >
                 {label}
+                <span className="num ml-1.5 font-normal">{n(count)}</span>
               </a>
             ))}
           </nav>

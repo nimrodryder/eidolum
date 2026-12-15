@@ -51,7 +51,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
             <Link href="/compare" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Compare two</Link>
           </p>
           <p className="mt-5 text-small text-muted">
-            Your recent searches show up when you tap the box.<span className="hidden pointer-fine:inline"> Press / on any page to come here.</span>
+            Your recent searches show up when you tap the box.<span className="hidden sm:pointer-fine:inline"> Press / on any page to come here.</span>
           </p>
         </div>
       )}

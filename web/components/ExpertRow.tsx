@@ -28,23 +28,18 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
         {rank != null && <span className="num w-7 shrink-0 pt-0.5 text-small text-muted">{rank}</span>}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3">
-            <span className="truncate text-body font-extrabold text-ink underline-offset-4 group-hover:underline">{e.name}</span>
+            <span className="truncate text-body font-extrabold text-ink underline underline-offset-4 group-hover:decoration-2">{e.name}</span>
             {metric !== "none" && <MetricValue e={e} metric={metric} />}
           </span>
           <span className="flex items-baseline justify-between gap-3 text-small text-muted">
             <span className="truncate">{who}</span>
-            {metric !== "none" && <MetricBase e={e} metric={metric} checked={checked} basis={basis} />}
+            {metric === "alpha" && <MetricBase e={e} />}
           </span>
-          {/* One basis per row: the S&P figure rests on up calls only, so the all-calls
-              tally stays on the person's page instead of sitting under it. */}
-          {metric === "alpha" && checked > 0 && e.accuracy_rate != null && (
+          {/* The record in counts, the same line on every list, so "% right" is never
+              read as a plain share when close calls count half. */}
+          {checked > 0 && (
             <span className="num block text-small text-muted">
-              {Math.round(e.accuracy_rate)}% right on {n(checked)} checked calls
-            </span>
-          )}
-          {metric !== "alpha" && (
-            <span className="num block text-small text-muted">
-              {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked
+              {n(right)} right, {n(close)} close, {n(wrong)} wrong of {n(checked)} checked{basis}
               {few && metric !== "none" && <span className="text-ink">. {WORDS.fewCalls}</span>}
             </span>
           )}
@@ -70,13 +65,12 @@ function MetricValue({ e, metric }: { e: BoardRow; metric: RowMetric }) {
   return <span className="num shrink-0 text-number font-extrabold text-ink">{v}</span>;
 }
 
-function MetricBase({ e, metric, checked, basis }: { e: BoardRow; metric: RowMetric; checked: number; basis: string }) {
+function MetricBase({ e }: { e: BoardRow }) {
+  if (!e.alpha_calls) return null;
   const text =
-    metric === "alpha" && e.alpha_calls
-      ? e.alpha_score != null && e.alpha != null
-        ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} up calls`
-        : `on ${n(e.alpha_calls)} up calls`
-      : `on ${n(checked)} calls${basis}`;
+    e.alpha_score != null && e.alpha != null
+      ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} up calls`
+      : `on ${n(e.alpha_calls)} up calls`;
   return <span className="num shrink-0">{text}</span>;
 }
 
@@ -89,7 +83,8 @@ export const METRIC_HEAD: Record<RowMetric, string> = {
 };
 
 /** Said once under the head of a list sorted by the weighted lead. */
-export const WEIGHTED_NOTE = "Sorted by this number: their average lead, weighted by how many up calls it rests on.";
+export const WEIGHTED_NOTE =
+  "Sorted by this number: their average lead, weighted so more up calls count more. So +35% on a few calls can rank below +29% on many.";
 
 export function ExpertList({
   rows,
@@ -114,7 +109,7 @@ export function ExpertList({
   const headRight = weighted ? "Weighted lead over the S&P 500" : METRIC_HEAD[metric];
   const shownNote = weighted ? WEIGHTED_NOTE : note;
   return (
-    <div>
+    <div className="sm:-mx-2">
       {shownNote && <p className="pb-2 text-small text-muted sm:px-2">{shownNote}</p>}
       {metric !== "none" && (
         <p className="flex justify-between gap-3 border-b-2 border-ink pb-2 text-small text-muted sm:px-2">

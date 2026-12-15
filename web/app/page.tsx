@@ -103,21 +103,25 @@ export default async function Home() {
             {topCalls.map((p) => (
               <li key={p.ticker} className="flex items-start justify-between gap-4 py-3.5">
                 <div className="min-w-0">
-                  <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap max-w-full items-center gap-2 text-body text-ink">
+                  <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap max-w-full flex-wrap items-center gap-x-2 text-body text-ink">
                     <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{p.ticker}</span>
-                    {p.company_name && <span className="truncate text-muted">{company(p.company_name)}</span>}
+                    {p.company_name && <span className="text-muted">{company(p.company_name)}</span>}
                   </Link>
                   {p.experts && p.experts.length > 0 && (
-                    <ul className="text-small">
-                      {p.experts.filter((e) => e.name).slice(0, 3).map((e) => (
-                        <li key={e.id}>
-                          <Link href={expertHref(e)} className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
-                            {e.name}
-                          </Link>
-                        </li>
-                      ))}
-                      {p.agree > 3 && <li className="text-muted">and {p.agree - 3} more</li>}
-                    </ul>
+                    <p className="text-small leading-relaxed text-ink">
+                      {p.experts
+                        .filter((e) => e.name)
+                        .slice(0, 3)
+                        .map((e, i) => (
+                          <span key={e.id}>
+                            {i > 0 && ", "}
+                            <Link href={expertHref(e)} className="underline underline-offset-4 hover:decoration-2">
+                              {e.name}
+                            </Link>
+                          </span>
+                        ))}
+                      {p.agree > 3 && <span className="text-muted"> and {p.agree - 3} more</span>}
+                    </p>
                   )}
                 </div>
                 <div className="shrink-0 pt-2.5 text-right">
@@ -140,7 +144,7 @@ export default async function Home() {
               <li key={d.ticker}>
                 <Link href={stockHref(d.ticker)} className="group flex min-h-tap items-center justify-between gap-4 py-3 hover:bg-wash sm:px-2">
                   <span className="min-w-0 truncate text-body">
-                    <span translate="no" className="font-extrabold text-ink underline-offset-4 group-hover:underline">{d.ticker}</span>
+                    <span translate="no" className="font-extrabold text-ink underline underline-offset-4 group-hover:decoration-2">{d.ticker}</span>
                     {d.company_name && <span className="ml-2 text-muted">{company(d.company_name)}</span>}
                   </span>
                   <span className="num shrink-0 text-small text-ink">

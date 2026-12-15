@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
+import { isOn } from "@/lib/switches";
 import { CurrentLink } from "./CurrentLink";
 import { EscCloses } from "./EscCloses";
 import { Logo } from "./Logo";
@@ -14,7 +15,7 @@ const OLDER: [string, string][] = [
 export function SiteHeader() {
   return (
     <header className="border-b border-line bg-page">
-      <div className="mx-auto flex max-w-list items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex max-w-list items-center justify-between gap-4 px-4 py-1 sm:px-6">
         <Link href="/" className="flex min-h-tap items-center py-2" aria-label="Eidolum home">
           <Logo className="h-6 w-auto" />
         </Link>
@@ -26,10 +27,10 @@ export function SiteHeader() {
               /
             </kbd>
           </NavLink>
-          {/* Pages not moved yet: said once, in words, so nobody wonders why the look changes. */}
-          <span className="ml-2 hidden whitespace-nowrap border-l border-line pl-3 text-small text-muted lg:inline">On the older site:</span>
-          {/* Between phone and wide screens there is no room for them in a row: one fold instead. */}
-          <details className="group relative lg:hidden">
+          {isOn("savedList") && <NavLink href="/saved">Your list</NavLink>}
+          {isOn("compare") && <NavLink href="/compare">Compare</NavLink>}
+          {/* Pages not moved yet: one fold, named in words, so nobody wonders why the look changes. */}
+          <details className="group relative">
             <summary className="flex min-h-tap cursor-pointer list-none items-center gap-1 whitespace-nowrap px-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
               Older site <span aria-hidden="true" className="group-open:rotate-180">▾</span>
             </summary>
@@ -44,17 +45,6 @@ export function SiteHeader() {
               ))}
             </ul>
           </details>
-          <span className="hidden text-small lg:contents">
-            <NavLink href={`${OLD_SITE}/consensus`} external>
-              What analysts say
-            </NavLink>
-            <NavLink href={`${OLD_SITE}/how-it-works`} external>
-              How calls are checked
-            </NavLink>
-            <NavLink href={`${OLD_SITE}/login`} external>
-              Log in
-            </NavLink>
-          </span>
         </nav>
       </div>
     </header>

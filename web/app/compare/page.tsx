@@ -6,8 +6,8 @@ import { HowChecked } from "@/components/HowChecked";
 import { Outcome, Said, Source } from "@/components/Marks";
 import { SavedList } from "@/components/SavedList";
 import { Note, Section } from "@/components/Section";
-import { type Forecaster, type TrackRecord, getBoard, getForecaster, getHeadToHead, getTrackRecord } from "@/lib/api";
-import { n, pct } from "@/lib/format";
+import { type Forecaster, type TrackRecord, getBoard, getForecaster, getHeadToHead, getTrackRecord, searchExperts } from "@/lib/api";
+import { day, n, pct } from "@/lib/format";
 import { stockHref } from "@/lib/site";
 import { WORDS } from "@/lib/words";
 import { MIN_RECORD } from "@/components/ExpertRow";
@@ -33,41 +33,101 @@ export default async function Compare({ searchParams }: PageProps<"/compare">) {
   const a = idOf(sp.a);
   const b = idOf(sp.b);
   if (a && b && a !== b) return <Both a={a} b={b} />;
-  return <Pick a={a} />;
+  const rawQ = Array.isArray(sp.q) ? sp.q[0] : sp.q;
+  return <Pick a={a} q={rawQ?.trim().slice(0, 60) ?? ""} />;
 }
 
 /** Step 1 or 2: choose who to compare, from your saved list or the top of the record. */
-async function Pick({ a }: { a: number | null }) {
-  const [first, board] = await Promise.all([
+async function Pick({ a, q }: { a: number | null; q: string }) {
+  const [first, board, found] = await Promise.all([
     a ? getForecaster(a).catch(() => null) : null,
     getBoard({ min_predictions: MIN_RECORD }).catch(() => ({ rows: [] })),
+    q ? searchExperts(q).catch(() => null) : [],
   ]);
-  const top = board.rows.filter((r) => r.id !== a).slice(0, 10);
-  const href = (id: number) => (first ? `/compare?a=${first.id}&b=${id}` : `/compare?a=${id}`);
+  const lost = a != null && !first?.name;
+  const top = board.rows.filter((r) => r.id !== a && (r.scored_count ?? 0) >= MIN_RECORD).slice(0, 10);
+  const people = (found ?? []).filter((e) => e.id !== a);
+  const href = (id: number) => (first?.name ? `/compare?a=${first.id}&b=${id}` : `/compare?a=${id}`);
+  const tally = (r: (typeof top)[number]) => {
+    const checked = r.scored_count ?? 0;
+    const right = r.hits ?? r.correct_predictions ?? 0;
+    const close = r.nears ?? 0;
+    return `${n(right)} right, ${n(close)} close, ${n(r.misses ?? Math.max(0, checked - right - close))} wrong of ${n(checked)}`;
+  };
   return (
     <section className="max-w-list pt-8 sm:pt-12">
       <h1 className="text-display font-extrabold text-ink">
-        {first ? <>Compare {first.name} with&hellip;</> : "Compare two forecasters"}
+        {first?.name ? <>Compare {first.name} with&hellip;</> : "Compare two forecasters"}
       </h1>
+      {lost && (
+        <p role="status" className="mt-3 max-w-text border-l-2 border-ink pl-3 text-body text-ink">
+          We could not load that person. Pick again.
+        </p>
+      )}
       <p className="mt-3 max-w-text text-lead text-ink">
-        {first ? "Pick the second person." : "Pick the first person, then the second. Same rule, same numbers, side by side."}
+        {first?.name ? "Pick the second person." : "Pick the first person, then the second. Same rule, same numbers, side by side."}
       </p>
-      {first && (
+      {first?.name && (
         <p className="mt-2 text-body">
           <Link href="/compare" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
             Start again with someone else
           </Link>
         </p>
       )}
+      <form action="/compare" method="get" role="search" className="mt-6 flex flex-wrap items-end gap-2">
+        {first?.name && <input type="hidden" name="a" value={first.id} />}
+        <label className="flex min-w-40 flex-1 flex-col text-small font-semibold text-ink">
+          Find someone by name
+          <input
+            name="q"
+            defaultValue={q}
+            minLength={2}
+            autoComplete="off"
+            className="mt-1 h-tap w-full rounded-control border-2 border-ink bg-page px-3 text-body font-normal text-ink"
+          />
+        </label>
+        <button type="submit" className="h-tap shrink-0 rounded-control bg-ink px-4 text-body font-semibold text-page hover:opacity-90">
+          Find
+        </button>
+      </form>
+      {q && (
+        <div className="mt-4">
+          <h2 className="text-body font-semibold text-ink">Names like &ldquo;{q}&rdquo;</h2>
+          {found == null ? (
+            <p className="mt-2 border-y border-line py-3 text-small text-ink">Search did not answer. Try again in a minute.</p>
+          ) : people.length === 0 ? (
+            <p className="mt-2 border-y border-line py-3 text-small text-ink">Nobody else by that name. Check the spelling, or pick from below.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-line border-b border-t-2 border-b-line border-t-ink">
+              {people.map((e) => (
+                <li key={e.id}>
+                  <Link href={href(e.id)} className="group flex min-h-tap items-center justify-between gap-3 py-2 hover:bg-wash sm:-mx-2 sm:px-2">
+                    <span className="truncate text-body font-extrabold text-ink underline underline-offset-4">{e.name}</span>
+                    <span className="shrink-0 text-right text-small text-muted">
+                      <Source platform={e.platform} />
+                      <span className="num block">{n(e.scored_predictions ?? 0)} checked calls</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="mt-8">
         <h2 className="text-body font-semibold text-ink">From your list</h2>
         <div className="mt-2">
           <SavedList
             pick
-            pickFor={first?.id ?? undefined}
+            pickFor={first?.name ? first.id : undefined}
             empty={
               <p className="border-y border-line py-3 text-small text-muted">
                 Nobody saved yet. On any forecaster&rsquo;s page, press &ldquo;Save to your list&rdquo;.
+              </p>
+            }
+            emptyOther={
+              <p className="border-y border-line py-3 text-small text-muted">
+                Nobody else on your list. On any forecaster&rsquo;s page, press &ldquo;Save to your list&rdquo;.
               </p>
             }
           />
@@ -76,30 +136,22 @@ async function Pick({ a }: { a: number | null }) {
       {top.length > 0 && (
         <div className="mt-8">
           <h2 className="text-body font-semibold text-ink">From the top of the record</h2>
+          <p className="mt-1 text-small text-muted">People with {MIN_RECORD} or more checked calls.</p>
           <ul className="mt-2 divide-y divide-line border-b border-t-2 border-b-line border-t-ink">
             {top.map((r) => (
               <li key={r.id}>
-                <Link href={href(r.id)} className="group flex min-h-tap items-center justify-between gap-3 py-2 hover:bg-wash sm:px-2">
-                  <span className="truncate text-body font-extrabold text-ink underline-offset-4 group-hover:underline">{r.name}</span>
-                  <span className="shrink-0 text-right text-small text-muted">
+                <Link href={href(r.id)} className="group flex min-h-tap flex-col justify-center py-2 hover:bg-wash sm:-mx-2 sm:px-2">
+                  <span className="text-body font-extrabold text-ink underline underline-offset-4 group-hover:decoration-2">{r.name}</span>
+                  <span className="text-small text-muted">
                     <Source platform={r.platform} />
-                    {r.accuracy_rate != null && (r.scored_count ?? 0) > 0 && (
-                      <span className="num block">
-                        {Math.round(r.accuracy_rate)}% right on {n(r.scored_count ?? 0)} checked
-                      </span>
-                    )}
                   </span>
+                  <span className="num text-small text-muted">{tally(r)} checked</span>
                 </Link>
               </li>
             ))}
           </ul>
         </div>
       )}
-      <p className="mt-6 text-body">
-        <Link href="/search" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
-          Find someone else by name
-        </Link>
-      </p>
     </section>
   );
 }
@@ -193,16 +245,19 @@ async function Both({ a, b }: { a: number; b: number }) {
         ) : (
           <>
           <p aria-hidden="true" className="flex gap-3 border-b border-line pb-2 text-small font-semibold text-muted sm:px-2">
-            <span className="w-16 shrink-0">Stock</span>
+            <span className="w-24 shrink-0">Stock, day</span>
             <span className="flex-1">{fa.name}</span>
             <span className="flex-1">{fb.name}</span>
           </p>
           <ul className="divide-y divide-line border-b border-line">
             {h2h.map((h, i) => (
               <li key={`${h.ticker}-${i}`} className="flex items-baseline gap-3 py-2.5 sm:px-2">
-                <Link href={stockHref(h.ticker)} className="inline-flex min-h-tap w-16 shrink-0 items-center font-extrabold text-ink underline decoration-1 underline-offset-4 hover:decoration-2">
-                  <span translate="no">{h.ticker}</span>
-                </Link>
+                <span className="w-24 shrink-0">
+                  <Link href={stockHref(h.ticker)} className="inline-flex min-h-tap items-center font-extrabold text-ink underline decoration-1 underline-offset-4 hover:decoration-2">
+                    <span translate="no">{h.ticker}</span>
+                  </Link>
+                  {h.date && <span className="num block text-small text-muted">{day(h.date)}</span>}
+                </span>
                 <span className="flex-1 text-small text-ink">
                   <span className="sr-only">{fa.name}: </span>
                   Said <Said direction={h.a_direction} />, <Outcome outcome={h.a_outcome} />
