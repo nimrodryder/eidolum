@@ -26,6 +26,11 @@ export function HowChecked({ open = false }: { open?: boolean }) {
         <dd className="text-muted">
           When its time is up. Longer calls get more room: a 1-week call must land within 3%, a 1-year call within 10%.
         </dd>
+        <dt className="mt-2 font-semibold">Sealed</dt>
+        <dd className="text-muted">
+          The entry got a public timestamp when we recorded it (we started on 9 December 2026), so any later change to it
+          would show. A call we had to fix says &ldquo;Corrected&rdquo; and links to the correction.
+        </dd>
         <dt className="mt-2 font-semibold">% right</dt>
         <dd className="text-muted">Right calls plus half the close calls, divided by all checked calls.</dd>
         <dt className="mt-2 font-semibold">vs the S&amp;P 500</dt>

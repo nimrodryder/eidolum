@@ -30,15 +30,16 @@ export async function SiteFooter() {
   return (
     <footer className="mt-16 border-t-2 border-ink bg-wash pb-20 sm:pb-0">
       <div className="mx-auto max-w-list px-4 py-8 sm:px-6">
-        <p className="max-w-text text-small text-ink">{WORDS.notAdvice}</p>
+        <p className="max-w-note text-small text-ink">{WORDS.notAdvice}</p>
         {(Number.isFinite(checked) || newest.length > 0) && (
-          <p className="mt-3 max-w-text text-small text-muted">
+          <p className="mt-3 max-w-note text-small text-muted">
             {Number.isFinite(checked) && <>Results last checked {checkedFmt.format(checked)} UTC. </>}
             {f?.scored?.scored ? <>{f.scored.scored.toLocaleString("en-US")} calls checked in the last 7 days. </> : null}
             {newest.length > 0 && <>Newest calls: {newest.join(", ")}.</>}
           </p>
         )}
-        <ul className="mt-5 flex flex-wrap gap-x-5 text-small">
+        <p className="mt-5 text-small text-muted">These pages are still on the older Eidolum site while pages move over:</p>
+        <ul className="flex flex-wrap gap-x-5 text-small">
           {[
             ["/about", "Who we are"],
             ["/how-it-works", "How calls are checked"],
@@ -47,23 +48,21 @@ export async function SiteFooter() {
             ["/privacy", "Privacy"],
           ].map(([href, label]) => (
             <li key={href}>
-              <a href={`${OLD_SITE}${href}`} className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
+              <a href={`${OLD_SITE}${href}`} className="inline-flex min-h-tap min-w-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
                 {label}
               </a>
             </li>
           ))}
-          <li>
-            <a href="mailto:nimrodryder@gmail.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
-              Contact
-            </a>
-          </li>
         </ul>
         <p className="mt-2 text-small text-muted">
           Built by{" "}
           <a href="https://nimrodryder.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
             Nimrod Ryder
           </a>
-          .
+          .{" "}
+          <a href="mailto:nimrodryder@gmail.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
+            Contact
+          </a>
         </p>
       </div>
     </footer>

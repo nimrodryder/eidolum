@@ -41,6 +41,7 @@ async function load(raw: string) {
 }
 
 const nameOf = (c: AssetConsensus) => c.company_name || c.ticker;
+const monthYear = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
 
 export async function generateMetadata({ params }: PageProps<"/asset/[ticker]">): Promise<Metadata> {
   const c = await load((await params).ticker);
@@ -107,7 +108,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           title={`What forecasters near the top say about ${t} now`}
           sub={`A different group from the list above: forecasters near the top of the whole record (all stocks), and their open calls on ${t} from the last ${Math.round((now.open_call_days ?? 180) / 30)} months.`}
         >
-          <p className="text-lead text-ink">
+          <p className="text-body text-ink">
             {now.verdict === "up" || now.verdict === "down" ? (
               <>
                 {(now.verdict === "up" ? now.down : now.up) === 0 ? "All" : "Most"} of them say <Said direction={now.verdict} />: {now.up} up, {now.down} down.
@@ -134,7 +135,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       )}
 
       {prices.length > 1 && (
-        <Section id="price" title={`${t} price, last year`}>
+        <Section id="price" title={`${t} price, ${monthYear(prices[0].date)} to ${monthYear(lastPrice.date)}`}>
           <PriceChart prices={prices} label={`${t} closing price over the last year`} />
         </Section>
       )}
@@ -224,7 +225,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
 
   return (
     <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`Ranked by how often their checked calls on ${t} were right (${WORDS.closeHalf}). Then what each one says now.`}>
-      <p className="text-lead text-ink">
+      <p className="text-body text-ink">
         Of these {top.length} people, right now:{" "}
         {parts.map((p, i) => (
           <span key={i}>

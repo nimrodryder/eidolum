@@ -19,12 +19,12 @@ export function Section({
       <h2 id={id ? `${id}-title` : undefined} className="border-b-2 border-ink pb-2 text-title font-extrabold text-ink">
         {title}
       </h2>
-      {sub && <p className="mt-2 max-w-text text-small text-muted">{sub}</p>}
+      {sub && <p className="mt-2 max-w-note text-small text-muted">{sub}</p>}
       <div className="mt-1">{children}</div>
     </section>
   );
 }
 
 export function Note({ children }: { children: React.ReactNode }) {
-  return <p className="mt-3 max-w-text text-small text-muted">{children}</p>;
+  return <p className="mt-3 max-w-note text-small text-muted">{children}</p>;
 }

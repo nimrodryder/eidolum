@@ -55,6 +55,8 @@ export function SearchBox({
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  // The query the shown suggestions belong to, so "nothing matches" only shows for a finished search.
+  const [doneFor, setDoneFor] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -78,6 +80,7 @@ export function SearchBox({
           ]);
           setActive(-1);
           setOpen(true);
+          setDoneFor(query);
         })
         .catch(() => {})
         .finally(() => {
@@ -115,7 +118,8 @@ export function SearchBox({
   const showingRecent = q.trim() === "" && recent.length > 0;
   const shown = showingRecent ? recent : items;
   const showList = open && shown.length > 0;
-  const status = loading ? "Searching…" : showList ? `${shown.length} ${showingRecent ? "recent" : "suggestions"}, use the arrow keys to pick one.` : "";
+  const noMatch = open && !loading && !showingRecent && items.length === 0 && q.trim() !== "" && doneFor === q.trim();
+  const status = noMatch ? `Nothing matches ${q.trim()}.` : loading ? "Searching…" : showList ? `${shown.length} ${showingRecent ? "recent" : "suggestions"}, use the arrow keys to pick one.` : "";
 
   return (
     <div ref={boxRef} className="relative">
@@ -202,6 +206,11 @@ export function SearchBox({
       {loading && !showList && (
         <p aria-hidden="true" className="absolute inset-x-0 top-full z-20 mt-1 rounded-control border-2 border-ink bg-page px-4 py-2.5 text-small text-muted">
           Searching…
+        </p>
+      )}
+      {noMatch && (
+        <p aria-hidden="true" className="absolute inset-x-0 top-full z-20 mt-1 rounded-control border-2 border-ink bg-page px-4 py-2.5 text-small text-ink">
+          Nothing on the record matches &ldquo;{q.trim()}&rdquo;. Try a stock symbol like NVDA, or part of a name.
         </p>
       )}
       {showList && (

@@ -87,6 +87,15 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
   const rankedBy = rows[0]?.ranked_by === "alpha" ? "alpha" : "accuracy";
   const shownMetric: RowMetric = metric === "alpha" && rankedBy !== "alpha" ? "hit_rate" : metric;
   const filters = [sector, source !== "all", timeframe !== "all", minCalls > MIN_RECORD, metric !== "alpha"].filter(Boolean).length;
+  // The filters in force, in words, so they show even when the panel is folded on a phone.
+  const label = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
+  const active = [
+    sector,
+    source !== "all" ? label(SOURCES, source) : "",
+    timeframe !== "all" ? label(TIMEFRAMES, timeframe) : "",
+    minCalls > MIN_RECORD ? `at least ${minCalls} checked calls` : "",
+    metric !== "alpha" && view === "best" ? `ranked by ${label(METRICS, metric).toLowerCase()}` : "",
+  ].filter(Boolean);
   const keep = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
     if (sector) p.set("sector", sector);
@@ -119,7 +128,8 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
       <section className="max-w-list pt-8 sm:pt-12">
         <h1 className="text-display font-extrabold text-ink sm:text-display-wide">Forecasters</h1>
         <p className="mt-3 max-w-text text-lead text-ink">
-          Analysts, YouTubers and X accounts, checked by one rule. A title or a subscriber count gets no head start.
+          Analysts, YouTubers and X accounts, checked by one rule.
+          <span className="hidden sm:inline"> A title or a subscriber count gets no head start.</span>
         </p>
         <div className="mt-5">
           <SearchBox />
@@ -129,7 +139,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           {VIEWS.filter(([k]) => k === "best" || isOn("boardExtraViews")).map(([k, label]) => (
             <Link
               key={k}
-              href={k === "best" ? keep({ tab: "" }) : `/leaderboard?tab=${k}`}
+              href={k === "week" ? "/leaderboard?tab=week" : keep({ tab: k === "best" ? "" : k })}
               aria-current={view === k ? "page" : undefined}
               className={`-mb-px flex min-h-tap items-center whitespace-nowrap border-b-4 px-3 text-body font-semibold ${
                 view === k ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
@@ -147,7 +157,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
               <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-semibold text-ink sm:hidden [&::-webkit-details-marker]:hidden">
                 Filters{filters > 0 ? ` (${filters})` : ""} <span aria-hidden="true" className="group-open:rotate-180">▾</span>
               </summary>
-              <div className="grid gap-3 pt-2 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="grid gap-3 pt-2 sm:grid-cols-3">
                 <Select name="sector" label="Industry" value={sector} options={[["", "All industries"], ...INDUSTRIES.map((s) => [s, s] as [string, string])]} />
                 <Select name="source" label="Who" value={source} options={SOURCES} />
                 {view === "best" && <Select name="metric" label="Rank by" value={metric} options={METRICS} />}
@@ -163,8 +173,17 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                 Show the list
               </button>
             </details>
+            {active.length > 0 && (
+              <p className="mt-2 text-small text-ink">
+                Showing: {active.join(", ")}.{" "}
+                <Link href={view === "recent" ? "/leaderboard?tab=recent" : "/leaderboard"} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
+                  Clear filters
+                </Link>
+              </p>
+            )}
           </form>
         )}
+        {view === "week" && <p className="mt-4 max-w-note text-small text-muted">This week lists everyone, with no filters.</p>}
       </section>
 
       {view === "week" ? (
@@ -172,10 +191,15 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
       ) : (
         <section className="mt-6 max-w-list" aria-label="Forecasters">
           {rows[0]?.min_calls_note && <Note>{rows[0].min_calls_note}</Note>}
+          {rows.length > 0 && view === "recent" && (
+            <p className="mb-3 max-w-note text-small text-muted">
+              Only calls checked in the last 30 days, and how often each person was right on them ({WORDS.closeHalf}). Highest first.
+            </p>
+          )}
           {rows.length > 0 && view === "best" && (
-            <p className="mb-3 max-w-text text-small text-muted">
+            <p className="mb-3 max-w-note text-small text-muted">
               {metric === "alpha" && rankedBy === "alpha"
-                ? `How much each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after the call, over the last 2 years. The order also weighs how many calls each number rests on, so a big number on a few calls ranks below a smaller one on many.`
+                ? `How far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years. More calls weigh more, so +35% on a few calls can rank below +29% on many.`
                 : metric === "alpha"
                   ? `Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
                   : metric === "hit_rate"
@@ -183,15 +207,15 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                     : "Sorted by how much the stock moved, on average, from each call to the day it was checked."}
             </p>
           )}
-          {rows.length > 0 && view === "best" && <HowChecked />}
+          {rows.length > 0 && <HowChecked />}
           {rows.length > 0 ? (
             <>
-              <ExpertList rows={view === "best" ? ranked : rows} metric={view === "recent" ? "hit_rate" : shownMetric} />
-              {view === "best" && thin.length > 0 && (
+              <ExpertList rows={ranked} metric={view === "recent" ? "hit_rate" : shownMetric} />
+              {thin.length > 0 && (
                 <div className="mt-8">
                   <h2 className="text-title font-extrabold text-ink">{WORDS.fewCalls}</h2>
-                  <p className="mb-3 mt-1 max-w-text text-small text-muted">
-                    Fewer than {MIN_RECORD} checked calls, so not ranked. Listed by name.
+                  <p className="mb-3 mt-1 max-w-note text-small text-muted">
+                    Fewer than {MIN_RECORD} checked calls{view === "recent" ? " in the last 30 days" : ""}, so not ranked. Listed by name.
                   </p>
                   <ExpertList rows={thin} ranked={false} metric="none" />
                 </div>
@@ -242,7 +266,7 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
   const fresh = week?.new_calls_this_week ?? [];
   return (
     <>
-      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, and how each person did, highest share right first. Starts again on Monday.">
+      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, for people with 5 or more of them. Highest share right first; here a close call counts as not right. Starts again on Monday.">
         {scored.length === 0 ? (
           <p className="text-body text-muted">No calls were checked yet this week. Short calls (up to 2 weeks) get checked first.</p>
         ) : (
@@ -252,9 +276,13 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
                 key={`${f.source ?? "a"}_${f.id}`}
                 f={f}
                 rank={f.rank ?? i + 1}
-                detail={`${n(f.correct_predictions ?? 0)} of ${n(f.total_predictions ?? 0)} right this week (close calls not counted)`}
               >
-                <span className="num text-number font-extrabold text-ink">{Math.round(f.accuracy_rate ?? 0)}%</span>
+                <span className="inline-flex flex-col items-end">
+                  <span className="num text-number font-extrabold text-ink">
+                    {n(f.correct_predictions ?? 0)} of {n(f.total_predictions ?? 0)}
+                  </span>
+                  <span className="text-small text-muted">right</span>
+                </span>
               </WeekLine>
             ))}
           </ol>

@@ -91,7 +91,7 @@ export async function ExpertPage({
     track?.direction_calls && track.direction_calls >= 10 ? track : null;
   const yardstick =
     yd && yd.direction_right_pct != null && yd.always_up_pct != null
-      ? `On ${n(yd.direction_calls ?? 0)} calls, the stock went the way ${f.name} said ${pct(yd.direction_right_pct)} of the time. Saying "up" every time on the same stocks and days would have been right ${pct(yd.always_up_pct)} of the time. ${
+      ? `On ${n(yd.direction_calls ?? 0)} calls that said up or down, the stock went the way ${f.name} said ${pct(yd.direction_right_pct)} of the time. Saying "up" every time on the same stocks and days would have been right ${pct(yd.always_up_pct)} of the time. ${
           yd.direction_right_pct > yd.always_up_pct + 2
             ? "So their calls added something beyond a rising market."
             : yd.direction_right_pct < yd.always_up_pct - 2
@@ -157,8 +157,16 @@ export async function ExpertPage({
         </p>
         <p className="mt-2 text-small text-muted">
           {f.first_prediction_date && (
-            <>Calls since {year(f.first_prediction_date)}. </>
+            <>Calls since {year(f.first_prediction_date)}</>
           )}
+          {split && (split.bullish || split.bearish) ? (
+            <>
+              {f.first_prediction_date ? ": " : "Calls: "}
+              {n(split.bullish ?? 0)} up, {n(split.bearish ?? 0)} down
+              {split.neutral ? <>, {n(split.neutral)} hold (keep the stock as it is)</> : null}
+            </>
+          ) : null}
+          {f.first_prediction_date || split ? ". " : null}
           {f.last_prediction_at && (
             <>Newest call we have: {day(f.last_prediction_at)}. </>
           )}
@@ -181,7 +189,7 @@ export async function ExpertPage({
             label="Up calls vs the S&P 500"
             note={
               ranked
-                ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years (${n(track?.recent_calls ?? 0)} calls).`
+                ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years, on ${n(track?.recent_calls ?? 0)} up calls.`
                 : "Not enough checked up calls in the last 2 years yet."
             }
           />
@@ -208,78 +216,6 @@ export async function ExpertPage({
         )}
         {first && <HowChecked />}
       </header>
-
-      {first && (
-        <>
-          {isOn("expertChart") && track?.series && track.series.length > 1 && (
-            <Section
-              id="vs-sp"
-              title="Their up calls against the S&P 500"
-              sub="$100 on each of their up calls, held 13 weeks, added up over time. The dashed line is $100 in the S&P 500 over the same days."
-            >
-              <TrackChart
-                series={track.series}
-                label={`${f.name}'s up calls compared with the S&P 500`}
-              />
-            </Section>
-          )}
-
-          {strengths.length > 0 && (
-            <Section
-              id="industries"
-              title="By industry"
-              sub={`How often their checked calls were right in each industry (${WORDS.closeHalf}).`}
-            >
-              <ul className="max-w-text divide-y divide-line border-b border-line">
-                {strengths.map((s) => (
-                  <li
-                    key={s.sector}
-                    className="flex items-center justify-between gap-4 py-3"
-                  >
-                    <a
-                      href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`}
-                      className="min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline"
-                    >
-                      {s.sector}
-                    </a>
-                    <span className="num text-right text-body">
-                      {s.count < MIN_RECORD ? (
-                        <span className="text-small text-muted">
-                          {n(s.count)} checked calls, too few to judge
-                        </span>
-                      ) : (
-                        <>
-                          <span className="font-extrabold text-ink">
-                            {pct(s.accuracy)} right
-                          </span>{" "}
-                          <span className="text-small text-muted">
-                            on {n(s.count)}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
-
-          {split && (split.bullish || split.bearish) ? (
-            <Section id="up-down" title="Up and down calls">
-              <p className="num max-w-text text-body text-ink">
-                {n(split.bullish ?? 0)} up, {n(split.bearish ?? 0)} down
-                {split.neutral ? <>, {n(split.neutral)} hold</> : null}.
-              </p>
-            </Section>
-          ) : null}
-
-          {isOn("expertFollowEmail") && (
-            <Section id="follow" title={`Get ${f.name}'s new calls by email`}>
-              <FollowEmail id={f.id} name={f.name} />
-            </Section>
-          )}
-        </>
-      )}
 
       <Section
         id="calls"
@@ -364,6 +300,71 @@ export async function ExpertPage({
           )}
         </nav>
       </Section>
+
+      {first && (
+        <>
+          {isOn("expertChart") && track?.series && track.series.length > 1 && (
+            <Section
+              id="vs-sp"
+              title="Their up calls against the S&P 500"
+              sub="$100 on each of their up calls, held 13 weeks, added up over time. The dashed line is $100 in the S&P 500 over the same days."
+            >
+              <TrackChart
+                series={track.series}
+                label={`${f.name}'s up calls compared with the S&P 500`}
+              />
+            </Section>
+          )}
+
+          {strengths.length > 0 && (
+            <Section
+              id="industries"
+              title="By industry"
+              sub={`How often their checked calls were right in each industry (${WORDS.closeHalf}).`}
+            >
+              <ul className="max-w-text divide-y divide-line border-b border-line">
+                {strengths.map((s) => (
+                  <li
+                    key={s.sector}
+                    className="flex flex-wrap items-center justify-between gap-x-4 py-3"
+                  >
+                    <a
+                      href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`}
+                      className="min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline"
+                    >
+                      {s.sector}
+                    </a>
+                    <span className="num text-body">
+                      {s.count < MIN_RECORD ? (
+                        <span className="text-small text-muted">
+                          {n(s.count)} checked calls, too few to judge
+                        </span>
+                      ) : (
+                        <>
+                          <span className="font-extrabold text-ink">
+                            {pct(s.accuracy)} right
+                          </span>{" "}
+                          <span className="text-small text-muted">
+                            on {n(s.count)} checked calls
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+
+          {isOn("expertFollowEmail") && (
+            <Section id="follow" title={`Get ${f.name}'s new calls by email`}>
+              <FollowEmail id={f.id} name={f.name} />
+            </Section>
+          )}
+
+        </>
+      )}
 
       <Section id="more" title="More about this record">
         <p className="max-w-text text-body text-ink">

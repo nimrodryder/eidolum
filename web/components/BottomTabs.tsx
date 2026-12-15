@@ -39,7 +39,6 @@ export function BottomTabs() {
               <Icon d="M4 6h16M4 12h16M4 18h16" />
               More
             </summary>
-            <EscCloses />
             <div className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
               <p className="border-b border-line px-5 py-2 text-small text-muted">
                 These open the older Eidolum site while pages move over.
@@ -56,6 +55,7 @@ export function BottomTabs() {
                   </li>
                 ))}
               </ul>
+              <EscCloses closeButton />
             </div>
           </details>
         </li>

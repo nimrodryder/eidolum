@@ -55,6 +55,8 @@
 
   /* Widths: lists run wide, reading text stays narrow. */
   --container-text: 40rem;
+  /* Small text (15px) at 40rem runs ~95 characters a line; this keeps it near 70. */
+  --container-note: 32rem;
   --container-list: 56rem;
   --container-page: 72rem;
 
