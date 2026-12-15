@@ -52,7 +52,7 @@ for (const t of (process.env.TICKERS || 'NVDA,TSLA,INTC,AAPL').split(',')) {
     await b.click().catch(() => {});
     await page.waitForTimeout(150);
     const card = await b.evaluate(el => {
-      let c = el; for (let k = 0; k < 6 && c.parentElement; k++) c = c.parentElement;
+      const c = el.closest('.card') || el.parentElement;
       return c.innerText;
     }).catch(() => '');
     panels.push({ ticker: t, i, text: card.replace(/\s+\n/g, '\n').slice(0, 1500) });
