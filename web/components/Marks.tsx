@@ -28,7 +28,7 @@ export function BeatSp({ value }: { value: number | null | undefined }) {
         {r > 0 ? "+" : ""}
         {r}%
       </span>
-      <span className="text-small text-muted">{WORDS.beatSp}</span>
+      <span className="max-w-32 text-right text-small text-muted">{WORDS.beatSpRow}</span>
     </span>
   );
 }

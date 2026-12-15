@@ -80,7 +80,7 @@ export default async function Home() {
           </CallList>
           <p className="mt-4 flex flex-wrap gap-3">
             <ButtonLink href={`${OLD_SITE}/how-it-works`} external quiet>
-              How calls are checked
+              How calls are checked (older site)
             </ButtonLink>
           </p>
         </Section>
@@ -89,7 +89,7 @@ export default async function Home() {
       {leaders.length > 0 && (
         <Section
           id="leaders"
-          title="Furthest ahead of the S&P 500"
+          title="Up calls furthest ahead of the S&P 500"
           sub={`How far each forecaster's up calls beat the S&P 500, 13 weeks after each call, over the last 2 years. The order also weighs how many calls each number rests on. Only people with ${MIN_RECORD} or more checked calls.`}
         >
           <ExpertList rows={leaders} />

@@ -41,6 +41,14 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
           Nothing on the record matches &ldquo;{q}&rdquo;. Check the spelling, or try a stock symbol like NVDA or part of a name.
         </p>
       )}
+      {q && stocks.length === 0 && experts.length === 0 && (
+        <p className="mt-3 flex flex-wrap gap-x-5 text-body">
+          <Link href="/asset/NVDA" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4">NVDA</Link>
+          <Link href="/asset/AAPL" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4">AAPL</Link>
+          <Link href="/asset/TSLA" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4">TSLA</Link>
+          <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4">All forecasters</Link>
+        </p>
+      )}
       {stocks.length > 0 && (
         <Section title="Stocks">
           <ul className="divide-y divide-line border-b border-line">
@@ -62,7 +70,14 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
               <li key={e.id}>
                 <Link href={`/forecaster/${e.id}`} className="flex min-h-tap items-center justify-between gap-3 py-2 hover:bg-wash sm:px-2">
                   <span className="truncate text-body font-extrabold text-ink">{e.name}</span>
-                  <span className="shrink-0 text-small text-muted">{sourceLabel(e.platform)}</span>
+                  <span className="shrink-0 text-right text-small text-muted">
+                    {sourceLabel(e.platform)}
+                    {e.scored_predictions ? (
+                      <span className="num block">
+                        {e.scored_predictions} checked calls
+                      </span>
+                    ) : null}
+                  </span>
                 </Link>
               </li>
             ))}

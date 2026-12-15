@@ -41,7 +41,7 @@ export function HowChecked({ open = false }: { open?: boolean }) {
       </dl>
       <p className="pb-4 text-small">
         <a href={`${OLD_SITE}/how-it-works`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
-          The full method, with every call length<span className="sr-only"> (on the older site)</span>
+          The full method, with every call length (older site)
         </a>
       </p>
     </details>

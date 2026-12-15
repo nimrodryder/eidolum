@@ -39,12 +39,8 @@ html {
   scroll-padding-bottom: 4.5rem;
 }
 
-/* Filter panels: a "Filters" button on phones, always open on wider screens. */
-@media (min-width: 40rem) {
-  details.filters::details-content {
-    content-visibility: visible;
-    display: contents;
-  }
+figcaption {
+  text-wrap: pretty;
 }
 
 /* An entry of the register: date in the margin, the call beside it.

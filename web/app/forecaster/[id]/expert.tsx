@@ -211,7 +211,10 @@ export async function ExpertPage({
             <span className="font-semibold">
               Better than always saying up?{" "}
             </span>
-            {yardstick}
+            {yardstick}{" "}
+            <span className="text-muted">
+              (This only asks whether the stock went their way, so it is not the same as the % right above.)
+            </span>
           </p>
         )}
         {first && <HowChecked />}

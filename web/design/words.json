@@ -26,6 +26,7 @@
     "congress": "Congress"
   },
   "beatSp": "vs the S&P 500",
+  "beatSpRow": "per up call vs the S&P 500",
   "notAdvice": "Eidolum reports what was said and what happened. It is not investment advice.",
   "fewCalls": "Too few calls to judge",
   "closeHalf": "close counts half",

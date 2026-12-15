@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   return Response.json(
     {
       stocks: stocks.map((s) => ({ ticker: s.ticker, name: s.name ?? s.ticker })),
-      experts: experts.map((e) => ({ id: e.id, name: e.name, platform: e.platform ?? null })),
+      experts: experts.map((e) => ({ id: e.id, name: e.name, platform: e.platform ?? null, checked: e.scored_predictions ?? null, accuracy: e.accuracy ?? null })),
     },
     { headers: { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
   );

@@ -1,7 +1,14 @@
 import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
 import { CurrentLink } from "./CurrentLink";
+import { EscCloses } from "./EscCloses";
 import { Logo } from "./Logo";
+
+const OLDER: [string, string][] = [
+  ["/consensus", "What analysts say"],
+  ["/how-it-works", "How calls are checked"],
+  ["/login", "Log in"],
+];
 
 // Top bar. On phones the main places are in the bottom tabs, so the top bar is only the logo.
 export function SiteHeader() {
@@ -16,6 +23,22 @@ export function SiteHeader() {
           <NavLink href="/search">Search</NavLink>
           {/* Pages not moved yet: said once, in words, so nobody wonders why the look changes. */}
           <span className="ml-2 hidden whitespace-nowrap border-l border-line pl-3 text-small text-muted lg:inline">On the older site:</span>
+          {/* Between phone and wide screens there is no room for them in a row: one fold instead. */}
+          <details className="group relative lg:hidden">
+            <summary className="flex min-h-tap cursor-pointer list-none items-center gap-1 whitespace-nowrap px-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+              Older site <span aria-hidden="true" className="group-open:rotate-180">▾</span>
+            </summary>
+            <EscCloses />
+            <ul className="absolute right-0 top-full z-30 w-64 border-2 border-ink bg-page text-small shadow-lg">
+              {OLDER.map(([href, label]) => (
+                <li key={href}>
+                  <a href={`${OLD_SITE}${href}`} className="flex min-h-tap items-center border-b border-line px-4 text-ink hover:bg-wash">
+                    {label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </details>
           <span className="hidden text-small lg:contents">
             <NavLink href={`${OLD_SITE}/consensus`} external>
               What analysts say

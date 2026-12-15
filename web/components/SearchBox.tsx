@@ -10,7 +10,7 @@ import { WORDS } from "@/lib/words";
 
 type Suggestion =
   | { kind: "stock"; ticker: string; name: string }
-  | { kind: "expert"; id: number; name: string; platform: string | null };
+  | { kind: "expert"; id: number; name: string; platform: string | null; checked?: number | null; accuracy?: number | null };
 
 const RECENT_KEY = "eidolum_recent_search";
 const RECENT_MAX = 5;
@@ -73,7 +73,7 @@ export function SearchBox({
       setLoading(true);
       fetch(`/search/suggest?q=${encodeURIComponent(query)}`, { signal: ctrl.signal })
         .then((r) => r.json())
-        .then((d: { stocks: { ticker: string; name: string }[]; experts: { id: number; name: string; platform: string | null }[] }) => {
+        .then((d: { stocks: { ticker: string; name: string }[]; experts: { id: number; name: string; platform: string | null; checked?: number | null; accuracy?: number | null }[] }) => {
           setItems([
             ...d.stocks.slice(0, 5).map((s) => ({ kind: "stock" as const, ...s })),
             ...d.experts.slice(0, 5).map((e) => ({ kind: "expert" as const, ...e })),
@@ -157,7 +157,13 @@ export function SearchBox({
                 setOpen(false);
                 return;
               }
-              if (!showList) return;
+              if (!showList) {
+                if (ev.key === "ArrowDown" && shown.length > 0) {
+                  ev.preventDefault();
+                  setOpen(true);
+                }
+                return;
+              }
               if (ev.key === "ArrowDown") {
                 ev.preventDefault();
                 setActive((a) => Math.min(shown.length - 1, a + 1));
@@ -222,7 +228,7 @@ export function SearchBox({
                 <a
                   href={href(s)}
                   onClick={() => remember(s)}
-                  className={`flex min-h-tap items-center justify-between gap-3 px-4 py-2 ${i === active ? "bg-wash" : "hover:bg-wash"}`}
+                  className={`flex min-h-tap items-center justify-between gap-3 border-l-4 px-4 py-2 ${i === active ? "border-ink bg-wash" : "border-transparent hover:bg-wash"}`}
                 >
                   <span className="min-w-0 truncate text-body text-ink">
                     {s.kind === "stock" ? (
@@ -233,8 +239,13 @@ export function SearchBox({
                       <span className="font-extrabold">{s.name}</span>
                     )}
                   </span>
-                  <span className="shrink-0 text-small text-muted">
+                  <span className="shrink-0 text-right text-small text-muted">
                     {s.kind === "stock" ? "Stock" : ((WORDS.source as Record<string, string>)[s.platform ?? ""] ?? "Forecaster")}
+                    {s.kind === "expert" && s.checked ? (
+                      <span className="num block">
+                        {s.checked} checked calls
+                      </span>
+                    ) : null}
                   </span>
                 </a>
               </li>

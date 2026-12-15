@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ExpertList, MIN_RECORD, type RowMetric } from "@/components/ExpertRow";
 import { Source } from "@/components/Marks";
 import { HowChecked } from "@/components/HowChecked";
+import { PendingNote } from "@/components/PendingNote";
 import { SearchBox } from "@/components/SearchBox";
 import { WORDS } from "@/lib/words";
 import { Note, Section } from "@/components/Section";
@@ -32,7 +33,7 @@ const SOURCES: [string, string][] = [
   ["x", "X"],
 ];
 const METRICS: [RowMetric, string][] = [
-  ["alpha", "Beat the S&P 500"],
+  ["alpha", "Up calls vs the S&P 500"],
   ["hit_rate", "Right most often (close counts half)"],
   ["avg_return", "Biggest average stock move after their calls"],
 ];
@@ -43,6 +44,7 @@ const TIMEFRAMES: [string, string][] = [
   ["long", "A year or more"],
 ];
 // 10 is still read from old links, but a ranked list needs 30 (Nimrod, 2026-12-11).
+const SHORT_SOURCE: Record<string, string> = { all: "All", wallst: "Wall St", youtube: "YouTube", x: "X" };
 const MIN_CALLS = [10, 30, 50, 100];
 const MIN_CALL_OPTIONS = MIN_CALLS.filter((m) => m >= MIN_RECORD);
 const VIEWS: [string, string][] = [
@@ -83,6 +85,8 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
   // A ranked list only holds people with 30+ checked calls; the rest are listed apart, unranked.
   const checkedOf = (e: (typeof rows)[number]) => e.scored_count ?? e.total_predictions ?? 0;
   const ranked = rows.filter((e) => checkedOf(e) >= MIN_RECORD);
+  // "Just checked" says highest first, so make sure it is.
+  if (view === "recent") ranked.sort((a, b) => (b.accuracy_rate ?? 0) - (a.accuracy_rate ?? 0));
   const thin = rows.filter((e) => checkedOf(e) < MIN_RECORD).sort((a, b) => a.name.localeCompare(b.name));
   const rankedBy = rows[0]?.ranked_by === "alpha" ? "alpha" : "accuracy";
   const shownMetric: RowMetric = metric === "alpha" && rankedBy !== "alpha" ? "hit_rate" : metric;
@@ -91,7 +95,6 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
   const label = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
   const active = [
     sector,
-    source !== "all" ? label(SOURCES, source) : "",
     timeframe !== "all" ? label(TIMEFRAMES, timeframe) : "",
     minCalls > MIN_RECORD ? `at least ${minCalls} checked calls` : "",
     metric !== "alpha" && view === "best" ? `ranked by ${label(METRICS, metric).toLowerCase()}` : "",
@@ -131,7 +134,8 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           Analysts, YouTubers and X accounts, checked by one rule.
           <span className="hidden sm:inline"> A title or a subscriber count gets no head start.</span>
         </p>
-        <div className="mt-5">
+        {/* Phones have the Search tab; here the box would push the list off the first screen. */}
+        <div className="mt-5 hidden sm:block">
           <SearchBox />
         </div>
 
@@ -153,13 +157,29 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
         {view !== "week" && (
           <form action="/leaderboard" className="mt-4">
             {view === "recent" && <input type="hidden" name="tab" value="recent" />}
-            <details className="filters group">
-              <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-semibold text-ink sm:hidden [&::-webkit-details-marker]:hidden">
-                Filters{filters > 0 ? ` (${filters})` : ""} <span aria-hidden="true" className="group-open:rotate-180">▾</span>
+            {source !== "all" && <input type="hidden" name="source" value={source} />}
+            {/* "Who" is the choice most people want, so it is always in view. */}
+            <nav aria-label="Who" className="flex flex-wrap gap-2">
+              {SOURCES.map(([k]) => [k, SHORT_SOURCE[k] ?? k] as [string, string]).map(([k, l]) => (
+                <Link
+                  key={k}
+                  href={keep({ source: k === "all" ? "" : k, ...(view === "recent" ? { tab: "recent" } : {}) })}
+                  aria-current={source === k ? "page" : undefined}
+                  className={`inline-flex min-h-tap items-center rounded-control border-2 px-3 text-small font-semibold ${
+                    source === k ? "border-ink bg-ink text-page" : "border-line text-ink hover:border-ink"
+                  }`}
+                >
+                  {l}
+                </Link>
+              ))}
+            </nav>
+            <details className="filters group mt-2">
+              <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 text-body font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                More filters{filters - (source !== "all" ? 1 : 0) > 0 ? ` (${filters - (source !== "all" ? 1 : 0)})` : ""}{" "}
+                <span aria-hidden="true" className="group-open:rotate-180">▾</span>
               </summary>
               <div className="grid gap-3 pt-2 sm:grid-cols-3">
                 <Select name="sector" label="Industry" value={sector} options={[["", "All industries"], ...INDUSTRIES.map((s) => [s, s] as [string, string])]} />
-                <Select name="source" label="Who" value={source} options={SOURCES} />
                 {view === "best" && <Select name="metric" label="Rank by" value={metric} options={METRICS} />}
                 <Select
                   name="timeframe"
@@ -172,6 +192,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
               <button type="submit" className="mt-3 min-h-tap rounded-control bg-ink px-5 text-body font-semibold text-page">
                 Show the list
               </button>
+              <PendingNote />
             </details>
             {active.length > 0 && (
               <p className="mt-2 text-small text-ink">
