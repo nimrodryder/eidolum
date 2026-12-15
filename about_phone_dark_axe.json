@@ -1,0 +1,65 @@
+{
+ "url": "https://www.eidolum.com/about",
+ "violations": [
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "count": 25,
+   "examples": [
+    {
+     "target": [
+      ".uppercase.tracking-wider.text-\\[11px\\]"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.26 (foreground color: #52525b, background color: #1c1913, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<div class=\"text-[11px] text-muted uppercase tracking-wider mb-1\">Built and run by</div>"
+    },
+    {
+     "target": [
+      ".justify-start > .inline-flex.gap-1"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.48 (foreground color: #52525b, background color: #0d0f13, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"inline-flex items-center gap-1\">"
+    },
+    {
+     "target": [
+      ".justify-start > span:nth-child(2)"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.48 (foreground color: #52525b, background color: #0d0f13, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span>789 calls checked in the last 7 days</span>"
+    },
+    {
+     "target": [
+      ".justify-start > span:nth-child(3)"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.48 (foreground color: #52525b, background color: #0d0f13, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span>Newest calls: <span class=\"\">Wall St Dec 14</span><span class=\"\">, YouTube Dec 15</span><span class=\"\">, X Dec 15</span></span>"
+    }
+   ]
+  },
+  {
+   "id": "link-in-text-block",
+   "impact": "serious",
+   "help": "Links must be distinguishable without relying on color",
+   "count": 2,
+   "examples": [
+    {
+     "target": [
+      ".hover\\:underline.text-accent[href$=\"how-it-works\"]"
+     ],
+     "summary": "Fix any of the following:\n  The link has insufficient color contrast of 1.15:1 with the surrounding text. (Minimum contrast is 3:1, link text: #d4a843, surrounding text: #a1a1aa)\n  The link has no styling (such as underline) to distinguish it from the surrounding text",
+     "html": "<a class=\"text-accent hover:underline\" href=\"/how-it-works\">How we check</a>"
+    },
+    {
+     "target": [
+      ".hover\\:underline.text-accent[href$=\"record\"]"
+     ],
+     "summary": "Fix any of the following:\n  The link has insufficient color contrast of 1.15:1 with the surrounding text. (Minimum contrast is 3:1, link text: #d4a843, surrounding text: #a1a1aa)\n  The link has no styling (such as underline) to distinguish it from the surrounding text",
+     "html": "<a class=\"text-accent hover:underline\" href=\"/record\">See the locked record</a>"
+    }
+   ]
+  }
+ ],
+ "passes": 17,
+ "incomplete": 0
+}

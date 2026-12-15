@@ -1,0 +1,95 @@
+{
+ "url": "https://www.eidolum.com/analyst/quality-compounders",
+ "violations": [
+  {
+   "id": "button-name",
+   "impact": "critical",
+   "help": "Buttons must have discernible text",
+   "count": 2,
+   "examples": [
+    {
+     "target": [
+      ".opacity-20"
+     ],
+     "summary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+     "html": "<button disabled=\"\" class=\"p-1 rounded transition-opacity opacity-20\">"
+    },
+    {
+     "target": [
+      ".opacity-60"
+     ],
+     "summary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+     "html": "<button class=\"p-1 rounded transition-opacity opacity-60 hover:opacity-100\">"
+    }
+   ]
+  },
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "count": 223,
+   "examples": [
+    {
+     "target": [
+      ".sm\\:text-xl"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.68 (foreground color: #b8922e, background color: #f8f5ee, font size: 15.0pt (20px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"font-serif text-lg sm:text-xl text-accent\">Eidolum</span>"
+    },
+    {
+     "target": [
+      ".md\\:inline-block"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 7.5pt (10px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"hidden md:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded border border-border text-muted\">Ctrl K</span>"
+    },
+    {
+     "target": [
+      ".active\\:text-text-primary"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<a class=\"inline-flex items-center gap-1 text-muted text-sm active:text-text-primary transition-colors mb-4 sm:mb-6 min-h-[44px]\" href=\"/leaderboard\">"
+    },
+    {
+     "target": [
+      ".mb-1 > .text-accent\\/60.tracking-widest.mb-0\\.5"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 1.58 (foreground color: #e5cb8e, background color: #ffffff, font size: 7.5pt (10px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<div class=\"text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5\">Expert</div>"
+    }
+   ]
+  },
+  {
+   "id": "label-content-name-mismatch",
+   "impact": "serious",
+   "help": "Elements must have their visible text as part of their accessible name",
+   "count": 1,
+   "examples": [
+    {
+     "target": [
+      ".h-9"
+     ],
+     "summary": "Fix any of the following:\n  Text inside the element is not included in the accessible name",
+     "html": "<button type=\"button\" aria-label=\"Search (Ctrl K)\" title=\"Search · Ctrl K\" class=\"flex items-center gap-1.5 h-9 px-2 rounded-lg text-text-secondary hover:text-accent transition-colors\">"
+    }
+   ]
+  },
+  {
+   "id": "label",
+   "impact": "critical",
+   "help": "Form elements must have labels",
+   "count": 1,
+   "examples": [
+    {
+     "target": [
+      "input"
+     ],
+     "summary": "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Elem",
+     "html": "<input type=\"text\" class=\"w-28 pl-5 pr-2 py-1.5 bg-surface-2 border border-accent/30 rounded-lg text-xs font-mono text-text-primary focus:outline-none focus:border-accent/60\" value=\"10,000\" style=\"\">"
+    }
+   ]
+  }
+ ],
+ "passes": 26,
+ "incomplete": 1
+}

@@ -1,0 +1,62 @@
+Eidolum
+Who we are
+
+Eidolum checks what stock experts say against what the stock really did. Wall Street analysts, YouTube channels and X accounts are all checked the same way, so you can see who is usually right before you listen to them.
+
+BUILT AND RUN BY
+Nimrod Ryder
+Website
+Code on GitHub
+Don't trust us. Check us.
+See where each call was made
+
+Next to a call you'll find a link to the video at the exact second, the post on X, or the article. If we have no link to that exact call, we don't show one.
+
+Checked against real prices
+
+When a call's time is up, we compare it with the real stock price and mark it right, close or wrong. How we check
+
+Calls can't be quietly changed
+
+Every saved call is locked, so nobody, including us, can edit it without it showing. Every fix we made is listed in public. See the locked record
+
+You can see how fresh the data is
+
+We show when results were last checked and the date of the newest call from each source.
+
+Results last checked 59m ago
+789 calls checked in the last 7 days
+Newest calls: Wall St Dec 14, YouTube Dec 15, X Dec 15
+How we check
+
+Eidolum reports how past calls turned out. It is not investment advice and does not tell you what to buy or sell.
+
+Eidolum
+
+Truth is the only currency.
+
+EXPLORE
+Experts
+All analysts
+Latest calls
+TRUST
+How It Works
+Who we are
+Locked record
+Terms
+Privacy
+Contact
+Results last checked 59m ago
+789 calls checked in the last 7 days
+Newest calls: Wall St Dec 14, YouTube Dec 15, X Dec 15
+How we check
+
+© 2026 Eidolum. All rights reserved.
+
+Built by Nimrod Ryder · GitHub
+
+Home
+Experts
+Latest
+Search
+More

@@ -1,0 +1,535 @@
+Eidolum
+Home
+Experts
+Consensus
+Top Calls
+Latest
+Discover
+Ctrl K
+Log In
+Back to leaderboard
+EXPERT
+Quality Compounders
+Follow
+
+Follow to get an email when they make a new call or one of their calls gets checked.
+
+75%
+Right
++16%
+Average gain per call
+If you had followed each call, from the day it was made to the day we checked it.
++19%
+Beat S&P 500 by
+Each up call vs the S&P 500, 3 months later, last 2 years.
+20
+Checked calls
+RIGHT VS WRONG
+75%
+15 right
+5 wrong
+6 open
+UP OR DOWN
+26
+26 up
+6 open
+All (20)
+Technology (8)
+Communication Services (5)
+Financial Services (5)
+Consumer Defensive (1)
+Utilities (1)
+RIGHT OVER TIME
+5
+10
+15
+20
+10%
+35%
+60%
+100%
+
+Hit rate (vertical) as predictions accumulate (horizontal).
+
+Where they are right
+Technology
+88%
+8 calls checked
+Communication Services
+40%
+5 calls checked
+Financial Services
+80%
+5 calls checked
+Consumer Defensive
+100%
+1 calls checked
+1 / 2
+Up vs down calls
+100% Up (26)
+0% Down (0)
+
+26 calls in total
+
+WHAT IF YOU FOLLOWED THEM?
+
+Start with:
+$
+$1k
+$10k
+$50k
+$100k
+If you followed Quality Compounders's 20 checked calls with $10,000
+$11,571
++16%
+May 5
+May 31
+Jun 26
+Jul 22
+Aug 17
+Sep 13
+$10.2k
+$10.7k
+$11.7k
++16%
+Total gain
+ELF +65%
+Best call
+META -9%
+Worst call
+See all 20 calls
+
+As if you split your money equally across all of Quality Compounders's checked calls: buying on "up" calls, betting against the stock on "down" calls. No borrowed money and no trading fees. Not investment advice.
+
+Calls (20)
+Reported trades
+Current picks
+Every call
+	DATE	STOCK	CALL	SOURCE	PRICE THEN
+	OUTCOME
+	RETURN
+	EVAL DATE
+
+
+	
+June 15, 2026
+90d
+Locked
+	
+A
+ADBE
+	
+↑ Up
+3m
+	
+X
+Recorded June 15, 2026
+See post on X
+	$206.36	✓ Right	+29%	September 13, 2026
+
+	
+June 12, 2026
+90d
+Locked
+	
+A
+ADBE
+	
+↑ Up
+3m
+	
+X
+Recorded June 12, 2026
+See post on X
+	$204.02	✓ Right	+23%	September 10, 2026
+
+	
+June 11, 2026
+90d
+Locked
+	
+M
+META
+	
+↑ Up
+3m
+	
+X
+Recorded June 11, 2026
+See post on X
+	$568.43	✓ Right	+15%	September 9, 2026
+
+	
+June 11, 2026
+90d
+Locked
+	
+E
+ELF
+	
+↑ Up
+3m
+	
+X
+Recorded June 11, 2026
+See post on X
+	$60.68	✓ Right	+65%	September 9, 2026
+
+	
+June 10, 2026
+90d
+Locked
+	
+N
+NOW
+	
+↑ Up
+3m
+	
+X
+Recorded June 10, 2026
+See post on X
+	$106.06	✓ Right	+27%	September 8, 2026
+
+	
+June 8, 2026
+90d
+Locked
+	
+C
+CEG
+	
+↑ Up
+3m
+	
+X
+Recorded June 8, 2026
+See post on X
+	$250.67	✓ Right	+19%	September 6, 2026
+
+	
+June 7, 2026
+90d
+Locked
+	
+A
+AXP
+	
+↑ Up
+3m
+	
+X
+Recorded June 7, 2026
+See post on X
+	$312.30	✓ Right	+4%	September 5, 2026
+
+	
+June 7, 2026
+90d
+Locked
+	
+M
+MA
+	
+↑ Up
+3m
+	
+X
+Recorded June 7, 2026
+See post on X
+	$485.67	✓ Right	+19%	September 5, 2026
+
+	
+June 7, 2026
+90d
+Locked
+	
+N
+NVDA
+	
+↑ Up
+3m
+	
+X
+Recorded June 7, 2026
+See post on X
+	$208.64	✓ Right	+10%	September 5, 2026
+
+	
+June 5, 2026
+90d
+Locked
+	
+S
+SOFI
+	
+↑ Up
+3m
+	
+X
+Recorded June 5, 2026
+See post on X
+	$16.03	✓ Right	+16%	September 3, 2026
+
+	
+June 5, 2026
+90d
+Locked
+	
+M
+META
+	
+↑ Up
+3m
+	
+X
+Recorded June 5, 2026
+See post on X
+	$593.00	✓ Right	+5%	September 3, 2026
+
+	
+June 1, 2026
+90d
+Locked
+	
+Z
+ZETA
+	
+↑ Up
+3m
+	
+X
+Recorded June 1, 2026
+See post on X
+	$25.22	✓ Right	+23%	August 30, 2026
+
+	
+May 31, 2026
+90d
+Locked
+	
+S
+SOFI
+	
+↑ Up
+3m
+	
+X
+Recorded May 31, 2026
+See post on X
+	$18.58	✗ Wrong	-2%	August 29, 2026
+
+	
+May 31, 2026
+90d
+Locked
+	
+M
+META
+	
+↑ Up
+3m
+	
+X
+Recorded May 31, 2026
+See post on X
+	$600.47	✗ Wrong	-4%	August 29, 2026
+
+	
+May 29, 2026
+90d
+Locked
+	
+N
+NOW
+	
+↑ Up
+3m
+	
+X
+Recorded May 29, 2026
+See post on X
+	$124.37	✓ Right	+11%	August 27, 2026
+
+	
+May 28, 2026
+90d
+Locked
+	
+M
+META
+	
+↑ Up
+3m
+	
+X
+Recorded May 28, 2026
+See post on X
+	$635.29	✗ Wrong	-9%	August 26, 2026
+
+	
+May 28, 2026
+90d
+Locked
+	
+A
+AMD
+	
+↑ Up
+3m
+	
+X
+Recorded May 28, 2026
+See post on X
+	$518.09	✗ Wrong	-7%	August 26, 2026
+
+	
+May 27, 2026
+90d
+Locked
+	
+S
+SOFI
+	
+↑ Up
+3m
+	
+X
+Recorded May 27, 2026
+See post on X
+	$16.17	✓ Right	+18%	August 25, 2026
+
+	
+May 26, 2026
+90d
+Locked
+	
+M
+META
+	
+↑ Up
+3m
+	
+X
+Recorded May 26, 2026
+See post on X
+	$612.34	✗ Wrong	-9%	August 24, 2026
+
+	
+April 5, 2026
+30d
+Locked
+	
+A
+AMD
+	
+↑ Up
+1m
+	
+X
+Recorded April 5, 2026
+See post on X
+	$220.18	✓ Right	+61%	May 5, 2026
+
+	
+December 14, 2026
+90d	
+S
+SOFI
+	
+↑ Up
+3m
+	
+X
+Recorded December 14, 2026
+See post on X
+	-	Open	—	March 14, 2027
+
+	
+December 10, 2026
+1y
+Locked
+	
+T
+TSM
+	
+↑ Up
+1y
+	
+X
+Recorded December 10, 2026
+See post on X
+	-	Open	—	December 10, 2027
+
+	
+June 4, 2026
+1y
+Locked
+	
+Z
+ZETA
+	
+↑ Up
+1y
+	
+X
+Recorded June 4, 2026
+See post on X
+	-	Open	—	June 4, 2027
+
+	
+June 2, 2026
+1y
+Locked
+	
+M
+META
+	
+↑ Up
+1y
+	
+X
+Recorded June 2, 2026
+See post on X
+	-	Open	—	June 2, 2027
+
+	
+May 25, 2026
+1y
+Locked
+	
+B
+BTC
+	
+↑ Up
+1y
+	
+X
+Recorded May 25, 2026
+See post on X
+	-	Open	—	May 25, 2027
+Eidolum
+
+Truth is the only currency.
+
+EXPLORE
+Experts
+All analysts
+Latest calls
+TRUST
+How It Works
+Who we are
+Locked record
+Terms
+Privacy
+Contact
+Results last checked 1h ago
+789 calls checked in the last 7 days
+Newest calls: Wall St Dec 14, YouTube Dec 15, X Dec 15
+How we check
+
+© 2026 Eidolum. All rights reserved.
+
+Built by Nimrod Ryder · GitHub
+
+$10.2k

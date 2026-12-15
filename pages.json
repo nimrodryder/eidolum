@@ -1,0 +1,655 @@
+{
+ "base": "https://www.eidolum.com",
+ "expert": "/analyst/quality-compounders",
+ "captured_at": "2026-12-15T11:37:46.202Z",
+ "log": [
+  {
+   "name": "home-first-visit",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4186,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 3215,
+   "hscroll": false,
+   "smallTargets": 28,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home-first-visit",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4112,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 2549,
+   "hscroll": false,
+   "smallTargets": 32,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4042,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 3215,
+   "hscroll": false,
+   "smallTargets": 27,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "leaderboard",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 7557,
+   "title": "The Eidolum 100 — Analysts Who Beat the Market | Eidolum",
+   "url": "https://www.eidolum.com/leaderboard",
+   "height": 25821,
+   "hscroll": false,
+   "smallTargets": 216,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "expert",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 5729,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 19185,
+   "hscroll": false,
+   "smallTargets": 189,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4593,
+   "title": "NVDA — NVIDIA Corporation Analyst Predictions & Consensus | Eidolum",
+   "url": "https://www.eidolum.com/asset/NVDA",
+   "height": 6198,
+   "hscroll": false,
+   "smallTargets": 82,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "about",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3936,
+   "title": "Who We Are | Eidolum",
+   "url": "https://www.eidolum.com/about",
+   "height": 2125,
+   "hscroll": false,
+   "smallTargets": 17,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "follow-popup",
+   "size": "phone",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4930,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 19185,
+   "hscroll": false,
+   "smallTargets": 192,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "size": "tablet",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3534,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 2555,
+   "hscroll": false,
+   "smallTargets": 31,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "leaderboard",
+   "size": "tablet",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3870,
+   "title": "The Eidolum 100 — Analysts Who Beat the Market | Eidolum",
+   "url": "https://www.eidolum.com/leaderboard",
+   "height": 24086,
+   "hscroll": false,
+   "smallTargets": 228,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "expert",
+   "size": "tablet",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3976,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 12521,
+   "hscroll": false,
+   "smallTargets": 241,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock",
+   "size": "tablet",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3553,
+   "title": "NVDA — NVIDIA Corporation Analyst Predictions & Consensus | Eidolum",
+   "url": "https://www.eidolum.com/asset/NVDA",
+   "height": 5362,
+   "hscroll": false,
+   "smallTargets": 84,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "about",
+   "size": "tablet",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3524,
+   "title": "Who We Are | Eidolum",
+   "url": "https://www.eidolum.com/about",
+   "height": 1641,
+   "hscroll": false,
+   "smallTargets": 19,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4241,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 2549,
+   "hscroll": false,
+   "smallTargets": 31,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "leaderboard",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 5696,
+   "title": "The Eidolum 100 — Analysts Who Beat the Market | Eidolum",
+   "url": "https://www.eidolum.com/leaderboard",
+   "height": 7675,
+   "hscroll": false,
+   "smallTargets": 231,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "expert",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 5813,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 4766,
+   "hscroll": false,
+   "smallTargets": 142,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4263,
+   "title": "NVDA — NVIDIA Corporation Analyst Predictions & Consensus | Eidolum",
+   "url": "https://www.eidolum.com/asset/NVDA",
+   "height": 5320,
+   "hscroll": false,
+   "smallTargets": 84,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "about",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 3908,
+   "title": "Who We Are | Eidolum",
+   "url": "https://www.eidolum.com/about",
+   "height": 1619,
+   "hscroll": false,
+   "smallTargets": 19,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "follow-popup",
+   "size": "desktop",
+   "theme": "dark",
+   "status": 200,
+   "ms": 4862,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 4766,
+   "hscroll": false,
+   "smallTargets": 145,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "size": "phone",
+   "theme": "light",
+   "status": 200,
+   "ms": 4064,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 3215,
+   "hscroll": false,
+   "smallTargets": 27,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "leaderboard",
+   "size": "phone",
+   "theme": "light",
+   "status": 200,
+   "ms": 6528,
+   "title": "The Eidolum 100 — Analysts Who Beat the Market | Eidolum",
+   "url": "https://www.eidolum.com/leaderboard",
+   "height": 25821,
+   "hscroll": false,
+   "smallTargets": 216,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "expert",
+   "size": "phone",
+   "theme": "light",
+   "status": 200,
+   "ms": 5210,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 19185,
+   "hscroll": false,
+   "smallTargets": 189,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock",
+   "size": "phone",
+   "theme": "light",
+   "status": 200,
+   "ms": 4272,
+   "title": "NVDA — NVIDIA Corporation Analyst Predictions & Consensus | Eidolum",
+   "url": "https://www.eidolum.com/asset/NVDA",
+   "height": 6198,
+   "hscroll": false,
+   "smallTargets": 82,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "about",
+   "size": "phone",
+   "theme": "light",
+   "status": 200,
+   "ms": 3943,
+   "title": "Who We Are | Eidolum",
+   "url": "https://www.eidolum.com/about",
+   "height": 2125,
+   "hscroll": false,
+   "smallTargets": 17,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "follow-popup",
+   "size": "phone",
+   "theme": "light",
+   "status": 200,
+   "ms": 4915,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 19185,
+   "hscroll": false,
+   "smallTargets": 192,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "size": "tablet",
+   "theme": "light",
+   "status": 200,
+   "ms": 3521,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 2555,
+   "hscroll": false,
+   "smallTargets": 31,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "leaderboard",
+   "size": "tablet",
+   "theme": "light",
+   "status": 200,
+   "ms": 3869,
+   "title": "The Eidolum 100 — Analysts Who Beat the Market | Eidolum",
+   "url": "https://www.eidolum.com/leaderboard",
+   "height": 24086,
+   "hscroll": false,
+   "smallTargets": 228,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "expert",
+   "size": "tablet",
+   "theme": "light",
+   "status": 200,
+   "ms": 3929,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 12521,
+   "hscroll": false,
+   "smallTargets": 241,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock",
+   "size": "tablet",
+   "theme": "light",
+   "status": 200,
+   "ms": 3583,
+   "title": "NVDA — NVIDIA Corporation Analyst Predictions & Consensus | Eidolum",
+   "url": "https://www.eidolum.com/asset/NVDA",
+   "height": 5362,
+   "hscroll": false,
+   "smallTargets": 84,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "about",
+   "size": "tablet",
+   "theme": "light",
+   "status": 200,
+   "ms": 3502,
+   "title": "Who We Are | Eidolum",
+   "url": "https://www.eidolum.com/about",
+   "height": 1641,
+   "hscroll": false,
+   "smallTargets": 19,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "home",
+   "size": "desktop",
+   "theme": "light",
+   "status": 200,
+   "ms": 4111,
+   "title": "Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality",
+   "url": "https://www.eidolum.com/",
+   "height": 2549,
+   "hscroll": false,
+   "smallTargets": 31,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "leaderboard",
+   "size": "desktop",
+   "theme": "light",
+   "status": 200,
+   "ms": 5777,
+   "title": "The Eidolum 100 — Analysts Who Beat the Market | Eidolum",
+   "url": "https://www.eidolum.com/leaderboard",
+   "height": 7675,
+   "hscroll": false,
+   "smallTargets": 231,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "expert",
+   "size": "desktop",
+   "theme": "light",
+   "status": 200,
+   "ms": 4725,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 4766,
+   "hscroll": false,
+   "smallTargets": 142,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "stock",
+   "size": "desktop",
+   "theme": "light",
+   "status": 200,
+   "ms": 4932,
+   "title": "NVDA — NVIDIA Corporation Analyst Predictions & Consensus | Eidolum",
+   "url": "https://www.eidolum.com/asset/NVDA",
+   "height": 5320,
+   "hscroll": false,
+   "smallTargets": 84,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "about",
+   "size": "desktop",
+   "theme": "light",
+   "status": 200,
+   "ms": 3907,
+   "title": "Who We Are | Eidolum",
+   "url": "https://www.eidolum.com/about",
+   "height": 1619,
+   "hscroll": false,
+   "smallTargets": 19,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  },
+  {
+   "name": "follow-popup",
+   "size": "desktop",
+   "theme": "light",
+   "status": 200,
+   "ms": 5150,
+   "title": "Quality Compounders: right on 75% of 20 checked calls | Eidolum",
+   "url": "https://www.eidolum.com/analyst/quality-compounders",
+   "height": 4766,
+   "hscroll": false,
+   "smallTargets": 145,
+   "fonts": [
+    "Sora",
+    "\"Instrument Serif\"",
+    "\"JetBrains Mono\""
+   ],
+   "errors": []
+  }
+ ]
+}

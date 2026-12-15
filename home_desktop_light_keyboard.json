@@ -1,0 +1,100 @@
+[
+ {
+  "tag": "A",
+  "text": "Eidolum",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Home",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Experts",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Consensus",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Top Calls",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Latest",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Discover",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "BUTTON",
+  "text": "Ctrl K",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Log In",
+  "outline": "auto 3px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Get the top analysts’ picks every week",
+  "outline": "auto 3px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "SOFI · SoFi Technologies, Inc. Common St",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "Quality Compounders",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "SchwartzFinance",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ },
+ {
+  "tag": "A",
+  "text": "↑ Up\n2 of 2 top experts",
+  "outline": "auto 1px",
+  "boxShadow": "none",
+  "visible": true
+ }
+]

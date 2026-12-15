@@ -1,0 +1,58 @@
+{
+ "url": "https://www.eidolum.com/leaderboard",
+ "violations": [
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "count": 1113,
+   "examples": [
+    {
+     "target": [
+      ".sm\\:text-xl"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.68 (foreground color: #b8922e, background color: #f8f5ee, font size: 13.5pt (18px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"font-serif text-lg sm:text-xl text-accent\">Eidolum</span>"
+    },
+    {
+     "target": [
+      "h1"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.03 (foreground color: #d4a843, background color: #f8f5ee, font size: 21.0pt (28px), font weight: normal). Expected contrast ratio of 3:1",
+     "html": "<h1 class=\"headline-serif mb-1\" style=\"font-size: clamp(28px, 5vw, 42px); color: rgb(212, 168, 67);\">Experts</h1>"
+    },
+    {
+     "target": [
+      ".-mt-4.mb-4.sm\\:hidden > .justify-start.gap-x-3.gap-y-1 > .gap-1.inline-flex.items-center"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 8.3pt (11px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"inline-flex items-center gap-1\">"
+    },
+    {
+     "target": [
+      ".bg-accent\\/10 > .sm\\:hidden"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.71 (foreground color: #b8922e, background color: #fbf6ec, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"sm:hidden\">Best</span>"
+    }
+   ]
+  },
+  {
+   "id": "select-name",
+   "impact": "critical",
+   "help": "Select element must have an accessible name",
+   "count": 1,
+   "examples": [
+    {
+     "target": [
+      ".lg\\:hidden.relative.shrink-0 > select"
+     ],
+     "summary": "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Elem",
+     "html": "<select class=\"appearance-none bg-surface border border-border rounded-lg px-3 py-1.5 pr-8 text-sm text-text-primary focus:outline-none focus:border-accent/50 cursor-pointer\">"
+    }
+   ]
+  }
+ ],
+ "passes": 23,
+ "incomplete": 1
+}

@@ -1,0 +1,43 @@
+{
+ "url": "https://www.eidolum.com/asset/NVDA",
+ "violations": [
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "count": 236,
+   "examples": [
+    {
+     "target": [
+      ".sm\\:text-xl"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.68 (foreground color: #b8922e, background color: #f8f5ee, font size: 13.5pt (18px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"font-serif text-lg sm:text-xl text-accent\">Eidolum</span>"
+    },
+    {
+     "target": [
+      ".sm\\:mb-6"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<a class=\"inline-flex items-center gap-1 text-muted text-sm mb-4 sm:mb-6 min-h-[44px]\" href=\"/consensus\">"
+    },
+    {
+     "target": [
+      ".sm\\:text-3xl"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.92 (foreground color: #b8922e, background color: #ffffff, font size: 18.0pt (24px), font weight: normal). Expected contrast ratio of 3:1",
+     "html": "<span class=\"font-mono leading-none text-accent text-2xl sm:text-3xl font-bold\">$123.62</span>"
+    },
+    {
+     "target": [
+      ".max-w-xl"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.75 (foreground color: #8b8373, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<div class=\"text-muted text-sm mt-1 leading-relaxed max-w-xl\" title=\"NVIDIA Corporation provides graphics, and compute and networking solutions in the United States, Taiwan, China, and internationally"
+    }
+   ]
+  }
+ ],
+ "passes": 21,
+ "incomplete": 1
+}

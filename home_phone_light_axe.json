@@ -1,0 +1,43 @@
+{
+ "url": "https://www.eidolum.com/",
+ "violations": [
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "count": 50,
+   "examples": [
+    {
+     "target": [
+      ".font-serif.sm\\:text-xl.text-lg"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 2.68 (foreground color: #b8922e, background color: #f8f5ee, font size: 13.5pt (18px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<span class=\"font-serif text-lg sm:text-xl text-accent\">Eidolum</span>"
+    },
+    {
+     "target": [
+      "div:nth-child(1) > .text-xs.text-muted"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<div class=\"text-muted text-xs\">Upgrades, downgrades, price targets</div>"
+    },
+    {
+     "target": [
+      ".sm\\:grid-cols-3 > div:nth-child(2) > .text-xs.text-muted"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<div class=\"text-muted text-xs\">Timestamped, locked, no changes allowed</div>"
+    },
+    {
+     "target": [
+      "div:nth-child(3) > .text-xs.text-muted"
+     ],
+     "summary": "Fix any of the following:\n  Element has insufficient color contrast of 3.44 (foreground color: #8b8373, background color: #f8f5ee, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+     "html": "<div class=\"text-muted text-xs\">Right, close, or wrong when the time is up</div>"
+    }
+   ]
+  }
+ ],
+ "passes": 24,
+ "incomplete": 1
+}
