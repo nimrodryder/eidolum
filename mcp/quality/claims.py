@@ -17,6 +17,7 @@ S = "tests/test_decided_soon.py"
 D = "tests/test_source_showdown.py"
 N = "tests/test_top_calls_now.py"
 B = "tests/test_question_bank.py"
+R = "tests/test_review_fixes.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -401,5 +402,20 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Every tool offers a card, and answers are the same with or without it.",
         [(T, "test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page"),
          (T, "test_tool_answers_are_the_same_with_or_without_the_scorecard")],
+    ),
+    (
+        "Does not overstate",
+        "A stock's \"who was right most\" lists put the people who called it in the last year first, and an older record says when its newest call on the stock was.",
+        [(R, "test_stock_lists_put_people_who_called_it_lately_first")],
+    ),
+    (
+        "Does not overstate",
+        "\"Top-ranked forecasters\" (calls now, the default board) need at least 30 up calls with a result, as on the site's Best board.",
+        [(N, "test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked"), (T, "test_leaderboard_default_sends_no_filters")],
+    ),
+    (
+        "Never shares what it must not",
+        "A name search leaves out people and companies known only from insider filings, unless that exact name was asked for.",
+        [(R, "test_search_leaves_out_insider_filers_but_keeps_an_exact_name")],
     ),
 ]

@@ -51,12 +51,24 @@ def _cached(key, build):
     return value
 
 
+# Fewest up calls with a 13-week result before someone counts as a "best
+# expert": the same 30 as the site's Best board (PR 93). Without it a firm
+# could qualify on 16 up calls (live 2026-12-15: Bank of America, +15.5% on
+# 16, career -0.7% on 1,308) and fill most of the "calling now" lists.
+BEST_MIN_CALLS = 30
+
+
 def best_experts(db: Session) -> dict:
-    """{forecaster_id: board row} for ranked experts who beat the market."""
+    """{forecaster_id: board row} for ranked experts who beat the market on
+    at least BEST_MIN_CALLS up calls."""
     from routers.leaderboard import _alpha_leaderboard_cached
 
-    rows = _alpha_leaderboard_cached(db, limit=100) or []
-    return {r["id"]: r for r in rows if (r.get("alpha") or 0) > 0}
+    rows = _alpha_leaderboard_cached(db, limit=100, min_predictions=BEST_MIN_CALLS) or []
+    return {
+        r["id"]: r for r in rows
+        if (r.get("alpha") or 0) > 0
+        and (r.get("alpha_calls") is None or (r.get("alpha_calls") or 0) >= BEST_MIN_CALLS)
+    }
 
 
 def _latest_open_calls(db: Session, fids: list, ticker: str | None = None) -> list:

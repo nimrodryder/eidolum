@@ -170,3 +170,19 @@ def test_now_card_reads_the_answer_and_names_wall_st_only():
     assert "not a forecast" in CARD_HTML
     # The stock card says what the top-ranked forecasters are calling on it now.
     assert "d.top_ranked_forecasters_now" in CARD_HTML
+
+
+async def test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked():
+    """Nimrod, 2026-12-15 ("bar 30"): live, a firm with +15.5% on 16 up calls
+    filled most of these lists. An API from before its own 30 floor must not
+    bring that back."""
+    import copy, json
+
+    body = copy.deepcopy(fx("best_experts_now"))
+    for e in body["experts"]:
+        if e["name"] == "Lena Fischer":
+            e["alpha_calls"] = 16
+    out = data(await call(FakeAPI({"/api/simple/best-experts-now": (200, body)}), "eidolum_top_calls_now", {}))
+    names = {f["name"] for s in out["stocks"] for f in s["forecasters"]}
+    assert "Lena Fischer" not in names
+    assert "at least 30 up calls" in out["how_chosen"]

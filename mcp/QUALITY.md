@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.20.1 · 64 promises · 173 automated tests · no AI model is used to check anything
+Version 0.21.0 · 67 promises · 180 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -180,6 +180,18 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_one_retry_when_the_api_times_out_on_its_side`](tests/test_tools.py)
 - ✅ **Every tool offers a card, and answers are the same with or without it.**  
   Proved by: [`test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page`](tests/test_tools.py), [`test_tool_answers_are_the_same_with_or_without_the_scorecard`](tests/test_tools.py)
+
+## Does not overstate
+
+- ✅ **A stock's "who was right most" lists put the people who called it in the last year first, and an older record says when its newest call on the stock was.**  
+  Proved by: [`test_stock_lists_put_people_who_called_it_lately_first`](tests/test_review_fixes.py)
+- ✅ **"Top-ranked forecasters" (calls now, the default board) need at least 30 up calls with a result, as on the site's Best board.**  
+  Proved by: [`test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked`](tests/test_top_calls_now.py), [`test_leaderboard_default_sends_no_filters`](tests/test_tools.py)
+
+## Never shares what it must not
+
+- ✅ **A name search leaves out people and companies known only from insider filings, unless that exact name was asked for.**  
+  Proved by: [`test_search_leaves_out_insider_filers_but_keeps_an_exact_name`](tests/test_review_fixes.py)
 
 ## Check it yourself
 
