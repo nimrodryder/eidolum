@@ -104,6 +104,9 @@ export async function ExpertPage({
   const wrong = pc.misses ?? Math.max(0, checked - right - close);
   const allCalls = f.total_all_predictions ?? checked + waiting;
   const pages = Math.max(1, Math.ceil(allCalls / CALLS_PER_PAGE));
+  // A filtered list (right / wrong / waiting) pages the same way, using the record's own counts.
+  const showCount = show === "right" ? right : show === "wrong" ? wrong : show === "waiting" ? waiting : 0;
+  const showPages = Math.max(1, Math.ceil(showCount / CALLS_PER_PAGE));
   const strengths = (sectors?.sector_strengths ?? [])
     .filter((s) => s.count > 0)
     .slice(0, 8);
@@ -224,14 +227,14 @@ export async function ExpertPage({
         id="calls"
         title={
           show
-            ? SHOW_LABEL[show]
+            ? `${SHOW_LABEL[show]}${page > 1 ? `, page ${page} of ${showPages}` : ""}`
             : page === 1
               ? "Every call"
               : `Every call, page ${page} of ${pages}`
         }
         sub={
           show
-            ? `The newest ${CALLS_PER_PAGE} at most, newest first.`
+            ? `Newest first. ${n(showCount)} in total.`
             : `Newest first. ${n(allCalls)} calls in total, each with a link to where they said it when we have one.`
         }
       >
@@ -281,21 +284,25 @@ export async function ExpertPage({
           </CallList>
         )}
         <nav aria-label="Pages of calls" className="mt-4 flex flex-wrap gap-3">
-          {!show && page > 1 && (
+          {page > 1 && (
             <a
               href={
-                page === 2
-                  ? `/forecaster/${f.id}#calls`
-                  : `/forecaster/${f.id}/calls/${page - 1}#calls`
+                show
+                  ? page === 2
+                    ? `/forecaster/${f.id}/calls/${show}#calls`
+                    : `/forecaster/${f.id}/calls/${show}/${page - 1}#calls`
+                  : page === 2
+                    ? `/forecaster/${f.id}#calls`
+                    : `/forecaster/${f.id}/calls/${page - 1}#calls`
               }
               className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash"
             >
               Newer calls
             </a>
           )}
-          {!show && page < pages && (
+          {page < (show ? showPages : pages) && (
             <a
-              href={`/forecaster/${f.id}/calls/${page + 1}#calls`}
+              href={show ? `/forecaster/${f.id}/calls/${show}/${page + 1}#calls` : `/forecaster/${f.id}/calls/${page + 1}#calls`}
               className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash"
             >
               Older calls
