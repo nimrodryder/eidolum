@@ -1,12 +1,14 @@
 // Everything the site reads from the API server, in one list.
 // A page asks for data only through these functions.
 import { FRESH, apiGet } from "./client";
-import type { AssetConsensus, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, RecordLabels, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
+import type { FeaturedCall, AssetConsensus, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, RecordLabels, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
 
 export * from "./types";
 
 export const getHomepageData = () => apiGet<HomepageData>("/homepage-data");
 export const getGlobalStats = () => apiGet<GlobalStats>("/stats/global");
+/** Calls checked in the last 30 days, newest first (the server picks and orders them). */
+export const getRecentlyScored = () => apiGet<FeaturedCall[]>("/activity/recently-scored", { revalidate: FRESH.page });
 export const getTopPicks = () => apiGet<TopPicks>("/simple/top-picks");
 export const getFreshness = () =>
   apiGet<Freshness>("/activity/scored-summary", { query: { days: 7 }, revalidate: FRESH.minutes });

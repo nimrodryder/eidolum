@@ -116,6 +116,7 @@ export type FeaturedCall = {
   forecaster_name: string;
   prediction_date: string;
   evaluation_date?: string | null;
+  source_verbatim_quote?: string | null;
 };
 
 /** One call, as /api/forecaster/{id} lists them. */
@@ -138,6 +139,8 @@ export type Call = {
   video_timestamp_sec?: number | null;
   exact_quote?: string | null;
   context?: string | null;
+  /** The person's own words, word for word (YouTube and X calls; analysts have none). */
+  source_verbatim_quote?: string | null;
   sector?: string | null;
   evaluation_deferred?: boolean;
   prediction_category?: string | null;

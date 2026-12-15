@@ -90,7 +90,7 @@ export default async function Page({ params }: PageProps<"/forecaster/[id]/stock
         </p>
       </header>
 
-      <Section id="calls" title={`Every call on ${t}`} sub="Newest first, each with a link to where they said it when we have one.">
+      <Section id="calls" title={`Every call on ${t}`}>
         {calls.length === 0 ? (
           <p className="text-body text-muted">
             {f.name} has no calls on {t} on the record.

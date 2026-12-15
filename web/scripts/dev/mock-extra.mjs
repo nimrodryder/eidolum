@@ -18,7 +18,15 @@ const calls = [
   call(136004, 'NVDA', 'NVIDIA', 'bullish', '2025-06-18', 'hit'),
 ];
 const series = Array.from({ length: 40 }, (_, i) => ({ date: `2024-${String((i % 12) + 1).padStart(2, '0')}-01`, expert: i * 12 - 30 + (i % 5) * 9, market: i * 4 }));
+const recent = [
+  { id: 901, ticker: 'TSLA', company_name: 'Tesla, Inc.', direction: 'bearish', prediction_date: '2026-09-02T00:00:00', evaluation_date: '2026-12-02T00:00:00', outcome: 'hit', entry_price: 338.5, target_price: 290, actual_return: 9.8, forecaster_id: 7001, forecaster_name: 'Meet Kevin', source_verbatim_quote: "I think Tesla pulls back to the 290s before the next leg, the delivery numbers just don't support this price right now." },
+  { id: 902, ticker: 'PLTR', company_name: 'Palantir Technologies Inc.', direction: 'bullish', prediction_date: '2026-09-10T00:00:00', evaluation_date: '2026-12-10T00:00:00', outcome: 'miss', entry_price: 171.2, target_price: 210, actual_return: -14.6, forecaster_id: 7002, forecaster_name: 'Financial Education', source_verbatim_quote: 'Palantir is going to 210, I am adding more here, this is the one I want to own into next year.' },
+  { id: 903, ticker: 'AMD', company_name: 'Advanced Micro Devices, Inc.', direction: 'bullish', prediction_date: '2026-06-11T00:00:00', evaluation_date: '2026-12-11T00:00:00', outcome: 'hit', entry_price: 128.4, target_price: 160, actual_return: 27.3, forecaster_id: 624, forecaster_name: 'Ruben Roy' },
+  { id: 904, ticker: 'NKE', company_name: 'NIKE, Inc.', direction: 'bullish', prediction_date: '2026-09-09T00:00:00', evaluation_date: '2026-12-09T00:00:00', outcome: 'near', entry_price: 74.9, target_price: 85, actual_return: 3.1, forecaster_id: 5838, forecaster_name: 'Asiya Merchant' },
+  { id: 905, ticker: 'SOFI', company_name: 'SoFi Technologies, Inc.', direction: 'bullish', prediction_date: '2026-09-08T00:00:00', evaluation_date: '2026-12-08T00:00:00', outcome: 'hit', entry_price: 21.05, target_price: 26, actual_return: 22.4, forecaster_id: 7003, forecaster_name: 'stocktalkweekly', source_verbatim_quote: 'SoFi to 26 by Christmas. Member growth is the whole story and nobody is pricing it in.' },
+];
 export default {
+  'activity/recently-scored': recent,
   'forecaster/624': {
     id: 624, name: 'Ruben Roy', slug: 'ruben-roy', platform: 'institutional', firm: 'Stifel', channel_url: '',
     accuracy_rate: 68.1, total_predictions: 80, correct_predictions: 50, avg_return: 65.84,

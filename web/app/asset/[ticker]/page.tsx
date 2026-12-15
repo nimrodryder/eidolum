@@ -109,7 +109,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
         <Section
           id="top-now"
           title={`What forecasters near the top say about ${t} now`}
-          sub={`A different group from the list above: forecasters near the top of the whole record (all stocks), and their open calls on ${t} from the last ${Math.round((now.open_call_days ?? 180) / 30)} months.`}
+          sub={`Forecasters near the top of the whole record, with an open call on ${t} from the last ${Math.round((now.open_call_days ?? 180) / 30)} months.`}
         >
           <p className="text-body text-ink">
             {now.verdict === "up" || now.verdict === "down" ? (
@@ -144,7 +144,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       )}
 
       {waiting.length > 0 && (
-        <Section id="waiting" title="Calls waiting to be checked" sub="Newest first.">
+        <Section id="waiting" title="Calls waiting to be checked">
           <CallList>
             {waiting.map((p) => {
               const id = p.prediction_id ?? p.id;
@@ -156,7 +156,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       )}
 
       {recent.length > 0 && (
-        <Section id="checked" title="Just checked" sub="The newest calls on this stock whose time is up, and how they turned out.">
+        <Section id="checked" title="Just checked">
           <CallList>
             {recent.map((p) => {
               const id = p.prediction_id ?? p.id;

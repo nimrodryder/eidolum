@@ -255,7 +255,6 @@ async function Both({ a, b }: { a: number; b: number }) {
       <Section
         id="same-calls"
         title="Same stock, same day"
-        sub={h2h.length ? "Calls both of them made on the same stock on the same day, and how each turned out." : undefined}
       >
         {h2h.length === 0 ? (
           <p className="py-3 text-body text-muted">They never made a checked call on the same stock on the same day.</p>

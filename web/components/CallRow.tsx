@@ -3,6 +3,7 @@ import type { Call } from "@/lib/api";
 import { company, day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
 import { OLD_SITE, stockHref } from "@/lib/site";
+import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
 import { OlderTag } from "./Links";
 import { Move, Outcome, Said } from "./Marks";
@@ -34,6 +35,7 @@ export function CallRow({
   // the move is well inside the server's caps (50% is the smallest), so it is never a clipped value.
   const checkPrice = move != null && c.entry_price && Math.abs(move) < 50 ? c.entry_price * (1 + move / 100) : null;
   const open = !c.outcome || c.outcome === "pending";
+  if (isOn("docketEntries")) return <DocketRow c={c} lock={lock} who={who} showStock={showStock} move={move} checkPrice={checkPrice} open={open} />;
   return (
     <li className="entry py-2.5">
       <time dateTime={c.prediction_date?.slice(0, 10)} className="num pt-3.5 text-small text-muted">
@@ -125,6 +127,120 @@ export function CallRow({
             )}
           </p>
         )}
+      </div>
+    </li>
+  );
+}
+
+const money = (v: number | null | undefined) => (v ? `$${v.toFixed(2)}` : "–");
+/** Field value: whole dollars from $100 up, so four fields fit a phone row. */
+const short = (v: number | null | undefined) =>
+  v ? (v >= 100 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(2)}`) : "–";
+
+/** The person's own words, short. Only verbatim quotes: analyst ratings have none. */
+function quoteOf(c: Call): string | null {
+  const q = c.source_verbatim_quote?.replace(/\s+/g, " ").trim();
+  if (!q || q.length < 12) return null;
+  return q.length > 180 ? `${q.slice(0, 177).replace(/\s+\S*$/, "")}…` : q;
+}
+
+/**
+ * The register line: who or which stock and the result word on top; then the same
+ * four fields in the same places on every entry (said, from, target, moved or
+ * check day), like a stat line; their own words when we have them; then when it
+ * was checked and where they said it.
+ */
+function DocketRow({
+  c,
+  lock,
+  who,
+  showStock,
+  move,
+  checkPrice,
+  open,
+}: {
+  c: Call;
+  lock?: "locked" | "corrected";
+  who?: { name: string; href: string };
+  showStock: boolean;
+  move: number | null;
+  checkPrice: number | null;
+  open: boolean;
+}) {
+  const proof = proofLink(c);
+  const quote = quoteOf(c);
+  const fields: [string, React.ReactNode][] = [
+    ["Said", <Said key="s" direction={c.direction} />],
+    ["From", short(c.entry_price)],
+    ["Target", short(c.target_price)],
+    ...(open ? [] : [["Moved", move == null ? "–" : <Move key="m" value={move} />] as [string, React.ReactNode]]),
+  ];
+  return (
+    <li className="entry py-3">
+      <time dateTime={c.prediction_date?.slice(0, 10)} className="num pt-3 text-small text-muted">
+        {day(c.prediction_date)}
+      </time>
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            {who && (
+              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center truncate text-body font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
+                {who.name}
+              </Link>
+            )}
+            {(!who || showStock) && (
+              <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-body text-ink">
+                <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{c.ticker}</span>
+                {c.company_name && !who && <span className="truncate text-muted">{company(c.company_name)}</span>}
+              </Link>
+            )}
+          </span>
+          <span className="shrink-0">
+            <Outcome outcome={c.outcome} big />
+          </span>
+        </div>
+        <dl className="num mt-1 grid grid-cols-4 gap-x-3 text-body">
+          {fields.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-small text-muted">{label}</dt>
+              <dd className="truncate font-semibold text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {quote && (
+          <blockquote className="mt-2 border-l-2 border-ink pl-3 text-body text-ink">
+            <p>&ldquo;{quote}&rdquo;</p>
+          </blockquote>
+        )}
+        <p className="mt-1 flex flex-wrap items-center gap-x-5 text-small text-muted">
+          <span>
+            {open ? (c.evaluation_date ? `Checked on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
+            {!open && checkPrice != null && <>, at about {money(checkPrice)}</>}
+          </span>
+          {proof && (
+            <a href={proof.href} rel="nofollow noopener" target="_blank" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+              {proof.label}
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          )}
+          {lock === "locked" && (
+            <a
+              href={`${OLD_SITE}/record`}
+              title="Timestamped in public when we recorded it, so a later change would show."
+              className="inline-flex min-h-tap items-center gap-1 text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
+            >
+              {WORDS.sealed}
+              <span className="sr-only">: what this means</span>
+              <OlderTag />
+            </a>
+          )}
+          {lock === "corrected" && (
+            <a href={`${OLD_SITE}/record#fixes`} className="inline-block min-h-tap py-2.5 text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
+              {WORDS.corrected}, see the correction
+              <OlderTag />
+            </a>
+          )}
+        </p>
       </div>
     </li>
   );

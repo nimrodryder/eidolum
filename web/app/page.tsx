@@ -7,7 +7,7 @@ import { HowChecked } from "@/components/HowChecked";
 import { Said } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
-import { getBoard, getGlobalStats, getHomepageData, getTopPicks } from "@/lib/api";
+import { getBoard, getGlobalStats, getHomepageData, getRecentlyScored, getTopPicks } from "@/lib/api";
 import { company, n, roundDown } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
@@ -21,12 +21,14 @@ export const metadata: Metadata = {
 };
 
 export default async function Home() {
-  const [home, stats, picks, board] = await Promise.all([
+  const [home, stats, picks, board, recent] = await Promise.all([
     getHomepageData(),
     getGlobalStats().catch(() => null),
     isOn("homeTopCalls") ? getTopPicks().catch(() => null) : null,
     // The same request and order as the first screen of /leaderboard, so both show the same people.
     getBoard({ min_predictions: MIN_RECORD }).catch(() => null),
+    // The record itself, newest checks first, in place of one hand-picked example.
+    getRecentlyScored().catch(() => null),
   ]);
   const total = stats?.total_predictions ?? home?.stats?.total_predictions ?? 0;
   const checked = stats?.total_scored ?? home?.stats?.verified_predictions ?? 0;
@@ -36,6 +38,7 @@ export default async function Home() {
   const topCalls = picks?.picks?.slice(0, 5) ?? [];
   const divided = home?.most_divided ?? [];
   const example = home?.featured_prediction;
+  const justChecked = (recent ?? []).slice(0, 5);
 
   return (
     <>
@@ -73,13 +76,24 @@ export default async function Home() {
         </p>
       </section>
 
-      {example && (
-        <Section id="entry" title="One entry on the record" sub="Who said it, what they said, the date, and what the stock did next.">
+      {justChecked.length > 0 ? (
+        <Section id="entry" title="Just checked">
           <CallList>
-            <CallRow c={example} who={{ name: example.forecaster_name, href: `/forecaster/${example.forecaster_id}` }} showStock />
+            {justChecked.map((c) => (
+              <CallRow key={c.id} c={c} who={{ name: c.forecaster_name, href: `/forecaster/${c.forecaster_id}` }} showStock />
+            ))}
           </CallList>
           <HowChecked />
         </Section>
+      ) : (
+        example && (
+          <Section id="entry" title="One entry on the record">
+            <CallList>
+              <CallRow c={example} who={{ name: example.forecaster_name, href: `/forecaster/${example.forecaster_id}` }} showStock />
+            </CallList>
+            <HowChecked />
+          </Section>
+        )
       )}
 
       {leaders.length > 0 && (
@@ -97,7 +111,7 @@ export default async function Home() {
         <Section
           id="agree"
           title="Where forecasters near the top agree"
-          sub={`"Near the top" means the ${picks?.best_expert_count ? n(picks.best_expert_count) : "highest-ranked"} forecasters furthest ahead of the S&P 500. These are stocks where 2 or more of them have an open call from the last ${Math.round((picks?.open_call_days ?? 180) / 30)} months, and most point the same way.`}
+          sub={`Stocks where 2 or more of the ${picks?.best_expert_count ? n(picks.best_expert_count) : "top"} forecasters furthest ahead of the S&P 500 have an open call, and most point the same way.`}
         >
           <ul className="divide-y divide-line border-b border-line">
             {topCalls.map((p) => (
@@ -138,7 +152,7 @@ export default async function Home() {
       )}
 
       {isOn("homeExpertsDisagree") && divided.length > 0 && (
-        <Section id="split" title="Where forecasters are split" sub="Stocks where the latest calls of the past year are divided between up and down.">
+        <Section id="split" title="Where forecasters are split">
           <ul className="divide-y divide-line border-b border-line">
             {divided.slice(0, 5).map((d) => (
               <li key={d.ticker}>

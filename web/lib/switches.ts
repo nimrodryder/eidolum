@@ -28,6 +28,10 @@ export const SWITCHES = {
   // A forecaster's calls on one stock, /forecaster/624/stock/MU. Needs the API's
   // ?ticker= (backend branch leaderboard-score-and-week): merge that first.
   stockCalls: true,
+  // Entries as a register line: fixed fields (said, from, target, moved), the
+  // person's own words when we have them, a bigger result word. Off = the
+  // sentence entry of 2026-12-15.
+  docketEntries: true,
   // Two forecasters side by side at /compare?a=&b= (the old site's address). Nimrod said yes 2026-12-15.
   compare: true,
   // "Your list": save people on this device, at /saved. Nimrod said yes 2026-12-15.

@@ -286,11 +286,7 @@ export async function ExpertPage({
               ? "Every call"
               : `Every call, page ${page} of ${pages}`
         }
-        sub={
-          show
-            ? `Newest first. ${n(showCount)} in total.`
-            : `Newest first. ${n(allCalls)} calls in total, each with a link to where they said it when we have one.`
-        }
+        sub={isOn("callFilters") ? undefined : `${n(show ? showCount : allCalls)} in total, newest first.`}
       >
         {isOn("callFilters") && (
           <nav
@@ -383,7 +379,7 @@ export async function ExpertPage({
           )}
 
           {isOn("stockCalls") && (
-            <Section id="by-stock" title="Their calls on one stock" sub={`Every call ${f.name} made on one stock, and how each turned out.`}>
+            <Section id="by-stock" title="Their calls on one stock">
               <StockPick id={f.id} name={f.name} tickers={[...new Set(calls.map((c) => c.ticker))].slice(0, 6)} />
             </Section>
           )}

@@ -8,10 +8,10 @@ export function Said({ direction }: { direction: string | null | undefined }) {
   return <span className="font-semibold text-ink">{WORDS.direction[d]}</span>;
 }
 
-export function Outcome({ outcome }: { outcome: string | null | undefined }) {
+export function Outcome({ outcome, big = false }: { outcome: string | null | undefined; big?: boolean }) {
   const r = resultKey(outcome);
   const cls = r === "right" ? "text-result-right" : r === "wrong" ? "text-result-wrong" : r === "close" ? "text-ink" : "text-muted";
-  return <span className={`font-extrabold ${cls}`}>{WORDS.result[r]}</span>;
+  return <span className={`font-extrabold ${big ? "text-lead" : ""} ${cls}`}>{WORDS.result[r]}</span>;
 }
 
 export function Source({ platform }: { platform: string | null | undefined }) {
