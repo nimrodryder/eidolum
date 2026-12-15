@@ -107,8 +107,8 @@ export function CallRow({
               </a>
             )}
             {lock === "corrected" && (
-              <a href="/record#fixes" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4" title="We fixed this call after it was sealed. The fix is listed.">
-                {WORDS.corrected}, see the fix
+              <a href="/record#fixes" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
+                {WORDS.corrected}, see the correction
               </a>
             )}
           </p>

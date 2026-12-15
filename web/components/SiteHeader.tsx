@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
+import { CurrentLink } from "./CurrentLink";
 import { Logo } from "./Logo";
 
-// Top bar. On phones the main places are in the bottom tabs, so the top bar is the logo and Search.
+// Top bar. On phones the main places are in the bottom tabs, so the top bar is only the logo.
 export function SiteHeader() {
   return (
     <header className="border-b border-line bg-page">
@@ -11,7 +12,7 @@ export function SiteHeader() {
           <Logo className="h-6 w-auto" />
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-1 text-body sm:flex">
-          <NavLink href="/leaderboard">Forecasters</NavLink>
+          <NavLink href="/leaderboard" also={["/forecaster"]}>Forecasters</NavLink>
           <NavLink href={`${OLD_SITE}/consensus`} external>
             Stocks
           </NavLink>
@@ -23,23 +24,20 @@ export function SiteHeader() {
             Log in
           </NavLink>
         </nav>
-        <Link href="/search" className="flex min-h-tap items-center px-2 text-body font-semibold text-ink underline underline-offset-4 sm:hidden">
-          Search
-        </Link>
       </div>
     </header>
   );
 }
 
-function NavLink({ href, children, external = false }: { href: string; children: React.ReactNode; external?: boolean }) {
+function NavLink({ href, children, external = false, also }: { href: string; children: React.ReactNode; external?: boolean; also?: string[] }) {
   const cls = "flex min-h-tap items-center px-3 font-semibold text-ink underline-offset-4 hover:underline";
   return external ? (
     <a href={href} className={cls}>
       {children}
     </a>
   ) : (
-    <Link href={href} className={cls}>
+    <CurrentLink href={href} className={cls} also={also}>
       {children}
-    </Link>
+    </CurrentLink>
   );
 }

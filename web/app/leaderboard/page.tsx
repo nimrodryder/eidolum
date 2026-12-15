@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ExpertList, type RowMetric } from "@/components/ExpertRow";
+import { ExpertList, MIN_RECORD, type RowMetric } from "@/components/ExpertRow";
 import { Source } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { WORDS } from "@/lib/words";
@@ -33,7 +33,7 @@ const SOURCES: [string, string][] = [
 const METRICS: [RowMetric, string][] = [
   ["alpha", "Beat the S&P 500"],
   ["hit_rate", "Right most often (close counts half)"],
-  ["avg_return", "Average per call, if followed"],
+  ["avg_return", "Biggest average stock move after their calls"],
 ];
 const TIMEFRAMES: [string, string][] = [
   ["all", "Any length"],
@@ -41,7 +41,9 @@ const TIMEFRAMES: [string, string][] = [
   ["medium", "3 months to a year"],
   ["long", "A year or more"],
 ];
+// 10 is still read from old links, but a ranked list needs 30 (Nimrod, 2026-12-11).
 const MIN_CALLS = [10, 30, 50, 100];
+const MIN_CALL_OPTIONS = MIN_CALLS.filter((m) => m >= MIN_RECORD);
 const VIEWS: [string, string][] = [
   ["best", "Best record"],
   ["week", "This week"],
@@ -77,9 +79,13 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
 
   const [board, timeframes] = await Promise.all([getBoard(q), getTimeframes().catch(() => null)]);
   const rows = board.rows;
+  // A ranked list only holds people with 30+ checked calls; the rest are listed apart, unranked.
+  const checkedOf = (e: (typeof rows)[number]) => e.scored_count ?? e.total_predictions ?? 0;
+  const ranked = rows.filter((e) => checkedOf(e) >= MIN_RECORD);
+  const thin = rows.filter((e) => checkedOf(e) < MIN_RECORD).sort((a, b) => a.name.localeCompare(b.name));
   const rankedBy = rows[0]?.ranked_by === "alpha" ? "alpha" : "accuracy";
   const shownMetric: RowMetric = metric === "alpha" && rankedBy !== "alpha" ? "hit_rate" : metric;
-  const filters = [sector, source !== "all", timeframe !== "all", minCalls !== 30, metric !== "alpha"].filter(Boolean).length;
+  const filters = [sector, source !== "all", timeframe !== "all", minCalls > MIN_RECORD, metric !== "alpha"].filter(Boolean).length;
   const keep = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
     if (sector) p.set("sector", sector);
@@ -150,7 +156,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                   value={timeframe}
                   options={TIMEFRAMES.filter(([k]) => k === "all" || !timeframes || timeframes[k as "short"] !== false)}
                 />
-                <Select name="min_preds" label="At least" value={String(minCalls)} options={MIN_CALLS.map((m) => [String(m), m < 30 ? `${m} checked calls (too few to judge)` : `${m} checked calls`] as [string, string])} />
+                <Select name="min_preds" label="At least" value={String(Math.max(minCalls, MIN_RECORD))} options={MIN_CALL_OPTIONS.map((m) => [String(m), `${m} checked calls`] as [string, string])} />
               </div>
               <button type="submit" className="mt-3 min-h-tap rounded-control bg-ink px-5 text-body font-semibold text-page">
                 Show the list
@@ -168,16 +174,27 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           {rows.length > 0 && view === "best" && (
             <p className="mb-3 max-w-text text-small text-muted">
               {metric === "alpha" && rankedBy === "alpha"
-                ? `How much each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after the call, over the last 2 years. People with fewer calls rank lower until the record grows.`
+                ? `How much each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after the call, over the last 2 years. The order also weighs how many calls each number rests on, so a big number on a few calls ranks below a smaller one on many.`
                 : metric === "alpha"
                   ? `Too few checked calls here to compare with the S&P 500, so this list is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
                   : metric === "hit_rate"
                     ? `Sorted by how often each forecaster was right (${WORDS.closeHalf}).`
-                    : "Sorted by the average result of each forecaster's calls, if you had followed each one."}
+                    : "Sorted by how much the stock moved, on average, from each call to the day it was checked."}
             </p>
           )}
           {rows.length > 0 ? (
-            <ExpertList rows={rows} metric={view === "recent" ? "hit_rate" : shownMetric} />
+            <>
+              <ExpertList rows={view === "best" ? ranked : rows} metric={view === "recent" ? "hit_rate" : shownMetric} />
+              {view === "best" && thin.length > 0 && (
+                <div className="mt-8">
+                  <h2 className="text-title font-extrabold text-ink">{WORDS.fewCalls}</h2>
+                  <p className="mb-3 mt-1 max-w-text text-small text-muted">
+                    Fewer than {MIN_RECORD} checked calls, so not ranked. Listed by name.
+                  </p>
+                  <ExpertList rows={thin} ranked={false} metric="none" />
+                </div>
+              )}
+            </>
           ) : (
             <p className="border-b border-line py-6 text-body text-muted">
               {board.message ??
@@ -223,17 +240,19 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
   const fresh = week?.new_calls_this_week ?? [];
   return (
     <>
-      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, and how each person did. Starts again on Monday.">
+      <Section id="week-results" title="Results this week" sub="Calls whose time ran out this week, and how each person did, highest share right first. Starts again on Monday.">
         {scored.length === 0 ? (
           <p className="text-body text-muted">No calls were checked yet this week. Short calls (up to 2 weeks) get checked first.</p>
         ) : (
           <ol className="divide-y divide-line border-b border-line">
             {scored.map((f, i) => (
-              <WeekLine key={`${f.source ?? "a"}_${f.id}`} f={f} rank={f.rank ?? i + 1}>
+              <WeekLine
+                key={`${f.source ?? "a"}_${f.id}`}
+                f={f}
+                rank={f.rank ?? i + 1}
+                detail={`${n(f.correct_predictions ?? 0)} of ${n(f.total_predictions ?? 0)} right this week (close calls not counted)`}
+              >
                 <span className="num text-number font-extrabold text-ink">{Math.round(f.accuracy_rate ?? 0)}%</span>
-                <span className="num block text-small text-muted">
-                  right on {f.correct_predictions} of {f.total_predictions}, {WORDS.closeHalf}
-                </span>
               </WeekLine>
             ))}
           </ol>
@@ -254,7 +273,7 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
   );
 }
 
-function WeekLine({ f, rank, children }: { f: import("@/lib/api").WeekRow; rank?: number; children: React.ReactNode }) {
+function WeekLine({ f, rank, detail, children }: { f: import("@/lib/api").WeekRow; rank?: number; detail?: string; children: React.ReactNode }) {
   // Community players have profiles on the old site; experts have pages here.
   const href = f.source === "player" ? `/profile/${f.handle}` : `/forecaster/${f.id}`;
   return (
@@ -263,9 +282,10 @@ function WeekLine({ f, rank, children }: { f: import("@/lib/api").WeekRow; rank?
         {rank != null && <span className="num w-8 shrink-0 text-small text-muted">{rank}</span>}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-extrabold text-ink">{f.name}</span>
-          <span className="text-small text-muted">
+          <span className="block truncate text-small text-muted">
             <Source platform={f.platform} />
           </span>
+          {detail && <span className="num block text-small text-muted">{detail}</span>}
         </span>
         <span className="shrink-0 text-right">{children}</span>
       </a>

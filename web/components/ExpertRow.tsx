@@ -5,7 +5,7 @@ import { expertHref } from "@/lib/site";
 import { WORDS } from "@/lib/words";
 import { BeatSp, Source } from "./Marks";
 
-export type RowMetric = "alpha" | "hit_rate" | "avg_return";
+export type RowMetric = "alpha" | "hit_rate" | "avg_return" | "none";
 
 /** Fewest checked calls before a percentage is treated as a record (Nimrod, 2026-12-11). */
 export const MIN_RECORD = 30;
@@ -36,9 +36,11 @@ export function ExpertRow({ e, rank, metric = "alpha" }: { e: BoardRow; rank?: n
             {few && <span className="text-ink">. {WORDS.fewCalls}</span>}
           </span>
         </span>
-        <span className="shrink-0 text-right">
-          <Metric e={e} metric={metric} />
-        </span>
+        {metric !== "none" && (
+          <span className="shrink-0 text-right">
+            <Metric e={e} metric={metric} />
+          </span>
+        )}
       </Link>
     </li>
   );
@@ -61,7 +63,7 @@ function Metric({ e, metric }: { e: BoardRow; metric: RowMetric }) {
           {v > 0 ? "+" : ""}
           {v}%
         </span>
-        <span className="text-small text-muted">average per call, if followed</span>
+        <span className="text-small text-muted">average stock move after their calls</span>
       </span>
     );
   }

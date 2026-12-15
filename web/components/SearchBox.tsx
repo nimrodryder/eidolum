@@ -31,6 +31,8 @@ export function SearchBox({
 
   useEffect(() => {
     const query = q.trim();
+    // The search page fills the box with the query it already shows: don't cover the results with a list.
+    if (query && q === defaultValue) return;
     if (!query) {
       setItems([]);
       return;
@@ -53,7 +55,7 @@ export function SearchBox({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [q]);
+  }, [q, defaultValue]);
 
   useEffect(() => {
     const close = (ev: MouseEvent) => {

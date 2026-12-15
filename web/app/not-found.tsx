@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SearchBox } from "@/components/SearchBox";
+
+export const metadata: Metadata = { title: "Not on the record", robots: { index: false } };
 
 // Shown for any address that does not exist, with a real "not found" (404) answer.
 export default function NotFound() {

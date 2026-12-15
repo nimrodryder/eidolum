@@ -6,7 +6,7 @@ import { ButtonLink, MoreLink } from "@/components/Links";
 import { Said } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
-import { getGlobalStats, getHomepageData, getTopPicks } from "@/lib/api";
+import { getBoard, getGlobalStats, getHomepageData, getTopPicks } from "@/lib/api";
 import { n, roundDown } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
@@ -20,15 +20,18 @@ export const metadata: Metadata = {
 };
 
 export default async function Home() {
-  const [home, stats, picks] = await Promise.all([
+  const [home, stats, picks, board] = await Promise.all([
     getHomepageData(),
     getGlobalStats().catch(() => null),
     isOn("homeTopCalls") ? getTopPicks().catch(() => null) : null,
+    // The same request and order as the first screen of /leaderboard, so both show the same people.
+    getBoard({ min_predictions: MIN_RECORD }).catch(() => null),
   ]);
   const total = stats?.total_predictions ?? home?.stats?.total_predictions ?? 0;
   const checked = stats?.total_scored ?? home?.stats?.verified_predictions ?? 0;
   // A "best" list only names people with 30+ checked calls (Nimrod, 2026-12-11).
-  const leaders = (home?.top_analysts ?? []).filter((e) => (e.scored_count ?? e.total_predictions ?? 0) >= MIN_RECORD).slice(0, 5);
+  const boardRows = board?.rows?.length && board.rows[0]?.ranked_by === "alpha" ? board.rows : home?.top_analysts ?? [];
+  const leaders = boardRows.filter((e) => (e.scored_count ?? e.total_predictions ?? 0) >= MIN_RECORD).slice(0, 5);
   const topCalls = picks?.picks?.slice(0, 5) ?? [];
   const divided = home?.most_divided ?? [];
   const example = home?.featured_prediction;
@@ -60,13 +63,13 @@ export default async function Home() {
         <p className="mt-4 text-body text-muted">
           We keep{" "}
           {total ? <span className="num text-ink">{n(roundDown(total))}</span> : "hundreds of thousands of"} public stock
-          calls from Wall Street analysts, YouTubers and X accounts, and check each one against what the stock did next
+          calls from Wall Street analysts, YouTubers and X accounts, and check each one against what the stock did once its time is up
           {checked ? (
             <>
               : <span className="num text-ink">{n(roundDown(checked))}</span> checked so far
             </>
           ) : null}
-          . One rule for everyone.
+          . Most are Wall Street analyst calls; YouTube and X calls are fewer. One rule for everyone.
         </p>
       </section>
 
@@ -87,7 +90,7 @@ export default async function Home() {
         <Section
           id="leaders"
           title="Furthest ahead of the S&P 500"
-          sub={`Forecasters whose up calls beat the S&P 500 by the most, 13 weeks after each call, over the last 2 years. Only people with ${MIN_RECORD} or more checked calls.`}
+          sub={`How far each forecaster's up calls beat the S&P 500, 13 weeks after each call, over the last 2 years. The order also weighs how many calls each number rests on. Only people with ${MIN_RECORD} or more checked calls.`}
         >
           <ExpertList rows={leaders} />
           <MoreLink href="/leaderboard">See every forecaster</MoreLink>

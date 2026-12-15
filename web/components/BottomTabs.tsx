@@ -1,13 +1,13 @@
-import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
+import { CurrentLink } from "./CurrentLink";
 import { EscCloses } from "./EscCloses";
 
 // Phone-only tab bar: the three places people need, plus "More" for everything
 // else the site has (it opens without JavaScript, using <details>).
 const MORE = [
   { href: "/consensus", label: "What analysts say about each stock" },
-  { href: "/smart-money", label: "Open calls from forecasters with the best record" },
-  { href: "/discover", label: "Industries, themes and heat map" },
+  { href: "/smart-money", label: "Open calls, with each forecaster's record" },
+  { href: "/discover", label: "Industries and themes" },
   { href: "/check", label: "Check a YouTube video" },
   { href: "/how-it-works", label: "How calls are checked" },
   { href: "/about", label: "Who we are" },
@@ -22,7 +22,7 @@ export function BottomTabs() {
     >
       <ul className="grid grid-cols-4">
         <Tab href="/" label="Home" icon="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />
-        <Tab href="/leaderboard" label="Forecasters" icon="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+        <Tab href="/leaderboard" also={["/forecaster"]} label="Forecasters" icon="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
         <Tab href="/search" label="Search" icon="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5" />
         <li>
           <details className="group">
@@ -47,13 +47,13 @@ export function BottomTabs() {
   );
 }
 
-function Tab({ href, label, icon }: { href: string; label: string; icon: string }) {
+function Tab({ href, label, icon, also }: { href: string; label: string; icon: string; also?: string[] }) {
   return (
     <li>
-      <Link href={href} className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-ink">
+      <CurrentLink href={href} also={also} className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-ink">
         <Icon d={icon} />
         {label}
-      </Link>
+      </CurrentLink>
     </li>
   );
 }

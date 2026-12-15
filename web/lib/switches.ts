@@ -13,7 +13,8 @@ export const SWITCHES = {
   /** Experts list: "This week" and "Just checked" views. */
   boardExtraViews: true,
   /** Expert page: chart of their record against the S&P 500. */
-  expertChart: true,
+  // Off 2026-12-15: "$100 on each up call" reads as a promise of profit (brand voice QA). Needs a % version first.
+  expertChart: false,
   /** Expert page: follow this expert by email. */
   expertFollowEmail: true,
   /** Stock page: "Who was right about this stock". */

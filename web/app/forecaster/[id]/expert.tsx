@@ -42,7 +42,8 @@ export function expertDescription(f: Forecaster) {
 }
 
 export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
-  const calls = f.predictions ?? [];
+  // Newest first by the day the call was made (the API can mix waiting calls in after older checked ones).
+  const calls = [...(f.predictions ?? [])].sort((a, b) => Date.parse(b.prediction_date ?? "") - Date.parse(a.prediction_date ?? "") || 0);
   const [track, sectors, labels] = await Promise.all([
     getTrackRecord(f.id).catch(() => null),
     getForecasterSectors(f.id).catch(() => null),
@@ -111,7 +112,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
             label="Up calls vs the S&P 500"
             note={
               ranked
-                ? `Each up call against the S&P 500, 3 months later, last 2 years (${n(track?.recent_calls ?? 0)} calls).`
+                ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years (${n(track?.recent_calls ?? 0)} calls).`
                 : "Not enough checked up calls in the last 2 years yet."
             }
           />
@@ -122,7 +123,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           />
           <Stat
             value={f.avg_return == null ? "–" : pct(f.avg_return, true)}
-            label="Average per call, if followed"
+            label="Average stock move after a call"
             note={`From the day each call was made to the day we checked it, on ${n(checked)} checked calls.`}
           />
           <Stat value={n(waiting)} label="Waiting" note="Calls whose time is not up yet." />
@@ -134,8 +135,8 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           {track?.direction_calls && track.direction_calls >= 10 && track.direction_right_pct != null && track.always_up_pct != null ? (
             <Section id="yardstick" title="Better than always saying up?">
               <p className="max-w-text text-body text-ink">
-                On {n(track.direction_calls)} checked calls, {f.name} got the direction right{" "}
-                <span className="num font-semibold">{pct(track.direction_right_pct)}</span> of the time. Someone who said
+                On {n(track.direction_calls)} checked calls, {f.name} called the direction right{" "}
+                <span className="num font-semibold">{pct(track.direction_right_pct)}</span> of the time (counting only whether the stock went the way they said, so close calls are not counted here). Someone who said
                 &ldquo;up&rdquo; on every one of the same stocks and days would have been right{" "}
                 <span className="num font-semibold">{pct(track.always_up_pct)}</span>.
               </p>
@@ -168,8 +169,14 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
                       {s.sector}
                     </a>
                     <span className="num text-right text-body">
-                      <span className="font-extrabold text-ink">{pct(s.accuracy)} right</span>{" "}
-                      <span className="text-small text-muted">on {n(s.count)}{s.count < MIN_RECORD ? ", too few to judge" : ""}</span>
+                      {s.count < MIN_RECORD ? (
+                        <span className="text-small text-muted">{n(s.count)} checked calls, too few to judge</span>
+                      ) : (
+                        <>
+                          <span className="font-extrabold text-ink">{pct(s.accuracy)} right</span>{" "}
+                          <span className="text-small text-muted">on {n(s.count)}</span>
+                        </>
+                      )}
                     </span>
                   </li>
                 ))}
@@ -224,9 +231,9 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
 
       <Section id="more" title="More about this record">
         <p className="max-w-text text-body text-ink">
-          The portfolio simulator, monthly report cards, reported trades and their open calls are on{" "}
+          Monthly report cards for {f.name} are still on{" "}
           <a href={`${OLD_SITE}/forecaster/${f.id}`} className="font-semibold underline underline-offset-4 hover:decoration-2">
-            the full page for {f.name}
+            the older page<span className="sr-only"> for {f.name}</span>
           </a>
           . To put two people side by side,{" "}
           <a href={`/compare`} className="font-semibold underline underline-offset-4 hover:decoration-2">

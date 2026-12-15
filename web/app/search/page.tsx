@@ -17,7 +17,12 @@ export const metadata: Metadata = {
 export default async function Search({ searchParams }: PageProps<"/search">) {
   const raw = (await searchParams).q;
   const q = (Array.isArray(raw) ? raw[0] : raw)?.trim().slice(0, 60) ?? "";
-  const [stocks, experts] = q ? await Promise.all([searchStocks(q).catch(() => []), searchExperts(q).catch(() => [])]) : [[], []];
+  let failed = false;
+  const fail = () => {
+    failed = true;
+    return [];
+  };
+  const [stocks, experts] = q ? await Promise.all([searchStocks(q).catch(fail), searchExperts(q).catch(fail)]) : [[], []];
   // An exact stock symbol goes straight to its page.
   const exact = stocks.find((s) => s.ticker === cleanTicker(q));
   if (exact && experts.length === 0) redirect(stockHref(exact.ticker));
@@ -28,9 +33,12 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       <div className="mt-5">
         <SearchBox defaultValue={q} autoFocus={!q} />
       </div>
-      {q && stocks.length === 0 && experts.length === 0 && (
+      {q && failed && stocks.length === 0 && experts.length === 0 && (
+        <p className="mt-6 text-body text-ink">Search could not reach the record just now. Try again in a minute.</p>
+      )}
+      {q && !failed && stocks.length === 0 && experts.length === 0 && (
         <p className="mt-6 text-body text-muted">
-          Nothing found for &ldquo;{q}&rdquo;. Try a stock symbol like NVDA, or part of a name.
+          Nothing on the record matches &ldquo;{q}&rdquo;. Check the spelling, or try a stock symbol like NVDA or part of a name.
         </p>
       )}
       {stocks.length > 0 && (

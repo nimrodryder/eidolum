@@ -42,7 +42,7 @@ export async function SiteFooter() {
           {[
             ["/about", "Who we are"],
             ["/how-it-works", "How calls are checked"],
-            ["/record", "Sealed record and fixes"],
+            ["/record", "Sealed record and corrections"],
             ["/terms", "Terms"],
             ["/privacy", "Privacy"],
           ].map(([href, label]) => (

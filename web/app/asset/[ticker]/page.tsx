@@ -44,7 +44,7 @@ const nameOf = (c: AssetConsensus) => c.company_name || c.ticker;
 export async function generateMetadata({ params }: PageProps<"/asset/[ticker]">): Promise<Metadata> {
   const c = await load((await params).ticker);
   const title = `Who was right about ${nameOf(c)} (${c.ticker}) stock?`;
-  const description = `${n(c.total_all_predictions ?? c.total_predictions ?? 0)} public calls on ${c.ticker} from Wall Street analysts, YouTubers and X accounts, each checked against what the stock did next. Who was right before, and what they say now.`;
+  const description = `${n(c.total_all_predictions ?? c.total_predictions ?? 0)} public calls on ${c.ticker} from Wall Street analysts, YouTubers and X accounts, checked against what the stock did once their time is up. Who was right before, and what they say now.`;
   return { title, description, alternates: { canonical: `/asset/${c.ticker}` }, openGraph: { title, description } };
 }
 
@@ -109,7 +109,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           <p className="text-lead text-ink">
             {now.verdict === "up" || now.verdict === "down" ? (
               <>
-                Most say <Said direction={now.verdict} />: {now.up} up, {now.down} down.
+                Of those with an open call, {(now.verdict === "up" ? now.down : now.up) === 0 ? "all" : "most"} say <Said direction={now.verdict} />: {now.up} up, {now.down} down.
               </>
             ) : (
               <>
@@ -165,11 +165,11 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
 
       <Section id="more" title="More about this stock">
         <p className="max-w-text text-body text-ink">
-          The discussion and the older full view are on{" "}
+          The discussion is still on{" "}
           <a href={`${OLD_SITE}/asset/${t}`} className="font-semibold underline underline-offset-4 hover:decoration-2">
-            the full stock page
+            the older stock page
           </a>
-          . To see what every analyst says about many stocks at once, open{" "}
+          . To see what analysts say about many stocks at once, open{" "}
           <a href="/consensus" className="font-semibold underline underline-offset-4 hover:decoration-2">
             What analysts say
           </a>
@@ -259,7 +259,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
       {base && base.checked >= CAUTION_BELOW && (
         <Note>
           For comparison: calls that said &ldquo;up&rdquo; on {t} were right {pct(base.right_pct)} of the time ({n(base.checked)}{" "}
-          checked). A record close to that may just mean the stock went up.
+          checked, {WORDS.closeHalf}). A record close to that may just mean the stock went up.
         </Note>
       )}
       <Note>{NOTE}</Note>
@@ -311,7 +311,7 @@ function NowLine({ call }: { call?: { direction: string; outcome?: string | null
       <Said direction={call.direction} />
       <span className="text-muted">
         , {day(call.prediction_date)}
-        {result ? `, ${result.toLowerCase()}` : ""}
+        {result ? `, ${result}` : ""}
       </span>
     </span>
   );
