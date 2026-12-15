@@ -20,7 +20,12 @@ export function SiteHeader() {
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-1 text-body sm:flex">
           <NavLink href="/leaderboard" also={["/forecaster"]}>Forecasters</NavLink>
-          <NavLink href="/search">Search</NavLink>
+          <NavLink href="/search">
+            Search
+            <kbd aria-hidden="true" title="Press / on any page" className="ml-1.5 hidden rounded-control border border-line px-1.5 text-small font-normal text-muted lg:inline">
+              /
+            </kbd>
+          </NavLink>
           {/* Pages not moved yet: said once, in words, so nobody wonders why the look changes. */}
           <span className="ml-2 hidden whitespace-nowrap border-l border-line pl-3 text-small text-muted lg:inline">On the older site:</span>
           {/* Between phone and wide screens there is no room for them in a row: one fold instead. */}

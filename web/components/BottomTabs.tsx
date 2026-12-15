@@ -45,7 +45,7 @@ export function BottomTabs() {
         />
         <li>
           <details className="group">
-            <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink [&::-webkit-details-marker]:hidden">
+            <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink decoration-2 underline-offset-4 group-open:font-semibold group-open:underline [&::-webkit-details-marker]:hidden">
               <Icon d="M4 6h16M4 12h16M4 18h16" />
               More
             </summary>

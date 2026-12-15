@@ -1,6 +1,6 @@
 "use client";
 
-// Closes the <details> it sits in when Escape is pressed, on a tap outside it or a scroll, and puts focus back on
+// Closes the <details> it sits in when Escape is pressed or on a tap outside it (the page behind does not scroll while it is open), and puts focus back on
 // its summary (the "More" tab). Without JavaScript the menu still opens and closes by tapping.
 import { useEffect, useRef } from "react";
 
@@ -19,16 +19,18 @@ export function EscCloses({ closeButton = false }: { closeButton?: boolean }) {
     const onTap = (ev: Event) => {
       if (details.open && !details.contains(ev.target as Node)) details.open = false;
     };
-    const onScroll = () => {
-      if (details.open) details.open = false;
+    // While it is open the page behind it stays still.
+    const onToggle = () => {
+      document.documentElement.style.overflow = details.open ? "hidden" : "";
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onTap);
-    window.addEventListener("scroll", onScroll, { passive: true });
+    details.addEventListener("toggle", onToggle);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onTap);
-      window.removeEventListener("scroll", onScroll);
+      details.removeEventListener("toggle", onToggle);
+      document.documentElement.style.overflow = "";
     };
   }, []);
   if (!closeButton) return <span ref={ref} hidden />;

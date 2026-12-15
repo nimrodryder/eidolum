@@ -198,7 +198,7 @@ export async function ExpertPage({
         <StatGrid>
           <Stat
             value={beat == null ? "–" : pct(beat, true)}
-            label="Up calls vs the S&P 500"
+            label="Average up call vs the S&P 500"
             note={
               ranked
                 ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years, on ${n(track?.recent_calls ?? 0)} up calls.`

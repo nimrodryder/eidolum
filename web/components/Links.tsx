@@ -19,7 +19,12 @@ export function TextLink({ href, children, className = "" }: { href: string; chi
  * text that does not already say so, so nobody lands there by surprise.
  */
 export function OlderTag() {
-  return <span className="font-normal text-muted"> (older site)</span>;
+  return (
+    <>
+      {" "}
+      <span className="whitespace-nowrap font-normal text-muted">(older site)</span>
+    </>
+  );
 }
 
 /** A link to a page that still lives on the old site (same address until the switch-over). */

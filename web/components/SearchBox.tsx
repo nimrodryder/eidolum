@@ -50,6 +50,7 @@ export function SearchBox({
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState(defaultValue);
+  const [emptyHint, setEmptyHint] = useState(false);
   const [items, setItems] = useState<Suggestion[]>([]);
   const [recent, setRecent] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
@@ -129,7 +130,14 @@ export function SearchBox({
         action="/search"
         role="search"
         className="flex gap-2"
+        noValidate
         onSubmit={(ev) => {
+          if (q.trim() === "") {
+            ev.preventDefault();
+            setEmptyHint(true);
+            inputRef.current?.focus();
+            return;
+          }
           if (showList && active >= 0 && shown[active]) {
             ev.preventDefault();
             remember(shown[active]);
@@ -148,6 +156,7 @@ export function SearchBox({
             value={q}
             onChange={(ev) => {
               setQ(ev.target.value);
+              setEmptyHint(false);
               setOpen(true);
             }}
             onFocus={() => {
@@ -174,7 +183,6 @@ export function SearchBox({
                 setActive((a) => Math.max(-1, a - 1));
               }
             }}
-            required
             autoFocus={autoFocus}
             autoComplete="off"
             autoCapitalize="none"
@@ -217,6 +225,9 @@ export function SearchBox({
       <p role="status" className="sr-only">
         {status}
       </p>
+      {emptyHint && !showList && (
+        <p className="mt-2 text-small font-semibold text-ink">Type a stock symbol like NVDA, or part of a name, then press the button.</p>
+      )}
       {loading && !showList && (
         <p aria-hidden="true" className="absolute inset-x-0 top-full z-20 mt-1 rounded-control border-2 border-ink bg-page px-4 py-2.5 text-small text-muted">
           Searching…

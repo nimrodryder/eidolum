@@ -8,7 +8,7 @@ import { Said } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
 import { getBoard, getGlobalStats, getHomepageData, getTopPicks } from "@/lib/api";
-import { n, roundDown } from "@/lib/format";
+import { company, n, roundDown } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
@@ -88,8 +88,7 @@ export default async function Home() {
           title="Up calls furthest ahead of the S&P 500"
           sub={`Each up call against the S&P 500 over the next 13 weeks, last 2 years. People with ${MIN_RECORD} or more checked calls.`}
         >
-          <ExpertList rows={leaders} note="The order also weighs how many calls each number rests on." />
-          <HowChecked lead="More calls weigh more in the order, so +35% on a few calls can rank below +29% on many." />
+          <ExpertList rows={leaders} note="More calls weigh more, so +35% on a few calls can rank below +29% on many." />
           <MoreLink href="/leaderboard">See every forecaster</MoreLink>
         </Section>
       )}
@@ -104,9 +103,9 @@ export default async function Home() {
             {topCalls.map((p) => (
               <li key={p.ticker} className="flex items-start justify-between gap-4 py-3.5">
                 <div className="min-w-0">
-                  <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap max-w-full items-center gap-2 text-body text-ink underline-offset-4 hover:underline">
-                    <span translate="no" className="font-extrabold">{p.ticker}</span>
-                    {p.company_name && <span className="truncate text-muted">{p.company_name}</span>}
+                  <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap max-w-full items-center gap-2 text-body text-ink">
+                    <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{p.ticker}</span>
+                    {p.company_name && <span className="truncate text-muted">{company(p.company_name)}</span>}
                   </Link>
                   {p.experts && p.experts.length > 0 && (
                     <p className="text-small text-muted">
@@ -125,7 +124,7 @@ export default async function Home() {
                 <div className="shrink-0 pt-2.5 text-right">
                   <Said direction={p.verdict} />
                   <p className="num text-small text-muted">
-                    {p.agree} of {p.total} with a call
+                    {p.agree === p.total ? `All ${p.total}` : `${p.agree} of ${p.total}`} with an open call
                   </p>
                 </div>
               </li>
@@ -143,7 +142,7 @@ export default async function Home() {
                 <Link href={stockHref(d.ticker)} className="group flex min-h-tap items-center justify-between gap-4 py-3 hover:bg-wash sm:px-2">
                   <span className="min-w-0 truncate text-body">
                     <span translate="no" className="font-extrabold text-ink underline-offset-4 group-hover:underline">{d.ticker}</span>
-                    {d.company_name && <span className="ml-2 text-muted">{d.company_name}</span>}
+                    {d.company_name && <span className="ml-2 text-muted">{company(d.company_name)}</span>}
                   </span>
                   <span className="num shrink-0 text-small text-ink">
                     {d.bullish} up, {d.bearish} down

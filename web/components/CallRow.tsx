@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Call } from "@/lib/api";
-import { day } from "@/lib/format";
+import { company, day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
 import { stockHref } from "@/lib/site";
 import { WORDS, dirKey } from "@/lib/words";
@@ -46,9 +46,9 @@ export function CallRow({
               {who.name}
             </Link>
           ) : (
-            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center truncate text-body text-ink underline-offset-4 hover:underline">
-              <span translate="no" className="font-extrabold">{c.ticker}</span>
-              {c.company_name && <span className="ml-2 text-muted">{c.company_name}</span>}
+            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center truncate text-body text-ink">
+              <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{c.ticker}</span>
+              {c.company_name && <span className="ml-2 text-muted">{company(c.company_name)}</span>}
             </Link>
           )}
           <span className="shrink-0">
@@ -63,7 +63,7 @@ export function CallRow({
               <Link href={stockHref(c.ticker)} className="font-semibold underline underline-offset-4 hover:decoration-2">
                 <span translate="no">{c.ticker}</span>
               </Link>
-              {c.company_name ? <span className="text-muted">, {c.company_name}</span> : null}
+              {c.company_name ? <span className="text-muted">, {company(c.company_name)}</span> : null}
             </>
           )}
         </p>
@@ -110,7 +110,7 @@ export function CallRow({
               <span className="inline-flex min-h-tap items-center text-muted">{WORDS.sealed}</span>
             )}
             {lock === "corrected" && (
-              <a href="/record#fixes" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
+              <a href="/record#fixes" className="inline-block min-h-tap py-2.5 text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
                 {WORDS.corrected}, see the correction
                 <OlderTag />
               </a>

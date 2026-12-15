@@ -54,3 +54,10 @@ export function ago(iso: string | null | undefined, now: number): string {
 export function plural(count: number, one: string, many = `${one}s`) {
   return `${n(count)} ${count === 1 ? one : many}`;
 }
+
+/** Company names as people say them: "Cheesecake Factory (The)" -> "The Cheesecake Factory". */
+export function company(name: string | null | undefined): string {
+  if (!name) return "";
+  const m = /^(.*)\s+\(The\)$/i.exec(name.trim());
+  return m ? `The ${m[1]}` : name.trim();
+}

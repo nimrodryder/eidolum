@@ -33,6 +33,24 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       <div className="mt-5">
         <SearchBox defaultValue={q} autoFocus={!q} />
       </div>
+      {!q && (
+        <div className="mt-8 max-w-text">
+          <p className="text-body font-semibold text-ink">Or start with a stock</p>
+          <p className="mt-1 flex flex-wrap gap-x-5 text-body">
+            {["NVDA", "AAPL", "TSLA", "MU", "MSFT"].map((t) => (
+              <Link key={t} href={stockHref(t)} className="inline-flex min-h-tap min-w-tap items-center font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
+                <span translate="no">{t}</span>
+              </Link>
+            ))}
+          </p>
+          <p className="mt-5 text-body font-semibold text-ink">Or look at people</p>
+          <p className="mt-1 flex flex-wrap gap-x-5 text-body">
+            <Link href="/leaderboard" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">All forecasters</Link>
+            <Link href="/leaderboard?tab=week" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">Checked this week</Link>
+          </p>
+          <p className="mt-5 text-small text-muted">Your recent searches show up when you tap the box. On a keyboard, press / on any page to come here.</p>
+        </div>
+      )}
       {q && failed && stocks.length === 0 && experts.length === 0 && (
         <p className="mt-6 text-body text-ink">Search could not reach the record just now. Try again in a minute.</p>
       )}

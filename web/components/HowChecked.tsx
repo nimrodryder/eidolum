@@ -9,7 +9,7 @@ import { OlderTag } from "./Links";
 export function HowChecked({ open = false, lead }: { open?: boolean; lead?: React.ReactNode }) {
   if (!isOn("methodHelp")) return null;
   return (
-    <details className="group mt-4 max-w-text border-y border-line" open={open}>
+    <details className="group mt-4 border-y border-line" open={open}>
       <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-3 text-body font-semibold text-ink [&::-webkit-details-marker]:hidden">
         How these numbers are worked out
         <span aria-hidden="true" className="group-open:rotate-180">
@@ -32,7 +32,7 @@ export function HowChecked({ open = false, lead }: { open?: boolean; lead?: Reac
         <dd className="text-muted">
           The entry got a public timestamp when we recorded it (we started on 9 December 2026), so any later change to it
           would show. A call we had to fix says &ldquo;Corrected&rdquo; and links to the correction.{" "}
-          <a href={`${OLD_SITE}/record`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+          <a href={`${OLD_SITE}/record`} className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">
             The sealed record and every correction<OlderTag />
           </a>
         </dd>
@@ -45,7 +45,7 @@ export function HowChecked({ open = false, lead }: { open?: boolean; lead?: Reac
         </dd>
       </dl>
       <p className="pb-4 text-small">
-        <a href={`${OLD_SITE}/how-it-works`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+        <a href={`${OLD_SITE}/how-it-works`} className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">
           The full method, with every call length<OlderTag />
         </a>
       </p>

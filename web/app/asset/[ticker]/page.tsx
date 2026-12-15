@@ -30,6 +30,8 @@ export async function generateStaticParams() {
 
 const CAUTION_BELOW = 10;
 const FIRST_ROWS = 3;
+// Folding away a single row costs a tap and can hide the one person who disagrees.
+const fold = (count: number) => (count > FIRST_ROWS + 1 ? FIRST_ROWS : count);
 const NOTE = "This is their record, not a recommendation. A good record on one stock does not make the next call right.";
 
 async function load(raw: string) {
@@ -238,11 +240,11 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
         .
       </p>
       <ul className="mt-2 divide-y divide-line border-b border-line">
-        {top.slice(0, FIRST_ROWS).map((f) => (
+        {top.slice(0, fold(top.length)).map((f) => (
           <RecordRow key={f.id} f={f} t={t} />
         ))}
       </ul>
-      {top.length > FIRST_ROWS && (
+      {top.length > fold(top.length) && (
         <details className="group">
           <summary className="flex min-h-tap cursor-pointer list-none items-center font-semibold text-ink underline underline-offset-4 group-open:hidden [&::-webkit-details-marker]:hidden">
             Show {top.length - FIRST_ROWS} more

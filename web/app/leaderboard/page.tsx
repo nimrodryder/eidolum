@@ -50,7 +50,7 @@ const MIN_CALL_OPTIONS = MIN_CALLS.filter((m) => m >= MIN_RECORD);
 const VIEWS: [string, string][] = [
   ["best", "Best record"],
   ["week", "This week"],
-  ["recent", "Just checked"],
+  ["recent", "Last 30 days"],
 ];
 
 type SP = Record<string, string | string[] | undefined>;
@@ -94,6 +94,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
   // The filters in force, in words, so they show even when the panel is folded on a phone.
   const label = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
   const active = [
+    source !== "all" ? label(SOURCES, source) : "",
     sector,
     timeframe !== "all" ? label(TIMEFRAMES, timeframe) : "",
     minCalls > MIN_RECORD ? `at least ${minCalls} checked calls` : "",
@@ -139,13 +140,13 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           <SearchBox />
         </div>
 
-        <nav aria-label="Views" className="mt-6 flex gap-2 border-b border-line">
+        <nav aria-label="Views" className="mt-6 flex gap-0 overflow-x-auto border-b border-line sm:gap-2">
           {VIEWS.filter(([k]) => k === "best" || isOn("boardExtraViews")).map(([k, label]) => (
             <Link
               key={k}
               href={k === "week" ? "/leaderboard?tab=week" : keep({ tab: k === "best" ? "" : k })}
               aria-current={view === k ? "page" : undefined}
-              className={`-mb-px flex min-h-tap items-center whitespace-nowrap border-b-4 px-3 text-body font-semibold ${
+              className={`-mb-px flex min-h-tap shrink-0 items-center whitespace-nowrap border-b-4 px-2.5 text-body font-semibold sm:px-3 ${
                 view === k ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
@@ -198,7 +199,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
             {active.length > 0 && (
               <p className="mt-2 text-small text-ink">
                 Showing: {active.join(", ")}.{" "}
-                <Link href={`/leaderboard?${new URLSearchParams({ ...(view === "recent" ? { tab: "recent" } : {}), ...(source !== "all" ? { source } : {}) })}`.replace(/\?$/, "")} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
+                <Link href={view === "recent" ? "/leaderboard?tab=recent" : "/leaderboard"} className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4 hover:decoration-2">
                   Clear filters
                 </Link>
               </p>
@@ -235,7 +236,14 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                   rows={ranked}
                   metric={view === "recent" ? "hit_rate" : shownMetric}
                   head={`${n(ranked.length)} ranked`}
-                  note={view === "best" && shownMetric === "alpha" ? "The order also weighs how many calls each number rests on." : undefined}
+                  note={
+                    view === "recent"
+                      ? "Only calls checked in the last 30 days."
+                      : view === "best" && shownMetric === "alpha"
+                        ? "More calls weigh more, so +35% on a few calls can rank below +29% on many."
+                        : undefined
+                  }
+                  basis={view === "recent" ? " in 30 days" : ""}
                 />
               </div>
               {thin.length > 0 && (
@@ -289,7 +297,9 @@ function Select({ name, label, value, options }: { name: string; label: string; 
 }
 
 function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").WeekRow[]; new_calls_this_week?: import("@/lib/api").WeekRow[] } }) {
-  const scored = week?.scored_this_week ?? [];
+  // Highest share right first, as the heading says, whatever order the server sent.
+  const share = (f: import("@/lib/api").WeekRow) => (f.total_predictions ? (f.correct_predictions ?? 0) / f.total_predictions : 0);
+  const scored = [...(week?.scored_this_week ?? [])].sort((a, b) => share(b) - share(a) || (b.total_predictions ?? 0) - (a.total_predictions ?? 0));
   const fresh = week?.new_calls_this_week ?? [];
   return (
     <>
@@ -302,13 +312,13 @@ function WeekView({ week }: { week?: { scored_this_week?: import("@/lib/api").We
               <WeekLine
                 key={`${f.source ?? "a"}_${f.id}`}
                 f={f}
-                rank={f.rank ?? i + 1}
+                rank={i + 1}
               >
                 <span className="inline-flex flex-col items-end">
-                  <span className="num text-number font-extrabold text-ink">
-                    {n(f.correct_predictions ?? 0)} of {n(f.total_predictions ?? 0)}
+                  <span className="num text-number font-extrabold text-ink">{Math.round(share(f) * 100)}%</span>
+                  <span className="num text-small text-muted">
+                    {n(f.correct_predictions ?? 0)} of {n(f.total_predictions ?? 0)} Right
                   </span>
-                  <span className="text-small text-muted">right</span>
                 </span>
               </WeekLine>
             ))}

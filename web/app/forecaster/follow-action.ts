@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { apiUrl, siteHeaders } from "@/lib/api/client";
 
-export type FollowState = { ok?: boolean; message?: string };
+export type FollowState = { ok?: boolean; error?: boolean; message?: string; email?: string };
 
 // Follow an expert by email (no account): the API sends one confirmation email
 // and saves nothing until the link in it is opened. Runs on our server, so it
@@ -11,7 +11,9 @@ export type FollowState = { ok?: boolean; message?: string };
 export async function followByEmail(_prev: FollowState, form: FormData): Promise<FollowState> {
   const email = String(form.get("email") ?? "").trim().slice(0, 200);
   const forecasterId = Number(form.get("forecaster_id"));
-  if (!email || !Number.isInteger(forecasterId)) return { message: "Please enter your email address." };
+  if (!email || !Number.isInteger(forecasterId)) return { error: true, message: "Type your email address, like you@example.com." };
+  // Our own words only: the API's messages are written for developers, not readers.
+  const failed = (message: string): FollowState => ({ error: true, message, email });
   // The API limits sign-ups per visitor, so pass along who the visitor is.
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim();
   try {
@@ -22,11 +24,11 @@ export async function followByEmail(_prev: FollowState, form: FormData): Promise
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-    if (res.ok) return { ok: true, message: "Check your inbox and open the link to confirm." };
-    const detail = (await res.json().catch(() => null))?.detail;
-    if (res.status === 429) return { message: "Too many tries. Please wait a minute and try again." };
-    return { message: typeof detail === "string" ? detail : "Could not send the email. Please try again later." };
+    if (res.ok) return { ok: true, message: `Sent to ${email}. Open the link in it to confirm. Nothing is saved until you do.`, email };
+    if (res.status === 429) return failed("Too many tries from here. Wait a minute, then press the button again.");
+    if (res.status === 422 || res.status === 400) return failed("That address does not look right. Check it and press the button again.");
+    return failed("We could not send the email just now. Your address is still in the box: press the button again in a minute.");
   } catch {
-    return { message: "Could not send the email. Please try again later." };
+    return failed("We could not reach our email server. Your address is still in the box: press the button again in a minute.");
   }
 }

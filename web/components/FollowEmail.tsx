@@ -24,14 +24,18 @@ export function FollowEmail({ id, name }: { id: number; name: string }) {
           required
           autoComplete="email"
           aria-describedby="follow-email-what follow-email-status"
+          aria-invalid={state.error ? true : undefined}
+          defaultValue={state.email}
+          key={state.email ?? ""}
           placeholder="you@example.com"
-          className="h-tap min-w-48 flex-1 rounded-control border-2 border-ink bg-page px-3 text-body text-ink placeholder:text-muted"
+          className={`h-tap min-w-48 flex-1 rounded-control border-2 bg-page px-3 ${"border-ink"} text-body text-ink placeholder:text-muted`}
         />
         <button type="submit" disabled={pending} className="h-tap shrink-0 rounded-control bg-ink px-4 text-body font-semibold text-page hover:opacity-90 disabled:opacity-60">
           {pending ? "Sending…" : "Email me their calls"}
         </button>
       </div>
-      <p id="follow-email-status" role="status" className={`mt-2 text-small ${state.message ? "text-ink" : "text-muted"}`}>
+      <p id="follow-email-status" role="status" className={`mt-2 text-small ${state.error ? "font-semibold text-ink" : state.ok ? "font-semibold text-ink" : "text-muted"}`}>
+        {state.error ? "Not sent. " : null}
         {state.message ?? "We send a link first. Nothing is saved until you open it. Unsubscribe in one click."}
       </p>
     </form>
