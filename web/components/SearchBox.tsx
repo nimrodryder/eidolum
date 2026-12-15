@@ -148,7 +148,7 @@ export function SearchBox({
         <label htmlFor={id} className="sr-only">
           Search for a stock or a forecaster
         </label>
-        <div className="relative min-w-48 flex-1">
+        <div className="relative min-w-40 flex-1">
           <input
             ref={inputRef}
             id={id}
