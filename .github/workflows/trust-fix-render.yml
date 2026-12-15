@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: main, path: before }
       - uses: actions/checkout@v4
-        with: { ref: fix-must-fix-copy-2026-12-15, path: after }
+        with: { ref: fix-down-call-sign, path: after }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Install Playwright + axe
@@ -40,7 +40,7 @@ jobs:
           for side in before after; do
             (cd $side/frontend && npx vite preview --port 5173 --strictPort >/tmp/preview_$side.log 2>&1 &)
             sleep 6
-            (cd scripts/trust_fix && BASE=http://localhost:5173 LABEL=$side OUT=$GITHUB_WORKSPACE/results node render.mjs) || echo "render $side failed"
+            (cd scripts/trust_fix && BASE=http://localhost:5173 LABEL=$side OUT=$GITHUB_WORKSPACE/results node sign_check.mjs) || echo "render $side failed"
             pkill -f "vite preview" || true
             sleep 2
           done
