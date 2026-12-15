@@ -192,7 +192,11 @@ async def test_usage_ping_is_one_small_post_per_tool_call():
     assert all(set(p) == {"tool", "mode", "client"} for p in pings)
     assert "1106" not in json.dumps(pings)
     # All data reads are still GET.
-    assert all(r.method == "GET" for r in api.requests if r.url.path != "/api/mcp/usage")
+    assert all(
+        r.method == "GET"
+        for r in api.requests
+        if r.url.path not in ("/api/mcp/usage", "/api/mcp/demand")
+    )
 
 
 async def test_usage_ping_failure_never_breaks_the_answer():

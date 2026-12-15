@@ -203,6 +203,14 @@ variables the server stays open, as the public connector is. Code: `src/eidolum_
   server reduces to a family such as `claude` or `cursor` (anything else becomes `other`).
   Never your question, the tool's arguments or any id, and no IP address is stored. Turn it
   off for a local install with the environment variable `EIDOLUM_MCP_USAGE=off`.
+- **Every question can make Eidolum better.** When an answer comes up short, one more small
+  request says what was missing, so the most-asked gaps get collected first: a forecaster
+  name that matched nobody, a stock symbol with no calls, a quoted call that is newer than
+  anything Eidolum has (who, which stock, up or down), or the id of a tracked forecaster you
+  asked about. Never your question or anything about you. The answer tells you when a gap was
+  noted. Eidolum then finds and checks the data in its own sources: nothing you type is added
+  to anyone's record. Names are screened (no e-mail, link or phone number) and entries are
+  deleted after 90 days. The same `EIDOLUM_MCP_USAGE=off` switch turns this off.
 - **Eidolum's own numbers only.** Accuracy, right / close / wrong counts, return above the
   S&P 500, rankings, and each call's direction and dates. It never returns market prices,
   price targets, quotes, headlines, third-party article links, or which data provider a call
@@ -218,10 +226,12 @@ eidolum.com.
 ## Privacy
 
 The plug-in needs no account or sign-in and stores nothing about you. Besides the
-answers it reads, the only thing it sends is the anonymous per-call count described above
-(tool name, hosted or local, AI app family). When you check a YouTube video Eidolum has not
-covered, Eidolum saves that video's public id (nothing about you) on its list of requested
-videos. Full policy: [eidolum.com/privacy](https://www.eidolum.com/privacy#ai-plugin),
+answers it reads, it sends only the anonymous per-call count described above (tool name,
+hosted or local, AI app family) and, when an answer comes up short, an anonymous gap note
+(a name, a symbol, a forecaster id, or who / which stock / which way for a quoted call;
+kept at most 90 days). When you check a YouTube video Eidolum has not covered, Eidolum
+saves that video's public id (nothing about you) on its list of requested videos, and the
+most-requested ones are read first. Full policy: [eidolum.com/privacy](https://www.eidolum.com/privacy#ai-plugin),
 section 9. Questions: open an issue on this repository.
 
 ## How the numbers work

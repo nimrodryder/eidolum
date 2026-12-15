@@ -1,7 +1,8 @@
 """Thin async client for Eidolum's public, read-only JSON API.
 
-Data is only read with GET requests. The one other request is the anonymous
-usage ping (see usage.py). No API key, account or cookie is used.
+Data is only read with GET requests. The only other requests are the
+anonymous usage ping and gap note (see usage.py). No API key, account or
+cookie is used.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ TIMEOUT_SECONDS = 20.0
 RETRY_STATUS = (502, 503, 504)
 RETRY_PAUSE_SECONDS = 1.5
 USAGE_PATH = "/api/mcp/usage"
+GAP_PATH = "/api/mcp/demand"
 
 
 class EidolumAPIError(Exception):
@@ -73,6 +75,15 @@ class EidolumClient:
         await self._client.post(
             USAGE_PATH,
             json={"tool": tool, "mode": mode, "client": client},
+            timeout=5.0,
+        )
+
+    async def report_gap(self, note: dict[str, Any]) -> None:
+        """Anonymous gap note (see usage.py): what an answer lacked, nothing
+        about who asked. Errors are the caller's to ignore."""
+        await self._client.post(
+            GAP_PATH,
+            json={k: v for k, v in note.items() if v is not None},
             timeout=5.0,
         )
 

@@ -6,7 +6,15 @@ backend maps it to a family such as "claude" or "cursor" and drops anything
 else). No question text, no tool arguments, no ids. The backend does not
 store IP addresses.
 
-Turn it off with the environment variable EIDOLUM_MCP_USAGE=off.
+Gap notes (same switch): when an answer comes up short, one more small
+request says what was missing, so Eidolum collects the most-asked gaps
+first: a forecaster name that matched nobody, a stock symbol with no calls,
+a quoted call (forecaster id + symbol + up/down) newer than anything
+Eidolum has, or the id of a tracked forecaster someone asked about. Never
+the question, never anything about the user. The backend screens names
+(no e-mail, link or phone number) and deletes entries after 90 days.
+
+Turn both off with the environment variable EIDOLUM_MCP_USAGE=off.
 """
 
 from __future__ import annotations

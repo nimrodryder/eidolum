@@ -14,7 +14,7 @@ export default function Privacy() {
     <div>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <h1 className="font-bold text-2xl sm:text-3xl mb-2">Privacy Policy</h1>
-        <p className="text-text-secondary text-xs mb-8">Last updated: December 11, 2026</p>
+        <p className="text-text-secondary text-xs mb-8">Last updated: December 15, 2026</p>
 
         <section className="mb-8">
           <p className="text-text-secondary text-sm leading-relaxed">
@@ -200,7 +200,18 @@ export default function Privacy() {
             <strong>Requested videos.</strong> When you check a YouTube video we have not covered
             yet (with the plug-in or on our video check page), we save that video's public id, the
             date it was asked for and how many times, so we can add the most-asked videos. Nothing
-            about you is saved with it.
+            about you is saved with it. Each day we read up to 20 of the most-asked ones.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
+            <strong>Gaps in an answer.</strong> When an answer comes up short, the plug-in sends
+            one more anonymous note saying what was missing, so we collect the most-asked gaps
+            first: a forecaster name that matched nobody, a stock symbol with no calls, a quoted
+            call newer than anything we have (who made it, which stock, up or down), or the id of
+            a forecaster someone asked about. We never receive your question or anything about
+            you. Names that look like an e-mail address, a link or a phone number are not kept,
+            and every note is deleted after 90 days. A note only tells us where to look: we find
+            and check the data in our own sources, and nothing typed into the plug-in is added
+            to anyone's record.
           </p>
           <p className="text-sm text-text-secondary leading-relaxed mb-3">
             <strong>How it is used and kept.</strong> The counts are added up per day, only to
@@ -209,7 +220,7 @@ export default function Privacy() {
             fast. Our hosting providers keep their standard short-lived request logs.
           </p>
           <p className="text-sm text-text-secondary leading-relaxed">
-            <strong>Turning it off.</strong> A local install stops sending counts when the
+            <strong>Turning it off.</strong> A local install stops sending counts and gap notes when the
             environment variable EIDOLUM_MCP_USAGE is set to "off". The plug-in's code is public at{' '}
             <a href="https://github.com/nimrodryder/eidolum/tree/main/mcp" className="text-accent">github.com/nimrodryder/eidolum</a>.
           </p>
