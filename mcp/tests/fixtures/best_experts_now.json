@@ -56,7 +56,7 @@
    "platform": "institutional",
    "rank": 4,
    "alpha": 12.1,
-   "alpha_calls": 22,
+   "alpha_calls": 32,
    "accuracy_rate": 63.6,
    "scored_count": 22,
    "hits": 13,

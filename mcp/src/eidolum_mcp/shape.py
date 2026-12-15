@@ -468,6 +468,20 @@ def is_filing_entity(r: dict[str, Any]) -> bool:
     return str(r.get("platform") or "").lower() == "insider"
 
 
+def hide_filing_entities(
+    key: str, rows: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], int]:
+    """Search matches without insider-filing records, and how many were left
+    out. Those are companies and private people known only from filings
+    ('GOLDMAN NEAL I', 'BERNSTEIN DANIEL'), not forecasters anyone quotes:
+    live 2026-12-15 a sweep listed 73 of them. One is kept when its name is
+    exactly what was typed, and all are kept when nothing else matched."""
+    if not any(not is_filing_entity(r) for r in rows):
+        return rows, 0
+    keep = [r for r in rows if not is_filing_entity(r) or _name_rank(key, r) == 0]
+    return keep, len(rows) - len(keep)
+
+
 def good_name_match(key: str, rows: list[dict[str, Any]]) -> bool:
     """Did the search find what was asked for: a record with exactly that
     name, or a forecaster (not just a filing entity) whose name starts with
@@ -533,6 +547,9 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
 
 # Rows on the leaderboard card, which lists Wall St analysts only.
 WALL_ST_BOARD_ROWS = 5
+# Fewest up calls with a 13-week result on the default (return) board, as on
+# the site's Best board; the API steps down to 20 / 10 on a thin board.
+BOARD_MIN_UP_CALLS = 30
 # Rows asked from the API so the card can fill up even when other sources
 # hold many of the first places.
 BOARD_FETCH_ROWS = 25
@@ -736,7 +753,9 @@ def board_min_calls_note(rows: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def wall_st_board(rows: list[dict[str, Any]], source: str = "all") -> list[dict[str, Any]] | None:
+def wall_st_board(
+    rows: list[dict[str, Any]], source: str = "all", listed: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]] | None:
     """The same ranking, Wall St analysts only, for the leaderboard card.
     Taken from every fetched row, not only the ones the answer lists. None
     when no row says where it comes from.
@@ -751,11 +770,22 @@ def wall_st_board(rows: list[dict[str, Any]], source: str = "all") -> list[dict[
         return []
     keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
             "return_vs_sp500", "sample_warnings", "eidolum_url")
-    return [
-        {k: r[k] for k in keep if k in r}
-        for r in rows
-        if r.get("source") == "Wall St" and r.get("name")
-    ][:WALL_ST_BOARD_ROWS]
+    # A row the answer already lists in `rows` is named here by its rank there
+    # instead of being repeated in full (answers were up to 45 KB).
+    listed_rank = {
+        r.get("id"): r.get("rank") or i for i, r in enumerate(listed or [], 1) if r.get("id") is not None
+    }
+    out = []
+    for r in rows:
+        if r.get("source") != "Wall St" or not r.get("name"):
+            continue
+        if r.get("id") in listed_rank:
+            out.append({"id": r["id"], "name": r["name"], "same_as_row": listed_rank[r["id"]]})
+        else:
+            out.append({k: r[k] for k in keep if k in r})
+        if len(out) >= WALL_ST_BOARD_ROWS:
+            break
+    return out
 
 
 def forecaster_profile(
@@ -932,13 +962,28 @@ def forecaster_summary(
     return " ".join(parts)
 
 
+# Eidolum keeps coins under the plain symbol, but some name tables carry the
+# US fund that trades under it (live 2026-12-15: BTC = "Grayscale Bitcoin
+# Mini Trust ETF" on watchlist rows while the stock page says Bitcoin).
+_COIN_NAMES = {"BTC": "Bitcoin", "ETH": "Ethereum"}
+
+
+def company_name(ticker: Any, name: Any) -> str | None:
+    """The company name for a call row, with a coin named as the coin."""
+    text = _text(name)
+    coin = _COIN_NAMES.get(str(ticker or "").upper())
+    if coin and text and coin.lower() in text.lower() and re.search(r"\b(trust|etf|fund)\b", text, re.I):
+        return coin
+    return text
+
+
 def prediction_row(c: dict[str, Any]) -> dict[str, Any]:
     """A call inside a forecaster profile."""
     pid = c.get("id", c.get("prediction_id"))
     return _drop_none(
         {
             "ticker": c.get("ticker"),
-            "company": c.get("company_name"),
+            "company": company_name(c.get("ticker"), c.get("company_name")),
             "direction": direction_label(c.get("direction")),
             "call_date": day(c.get("prediction_date")),
             "check_date": day(c.get("evaluation_date")),
@@ -1011,9 +1056,15 @@ def latest_call_block(f: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]
 
 
 def ticker_calls(
-    body: dict[str, Any], limit: int, include_open: bool
+    body: dict[str, Any], limit: int, include_open: bool, today: date | None = None
 ) -> dict[str, Any]:
-    """GET /api/asset/{ticker}/consensus."""
+    """GET /api/asset/{ticker}/consensus.
+
+    With ``today``, people who called the stock in the last year come first in
+    both "most accurate" lists, and a record whose newest call on the stock is
+    over a year old is marked ``over_a_year_ago`` (live 2026-12-15: 170 rows in
+    these lists had made no call on the stock since before 2023; AAPL's first
+    row last called it in 2019)."""
     ticker = (body.get("ticker") or "").upper()
 
     checked = []
@@ -1076,6 +1127,19 @@ def ticker_calls(
                 }
             )
         )
+    best_overall = None
+    if today is not None:
+        cutoff = today - timedelta(days=OLD_CALL_DAYS)
+        for r in ranked:
+            lc = r.get("latest_call_on_this_ticker")
+            d = ev._parse_day((lc or {}).get("call_date"))
+            if lc and d:
+                lc["over_a_year_ago"] = d < cutoff
+        all_wall = [r for r in ranked if r.get("source") == "Wall St"]
+        ordered_wall = _recent_first(all_wall, today)
+        if all_wall and ordered_wall[0] is not all_wall[0]:
+            best_overall = all_wall[0]
+        ranked = _recent_first(ranked, today)
     best = ranked[:limit]
     # The same ranking, Wall St analysts only. Taken from the whole ranked
     # list, not from the first `limit` rows: on NVDA, YouTube channels held
@@ -1104,6 +1168,13 @@ def ticker_calls(
                 "the accuracy shown is the plain figure."
                 if shrunk
                 else "Ordered by accuracy on this ticker."
+            )
+            + (
+                " People who called it in the last year come first. When "
+                "over_a_year_ago is true, say the person has made no call on the stock "
+                "since that date: their record is old and says nothing about now."
+                if today is not None
+                else ""
             )
         )
     else:
@@ -1154,6 +1225,8 @@ def ticker_calls(
             "most_accurate_min_calls": min_calls,
             "most_accurate_list_note": list_note,
             "wall_st_most_accurate_on_this_ticker": wall_st,
+            "most_accurate_order": "called_it_in_the_last_year_first" if today is not None and best else None,
+            "best_wall_st_record_overall": best_overall,
             "most_accurate_note": best_note,
             "open_calls": open_calls,
             "note": DISCLAIMER,
@@ -1333,7 +1406,7 @@ def recently_checked(
         _drop_none(
             {
                 "ticker": c.get("ticker"),
-                "company": c.get("company_name"),
+                "company": company_name(c.get("ticker"), c.get("company_name")),
                 "direction": direction_label(c.get("direction")),
                 "result": result_label(c.get("outcome")),
                 "call_date": day(c.get("prediction_date")),
@@ -2154,7 +2227,7 @@ def _activity_call(c: dict[str, Any], checked: bool) -> dict[str, Any]:
     return _drop_none(
         {
             "ticker": c.get("ticker"),
-            "company": _text(c.get("company_name")),
+            "company": company_name(c.get("ticker"), c.get("company_name")),
             "direction": direction_label(c.get("direction")),
             "result": result_label(c.get("outcome")),
             "call_date": day(c.get("prediction_date")),
@@ -2248,7 +2321,9 @@ def watchlist(
         if new["count"]:
             bits.append(
                 f"{new['count']} new {ev._plural(new['count'], 'calls')} "
-                f"({new['up']} up, {new['down']} down: {_list_tickers(new['calls'])})"
+                f"({new['up']} up, {new['down']} down"
+                + (f", {hold} hold" if (hold := new["count"] - new["up"] - new["down"]) > 0 else "")
+                + f": {_list_tickers(new['calls'])})"
             )
         if bits:
             lines.append(f"{name}: " + "; ".join(bits) + ".")
@@ -2788,7 +2863,11 @@ def _holding_line(h: dict[str, Any]) -> str:
             line += f" Best other record: {_record_words(oth[0])} ({oth[0].get('source')})"
             line += _said(oth[0].get("latest_call_on_this_ticker"), t)
     cc = h.get("call_counts") or {}
-    if num(cc.get("up_pct")) is not None and num(cc.get("total")):
+    line = line.rstrip(". ")
+    if num(cc.get("total")) and num(cc.get("neutral_pct")) == 100:
+        # Every call a hold: "0.0% said up" would read as if nobody had a view.
+        line += f". All {int(cc['total'])} calls on it said hold"
+    elif num(cc.get("up_pct")) is not None and num(cc.get("total")):
         line += f". {cc['up_pct']}% of the {int(cc['total'])} calls on it said up"
     return line + "."
 
@@ -2925,6 +3004,11 @@ def _stock_sector_matches(raw: Any, wanted: str) -> bool:
     return name == wanted
 
 
+# A "top-ranked forecaster" needs this many up calls with a 13-week result
+# (Nimrod, 2026-12-15: "bar 30", as on the site's Best board).
+TOP_NOW_MIN_UP_CALLS = 30
+
+
 def top_calls_now(
     body: dict[str, Any],
     *,
@@ -2943,8 +3027,12 @@ def top_calls_now(
     (up calls agreed on by 2+, top 10): then fewer stocks can show up.
     """
     days = num(body.get("open_call_days")) or 180
+    # Same floor as the API (simple_views.BEST_MIN_CALLS), so an API from
+    # before that change cannot list a record that rests on a handful of calls.
     experts: dict[Any, dict[str, Any]] = {
-        e["id"]: e for e in (body.get("experts") or []) if isinstance(e, dict) and e.get("id") is not None
+        e["id"]: e for e in (body.get("experts") or [])
+        if isinstance(e, dict) and e.get("id") is not None
+        and (num(e.get("alpha_calls")) is None or num(e.get("alpha_calls")) >= TOP_NOW_MIN_UP_CALLS)
     }
     rows: list[dict[str, Any]] = []
     for s in body.get("stocks") or []:
@@ -3027,7 +3115,7 @@ def top_calls_now(
         "how_chosen": (
             f"Top-ranked forecasters = the {num(body.get('best_expert_count')) or 'top'} highest on "
             "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
-            f"years). Only their calls still open and made in the last {days} days count, one per "
+            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls. Only their calls still open and made in the last {days} days count, one per "
             "person per stock. A stock is listed for up or down when at least two thirds of the "
             "top forecasters who called it agree."
         ),
@@ -3126,7 +3214,7 @@ def top_ranked_on_ticker(body: Any, ticker: str) -> dict[str, Any] | None:
         "summary": said,
         "how_chosen": (
             "Top-ranked = the top of Eidolum's ranking whose up calls beat the S&P 500 on average "
-            "over 13 weeks (last 2 years); eidolum_top_calls_now lists their records. Their newest "
+            f"over 13 weeks (last 2 years, at least {TOP_NOW_MIN_UP_CALLS} up calls); eidolum_top_calls_now lists their records. Their newest "
             "open call on the stock counts. This is what they say, not a forecast: say how many "
             "people it is and give the dates."
         ),

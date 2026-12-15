@@ -609,7 +609,8 @@ async def test_leaderboard_filters_and_shape():
 async def test_leaderboard_default_sends_no_filters():
     api = FakeAPI()
     data(await call(api, "eidolum_leaderboard", {}))
-    assert dict(api.requests[0].url.params) == {"limit": "25"}
+    # Only the 30-up-call floor of the site's Best board (2026-12-15).
+    assert dict(api.requests[0].url.params) == {"limit": "25", "min_predictions": "30"}
 
 
 async def test_leaderboard_market_board_rows():
@@ -1456,6 +1457,12 @@ async def test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_lis
     assert [b["name"] for b in top] == [
         "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Priya Nair", "Tom Okafor",
     ]
+    # A row already listed in full is named by its rank there, not repeated.
+    by_id = {r["id"]: r for r in out["rows"]}
+    for b in top:
+        if b["id"] in by_id:
+            assert set(b) == {"id", "name", "same_as_row"} and by_id[b["id"]]["rank"] == b["same_as_row"]
+    top = [by_id.get(b["id"], b) if "same_as_row" in b else b for b in top]
     first = top[0]
     assert first["return_vs_sp500"]["avg_13_week_return_above_sp500_pct"] == 14.2
     assert first["right"] + first["close"] + first["wrong"] == first["scored_calls"] == 120
@@ -1785,7 +1792,9 @@ async def test_a_bank_is_found_under_the_spelling_people_type():
     seen: list[str] = []
     api = _name_api({"j.p. morgan": [_TRUST], "jp morgan": [_BANK, _TRUST]}, seen)
     out = data(await call(api, "eidolum_search_forecasters", {"query": "J.P. Morgan"}))
-    assert [m["id"] for m in out["matches"]] == [1106, 8188] and out["searched_as"] == "jp morgan"
+    # The trust known only from insider filings is left out (and counted).
+    assert [m["id"] for m in out["matches"]] == [1106] and out["searched_as"] == "jp morgan"
+    assert out["insider_filers_left_out"] == 1
     assert seen == ["J.P. Morgan", "jp morgan"]
     api = _name_api({"citigroup": [_CITI_INC], "citi": [_CITI_INC, _CITI]})
     out = data(await call(api, "eidolum_search_forecasters", {"query": "Citigroup"}))
@@ -1957,9 +1966,9 @@ async def test_accuracy_list_can_ask_for_short_records():
                                                     fx("leaderboard"))})
     await call(api, "eidolum_leaderboard", {"sector": "tech", "sort": "accuracy", "min_calls": 10})
     assert seen[-1]["min_predictions"] == "10"
-    # The market-beating ranking has its own minimum: the parameter is not sent.
+    # The market-beating ranking has its own minimum: 30 up calls, whatever was asked.
     await call(api, "eidolum_leaderboard", {"sector": "tech", "min_calls": 10})
-    assert "min_predictions" not in seen[-1]
+    assert seen[-1]["min_predictions"] == "30"
     res = await call(api, "eidolum_leaderboard", {"min_calls": 5})
     assert res.is_error
 
@@ -2032,3 +2041,17 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
     assert check.index('row("All stocks"') < check.index('row("On "')
+
+
+async def test_did_you_mean_leaves_out_insider_filers():
+    """A call check on 'Goldman' offers other forecasters, not private people
+    known only from insider filings ('GOLDMAN NEAL I')."""
+    rows = [{"id": 1, "name": "Goldman Sachs", "platform": "institutional", "scored_predictions": 900},
+            {"id": 2, "name": "GOLDMAN NEAL I", "platform": "insider", "scored_predictions": 2},
+            {"id": 3, "name": "Ken Goldman", "platform": "institutional", "scored_predictions": 40}]
+    api = FakeAPI({"/api/analysts": (200, rows)})
+    api.routes["/api/forecaster/1"] = (200, dict(fx("forecaster"), id=1, name="Goldman Sachs"))
+    api.routes["/api/forecaster/1/on-ticker/AAPL"] = (200, fx("on_ticker"))
+    out = data(await call(api, "eidolum_check_call", {"forecaster": "goldman", "ticker": "AAPL"}))
+    assert out["forecaster"]["name"] == "Goldman Sachs"
+    assert all(m["id"] != 2 for m in out.get("other_matches", []))
