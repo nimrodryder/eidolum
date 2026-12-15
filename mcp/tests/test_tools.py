@@ -1661,15 +1661,19 @@ def test_scorecard_page_is_self_contained():
 
     # No network: nothing is loaded or sent anywhere. The only address in the
     # page is eidolum.com, used to check a link before asking the app to open it.
-    urls = set(re.findall(r"https?://[^\s\"'<>)]+", CARD_HTML))
+    # The SVG namespace of the inline logo is a name, not an address that is loaded.
+    urls = set(re.findall(r"https?://[^\s\"'<>)]+", CARD_HTML)) - {"http://www.w3.org/2000/svg"}
     assert urls == {"https://www.eidolum.com"}
-    lowered = CARD_HTML.lower()
+    # The brand font travels inside the page: every url() is a data: font.
+    fonts = re.findall(r"url\(([^)]*)\)", CARD_HTML)
+    assert len(fonts) == 3 and all(f.startswith("data:font/woff2;base64,") for f in fonts)
+    lowered = re.sub(r"url\(data:font/woff2;base64,[^)]*\)", "", CARD_HTML).lower()
     for banned in ("fetch(", "xmlhttprequest", "websocket", "<img", "<link", "src=", "@import",
                    "url(", "innerhtml", "document.write", "eval(", "localstorage", "cookie"):
         assert banned not in lowered, banned
     # Opening a link goes through the host app, and only for eidolum.com.
     assert "ui/open-link" in CARD_HTML and "url.indexOf(SITE + \"/\") === 0" in CARD_HTML
-    assert_no_leaks({"page": CARD_HTML.replace("https://www.eidolum.com", "")})
+    assert_no_leaks({"page": CARD_HTML.replace("https://www.eidolum.com", "").replace("http://www.w3.org/2000/svg", "")})
 
 
 async def test_tool_answers_are_the_same_with_or_without_the_scorecard():
