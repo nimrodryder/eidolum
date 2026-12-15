@@ -30,7 +30,9 @@ def test_stock_lists_put_people_who_called_it_lately_first():
     out = shape.ticker_calls(_body(), 10, False, TODAY)
     assert [r["name"] for r in out["wall_st_most_accurate_on_this_ticker"]] == ["Recent Analyst", "Old Bank"]
     assert [r["name"] for r in out["most_accurate_on_this_ticker"]][0] == "Recent Analyst"
-    old = out["wall_st_most_accurate_on_this_ticker"][1]["latest_call_on_this_ticker"]
+    # Rows the answer lists in full are named by their place there.
+    assert out["wall_st_most_accurate_on_this_ticker"][1]["same_as_row"] == 2
+    old = out["most_accurate_on_this_ticker"][1]["latest_call_on_this_ticker"]
     assert old["over_a_year_ago"] is True
     assert out["best_wall_st_record_overall"]["name"] == "Old Bank"
     assert out["most_accurate_order"] == "called_it_in_the_last_year_first"
@@ -93,3 +95,18 @@ def test_card_script_parses(tmp_path):
         f.write_text(js)
         res = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
+
+
+def test_ranked_as_figure_only_when_it_follows_the_order():
+    def r(a, n):
+        return {"return_vs_sp500": {"up_calls_measured": n, "avg_13_week_return_above_sp500_pct": a}}
+    rows = [r(29.04, 68), r(28.31, 46), r(28.35, 31)]
+    shape.add_ranked_as(rows, "return_on_up_calls")
+    assert [x["return_vs_sp500"]["ranked_as_pct"] for x in rows] == [22.4, 19.7, 17.2]
+    # Out of the API's order (the formula changed): no figure at all.
+    rows = [r(10.0, 50), r(30.0, 50)]
+    shape.add_ranked_as(rows, "return_on_up_calls")
+    assert all("ranked_as_pct" not in x["return_vs_sp500"] for x in rows)
+    rows = [r(29.04, 68)]
+    shape.add_ranked_as(rows, "accuracy")
+    assert "ranked_as_pct" not in rows[0]["return_vs_sp500"]

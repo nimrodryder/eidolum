@@ -627,6 +627,8 @@ async def test_leaderboard_market_board_rows():
         "up_calls_measured": 17,
         "avg_13_week_return_above_sp500_pct": 53.01,
         "period": "last_2_years",
+        # The figure the order rests on: 53.01 x 17 / (17 + 20).
+        "ranked_as_pct": 24.4,
     }
     assert any("17 up calls" in w for w in first["sample_warnings"])
     assert "sample_warnings" not in out["rows"][1]
@@ -983,6 +985,7 @@ async def test_leaderboard_down_calls():
         "down_calls_measured": 44,
         "avg_13_week_lag_of_stock_vs_sp500_pct": 18.17,
         "period": "last_2_years",
+        "ranked_as_pct": 12.5,
     }
     assert "up_calls_measured" not in json.dumps(out["rows"])
     assert out["ranked_by"].startswith("how far the stocks they called down")
@@ -1304,8 +1307,11 @@ async def test_stock_card_gets_five_wall_st_analysts_however_short_the_list():
     assert [b["name"] for b in wall_st] == [
         "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Priya Nair", "Tom Okafor",
     ]
-    assert all(b["source"] == "Wall St" and b["scored_calls_on_this_ticker"] >= 10 for b in wall_st)
-    assert wall_st[0]["right"] + wall_st[0]["close"] + wall_st[0]["wrong"] == 40
+    # Rows already listed above are named by their place there, not repeated.
+    assert [b.get("same_as_row") for b in wall_st] == [2, 3, None, None, None]
+    full = [out["most_accurate_on_this_ticker"][b["same_as_row"] - 1] if b.get("same_as_row") else b for b in wall_st]
+    assert all(b["source"] == "Wall St" and b["scored_calls_on_this_ticker"] >= 10 for b in full)
+    assert full[0]["right"] + full[0]["close"] + full[0]["wrong"] == 40
 
     # No Wall St analyst with a real record: an empty list, so the card says so.
     body = _nvda_body()
@@ -1925,7 +1931,7 @@ def test_card_never_prints_a_missing_value():
     assert 'typeof sec.sector === "string" && sec.sector' in CARD_HTML
     assert '(s.ticker || "this stock") + ": too few' in CARD_HTML
     assert "per.label || (per.from && per.to)" in CARD_HTML
-    assert "Array.isArray(fresh[0].thin_coverage_months)" in CARD_HTML
+    assert "Array.isArray(f.thin_coverage_months)" in CARD_HTML
     # A long name with no spaces wraps inside the card instead of widening it.
     assert "max-width: 560px; overflow-wrap: anywhere; }" in CARD_HTML
 
@@ -2037,10 +2043,11 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     assert "2 right, 0 close, 1 wrong." in out["summary"] and "%" not in first
     from eidolum_mcp.card import CARD_HTML
 
-    # The card says "2 of 3 right" and lists the sector and all stocks first.
+    # The card says "2 of 3 right". The stock the user asked about comes first
+    # (critique 2026-12-15), then the sector and all stocks.
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
-    assert check.index('row("All stocks"') < check.index('row("On "')
+    assert check.index('row("On "') < check.index('row("All stocks"')
 
 
 async def test_did_you_mean_leaves_out_insider_filers():

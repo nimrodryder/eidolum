@@ -118,5 +118,6 @@ def test_decided_soon_card_lists_wall_st_only():
     assert "else if (isNum(d.open_calls_decided) && Array.isArray(d.calls)) renderSoon(d);" in CARD_HTML
     body = CARD_HTML[CARD_HTML.index("function renderSoon"):CARD_HTML.index("function renderVideo")]
     assert 'c.forecaster.source === "Wall St"' in body
-    assert "still open" in body and "does not make the next call right" in body
+    assert "still open" in body and "FINE_NOW" in body
+    assert "does not make the next call right" in CARD_HTML
     assert "innerHTML" not in body

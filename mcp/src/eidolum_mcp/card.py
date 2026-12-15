@@ -42,7 +42,8 @@ CARD_HTML = r"""<!doctype html>
   --track: rgba(33, 33, 33, .08);
   --accent: var(--ink);
   --good: #107932; --close: #767676; --bad: #c72b2a;
-  --up: #107932; --down: #c72b2a;
+  /* Up/down and the sign of a return are not results: they stay in ink. */
+  --up: var(--ink); --down: var(--ink);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -52,15 +53,15 @@ CARD_HTML = r"""<!doctype html>
   --line: var(--color-border-secondary, #3b3b3b);
   --track: rgba(235, 234, 235, .10);
   --good: #5b9d66; --close: #8c8c8c; --bad: #dd6d63;
-  --up: #5b9d66; --down: #dd6d63;
+  --up: var(--ink); --down: var(--ink);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
-body { font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--ink); }
+body { font: 14px/1.45 var(--font-sans, Overpass, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--ink); font-variant-numeric: tabular-nums; }
 #card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 560px; overflow-wrap: anywhere; }
 #card:empty { display: none; }
-.brand { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); font-weight: 600; }
+.brand { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); font-weight: 600; }
 h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .sub { color: var(--ink2); font-size: 13px; margin-top: 2px; }
 .hero { display: flex; align-items: baseline; gap: 10px; margin: 14px 0 2px; flex-wrap: wrap; }
@@ -79,11 +80,12 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .bar.meter { background: var(--track); border-radius: 4px; gap: 0; }
 .bar.meter i { background: var(--accent); }
 .bar.none { background: var(--track); border-radius: 4px; }
-.split { color: var(--ink2); font-size: 12px; }
+.split { color: var(--ink2); font-size: 13px; }
+.who-line { color: var(--ink); font-size: 13px; font-weight: 600; margin-top: 6px; }
 .split .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 0; }
-.split span + span { margin-left: 10px; }
+.split span:not(.nb) + span:not(.nb) { margin-left: 10px; }
 .nb { white-space: nowrap; }
-.partial { color: var(--ink2); font-size: 12px; margin-top: 2px; }
+.partial { color: var(--ink2); font-size: 13px; margin-top: 2px; }
 .fine { color: var(--ink2); font-size: 12px; margin-top: 12px; }
 .lines { margin-top: 8px; display: grid; gap: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 14px; }
@@ -92,27 +94,28 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .tile .value { font-size: 22px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
 .tile .value.up { color: var(--up); } .tile .value.down { color: var(--down); }
 .tile .foot { color: var(--ink2); font-size: 12px; margin-top: 2px; }
-.caution { margin-top: 12px; font-size: 12px; color: var(--ink2); }
+.caution { margin-top: 12px; font-size: 13px; color: var(--ink2); }
+.lede { margin-top: 8px; font-size: 13px; color: var(--ink); }
 .footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
-.footer small { color: var(--ink2); font-size: 11px; }
-button.link { font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.footer small { color: var(--ink2); font-size: 12px; }
+button.link { font: inherit; font-size: 14px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+button.name { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+button.name:hover { text-decoration-color: var(--ink); }
+button.name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.link:hover { border-color: var(--accent); }
 button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
-.col { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
-.col .who { font-weight: 600; overflow-wrap: anywhere; }
-.col .meta { color: var(--ink2); font-size: 12px; }
-.col .big { font-size: 30px; font-weight: 600; line-height: 1.1; margin-top: 6px; }
-.col .big.up { color: var(--up); } .col .big.down { color: var(--down); }
-.col .lbl { color: var(--ink2); font-size: 12px; margin-top: 8px; }
-.col.lead { border-color: var(--accent); }
+table.vs { width: 100%; border-collapse: collapse; margin-top: 12px; table-layout: fixed; }
+table.vs th, table.vs td { text-align: left; vertical-align: top; padding: 8px 6px 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+table.vs thead th, table.vs thead td { border-top: 0; font-size: 13px; }
+table.vs th[scope=row] { color: var(--ink2); font-weight: 400; font-size: 13px; width: 34%; }
+table.vs td b { font-size: 18px; font-weight: 600; }
+table.vs td small { display: block; color: var(--ink2); font-size: 12px; }
 h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-@media (max-width: 420px) { .cols { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<div id="card" role="group" aria-label="Eidolum scorecard"></div>
+<main id="card" aria-label="Eidolum record"></main>
 <script>
 (function () {
   "use strict";
@@ -121,11 +124,33 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   var SITE = "https://www.eidolum.com";
 
   function post(msg) { msg.jsonrpc = "2.0"; host.postMessage(msg, "*"); }
+  var DATE = /(\d{4}-\d{2}-\d{2})/;
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
-    if (text !== undefined && text !== null) n.textContent = String(text);
+    if (text !== undefined && text !== null) addText(n, String(text));
     return n;
+  }
+  // Text with every YYYY-MM-DD date kept on one line.
+  function addText(n, t) {
+    t.split(DATE).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2) { var s = document.createElement("span"); s.className = "nb"; s.textContent = part; n.appendChild(s); }
+      else n.appendChild(document.createTextNode(part));
+    });
+    return n;
+  }
+  // "right" -> "Right": a result word is capitalised (brand).
+  function cap(w) { w = String(w || ""); return w.charAt(0).toUpperCase() + w.slice(1); }
+  function linkOk(url) { return typeof url === "string" && (url === SITE || url.indexOf(SITE + "/") === 0); }
+  function open(url) { post({ id: nextId++, method: "ui/open-link", params: { url: url } }); }
+  // A name that opens its record on Eidolum when the answer has the link.
+  function nameNode(text, url) {
+    if (!linkOk(url)) return el("span", "name", text);
+    var b = el("button", "name", text);
+    b.type = "button";
+    b.addEventListener("click", function () { open(url); });
+    return b;
   }
   function isNum(x) { return typeof x === "number" && isFinite(x); }
   function pct(x) { return isNum(x) ? x.toFixed(1) + "%" : "n/a"; }
@@ -154,9 +179,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
 
   // One record: name on the left, accuracy on the right, a right/close/wrong bar below.
   // Under 10 calls the bar is shown but flagged: it is anecdote, not a record.
-  function row(name, block, note, bare) {
+  function row(name, block, note, bare, url) {
     var r = el("div", "row"), top = el("div", "top");
-    top.appendChild(el("span", "name", name));
+    top.appendChild(nameNode(name, url));
     var n = block && isNum(block.scored_calls) ? block.scored_calls : null;
     var val = el("span", "val");
     if (n && bare) {
@@ -174,24 +199,13 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     }
     top.appendChild(val);
     r.appendChild(top);
-    var bar = el("div", "bar");
+    // The bar only where the right / close / wrong counts are known: a bare
+    // accuracy needs no gauge, the number says it.
     var hasSplit = n && isNum(block.right) && isNum(block.close) && isNum(block.wrong);
-    if (hasSplit) {
-      [["r", block.right, "right"], ["c", block.close, "close"], ["w", block.wrong, "wrong"]].forEach(function (p) {
-        if (p[1] > 0) { var s = el("i", p[0]); s.style.flex = p[1] + " 1 0"; s.title = fmt(p[1]) + " " + p[2]; bar.appendChild(s); }
-      });
-      bar.setAttribute("role", "img");
-      bar.setAttribute("aria-label", block.right + " right, " + block.close + " close, " + block.wrong + " wrong");
-    } else if (n && isNum(block.accuracy_pct)) {
-      bar.className = "bar meter";
-      var f = el("i"); f.style.width = Math.max(0, Math.min(100, block.accuracy_pct)) + "%"; bar.appendChild(f);
-    } else {
-      bar.className = "bar none";
-    }
-    r.appendChild(bar);
+    if (hasSplit) r.appendChild(splitBar(block));
     if (hasSplit) {
       var split = el("div", "split");
-      [["good", block.right, "right"], ["close", block.close, "close"], ["bad", block.wrong, "wrong"]].forEach(function (p) {
+      [["good", block.right, "Right"], ["close", block.close, "Close"], ["bad", block.wrong, "Wrong"]].forEach(function (p) {
         var s = el("span"), d = el("i", "dot"); d.style.background = "var(--" + p[0] + ")";
         s.appendChild(d); s.appendChild(document.createTextNode(fmt(p[1]) + " " + p[2])); split.appendChild(s);
       });
@@ -201,6 +215,16 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       r.appendChild(el("div", "split", "\u26A0 too few to judge"));
     }
     return r;
+  }
+
+  function splitBar(block) {
+    var bar = el("div", "bar");
+    [["r", block.right, "Right"], ["c", block.close, "Close"], ["w", block.wrong, "Wrong"]].forEach(function (p) {
+      if (p[1] > 0) { var s = el("i", p[0]); s.style.flex = p[1] + " 1 0"; s.title = fmt(p[1]) + " " + p[2]; bar.appendChild(s); }
+    });
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", block.right + " Right, " + block.close + " Close, " + block.wrong + " Wrong");
+    return bar;
   }
 
   function tile(label, value, foot, tone) {
@@ -215,20 +239,20 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var box = el("div", "tiles");
     if (ret && isNum(ret.avg_13_week_return_above_sp500_pct)) {
       var a = ret.avg_13_week_return_above_sp500_pct;
-      box.appendChild(tile("Up calls vs S&P 500, 13 weeks", (a > 0 ? "▲ " : a < 0 ? "▼ " : "") + signed(a),
-        "average of " + calls(ret.up_calls_measured, "up calls") + (retPeriod ? ", " + period(retPeriod) : ""),
-        a > 0 ? "up" : a < 0 ? "down" : ""));
+      box.appendChild(tile("Their up calls vs the S&P 500", signed(a),
+        "average after 13 weeks \u00B7 " + calls(ret.up_calls_measured, "up calls") + (retPeriod ? " \u00B7 " + period(retPeriod) : "")));
     }
     if (up && isNum(up.direction_right_pct) && isNum(up.always_up_pct)) {
-      box.appendChild(tile("Direction right", pct(up.direction_right_pct),
-        "vs " + pct(up.always_up_pct) + " for always saying up (" + calls(up.calls, "calls") + ")"));
+      box.appendChild(tile("Right on direction vs always saying up", pct(up.direction_right_pct) + " vs " + pct(up.always_up_pct),
+        (up.verdict ? cap(up.verdict) + " \u00B7 " : "") + calls(up.calls, "calls")));
     }
     return box.children.length ? box : null;
   }
 
   function header(title, sub) {
     var h = el("div");
-    h.appendChild(el("div", "brand", "Eidolum · checked track record"));
+    card.setAttribute("aria-label", "Eidolum: " + title);
+    h.appendChild(el("div", "brand", "Eidolum \u00B7 on the record"));
     h.appendChild(el("h1", "", title));
     if (sub) h.appendChild(el("div", "sub", sub));
     return h;
@@ -242,15 +266,17 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     return bits.join(" · ");
   }
 
-  function footer(url, label) {
+  var FINE = "Accuracy counts a close call as half. Not investment advice.";
+  var FINE_NOW = "Accuracy counts a close call as half. A good record does not make the next call right. Not investment advice.";
+  function asOf(d) {
+    var fr = (d && Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source && f.updated_through; });
+    return fr.length ? "Calls through " + fr.map(function (f) { return f.source + " " + f.updated_through; }).join(", ") + ". " : "";
+  }
+  function footer(url, label, d, fine) {
     var f = el("div", "footer");
-    if (typeof url === "string" && (url === SITE || url.indexOf(SITE + "/") === 0)) {
-      var b = el("button", "link", label + " ↗");
-      b.type = "button";
-      b.addEventListener("click", function () { post({ id: nextId++, method: "ui/open-link", params: { url: url } }); });
-      f.appendChild(b);
-    }
-    f.appendChild(el("small", "", "Accuracy counts a close call as half. Past accuracy does not predict future results. Not investment advice."));
+    var b = openBtn(url, label);
+    if (b) f.appendChild(b);
+    f.appendChild(el("small", "", asOf(d) + (fine || FINE)));
     return f;
   }
 
@@ -267,7 +293,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (career.scored_calls >= 10) {
       var hero = el("div", "hero");
       hero.appendChild(el("b", "", pct(career.accuracy_pct)));
-      hero.appendChild(el("span", "", "accuracy on " + calls(career.scored_calls, "scored calls")));
+      hero.appendChild(el("span", "", "accuracy over their whole career"));
       card.appendChild(hero);
     }
     var rows = el("div", "rows");
@@ -275,7 +301,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (acc.last_2_years) rows.appendChild(row("Last 2 years", acc.last_2_years));
     if (acc.last_12_months) rows.appendChild(row("Last 12 months", acc.last_12_months));
     if ((acc.last_2_years || {}).coverage_note || (acc.last_12_months || {}).coverage_note)
-      rows.appendChild(el("div", "partial", "+ Only their latest scored calls were counted, so each period has more."));
+      rows.appendChild(el("div", "partial", "+ Only their latest checked calls were counted, so each period has more."));
     card.appendChild(rows);
     // "What are they best at?": up to three sectors with a real sample, best first.
     var secs = (Array.isArray(d.sectors) ? d.sectors : []).filter(function (x) {
@@ -290,24 +316,30 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (t) card.appendChild(t);
     var c = caution([career.sample_warning, (r[key] || {}).sample_warning, (d.vs_always_saying_up || {}).sample_warning]);
     if (c) card.appendChild(c);
-    card.appendChild(footer(f.eidolum_url, "Open on Eidolum"));
+    card.appendChild(footer(f.eidolum_url, "Open " + (f.name || "the record") + " on Eidolum", d));
   }
 
   function renderCheck(d) {
     var f = d.forecaster || {}, s = d.stock || {}, here = d.on_this_stock, o = d.overall || {};
     card.appendChild(header((f.name || "Forecaster") + " on " + (s.ticker || "this stock"),
       [s.company, who(f)].filter(Boolean).join(" · ")));
-    // The sector and overall records rest on many more calls, so they come
-    // first; the record on this one stock is the supporting fact below them.
+    // What was asked comes first: their record on this stock and when those
+    // calls were made. The sector and overall records give it context below.
     var rows = el("div", "rows");
-    var sec = d.in_this_sector;
-    if (sec && typeof sec.sector === "string" && sec.sector) rows.appendChild(row(sectorLabel(sec.sector), sec));
-    if (o.accuracy) rows.appendChild(row("All stocks", o.accuracy));
-    var open = here && isNum(here.open_calls) && here.open_calls > 0 ? ", " + fmt(here.open_calls) + " still open" : "";
-    rows.appendChild(row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + open : "not available"));
+    var openN = here && isNum(here.open_calls) && here.open_calls > 0 ? fmt(here.open_calls) + " still open" : "";
+    var onIt = row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + (openN ? ", " + openN : "") : "not available");
+    if (here && here.first_call_date && here.last_call_date) {
+      var old = Date.now() - Date.parse(here.last_call_date) > 365 * 864e5;
+      onIt.appendChild(el("div", "split", (old ? "\u26A0 " : "") + "Calls on it " + here.first_call_date + " to " + here.last_call_date +
+        " \u00B7 " + (openN || "none open")));
+    }
+    rows.appendChild(onIt);
     var same = here && here.scored_calls ? here.same_direction_calls : null;
     if (same && typeof same.direction === "string" && same.direction)
       rows.appendChild(row("Their " + same.direction + " calls on it", same));
+    var sec = d.in_this_sector;
+    if (sec && typeof sec.sector === "string" && sec.sector) rows.appendChild(row(sectorLabel(sec.sector), sec));
+    if (o.accuracy) rows.appendChild(row("All stocks", o.accuracy));
     card.appendChild(rows);
     var ret = o.return_vs_sp500;
     var t = tiles(ret, ret && ret.period, o.vs_always_saying_up);
@@ -317,57 +349,68 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       : null;
     var c = caution([thin, (o.accuracy || {}).sample_warning]);
     if (c) card.appendChild(c);
-    card.appendChild(footer(f.eidolum_url, "Open on Eidolum"));
+    card.appendChild(footer(f.eidolum_url, "Open " + (f.name || "the record") + " on Eidolum", d));
   }
 
   function openBtn(url, label) {
-    if (typeof url !== "string" || !(url === SITE || url.indexOf(SITE + "/") === 0)) return null;
-    var b = el("button", "link", label + " ↗");
+    if (!linkOk(url) || !label) return null;
+    var b = el("button", "link", label + " \u2197");
     b.type = "button";
-    b.addEventListener("click", function () { post({ id: nextId++, method: "ui/open-link", params: { url: url } }); });
+    b.setAttribute("aria-label", label);
+    b.addEventListener("click", function () { open(url); });
     return b;
   }
 
-  // Two forecasters side by side; the side that leads on accuracy gets an ink border.
+  // Two forecasters in one table that fits a phone: a row per measure, a
+  // column per forecaster, then one plain sentence on who leads.
   function renderCompare(d) {
     var A = d.compared[0] || {}, B = d.compared[1] || {}, fa = A.forecaster || {}, fb = B.forecaster || {};
     var leads = d.leads || {};
     card.appendChild(header((fa.name || "First") + " vs " + (fb.name || "Second"),
       (d.sector ? sectorLabel(d.sector) : "All stocks")));
     var none = !((A.accuracy || {}).scored_calls || (B.accuracy || {}).scored_calls);
-    var cols = el("div", "cols");
-    [A, B].forEach(function (S) {
-      var f = S.forecaster || {}, acc = S.accuracy || {}, ret = S.return_vs_sp500 || {};
-      var c = el("div", "col" + (leads.accuracy && leads.accuracy === f.name ? " lead" : ""));
-      c.appendChild(el("div", "who", f.name || ""));
-      var m = who(f); if (m) c.appendChild(el("div", "meta", m));
-      c.appendChild(el("div", "big", acc.scored_calls ? pct(acc.accuracy_pct) : "n/a"));
-      c.appendChild(el("div", "meta", acc.scored_calls
-        ? "accuracy on " + calls(acc.scored_calls, "calls") + (acc.scored_calls < 10 ? " \u26A0 too few to judge" : "")
-        : "no checked calls"));
-      c.appendChild(row("", acc, null).querySelector(".bar"));
-      var a = ret.avg_13_week_return_above_sp500_pct;
-      c.appendChild(el("div", "lbl", "Up calls vs S&P 500, 13 weeks"));
-      c.appendChild(el("div", "big" + (isNum(a) ? (a > 0 ? " up" : a < 0 ? " down" : "") : ""), isNum(a) ? signed(a) : "n/a"));
-      if (isNum(ret.up_calls_measured)) c.appendChild(el("div", "meta", ret.up_calls_measured
-        ? calls(ret.up_calls_measured, "up calls") + ", last 2 years" : "no measured up calls"));
-      cols.appendChild(c);
-    });
-    card.appendChild(cols);
+    var t = el("table", "vs"), head = el("thead"), hr = el("tr");
+    hr.appendChild(el("td", "", ""));
+    [fa, fb].forEach(function (f) { var th = el("th"); th.setAttribute("scope", "col"); th.appendChild(nameNode(f.name || "", f.eidolum_url)); hr.appendChild(th); });
+    head.appendChild(hr); t.appendChild(head);
+    var body = el("tbody");
+    function line(label, cells) {
+      var tr = el("tr"), th = el("th", "", label); th.setAttribute("scope", "row"); tr.appendChild(th);
+      cells.forEach(function (c) { var td = el("td"); if (c[0]) td.appendChild(el("b", "", c[0])); if (c[1]) td.appendChild(el("small", "", c[1])); tr.appendChild(td); });
+      body.appendChild(tr);
+    }
+    line("Accuracy", [A, B].map(function (S) {
+      var acc = S.accuracy || {};
+      return acc.scored_calls ? [pct(acc.accuracy_pct), "on " + calls(acc.scored_calls, "checked calls") + (acc.scored_calls < 10 ? " \u26A0 too few to judge" : "")] : ["n/a", "no checked calls"];
+    }));
+    line("Right \u00B7 Close \u00B7 Wrong", [A, B].map(function (S) {
+      var acc = S.accuracy || {};
+      return isNum(acc.right) && isNum(acc.close) && isNum(acc.wrong) ? ["", fmt(acc.right) + " \u00B7 " + fmt(acc.close) + " \u00B7 " + fmt(acc.wrong)] : ["", "n/a"];
+    }));
+    line("Up calls vs the S&P 500", [A, B].map(function (S) {
+      var ret = S.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct;
+      return [isNum(a) ? signed(a) : "n/a", isNum(ret.up_calls_measured) && ret.up_calls_measured ? "average after 13 weeks \u00B7 " + calls(ret.up_calls_measured, "up calls") + ", last 2 years" : "no measured up calls"];
+    }));
     var h = d.head_to_head;
     if (h && h.stocks_both_called) {
-      card.appendChild(el("h2", "", "On the " + h.stocks_both_called + (h.stocks_both_called === 1 ? " stock" : " stocks") + " both called"));
-      var rows = el("div", "rows");
-      rows.appendChild(row(fa.name || "First", h.first));
-      rows.appendChild(row(fb.name || "Second", h.second));
-      card.appendChild(rows);
+      line("On the " + fmt(h.stocks_both_called) + (h.stocks_both_called === 1 ? " stock" : " stocks") + " both called", [h.first, h.second].map(function (x) {
+        x = x || {};
+        return x.scored_calls ? [pct(x.accuracy_pct), "on " + calls(x.scored_calls, "calls")] : ["n/a", "no checked calls"];
+      }));
     }
+    t.appendChild(body);
+    card.appendChild(t);
     if (!none) {
-      var lead = el("div", "split");
-      lead.style.marginTop = "12px";
-      lead.textContent = "Leads: accuracy " + (leads.accuracy || "n/a") + " · return " + (leads.return_vs_sp500 || "n/a") +
-        (leads.head_to_head_accuracy ? " · head-to-head " + leads.head_to_head_accuracy : "");
-      card.appendChild(lead);
+      // One sentence per measure, in words: who is ahead, or "about even".
+      function said(what, v, nums) {
+        if (!v) return null;
+        return /even/i.test(v) ? what + ": about even." : what + ": " + v + " ahead" + (nums ? " (" + nums + ")" : "") + ".";
+      }
+      var ra = (A.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct, rb = (B.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct;
+      var lede = [said("Accuracy", leads.accuracy),
+        said("Up calls vs the S&P 500", leads.return_vs_sp500, isNum(ra) && isNum(rb) ? (leads.return_vs_sp500 === fb.name ? signed(rb) + " vs " + signed(ra) : signed(ra) + " vs " + signed(rb)) : null),
+        said("On stocks both called", leads.head_to_head_accuracy)].filter(Boolean);
+      if (lede.length) card.appendChild(el("div", "lede", lede.join(" ")));
     }
     // Nothing on either side is not "few calls": say there is nothing to compare.
     var thin = none
@@ -377,9 +420,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var c = caution([thin, d.sector_note]);
     if (c) card.appendChild(c);
     var f = el("div", "footer"), btns = el("div", "btns");
-    [openBtn(fa.eidolum_url, fa.name || "First"), openBtn(fb.eidolum_url, fb.name || "Second")].forEach(function (b) { if (b) btns.appendChild(b); });
+    [openBtn(fa.eidolum_url, "Open " + (fa.name || "first")), openBtn(fb.eidolum_url, "Open " + (fb.name || "second"))].forEach(function (b) { if (b) btns.appendChild(b); });
     f.appendChild(btns);
-    f.appendChild(el("small", "", "Accuracy counts a close call as half. Past accuracy does not predict future results. Not investment advice."));
+    f.appendChild(el("small", "", asOf(d) + FINE));
     card.appendChild(f);
   }
 
@@ -392,15 +435,17 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var min = isNum(d.most_accurate_min_calls) ? d.most_accurate_min_calls : 10;
     card.appendChild(header(t, [d.company, d.sector].filter(Boolean).join(" \u00B7 ")));
     card.appendChild(el("h2", "", "Who was right most on " + t));
-    var listed = Array.isArray(d.wall_st_most_accurate_on_this_ticker) ? d.wall_st_most_accurate_on_this_ticker
-      : Array.isArray(d.most_accurate_on_this_ticker) ? d.most_accurate_on_this_ticker : [];
+    var all = Array.isArray(d.most_accurate_on_this_ticker) ? d.most_accurate_on_this_ticker : [];
+    var listed = Array.isArray(d.wall_st_most_accurate_on_this_ticker) ? d.wall_st_most_accurate_on_this_ticker : all;
+    // A Wall St row the answer already lists in full points to it by place.
+    listed = listed.map(function (b) { return b && isNum(b.same_as_row) && all[b.same_as_row - 1] ? all[b.same_as_row - 1] : b; });
     var best = listed.filter(function (b) { return b && b.source === "Wall St" && b.name; }).slice(0, TICKER_ROWS);
     var rows = el("div", "rows");
     best.forEach(function (b, i) {
       var r = row((i + 1) + ". " + b.name + (b.firm ? " \u00B7 " + b.firm : ""), {
         scored_calls: b.scored_calls_on_this_ticker, accuracy_pct: b.accuracy_on_this_ticker_pct,
         right: b.right, close: b.close, wrong: b.wrong
-      });
+      }, null, false, b.eidolum_url);
       // What they said last on this stock: a 2019 record says little about now.
       var nc = newestCall(b.latest_call_on_this_ticker);
       if (nc) r.appendChild(el("div", "split", nc));
@@ -416,7 +461,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)
       box.appendChild(tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls"));
     else if (isNum(cc.up_pct))
-      box.appendChild(tile("Said up", pct(cc.up_pct), isNum(cc.down_pct) ? pct(cc.down_pct) + " said down" : null));
+      box.appendChild(tile("Said up", pct(cc.up_pct), (isNum(cc.down_pct) ? pct(cc.down_pct) + " said down \u00B7 " : "") + "all calls on " + t));
     if (box.firstChild) card.appendChild(box);
     var now = d.top_ranked_forecasters_now;
     if (now && isNum(now.up) && isNum(now.down))
@@ -430,40 +475,48 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       var c = caution([d.most_accurate_list_note, few ? "Small sample: some of these have fewer than 10 checked calls on " + t + "." : null]);
       if (c) card.appendChild(c);
     }
-    card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum"));
+    card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum", d));
   }
 
   // The leaderboard: the first five Wall St analysts in the order the server
-  // ranked them. The number on the right is the one the order rests on
-  // (13-week return against the S&P 500, or accuracy); the bar is accuracy.
+  // ranked them. On a return board the bold figure is their average against
+  // the S&P 500 and the line below gives the figure the order rests on (the
+  // average pulled toward zero for few calls), so the order never looks wrong.
   var BOARD_ROWS = 5;
   function boardRow(i, b, onReturn, down) {
     var r = el("div", "row"), top = el("div", "top");
-    top.appendChild(el("span", "name", (i + 1) + ". " + b.name));
+    var nm = nameNode((i + 1) + ". " + b.name, b.eidolum_url);
+    top.appendChild(nm);
     var ret = b.return_vs_sp500 || {};
     var a = down ? ret.avg_13_week_lag_of_stock_vs_sp500_pct : ret.avg_13_week_return_above_sp500_pct;
     var n = down ? ret.down_calls_measured : ret.up_calls_measured;
     var val = el("span", "val");
     if (onReturn && isNum(a)) {
       // Down calls: the figure is how far the stock fell behind the index, so positive is good.
-      val.appendChild(el("b", a > 0 ? "up" : a < 0 ? "down" : "", down ? Math.abs(a).toFixed(1) + "%" : signed(a)));
+      val.appendChild(el("b", "", down ? Math.abs(a).toFixed(1) + "%" : signed(a)));
       val.appendChild(el("small", "", down ? (a < 0 ? " ahead of S&P 500" : " behind S&P 500") : " vs S&P 500"));
     } else if (isNum(b.accuracy_pct) && b.scored_calls) {
-      val.appendChild(document.createTextNode(pct(b.accuracy_pct) + " "));
-      val.appendChild(el("small", "", "right"));
+      val.appendChild(el("b", "", pct(b.accuracy_pct)));
+      val.appendChild(el("small", "", " accuracy"));
     } else {
       val.appendChild(el("small", "", "no checked calls"));
     }
     top.appendChild(val);
     r.appendChild(top);
-    r.appendChild(row("", b, null).querySelector(".bar"));
-    var bits = [];
-    if (b.scored_calls) bits.push((onReturn ? pct(b.accuracy_pct) + " right on " : "") + calls(b.scored_calls, "checked calls"));
-    if (onReturn && isNum(a) && isNum(n)) bits.push("return from " + calls(n, down ? "down calls" : "up calls"));
-    else if (!onReturn && isNum(a)) bits.push(signed(a) + " vs S&P 500 on " + calls(n, down ? "down calls" : "up calls"));
     var few = (onReturn && isNum(n) && n < 30) || (!onReturn && b.scored_calls < 30);
+    var bits = [];
+    if (onReturn && isNum(n)) {
+      bits.push("on " + calls(n, down ? "down calls" : "up calls"));
+      if (isNum(ret.ranked_as_pct)) bits.push("counts as " + (down ? Math.abs(ret.ranked_as_pct).toFixed(1) + "%" : signed(ret.ranked_as_pct)) + " in the order");
+    } else if (!onReturn && b.scored_calls) {
+      bits.push("on " + calls(b.scored_calls, "checked calls"));
+      if (isNum(a)) bits.push(signed(a) + " vs S&P 500 on " + calls(n, down ? "down calls" : "up calls"));
+    }
     if (few) bits.push("\u26A0 small sample");
     r.appendChild(el("div", "split", bits.join(" \u00B7 ")));
+    if (onReturn && b.scored_calls && isNum(b.accuracy_pct))
+      r.appendChild(el("div", "split", pct(b.accuracy_pct) + " accuracy on " + calls(b.scored_calls, "checked calls") +
+        (isNum(b.right) && isNum(b.close) && isNum(b.wrong) ? " (" + fmt(b.right) + " Right, " + fmt(b.close) + " Close, " + fmt(b.wrong) + " Wrong)" : "")));
     return { node: r, few: few };
   }
 
@@ -475,7 +528,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
     // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
     if (down || f.direction === "down") where.push("down calls");
-    card.appendChild(header("Top Wall St analysts", where.join(" \u00B7 ")));
+    card.appendChild(header(onReturn
+      ? (down ? "Wall St analysts whose down calls were most right" : "Wall St analysts whose up calls beat the S&P 500 most")
+      : "Wall St analysts with the highest accuracy", where.join(" \u00B7 ")));
     // A board asked for YouTube or X counts calls from that source only, so
     // nobody on it is listed as a Wall St analyst, whatever the rows say.
     var other = f.source === "youtube" || f.source === "x";
@@ -488,9 +543,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       return r || b;
     });
     var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
-    if (best.length) card.appendChild(el("h2", "", onReturn
-      ? (down ? "Ranked by how far their down calls fell behind the S&P 500, adjusted for number of calls" : "Ranked by how far their up calls beat the S&P 500, adjusted for number of calls")
-      : "Ranked by share of calls right"));
+    var ranked = best.some(function (b) { return b.return_vs_sp500 && isNum(b.return_vs_sp500.ranked_as_pct); });
+    if (best.length && onReturn) card.appendChild(el("div", "lede", "Average gap after 13 weeks." + (ranked ? " Fewer calls count for less, so the order follows the figure each row \u201Ccounts as\u201D." : "")));
     var rows = el("div", "rows"), few = false;
     best.forEach(function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; rows.appendChild(x.node); });
     if (!best.length)
@@ -499,23 +553,21 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         : "No Wall St analyst has enough checked calls for this view."));
     card.appendChild(rows);
     if (best.length) {
-      // Without a period the return covers the last 2 years and accuracy every checked call.
-      card.appendChild(el("div", "fine", "Wall St analysts only. " + (onReturn
-        ? "Each " + (down ? "down" : "up") + " call is measured over the same 13 weeks against the S&P 500. " +
-          (per ? "Counts results that came in during the period." : "Return: calls from the last 2 years. Accuracy: all their checked calls here.")
-        : "Accuracy is the share of checked calls that were right" + (per ? ", among calls checked in the period." : "."))));
+      card.appendChild(el("div", "fine", onReturn
+        ? (per ? "Counts results that came in during the period." : "Return: calls from the last 2 years. Accuracy: all their checked calls here.")
+        : "Accuracy: share of checked calls that were right" + (per ? ", among calls checked in the period." : ".")));
       // A narrower word than the sector ("chips" on the Technology board) comes first.
       // A list that went below 30 checked calls says so (the API's own sentence).
       var c = caution([d.sector_note, d.list_note, few ? "Small sample: some of these rest on fewer than 30 calls." : null]);
       if (c) card.appendChild(c);
     }
-    card.appendChild(footer(d.eidolum_url, "Open the leaderboard on Eidolum"));
+    card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d));
   }
 
   // A plain row: name left, a short value right, one grey line below.
-  function plainRow(name, value, small, line) {
+  function plainRow(name, value, small, line, url) {
     var r = el("div", "row"), top = el("div", "top");
-    top.appendChild(el("span", "name", name));
+    top.appendChild(nameNode(name, url));
     var val = el("span", "val");
     if (value) val.appendChild(document.createTextNode(value + (small ? " " : "")));
     if (small) val.appendChild(el("small", "", small));
@@ -548,7 +600,14 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (names.length) {
       card.appendChild(el("h2", "", "Most right calls in the period"));
       var list = el("div", "rows");
-      names.forEach(function (b) { list.appendChild(row(b.name + (b.firm ? " · " + b.firm : ""), tally(b))); });
+      names.forEach(function (b) {
+        var tb = tally(b);
+        var r = plainRow(b.name + (b.firm ? " \u00B7 " + b.firm : ""), isNum(tb.right) ? fmt(tb.right) : null, isNum(tb.right) ? "Right" : null, null, b.eidolum_url);
+        if (isNum(tb.right) && isNum(tb.close) && isNum(tb.wrong)) r.appendChild(splitBar(tb));
+        r.appendChild(el("div", "split", pct(tb.accuracy_pct) + " accuracy on " + calls(tb.scored_calls, "checked calls") +
+          " (" + fmt(tb.right) + " Right, " + fmt(tb.close) + " Close, " + fmt(tb.wrong) + " Wrong)"));
+        list.appendChild(r);
+      });
       card.appendChild(list);
     }
     var latest = (Array.isArray(d.latest_checked_calls) ? d.latest_checked_calls : []).filter(function (c) {
@@ -561,15 +620,14 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         var line = el("div", "split"), dot = el("i", "dot");
         dot.style.background = "var(--" + (c.result === "right" ? "good" : c.result === "close" ? "close" : "bad") + ")";
         line.appendChild(dot);
-        line.appendChild(document.createTextNode([c.ticker + " " + (c.direction || ""), c.result,
-          (c.forecaster || {}).name].filter(Boolean).join(" · ")));
-        if (c.check_date) { line.appendChild(document.createTextNode(" · ")); line.appendChild(el("span", "nb", c.check_date)); }
+        addText(line, [(c.forecaster || {}).name, c.ticker + " " + (c.direction || ""),
+          c.call_date ? "said " + c.call_date : null, cap(c.result), c.check_date ? "checked " + c.check_date : null].filter(Boolean).join(" \u00B7 "));
         box.appendChild(line);
       });
       card.appendChild(box);
     }
     card.appendChild(el("div", "fine", "A few days show what just happened, not who is skilled."));
-    card.appendChild(footer(d.eidolum_url, "Open recent results on Eidolum"));
+    card.appendChild(footer(d.eidolum_url, "Open recent results on Eidolum", d));
   }
 
   // The forecasters the user follows: what got a result and what is new.
@@ -583,16 +641,19 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       var fo = f.forecaster || {}, ch = f.checked, nw = f.new_calls;
       var n = ch && isNum(ch.scored_calls) ? ch.scored_calls : 0, fresh = nw && isNum(nw.count) ? nw.count : 0;
       var bits = [];
-      if (n) bits.push(ch.right + " right, " + ch.close + " close, " + ch.wrong + " wrong");
-      if (fresh) bits.push(calls(fresh, "new calls") + (isNum(nw.up) && isNum(nw.down) ? " (" + nw.up + " up, " + nw.down + " down)" : ""));
+      if (n) bits.push(ch.right + " Right, " + ch.close + " Close, " + ch.wrong + " Wrong" + (n < 10 ? " \u26A0 too few to judge" : ""));
+      if (fresh) bits.push(calls(fresh, "new calls") + (isNum(nw.up) && isNum(nw.down)
+        ? " (" + nw.up + " up, " + nw.down + " down" + (isNum(nw.neutral) && nw.neutral ? ", " + nw.neutral + " hold" : "") + ")" : ""));
       // A quiet row in a few words; a row with its own note (e.g. activity not available) keeps it.
       var quiet = !f.note || /^Nothing checked/.test(f.note);
       if (!n && !fresh) bits.push(!fo.name ? (f.note || "Not found on Eidolum.")
-        : quiet ? "Nothing checked, no new calls" + (f.last_call_date ? " \u00B7 last\u00A0call\u00A0" + String(f.last_call_date).replace(/-/g, "\u2011") : "")
+        : quiet ? "Nothing checked, no new calls" + (f.last_call_date ? " \u00B7 last call " + f.last_call_date : "")
         : f.note);
-      var r = plainRow((fo.name || String(f.asked_for || "Unknown")) + (fo.source ? " · " + String(fo.source).replace(/ /g, "\u00A0") : ""),
-        null, n ? calls(n, "calls") + " checked" : fresh ? "new calls only" : "", null);
-      if (n) r.appendChild(row("", tally(ch), null).querySelector(".bar"));
+      var r = plainRow((fo.name || String(f.asked_for || "Unknown")) + (fo.source ? " \u00B7 " + String(fo.source).replace(/ /g, "\u00A0") : ""),
+        null, n ? calls(n, "calls") + " checked" : fresh ? "new calls only" : "", null, fo.eidolum_url);
+      // A bar on one or two calls looks like a record: under 10, words only.
+      var tb = n ? tally(ch) : null;
+      if (n >= 10 && isNum(tb.right) && isNum(tb.close) && isNum(tb.wrong)) r.appendChild(splitBar(tb));
       r.appendChild(el("div", "split", bits.join(" · ")));
       rows.appendChild(r);
     });
@@ -603,7 +664,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (later.length) rows.appendChild(el("div", "partial", "Not checked this time (10 at once): " + later.join(", ") + "."));
     card.appendChild(rows);
     card.appendChild(el("div", "fine", "Checked = calls whose time window ended in the period. A handful of calls says little about skill."));
-    card.appendChild(footer());
+    card.appendChild(footer(null, null, d));
   }
 
   // Search matches, shown only when the search is the answer ("which one did
@@ -624,12 +685,12 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       rows.appendChild(plainRow(x.name, n && isNum(x.accuracy_pct) ? pct(x.accuracy_pct) : null,
         n ? (isNum(x.accuracy_pct) ? "on " : "") + calls(n, "calls") : "no checked calls",
         [x.source, x.firm, x.last_call_date ? "last call " + x.last_call_date : null,
-         n && n < 30 ? "\u26A0 small sample" : null].filter(Boolean).join(" · ")));
+         n && n < 30 ? "\u26A0 small sample" : null].filter(Boolean).join(" \u00B7 "), x.eidolum_url));
     });
     if (m.length > SEARCH_ROWS) rows.appendChild(el("div", "partial", "+ " + (m.length - SEARCH_ROWS) + " more in the answer."));
     card.appendChild(rows);
     card.appendChild(el("div", "fine", "Accuracy on checked calls. Ask about one of them by name for the full record."));
-    card.appendChild(footer());
+    card.appendChild(footer(null, null, d));
   }
 
   // What Eidolum tracks and the date each source is updated through.
@@ -644,13 +705,16 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (fresh.length) {
       card.appendChild(el("h2", "", "Data updated through"));
       var rows = el("div", "rows");
+      var gaps = false;
       fresh.forEach(function (f) {
-        rows.appendChild(plainRow(f.source, f.updated_through || "unknown", f.is_current === false ? "⚠ behind" : null,
-          isNum(f.new_calls_last_7_days) ? fmt(f.new_calls_last_7_days) + " new " + (f.new_calls_last_7_days === 1 ? "call" : "calls") + " in the last 7 days" : null));
+        var r = plainRow(f.source, f.updated_through || "unknown", f.is_current === false ? "⚠ behind" : null,
+          isNum(f.new_calls_last_7_days) ? fmt(f.new_calls_last_7_days) + " new " + (f.new_calls_last_7_days === 1 ? "call" : "calls") + " in the last 7 days" : null);
+        var thin = (Array.isArray(f.thin_coverage_months) ? f.thin_coverage_months : []).filter(function (x) { return typeof x === "string"; });
+        if (thin.length) { gaps = true; r.appendChild(el("div", "split", "Few or no calls collected: " + thin.join(", "))); }
+        rows.appendChild(r);
       });
       card.appendChild(rows);
-      var thin = (Array.isArray(fresh[0].thin_coverage_months) ? fresh[0].thin_coverage_months : []).filter(function (x) { return typeof x === "string"; });
-      var c = caution([thin.length ? "Few or no calls were collected in " + thin.join(", ") + ". Silence there is not a quiet market." : null]);
+      var c = caution([gaps ? "Few calls were collected in the months marked above. Silence there is not a quiet market." : null]);
       if (c) card.appendChild(c);
     }
     card.appendChild(footer(d.eidolum_url, "How scoring works"));
@@ -664,13 +728,13 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   var DIR = { up: "up", down: "down", neutral: "hold" };
   function newestCall(lc) {
     if (!lc || !lc.call_date) return null;
-    var d = String(lc.call_date).replace(/-/g, "‑");
+    var d = String(lc.call_date);
     if (lc.over_a_year_ago)
-      return "⚠ No call on it since " + String(lc.call_date).slice(0, 4) + " (then " + (DIR[lc.direction] || "a call") +
-        (lc.result && !lc.is_open ? ", " + lc.result : "") + ")";
-    var what = "Newest call: " + (DIR[lc.direction] || "a call") + " on " + d;
-    if (lc.is_open) return what + " · still open";
-    return what + (lc.result ? " · turned out " + lc.result : "");
+      return "\u26A0 No call on it since " + d.slice(0, 4) + " (then " + (DIR[lc.direction] || "a call") +
+        (lc.result && !lc.is_open ? ", " + cap(lc.result) : "") + ")";
+    var what = "Newest call: " + (DIR[lc.direction] || "a call") + " on " + d;
+    if (lc.is_open) return what + " \u00B7 still open";
+    return what + (lc.result ? " \u00B7 " + cap(lc.result) : "");
   }
   function renderPortfolio(d) {
     var all = d.holdings.filter(function (h) { return h && h.ticker; });
@@ -683,7 +747,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       if (cov === "not_in_eidolum" || cov === "not_a_symbol") { missing.push(t); return; }
       var cc = h.call_counts || {};
       var said = isNum(cc.up_pct) && isNum(cc.total) && cc.total > 0
-        ? Math.round(cc.up_pct) + "% of " + calls(cc.total, "calls") + " said up" : null;
+        ? pct(cc.up_pct) + " of all " + calls(cc.total, "calls") + " said up" : null;
       var wall = (Array.isArray(h.most_accurate_wall_st) ? h.most_accurate_wall_st : [])
         .filter(function (b) { return b && b.source === "Wall St" && b.name; });
       var r = el("div", "row"), top = el("div", "top");
@@ -698,11 +762,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
           : "Too few checked calls on it to rank anyone."));
       } else {
         var b = wall[0], n = b.scored_calls_on_this_ticker;
-        var who = row(b.name + (b.firm ? " · " + b.firm : ""), {
+        var who = row("Best record: " + b.name + (b.firm ? " \u00B7 " + b.firm : ""), {
           scored_calls: n, accuracy_pct: b.accuracy_on_this_ticker_pct,
           right: b.right, close: b.close, wrong: b.wrong
-        });
-        who.querySelector(".name").style.fontWeight = "400";
+        }, null, false, b.eidolum_url);
         r.appendChild(who);
         var nc = newestCall(b.latest_call_on_this_ticker);
         if (nc) r.appendChild(el("div", "split", nc));
@@ -715,14 +778,15 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var later = (Array.isArray(d.not_checked) ? d.not_checked : []).filter(function (x) { return typeof x === "string"; });
     if (later.length) rows.appendChild(el("div", "partial", "Not checked this time (15 at once): " + later.join(", ") + "."));
     card.appendChild(rows);
-    card.appendChild(el("div", "fine", "Under each stock: the Wall St analyst with the best checked record on it (10+ checked calls on the stock, 5+ where marked), among those who called it in the last year when there are any, and the newest call they made on it. A good past record on a stock does not make the next call on it more likely to be right."));
+    card.appendChild(el("div", "fine", "Best record: the Wall St analyst most right on the stock (10+ checked calls on it, those who called it in the last year first) and their newest call on it."));
     var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source === "Wall St"; })[0];
     var c = caution([
       ws && ws.is_current === false && ws.updated_through ? "Wall St calls are updated through " + ws.updated_through + ": anything said after that is not in yet." : null,
       few ? "Small sample: some of these records rest on fewer than 10 checked calls on the stock." : null
     ]);
     if (c) card.appendChild(c);
-    card.appendChild(footer());
+    var tl = all.length === 1 ? openBtn(all[0].eidolum_url, "Open " + all[0].ticker + " on Eidolum") : null;
+    card.appendChild(footer(tl ? all[0].eidolum_url : null, tl ? "Open " + all[0].ticker + " on Eidolum" : null, d, FINE_NOW));
   }
 
   // Wall St vs YouTube vs X. No person is named, so all three sources show.
@@ -752,7 +816,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var c = caution([d.sector_note]);
     if (c) card.appendChild(c);
     card.appendChild(el("div", "fine", "Same yardsticks for every source. Sources call different stocks, so compare the measures, not the counts."));
-    card.appendChild(footer(d.eidolum_url, "Open the leaderboard"));
+    card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d));
   }
 
   // Open calls checked soon. The card picks names itself, so it stays with
@@ -786,8 +850,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       rows.appendChild(r);
     });
     card.appendChild(rows);
-    card.appendChild(el("div", "fine", "These calls are still open. A good record does not make the next call right."));
-    card.appendChild(footer(d.eidolum_url, "Open on Eidolum"));
+    card.appendChild(el("div", "fine", "These calls are still open."));
+    card.appendChild(footer(d.eidolum_url, "Open on Eidolum", d, FINE_NOW));
   }
 
   // One YouTube video the user pasted: the calls in it and how each turned
@@ -817,8 +881,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         var line = el("div", "split"), dot = el("i", "dot");
         dot.style.background = c.result === "right" ? "var(--good)" : c.result === "close" ? "var(--close)" : c.result === "wrong" ? "var(--bad)" : "var(--track)";
         line.appendChild(dot);
-        line.appendChild(document.createTextNode([c.ticker + (c.direction ? " " + c.direction : ""), c.result === "open" ? "still open" : c.result].filter(Boolean).join(" · ")));
-        if (c.call_date) { line.appendChild(document.createTextNode(" · ")); line.appendChild(el("span", "nb", c.call_date)); }
+        addText(line, [c.ticker + (c.direction ? " " + c.direction : ""), c.result === "open" ? "still open" : cap(c.result), c.call_date].filter(Boolean).join(" \u00B7 "));
         box.appendChild(line);
       });
       if (list.length > VIDEO_CALLS) box.appendChild(el("div", "split", "+ " + (list.length - VIDEO_CALLS) + " more in the answer"));
@@ -839,13 +902,17 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
 
   // What the top-ranked forecasters are calling now ("what is the best stock to buy").
   // It picks names itself, so the names under each stock are Wall St analysts only;
-  // the stocks and the counts are the whole answer's.
+  // the stocks and the counts are the whole answer's. It reads as a record of
+  // what was said, never as a list of picks: no numbering, counts in ink, and
+  // the people with their record under each stock.
   var NOW_ROWS = 5, NOW_NAMES = 2;
-  var NOW_TITLE = { up: "What top-ranked forecasters are calling up now", down: "What top-ranked forecasters are calling down now", split: "Where top-ranked forecasters disagree now" };
+  var NOW_TITLE = { up: "Open up calls from top-ranked forecasters", down: "Open down calls from top-ranked forecasters", split: "Where top-ranked forecasters disagree" };
+  var SRC_NAME = { "Wall St": "Wall St", YouTube: "YouTube", X: "X" };
   function nowRecord(f) {
     var ret = f.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct, bits = [];
-    if (isNum(a)) bits.push(signed(a) + " vs S&P 500");
-    if (isNum(f.accuracy_pct) && f.scored_calls) bits.push(pct(f.accuracy_pct) + " right on " + calls(f.scored_calls, "checked calls"));
+    if (isNum(a)) bits.push(signed(a) + " vs S&P 500" + (isNum(ret.up_calls_measured) ? " on " + calls(ret.up_calls_measured, "up calls") : ""));
+    if (isNum(f.accuracy_pct) && f.scored_calls) bits.push(pct(f.accuracy_pct) + " accuracy on " + calls(f.scored_calls, "checked calls") +
+      (f.scored_calls < 10 ? " \u26A0 too few to judge" : f.scored_calls < 30 ? " \u26A0 small sample" : ""));
     return bits.join(" \u00B7 ");
   }
   function renderNow(d) {
@@ -853,42 +920,53 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var sub = [];
     if (f.sector) sub.push(sectorLabel(f.sector));
     if (f.source) sub.push({ wallst: "Wall St only", youtube: "YouTube only", x: "X only" }[f.source] || f.source);
-    sub.push("open calls, newest per person");
+    sub.push(sub.length ? "newest call per person" : "Newest call per person");
     card.appendChild(header(NOW_TITLE[dir], sub.join(" \u00B7 ")));
+    card.appendChild(el("div", "lede", "What they said: not a pick, not a forecast."));
     var all = d.stocks.filter(function (x) { return x && x.ticker; });
-    var rows = el("div", "rows"), one = false;
-    all.slice(0, NOW_ROWS).forEach(function (x, i) {
+    var rows = el("div", "rows"), one = false, seen = {};
+    all.slice(0, NOW_ROWS).forEach(function (x) {
       var r = el("div", "row"), top = el("div", "top");
-      top.appendChild(el("span", "name", (i + 1) + ". " + x.ticker + (x.company_name ? " \u00B7 " + x.company_name : "")));
+      top.appendChild(el("span", "name", x.ticker + (x.company_name ? " \u00B7 " + x.company_name : "")));
       var val = el("span", "val");
       if (dir === "split") {
-        val.appendChild(el("b", "up", x.top_forecasters_up + " up"));
+        val.appendChild(el("b", "", x.top_forecasters_up + " up"));
         val.appendChild(el("small", "", " / "));
-        val.appendChild(el("b", "down", x.top_forecasters_down + " down"));
+        val.appendChild(el("b", "", x.top_forecasters_down + " down"));
       } else {
         var n = dir === "up" ? x.top_forecasters_up : x.top_forecasters_down, tot = (x.top_forecasters_up || 0) + (x.top_forecasters_down || 0);
-        if (isNum(n)) {
-          val.appendChild(el("b", dir, n + (tot && tot !== n ? " of " + tot : "") + (n === 1 && !(tot && tot !== n) ? " says " : " say ") + dir));
-        }
+        if (isNum(n)) val.appendChild(el("small", "", n + (tot && tot !== n ? " of " + tot : "") + (n === 1 && !(tot && tot !== n) ? " says " : " say ") + dir));
       }
       top.appendChild(val);
       r.appendChild(top);
       var fs = (Array.isArray(x.forecasters) ? x.forecasters : []).filter(function (p) { return p && p.name; });
       var wall = fs.filter(function (p) { return p.source === "Wall St"; }).slice(0, NOW_NAMES);
       wall.forEach(function (p) {
-        var line = p.name + (p.firm ? " (" + p.firm + ")" : ""), rec = nowRecord(p);
-        var call = p.their_call && p.their_call.call_date ? "called " + (DIR[p.their_call.direction] || "") + " on " + String(p.their_call.call_date).replace(/-/g, "\u2011") : "";
-        r.appendChild(el("div", "split", [line, rec, call].filter(Boolean).join(" \u00B7 ")));
+        var key = p.id || p.name;
+        var whoLine = el("div", "who-line");
+        whoLine.appendChild(nameNode(p.name + (p.firm ? " (" + p.firm + ")" : ""), p.eidolum_url));
+        r.appendChild(whoLine);
+        var call = p.their_call && p.their_call.call_date ? "said " + (DIR[p.their_call.direction] || "") + " on " + p.their_call.call_date : "";
+        // The same person under several stocks: their record once, then "record above".
+        r.appendChild(el("div", "split", [seen[key] ? "record above" : nowRecord(p), call].filter(Boolean).join(" \u00B7 ")));
+        seen[key] = true;
       });
-      var others = fs.length - wall.length + (isNum(x.more_forecasters) ? x.more_forecasters : 0);
-      if (others > 0) r.appendChild(el("div", "split", "+ " + others + (wall.length ? " more" : (others === 1 ? " forecaster" : " forecasters")) + " (names in the answer)"));
+      var rest = fs.filter(function (p) { return wall.indexOf(p) < 0; });
+      var others = rest.length + (isNum(x.more_forecasters) ? x.more_forecasters : 0);
+      if (others > 0) {
+        var by = {};
+        rest.forEach(function (p) { var k = SRC_NAME[p.source] || "other"; by[k] = (by[k] || 0) + 1; });
+        var parts = Object.keys(by).map(function (k) { return by[k] + " " + k; });
+        r.appendChild(el("div", "split", "+ " + others + (wall.length ? " more" : (others === 1 ? " forecaster" : " forecasters")) +
+          (parts.length && !isNum(x.more_forecasters) ? ": " + parts.join(", ") : "") + " (names in the answer)"));
+      }
       if (x.one_opinion_only) { one = true; r.appendChild(el("div", "split", "\u26A0 one forecaster only")); }
       rows.appendChild(r);
     });
     if (!all.length) rows.appendChild(el("div", "partial", d.empty_note || "Nothing to show for this question right now."));
     else if (all.length > NOW_ROWS) rows.appendChild(el("div", "partial", "+ " + (all.length - NOW_ROWS) + " more in the answer."));
     card.appendChild(rows);
-    card.appendChild(el("div", "fine", "Top-ranked = highest on Eidolum's ranking, whose up calls beat the S&P 500 over 13 weeks. Names shown: Wall St analysts. This is what they are saying, not a forecast: a good record does not make the next call right."));
+    card.appendChild(el("div", "fine", "Top-ranked: highest on Eidolum's ranking of up calls against the S&P 500 over 13 weeks, with at least 30 such calls. Names shown: Wall St."));
     var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (q) { return q && q.source === "Wall St"; })[0];
     var c = caution([
       d.sector_note,
@@ -897,7 +975,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       d.partial_note
     ]);
     if (c) card.appendChild(c);
-    card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
+    card.appendChild(footer(d.eidolum_url, "Open Eidolum", d, FINE_NOW));
   }
 
   function render(d) {
@@ -919,8 +997,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);
       else if (isNum(d.forecasters_tracked) && isNum(d.calls_tracked)) renderOverview(d);
     } catch (e) {
-      // A card that cannot be drawn is left out; the answer in the chat is unaffected.
+      // A card that cannot be drawn says so in one line; the answer in the chat is unaffected.
       while (card.firstChild) card.removeChild(card.firstChild);
+      card.appendChild(el("div", "partial", "This card could not be drawn. The answer has the record."));
       if (window.console && console.error) console.error("Eidolum card: " + e);
     }
     reportSize();

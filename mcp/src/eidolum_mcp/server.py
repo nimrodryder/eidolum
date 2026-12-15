@@ -655,6 +655,7 @@ def build_server(
                         "all of their up calls, not only the filtered ones"
                     )
 
+        shape.add_ranked_as(all_rows, shape.board_ranked_on(raw, sort))
         out: dict[str, Any] = {
             "filters": {
                 "source": source,
@@ -847,7 +848,8 @@ def build_server(
         forecasters with the best record on this ticker (only those with at
         least 10 scored calls on it), the same ranking for Wall St analysts
         only (`wall_st_most_accurate_on_this_ticker`, up to 5, which is what
-        the stock card shows), calls still open, and what the top-ranked
+        the stock card shows; a row already listed above is given by its
+        place there, `same_as_row`), calls still open, and what the top-ranked
         forecasters overall say about it now (`top_ranked_forecasters_now`).
         It reports calls and records; it does not say whether to buy.
         """
