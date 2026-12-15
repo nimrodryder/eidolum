@@ -230,7 +230,7 @@ export async function ExpertPage({
               label="Weighted lead over the S&P 500"
               note={
                 <>
-                  Number {place + 1} of {listed.length} on the list. {pct(listRow.alpha ?? beat, true)} average on{" "}
+                  Number {place + 1} of {listed.length} on the list. {pct(listRow.alpha ?? beat, true)} average over the S&P 500 on{" "}
                   {n(listRow.alpha_calls ?? track?.recent_calls ?? 0)} up calls; more calls weigh more.
                 </>
               }
@@ -251,7 +251,7 @@ export async function ExpertPage({
               checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"
             }
             label="Right, close counts half"
-            note={`(${n(right)} + half of ${n(close)}) ÷ ${n(checked)}`}
+            note={`(${n(right)} right + half of ${n(close)} close) ÷ ${n(checked)} checked`}
           />
           <Stat
             value={n(waiting)}

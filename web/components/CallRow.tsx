@@ -133,9 +133,9 @@ export function CallRow({
 }
 
 const money = (v: number | null | undefined) => (v ? `$${v.toFixed(2)}` : "–");
-/** Field value: whole dollars from $100 up, so four fields fit a phone row. */
+/** Field value: whole dollars from $10 up, so four fields fit a phone row without cutting. */
 const short = (v: number | null | undefined) =>
-  v ? (v >= 100 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(2)}`) : "–";
+  v ? (v >= 10 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(2)}`) : "–";
 
 /** The person's own words, short. Only verbatim quotes: analyst ratings have none. */
 function quoteOf(c: Call): string | null {
@@ -203,7 +203,7 @@ function DocketRow({
           {fields.map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="text-small text-muted">{label}</dt>
-              <dd className="truncate font-semibold text-ink">{value}</dd>
+              <dd className="font-semibold text-ink">{value}</dd>
             </div>
           ))}
         </dl>
@@ -214,8 +214,8 @@ function DocketRow({
         )}
         <p className="mt-1 flex flex-wrap items-center gap-x-5 text-small text-muted">
           <span>
-            {open ? (c.evaluation_date ? `Checked on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
-            {!open && checkPrice != null && <>, at about {money(checkPrice)}</>}
+            {open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
+            {!open && checkPrice != null && <>, at about {short(checkPrice)}</>}
           </span>
           {proof && (
             <a href={proof.href} rel="nofollow noopener" target="_blank" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
