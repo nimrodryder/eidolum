@@ -87,6 +87,8 @@ for (const [sz, vp] of Object.entries(sizes)) {
       if (scheme === 'light') {
         const axe = await new AxeBuilder({ page }).analyze().catch(e => ({ violations: [], error: String(e) }));
         info.axe = axe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }));
+        const cc = axe.violations.find(v => v.id === 'color-contrast');
+        if (cc) fs.writeFileSync(`${OUT}/${key}_contrast.txt`, cc.nodes.map(n => `${n.target.join(' ')} | ${(n.any[0]?.message || '').slice(0, 140)} | ${n.html.slice(0, 120)}`).join('\n'));
       }
       report.pages[key] = info;
     }
