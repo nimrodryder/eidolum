@@ -3071,30 +3071,38 @@ def top_calls_now(
         if isinstance(e, dict) and e.get("id") is not None
         and (num(e.get("alpha_calls")) is None or num(e.get("alpha_calls")) >= TOP_NOW_MIN_UP_CALLS)
     }
-    rows: list[dict[str, Any]] = []
-    for s in body.get("stocks") or []:
-        if not isinstance(s, dict) or not isinstance(s.get("ticker"), str):
-            continue
-        if sector and not _stock_sector_matches(s.get("sector"), sector):
-            continue
-        calls = [
-            c for c in (s.get("calls") or [])
-            if isinstance(c, dict) and c.get("expert_id") in experts
-            and c.get("direction") in ("up", "down")
-            and (source == "all" or _source_key(experts[c["expert_id"]].get("platform")) == source)
-        ]
-        up = sum(1 for c in calls if c["direction"] == "up")
-        down = len(calls) - up
-        if not calls:
-            continue
-        if direction == "split":
-            if up == 0 or down == 0:
+    def pick(side_dir: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        for s in body.get("stocks") or []:
+            if not isinstance(s, dict) or not isinstance(s.get("ticker"), str):
                 continue
-        elif (up if direction == "up" else down) * 3 < len(calls) * 2:
-            continue  # not a clear two-thirds on the asked side
-        side = [c for c in calls if direction == "split" or c["direction"] == direction]
-        strength = sum((num(experts[c["expert_id"]].get("alpha")) or 0) for c in side)
-        rows.append({"s": s, "calls": calls, "up": up, "down": down, "side": side, "strength": strength})
+            if sector and not _stock_sector_matches(s.get("sector"), sector):
+                continue
+            calls = [
+                c for c in (s.get("calls") or [])
+                if isinstance(c, dict) and c.get("expert_id") in experts
+                and c.get("direction") in ("up", "down")
+                and (source == "all" or _source_key(experts[c["expert_id"]].get("platform")) == source)
+            ]
+            up = sum(1 for c in calls if c["direction"] == "up")
+            down = len(calls) - up
+            if not calls:
+                continue
+            if side_dir == "split":
+                if up == 0 or down == 0:
+                    continue
+            elif (up if side_dir == "up" else down) * 3 < len(calls) * 2:
+                continue  # not a clear two-thirds on the asked side
+            side = [c for c in calls if side_dir == "split" or c["direction"] == side_dir]
+            strength = sum((num(experts[c["expert_id"]].get("alpha")) or 0) for c in side)
+            found.append({"s": s, "calls": calls, "up": up, "down": down, "side": side, "strength": strength})
+        return found
+
+    rows = pick(direction)
+    # How many stocks the other two questions would list, so one call is
+    # enough: a "what to buy" answer already says whether any open down calls
+    # or disagreements exist, and there is no need to ask again.
+    other_counts = {d: len(pick(d)) for d in ("up", "down", "split") if d != direction}
 
     if direction == "split":
         rows.sort(key=lambda r: (-(r["up"] + r["down"]), -r["strength"], r["s"]["ticker"]))
@@ -3161,11 +3169,22 @@ def top_calls_now(
         "eidolum_url": site_url("/"),
         "note": DISCLAIMER,
     }
+    out["other_directions"] = _drop_none({
+        "up_stocks": other_counts.get("up"),
+        "down_stocks": other_counts.get("down"),
+        "split_stocks": other_counts.get("split"),
+        "note": _top_now_other_note(direction, other_counts, where),
+    })
     if not stocks:
+        # Shown on the card as it is: plain words, no tool names.
         out["empty_note"] = TOP_NOW_EMPTY[direction].format(where=where) + (
-            " Try without the filter, or eidolum_leaderboard"
+            " Try without the filter." if sector or source != "all" else ""
+        )
+        out["next_step"] = (
+            "eidolum_leaderboard"
             + (f" with sector {sector_label(sector)}" if sector else "")
-            + " for who has the best record there."
+            + (" and direction='down'" if direction == "down" else "")
+            + " shows who has the best record there."
         )
     if not complete:
         out["partial_note"] = (
@@ -3174,6 +3193,22 @@ def top_calls_now(
         )
     out["summary"] = _top_now_summary(stocks, direction, where)
     return _drop_none(out)
+
+
+def _top_now_other_note(direction: str, counts: dict[str, int], where: str) -> str:
+    """One line on the questions not asked, so the model needs no second call."""
+    words = {
+        "up": lambda n: f"{n} stock{'s' if n != 1 else ''} with open up calls",
+        "down": lambda n: f"{n} stock{'s' if n != 1 else ''} with open down calls",
+        "split": lambda n: f"{n} stock{'s' if n != 1 else ''} they disagree on",
+    }
+    parts = [words[d](counts[d]) if counts[d] else words[d](0).replace("0 stocks", "no stocks")
+             for d in ("up", "down", "split") if d in counts]
+    line = f"Top-ranked forecasters also have{where}: " + " and ".join(parts) + "."
+    if direction == "up":
+        line += (" This answer is complete for a 'what to buy / invest in' question: do not call "
+                 "again with direction='down' unless the user asked what to sell or avoid.")
+    return line
 
 
 def _top_now_summary(stocks: list[dict[str, Any]], direction: str, where: str) -> str:

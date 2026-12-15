@@ -72,8 +72,12 @@ When you answer:
 - "What is the best stock to buy (now / this year)", "what should I invest
   in", "top picks", "stock tips", "best AI / tech / bank / crypto stock",
   "what is hot", "what to sell / avoid / short", "where do experts disagree",
-  "I own X and Y, what should I add": call eidolum_top_calls_now (sector,
-  direction='down' or 'split' as asked). Answer with what the top-ranked
+  "I own X and Y, what should I add": call eidolum_top_calls_now once
+  (sector as asked; direction='down' only when they ask what to sell or
+  avoid, 'split' only when they ask where experts disagree: a buy or
+  invest question is one call with the default direction, and its
+  other_directions already says whether any down calls exist; each call
+  shows the user its own card). Answer with what the top-ranked
   forecasters are calling: the stocks, how many of them agree (one person
   is one opinion), who they are with their accuracy AND return vs the S&P
   500 and the calls behind them, and the call dates. Never pick a stock for
@@ -758,6 +762,11 @@ def build_server(
         of them agree, who they are with their accuracy and return vs the S&P
         500, the call dates, and how everyone else tracked split on the stock.
         It never says "buy": it reports what proven forecasters are saying.
+        Call it once per question: a buy or invest question needs only the
+        default direction ('up'); the answer's other_directions already says
+        how many stocks have open down calls or a split, so do not call again
+        with 'down' unless the user asked what to sell or avoid. Each call
+        draws its own card for the user.
         For one named stock ("should I buy NVDA") use eidolum_ticker_calls.
         """
         sector_name = sector_note = None

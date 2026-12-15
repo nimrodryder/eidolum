@@ -447,7 +447,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     [].slice.call(card.querySelectorAll(".asks")).forEach(function (a) { card.appendChild(a); });
     var f = el("div", "footer");
     // Every card ends the same way: a button, then the small print.
-    var b = openBtn(url, label) || openBtn("https://www.eidolum.com", "Open Eidolum");
+    var b = label === null ? null : openBtn(url, label) || openBtn("https://www.eidolum.com", "Open Eidolum");
     if (b) f.appendChild(b);
     var sm = el("small"), a = asOf(d, srcs);
     if (a) sm.appendChild(el("span", "asof", a));
@@ -1188,9 +1188,16 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (f.sector) sub.push(sectorLabel(f.sector));
     if (f.source) sub.push({ wallst: "Wall St only", youtube: "YouTube only", x: "X only" }[f.source] || f.source);
     sub.push((sub.length ? "stocks" : "Stocks") + " with a Wall St name, most agreement first");
+    var all = d.stocks.filter(function (x) { return x && x.ticker; });
+    if (!all.length) {
+      // Nothing to list: one line and the small print, not a full card.
+      card.appendChild(header(NOW_TITLE[dir], sub.length > 1 ? sub.slice(0, -1).join(", ") : null));
+      card.appendChild(el("div", "lede", d.empty_note || "Nothing to show for this question right now."));
+      card.appendChild(footer(null, null, d, FINE_NOW));
+      return;
+    }
     card.appendChild(header(NOW_TITLE[dir], sub.join(", ")));
     card.appendChild(el("div", "lede", "Top-ranked: among the 100 best average gains vs the S&P 500 on calls to rise, and right at least half the time. What they said is not a pick, and not a forecast from Eidolum."));
-    var all = d.stocks.filter(function (x) { return x && x.ticker; });
     // Up to three stocks with a nameable forecaster; every other stock goes on one "Also" line.
     function named(x) { return (Array.isArray(x.forecasters) ? x.forecasters : []).some(function (p) { return p && p.name && p.source === "Wall St"; }); }
     var drawn = all.filter(named).slice(0, NOW_ROWS);
@@ -1241,7 +1248,6 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     }).join(", ") + (rest.length > 8 ? " and " + (rest.length - 8) + " more" : "") + "."));
     if (all.length) rows.appendChild(el("div", "partial", "One forecaster is one opinion; the reply names everyone."));
     if (chips.length) { var ab = el("div", "asks"); ab.appendChild(chips[0]); rows.appendChild(ab); }
-    if (!all.length) rows.appendChild(el("div", "partial", d.empty_note || "Nothing to show for this question right now."));
     card.appendChild(rows);
     var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (q) { return q && q.source === "Wall St"; })[0];
     var c0 = caution([ws && ws.is_current === false && ws.updated_through ? "Wall St calls are updated through " + ws.updated_through + ": anything said after that is not in yet." : null]);
@@ -1286,6 +1292,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     card.setAttribute("aria-label", "Eidolum");
     card.appendChild(logo());
     var why = p && p.content && p.content[0] && typeof p.content[0].text === "string" ? p.content[0].text.replace(/^Error executing tool \w+:\s*/, "") : "";
+    // The error text is written for the model: keep tool and field names
+    // (eidolum_search_forecasters, date_from) off the card.
+    why = why.replace(/\bdate_from\b/g, "the start date").replace(/\bdate_to\b/g, "the end date")
+      .replace(/\s*\([^)]*\b[a-z]+_[a-z_]+\b[^)]*\)/g, "");
+    why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x); }).join("").trim();
+    if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
     if (why.length > 240) why = why.slice(0, 240).replace(/\s+\S*$/, "") + "\u2026";
     card.appendChild(el("div", "partial", why || "Eidolum could not answer this one. The reply says why."));
     card.appendChild(el("div", "split", /not found|no forecaster|did you mean|unknown name/i.test(why) ? "Try the full name, or the firm\u2019s name."
