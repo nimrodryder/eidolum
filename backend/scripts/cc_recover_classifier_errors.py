@@ -181,6 +181,14 @@ except ValueError:
 # BEST_CHANNEL_FRACTION by historical yield (predictions per transcribed video,
 # >= BEST_MIN_SAMPLE transcribed videos), re-ranked daily; Shorts excluded.
 BEST_CHANNELS = _env_on("RECOVERY_BEST_CHANNELS")
+# Videos people asked about (plug-in / site check) are queued by the worker job
+# jobs/plugin_demand_pickup.py with a config marker "video_queued:<id>". They
+# go first and skip the best-channels filter. RECOVERY_REQUESTED_FIRST=0 turns
+# that off (they then wait in the normal queue).
+REQUESTED_FIRST = os.environ.get("RECOVERY_REQUESTED_FIRST", "1").strip().lower() not in {
+    "0", "off", "false", "no"}
+_REQUESTED_SQL = ("EXISTS (SELECT 1 FROM config c "
+                  "WHERE c.key = 'video_queued:' || youtube_videos.youtube_video_id)")
 BEST_MIN_SAMPLE = 20
 BEST_CHANNEL_FRACTION = 1 / 3
 _BEST = {"day": None, "channels": []}
@@ -1125,12 +1133,14 @@ def main() -> int:
             params["si"] = SHARD_IDX
         try:
             if BEST_CHANNELS:
-                q += ("AND channel_name = ANY(:best) "
-                      "AND coalesce(title,'') NOT ILIKE :shortpat ")
+                q += ("AND ((channel_name = ANY(:best) "
+                      "AND coalesce(title,'') NOT ILIKE :shortpat) "
+                      + (f"OR {_REQUESTED_SQL}) " if REQUESTED_FIRST else ") "))
                 params["best"] = _best_channels(db)
                 params["shortpat"] = "%#short%"
-            q += ("ORDER BY publish_date DESC NULLS LAST LIMIT :lim" if QUEUE_NEWEST
-                  else "ORDER BY RANDOM() LIMIT :lim")
+            q += "ORDER BY " + (f"{_REQUESTED_SQL} DESC, " if REQUESTED_FIRST else "")
+            q += ("publish_date DESC NULLS LAST LIMIT :lim" if QUEUE_NEWEST
+                  else "RANDOM() LIMIT :lim")
             batch_ids = [r[0] for r in db.execute(sql_text(q), params).fetchall()]
         except Exception as e:
             # A dropped connection (e.g. after a long pause / laptop sleep)

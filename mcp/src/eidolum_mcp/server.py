@@ -133,6 +133,9 @@ When you answer:
   experts expect this stock to rise / fall": a good past record on one stock
   does not make the next call on it more likely to be right. Name the
   holdings Eidolum has no data on.
+- When a result has gap_counted, say in one short sentence that Eidolum
+  does not cover it yet and that the gap was noted anonymously. Never
+  present a noted call as checked or as part of anyone's record.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -203,6 +206,8 @@ WATCHLIST_MAX = 10
 # well inside the API's per-address limit (60 stock pages a minute), which
 # the hosted connector shares with everyone using it.
 PORTFOLIO_PARALLEL = 4
+# At most this many 'no calls on this stock' notes per portfolio check.
+PORTFOLIO_MAX_GAPS = 10
 
 
 @dataclass
@@ -273,6 +278,20 @@ def build_server(
 
     def _client(ctx: Context) -> EidolumClient:
         return ctx.request_context.lifespan_context.client
+
+    async def _note_gap(ctx: Context, **note: Any) -> bool:
+        """Tell Eidolum what this answer lacked (usage.py: the gap only, never
+        the question). Waits at most a moment; never fails the answer. True
+        when a note was sent, so the answer may say it was counted."""
+        if not ping:
+            return False
+        task = None
+        try:
+            task = asyncio.create_task(_client(ctx).report_gap(note))
+        except Exception:
+            return False
+        await usage.settle(task)
+        return True
 
     async def _count_tool_calls(rctx: Any, call_next: Any) -> Any:
         """Send the anonymous usage ping alongside each tool call (usage.py)."""
@@ -366,6 +385,8 @@ def build_server(
             # Say so: these are matches for another spelling of what was typed.
             out["searched_as"] = used
         if not matches:
+            if not query.strip().isdigit() and await _note_gap(ctx, kind="name", value=query.strip()):
+                out["gap_counted"] = shape.GAP_COUNTED_NAME
             out["hint"] = (
                 "No match. Try a shorter part of the name, or the firm's name."
                 + (
@@ -448,6 +469,8 @@ def build_server(
                     ) from None
                 found = await _resolve(ctx, key)
                 if found is None:
+                    if await _note_gap(ctx, kind="name", value=key):
+                        raise ToolError(f"{missing} {shape.GAP_COUNTED_NAME}") from None
                     raise missing from None
                 fid_found, _, others = found
                 try:
@@ -462,6 +485,8 @@ def build_server(
             )
 
         fid = int(profile["id"])
+        # Count interest in this forecaster (their history is filled first).
+        await _note_gap(ctx, kind="forecaster", forecaster_id=fid)
         now = today()
         track_task = asyncio.create_task(
             _optional(_client(ctx), f"/api/forecaster/{fid}/track-record")
@@ -903,10 +928,12 @@ def build_server(
         except EidolumAPIError as e:
             raise ToolError(str(e)) from e
         if body is None:
+            counted = await _note_gap(ctx, kind="ticker", value=sym)
             raise ToolError(
                 f"Eidolum has no calls on '{sym}'. Pass the ticker symbol, not the company "
                 "name (e.g. 'AAPL' for Apple); crypto uses the plain coin symbol ('BTC', "
                 "'ETH'). To find a person or firm instead, use eidolum_search_forecasters."
+                + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
             )
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response for this ticker.")
@@ -985,7 +1012,15 @@ def build_server(
         )
         if all(h["coverage"] == "could_not_load" for h in holdings):
             raise ToolError(holdings[0].get("coverage_note") or "Eidolum could not be reached.")
-        return _safe(shape.portfolio(list(holdings), left_out, summary, today()))
+        out = shape.portfolio(list(holdings), left_out, summary, today())
+        missing_syms = [h["ticker"] for h in holdings if h["coverage"] == "not_in_eidolum"]
+        if missing_syms:
+            sent = await asyncio.gather(
+                *(_note_gap(ctx, kind="ticker", value=t) for t in missing_syms[:PORTFOLIO_MAX_GAPS])
+            )
+            if any(sent):
+                out["gap_counted"] = shape.GAP_COUNTED_TICKER
+        return _safe(out)
 
     @mcp.tool(
         name="eidolum_recently_scored",
@@ -1128,9 +1163,11 @@ def build_server(
         key = forecaster.strip()
         resolved = await _resolve(ctx, key)
         if resolved is None:
+            counted = not key.isdigit() and await _note_gap(ctx, kind="name", value=key)
             raise ToolError(
                 f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
                 "name or the firm's name (eidolum_search_forecasters)."
+                + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
             )
         fid, _, other_matches = resolved
 
@@ -1172,13 +1209,23 @@ def build_server(
             rec.get("scored") or rec.get("open") or (on_ticker or {}).get("calls")
         )
         if consensus is None and never_called:
-            raise ToolError(f"Eidolum has no calls on '{sym}'. Check the symbol.")
-        return _safe(
-            shape.check_call(
-                profile, sym, on_ticker, track, sectors, consensus, direction, today(),
-                other_matches,
+            counted = await _note_gap(ctx, kind="ticker", value=sym)
+            raise ToolError(
+                f"Eidolum has no calls on '{sym}'. Check the symbol."
+                + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
             )
+        out = shape.check_call(
+            profile, sym, on_ticker, track, sectors, consensus, direction, today(),
+            other_matches,
         )
+        # The quoted call is likely newer than anything Eidolum has from this
+        # source on this stock: note who, which stock and which way, so the
+        # call gets collected and checked by Eidolum's own sources.
+        if shape.quoted_call_missing(on_ticker, today()) and await _note_gap(
+            ctx, kind="call", forecaster_id=int(fid), ticker=sym, direction=direction
+        ):
+            out["gap_counted"] = shape.GAP_COUNTED_CALL
+        return _safe(out)
 
     @mcp.tool(
         name="eidolum_video_check",
@@ -1333,12 +1380,18 @@ def build_server(
                 seen.add(fid)
                 entries.append(r)
         not_found = [k for k, r in zip(keys, results) if r is None]
+        sent = await asyncio.gather(
+            *(_note_gap(ctx, kind="name", value=k) for k in not_found if not k.isdigit())
+        )
         if not entries:
             raise ToolError(
                 "None of these names match a forecaster in Eidolum. Try shorter names or the "
                 "firm's name (eidolum_search_forecasters)."
+                + (f" {shape.GAP_COUNTED_NAME}" if any(sent) else "")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
+        if any(sent):
+            out["gap_counted"] = shape.GAP_COUNTED_NAME
         if left_out:
             out["not_checked"] = left_out
             out["summary"] += (
@@ -1404,9 +1457,13 @@ def build_server(
         found = await asyncio.gather(_resolve(ctx, first), _resolve(ctx, second))
         for key, f in zip((first, second), found):
             if f is None:
+                counted = not key.strip().isdigit() and await _note_gap(
+                    ctx, kind="name", value=key.strip()
+                )
                 raise ToolError(
                     f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
                     "the name or the firm's name (eidolum_search_forecasters)."
+                    + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
         if ida == idb:
