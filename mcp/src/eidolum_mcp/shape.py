@@ -672,7 +672,7 @@ ALPHA_SHRINK_K = 20
 
 def add_ranked_as(rows: list[dict[str, Any]], ranked_on: str) -> None:
     """Give each row of a return board the figure its place rests on
-    (`return_vs_sp500.ranked_as_pct`). Left out entirely when the figures do
+    (`return_vs_sp500.ranked_as_return_pct`). Left out entirely when the figures do
     not follow the API's order (the formula changed): better none than wrong."""
     if ranked_on not in ("return_on_up_calls", "return_on_down_calls"):
         return
@@ -689,7 +689,7 @@ def add_ranked_as(rows: list[dict[str, Any]], ranked_on: str) -> None:
     if any(b > a + 0.05 for a, b in zip(scores, scores[1:])):
         return
     for r, sc in zip(rows, scores):
-        r["return_vs_sp500"]["ranked_as_pct"] = round(sc, 1)
+        r["return_vs_sp500"]["ranked_as_return_pct"] = round(sc, 1)
 
 
 def down_return_block(avg: float | None, n: int) -> dict[str, Any]:
@@ -902,7 +902,7 @@ HOW_TO_READ = {
         "have beaten simply holding the index, which accuracy alone does not. On a "
         "down-call board the figure is how far the stocks they called down fell behind "
         "the S&P 500 (positive = the call was right). On a board ranked by return, "
-        "ranked_as_pct is the figure the order rests on: the average pulled toward zero "
+        "ranked_as_return_pct is the figure the order rests on: the average pulled toward zero "
         "for few calls (average x calls / (calls + 20)), so a short record ranks below a "
         "longer one with a slightly lower average."
     ),

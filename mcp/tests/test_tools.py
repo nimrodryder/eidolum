@@ -628,7 +628,7 @@ async def test_leaderboard_market_board_rows():
         "avg_13_week_return_above_sp500_pct": 53.01,
         "period": "last_2_years",
         # The figure the order rests on: 53.01 x 17 / (17 + 20).
-        "ranked_as_pct": 24.4,
+        "ranked_as_return_pct": 24.4,
     }
     assert any("17 up calls" in w for w in first["sample_warnings"])
     assert "sample_warnings" not in out["rows"][1]
@@ -985,7 +985,7 @@ async def test_leaderboard_down_calls():
         "down_calls_measured": 44,
         "avg_13_week_lag_of_stock_vs_sp500_pct": 18.17,
         "period": "last_2_years",
-        "ranked_as_pct": 12.5,
+        "ranked_as_return_pct": 12.5,
     }
     assert "up_calls_measured" not in json.dumps(out["rows"])
     assert out["ranked_by"].startswith("how far the stocks they called down")
@@ -1579,7 +1579,7 @@ def test_cards_do_not_overstate_thin_or_missing_records():
     assert "if (career.scored_calls >= 10) {" in CARD_HTML
     # A comparison where neither side has calls says so instead of "few calls".
     assert "so there is nothing to compare here." in CARD_HTML and "if (!none) {" in CARD_HTML
-    assert '(acc.scored_calls < 10 ? " \\u26A0 too few to judge" : "")' in CARD_HTML
+    assert '(sampleFlag(acc.scored_calls) ? " " + sampleFlag(acc.scored_calls) : "")' in CARD_HTML
     # Call counts are written with thousands separators.
     assert 'function calls(n, what) { return fmt(n) + " " +' in CARD_HTML
 
@@ -2047,7 +2047,7 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     # (critique 2026-12-15), then the sector and all stocks.
     assert '" of " + fmt(n) + " "' in CARD_HTML
     check = CARD_HTML[CARD_HTML.index("function renderCheck"):CARD_HTML.index("function openBtn")]
-    assert check.index('row("On "') < check.index('row("All stocks"')
+    assert check.index('row("Their "') < check.index('row("All their calls on "') < check.index('row("All stocks"')
 
 
 async def test_did_you_mean_leaves_out_insider_filers():

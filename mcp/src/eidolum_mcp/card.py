@@ -41,7 +41,7 @@ CARD_HTML = r"""<!doctype html>
   --line: var(--color-border-secondary, rgba(33, 33, 33, .14));
   --track: rgba(33, 33, 33, .08);
   --accent: var(--ink);
-  --good: #107932; --close: #767676; --bad: #c72b2a;
+  --good: #107932; --close: var(--ink2); --bad: #c72b2a;
   /* Up/down and the sign of a return are not results: they stay in ink. */
   --up: var(--ink); --down: var(--ink);
   color-scheme: light;
@@ -52,20 +52,20 @@ CARD_HTML = r"""<!doctype html>
   --ink2: var(--color-text-secondary, #a2a1a2);
   --line: var(--color-border-secondary, #3b3b3b);
   --track: rgba(235, 234, 235, .10);
-  --good: #5b9d66; --close: #8c8c8c; --bad: #dd6d63;
+  --good: #5b9d66; --close: var(--ink2); --bad: #dd6d63;
   --up: var(--ink); --down: var(--ink);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
-body { font: 14px/1.45 var(--font-sans, Overpass, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--ink); font-variant-numeric: tabular-nums; }
+body { font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--ink); font-variant-numeric: tabular-nums; }
 #card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 560px; overflow-wrap: anywhere; }
 #card:empty { display: none; }
 .brand { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); font-weight: 600; }
 h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .sub { color: var(--ink2); font-size: 13px; margin-top: 2px; }
 .hero { display: flex; align-items: baseline; gap: 10px; margin: 14px 0 2px; flex-wrap: wrap; }
-.hero b { font-size: 48px; line-height: 1; font-weight: 600; }
+.hero b { font-size: 32px; line-height: 1; font-weight: 600; }
 .hero span { color: var(--ink2); font-size: 13px; }
 .rows { margin-top: 12px; display: grid; gap: 12px; }
 .row .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
@@ -88,18 +88,19 @@ h1 { font-size: 18px; line-height: 1.25; margin: 2px 0 0; font-weight: 600; over
 .partial { color: var(--ink2); font-size: 13px; margin-top: 2px; }
 .fine { color: var(--ink2); font-size: 12px; margin-top: 12px; }
 .lines { margin-top: 8px; display: grid; gap: 6px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 14px; }
-.tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); column-gap: 16px; margin-top: 14px; }
+.tile { border-top: 1px solid var(--line); padding: 10px 0 4px; }
 .tile .label { color: var(--ink2); font-size: 12px; }
-.tile .value { font-size: 22px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
+.tile .value { font-size: 20px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
 .tile .value.up { color: var(--up); } .tile .value.down { color: var(--down); }
 .tile .foot { color: var(--ink2); font-size: 12px; margin-top: 2px; }
 .caution { margin-top: 12px; font-size: 13px; color: var(--ink2); }
+.scope { margin-top: 14px; font-size: 12px; color: var(--ink2); }
 .lede { margin-top: 8px; font-size: 13px; color: var(--ink); }
 .footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .footer small { color: var(--ink2); font-size: 12px; }
 button.link { font: inherit; font-size: 14px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
-button.name { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+button.name { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 12px 0; margin: -12px 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink2); text-underline-offset: 3px; }
 button.name:hover { text-decoration-color: var(--ink); }
 button.name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.link:hover { border-color: var(--accent); }
@@ -124,7 +125,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   var SITE = "https://www.eidolum.com";
 
   function post(msg) { msg.jsonrpc = "2.0"; host.postMessage(msg, "*"); }
-  var DATE = /(\d{4}-\d{2}-\d{2})/;
+  var DATE = /(\d{4}-\d{2}(?:-\d{2})?)/;
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -135,10 +136,16 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   function addText(n, t) {
     t.split(DATE).forEach(function (part, i) {
       if (!part) return;
-      if (i % 2) { var s = document.createElement("span"); s.className = "nb"; s.textContent = part; n.appendChild(s); }
+      if (i % 2) { var s = document.createElement("span"); s.className = "nb"; s.textContent = day(part); n.appendChild(s); }
       else n.appendChild(document.createTextNode(part));
     });
     return n;
+  }
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function day(iso) {
+    var m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(iso), mo = m ? MONTHS[+m[2] - 1] : null;
+    if (!mo) return iso;
+    return m[3] ? mo + " " + (+m[3]) + ", " + m[1] : mo + " " + m[1];
   }
   // "right" -> "Right": a result word is capitalised (brand).
   function cap(w) { w = String(w || ""); return w.charAt(0).toUpperCase() + w.slice(1); }
@@ -209,12 +216,23 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         var s = el("span"), d = el("i", "dot"); d.style.background = "var(--" + p[0] + ")";
         s.appendChild(d); s.appendChild(document.createTextNode(fmt(p[1]) + " " + p[2])); split.appendChild(s);
       });
-      if (n < 10) split.appendChild(el("span", "", "\u26A0 too few to judge"));
+      if (sampleFlag(n)) split.appendChild(el("span", "", sampleFlag(n)));
       r.appendChild(split);
-    } else if (n && n < 10) {
-      r.appendChild(el("div", "split", "\u26A0 too few to judge"));
+    } else if (sampleFlag(n)) {
+      r.appendChild(el("div", "split", sampleFlag(n)));
     }
     return r;
+  }
+
+  function sampleFlag(n) {
+    return !isNum(n) || n <= 0 ? "" : n < 10 ? "\u26A0\u00A0too\u00A0few\u00A0to\u00A0judge" : n < 30 ? "\u26A0\u00A0small\u00A0sample" : "";
+  }
+  // Company names come in the filer's casing ("SERVICENOW, INC.", "Amazon.Com Inc").
+  function company(nm) {
+    nm = String(nm || "");
+    if (nm && nm === nm.toUpperCase() && /[A-Z]{3}/.test(nm))
+      nm = nm.toLowerCase().replace(/\b([a-z])/g, function (m) { return m.toUpperCase(); });
+    return nm.replace(/\.Com\b/g, ".com");
   }
 
   function splitBar(block) {
@@ -270,7 +288,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   var FINE_NOW = "Accuracy counts a close call as half. A good record does not make the next call right. Not investment advice.";
   function asOf(d) {
     var fr = (d && Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source && f.updated_through; });
-    return fr.length ? "Calls through " + fr.map(function (f) { return f.source + " " + f.updated_through; }).join(", ") + ". " : "";
+    return fr.length ? "Data through " + fr.map(function (f) { return f.source + " " + f.updated_through; }).join(", ") + ". " : "";
   }
   function footer(url, label, d, fine) {
     var f = el("div", "footer");
@@ -325,25 +343,27 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       [s.company, who(f)].filter(Boolean).join(" · ")));
     // What was asked comes first: their record on this stock and when those
     // calls were made. The sector and overall records give it context below.
+    if (here && here.last_call_date && !(here.open_calls > 0) && Date.now() - Date.parse(here.last_call_date) > 365 * 864e5)
+      card.appendChild(el("div", "lede", "No call from them on " + (s.ticker || "this stock") + " since " + here.last_call_date + "."));
     var rows = el("div", "rows");
     var openN = here && isNum(here.open_calls) && here.open_calls > 0 ? fmt(here.open_calls) + " still open" : "";
-    var onIt = row("On " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + (openN ? ", " + openN : "") : "not available");
-    if (here && here.first_call_date && here.last_call_date) {
-      var old = Date.now() - Date.parse(here.last_call_date) > 365 * 864e5;
-      onIt.appendChild(el("div", "split", (old ? "\u26A0 " : "") + "Calls on it " + here.first_call_date + " to " + here.last_call_date +
-        " \u00B7 " + (openN || "none open")));
-    }
-    rows.appendChild(onIt);
     var same = here && here.scored_calls ? here.same_direction_calls : null;
     if (same && typeof same.direction === "string" && same.direction)
-      rows.appendChild(row("Their " + same.direction + " calls on it", same));
+      rows.appendChild(row("Their " + same.direction + " calls on " + (s.ticker || "it"), same));
+    var onIt = row("All their calls on " + (s.ticker || "this stock"), here || null, here ? "no checked calls" + (openN ? ", " + openN : "") : "not available");
+    if (here && here.first_call_date && here.last_call_date) {
+      var old = Date.now() - Date.parse(here.last_call_date) > 365 * 864e5;
+      onIt.appendChild(el("div", "split", "Made " + here.first_call_date + " to " + here.last_call_date +
+        " \u00B7 " + (openN || "none open") + (old ? " \u00B7 none in the last year" : "")));
+    }
+    rows.appendChild(onIt);
     var sec = d.in_this_sector;
     if (sec && typeof sec.sector === "string" && sec.sector) rows.appendChild(row(sectorLabel(sec.sector), sec));
     if (o.accuracy) rows.appendChild(row("All stocks", o.accuracy));
     card.appendChild(rows);
     var ret = o.return_vs_sp500;
     var t = tiles(ret, ret && ret.period, o.vs_always_saying_up);
-    if (t) card.appendChild(t);
+    if (t) { card.appendChild(el("div", "scope", "Across all stocks they call")); card.appendChild(t); }
     var thin = here && here.scored_calls > 0 && here.evidence !== "solid"
       ? "Only " + calls(here.scored_calls, "checked calls") + " on " + (s.ticker || "this stock") + ": too few to show skill on this stock."
       : null;
@@ -376,16 +396,16 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var body = el("tbody");
     function line(label, cells) {
       var tr = el("tr"), th = el("th", "", label); th.setAttribute("scope", "row"); tr.appendChild(th);
-      cells.forEach(function (c) { var td = el("td"); if (c[0]) td.appendChild(el("b", "", c[0])); if (c[1]) td.appendChild(el("small", "", c[1])); tr.appendChild(td); });
+      cells.forEach(function (c) { var td = el("td"); if (c[0]) td.appendChild(el("b", "", c[0])); [].concat(c[1] || []).forEach(function (x) { td.appendChild(el("small", "", x)); }); tr.appendChild(td); });
       body.appendChild(tr);
     }
     line("Accuracy", [A, B].map(function (S) {
       var acc = S.accuracy || {};
-      return acc.scored_calls ? [pct(acc.accuracy_pct), "on " + calls(acc.scored_calls, "checked calls") + (acc.scored_calls < 10 ? " \u26A0 too few to judge" : "")] : ["n/a", "no checked calls"];
+      return acc.scored_calls ? [pct(acc.accuracy_pct), "on " + calls(acc.scored_calls, "checked calls") + (sampleFlag(acc.scored_calls) ? " " + sampleFlag(acc.scored_calls) : "")] : ["n/a", "no checked calls"];
     }));
-    line("Right \u00B7 Close \u00B7 Wrong", [A, B].map(function (S) {
+    line("Results", [A, B].map(function (S) {
       var acc = S.accuracy || {};
-      return isNum(acc.right) && isNum(acc.close) && isNum(acc.wrong) ? ["", fmt(acc.right) + " \u00B7 " + fmt(acc.close) + " \u00B7 " + fmt(acc.wrong)] : ["", "n/a"];
+      return isNum(acc.right) && isNum(acc.close) && isNum(acc.wrong) ? ["", [fmt(acc.right) + " Right", fmt(acc.close) + " Close", fmt(acc.wrong) + " Wrong"]] : ["", "n/a"];
     }));
     line("Up calls vs the S&P 500", [A, B].map(function (S) {
       var ret = S.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct;
@@ -461,13 +481,13 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (isNum(cc.up_pct) && !cc.up && !cc.down && cc.neutral)
       box.appendChild(tile("Said hold", pct(isNum(cc.neutral_pct) ? cc.neutral_pct : 100), "no up or down calls"));
     else if (isNum(cc.up_pct))
-      box.appendChild(tile("Said up", pct(cc.up_pct), (isNum(cc.down_pct) ? pct(cc.down_pct) + " said down \u00B7 " : "") + "all calls on " + t));
+      box.appendChild(tile("Said up", pct(cc.up_pct), (isNum(cc.down_pct) ? pct(cc.down_pct) + " down \u00B7 " + pct(Math.max(0, 100 - cc.up_pct - cc.down_pct)) + " hold \u00B7 " : "") + "all calls on " + t));
     if (box.firstChild) card.appendChild(box);
     var now = d.top_ranked_forecasters_now;
     if (now && isNum(now.up) && isNum(now.down))
       card.appendChild(el("div", "partial", (now.up + now.down)
-        ? "Top-ranked forecasters with an open call on " + t + ": " + now.up + " up, " + now.down + " down."
-        : "None of the top-ranked forecasters has an open call on " + t + " right now."));
+        ? "Open calls on " + t + " from the forecasters who beat the S&P 500 most: " + now.up + " up, " + now.down + " down."
+        : "None of the forecasters who beat the S&P 500 most has an open call on " + t + " right now."));
     if (best.length) {
       card.appendChild(el("div", "fine", "Wall St analysts with " + min + " or more checked calls on " + t + (d.most_accurate_order ? ", those who called it in the last year first" : "") + ". Longer records count for more than short streaks."));
       // A thinly covered stock lists records from 5 calls: say so.
@@ -491,7 +511,12 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var a = down ? ret.avg_13_week_lag_of_stock_vs_sp500_pct : ret.avg_13_week_return_above_sp500_pct;
     var n = down ? ret.down_calls_measured : ret.up_calls_measured;
     var val = el("span", "val");
-    if (onReturn && isNum(a)) {
+    var rk = ret.ranked_as_return_pct;
+    if (onReturn && isNum(rk)) {
+      // The bold figure is the one the order follows: the average, weighted for how many calls it rests on.
+      val.appendChild(el("b", "", down ? Math.abs(rk).toFixed(1) + "%" : signed(rk)));
+      val.appendChild(el("small", "", " weighted"));
+    } else if (onReturn && isNum(a)) {
       // Down calls: the figure is how far the stock fell behind the index, so positive is good.
       val.appendChild(el("b", "", down ? Math.abs(a).toFixed(1) + "%" : signed(a)));
       val.appendChild(el("small", "", down ? (a < 0 ? " ahead of S&P 500" : " behind S&P 500") : " vs S&P 500"));
@@ -503,20 +528,19 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     }
     top.appendChild(val);
     r.appendChild(top);
-    var few = (onReturn && isNum(n) && n < 30) || (!onReturn && b.scored_calls < 30);
+    var nn = onReturn ? n : b.scored_calls, few = !!sampleFlag(nn);
     var bits = [];
     if (onReturn && isNum(n)) {
-      bits.push("on " + calls(n, down ? "down calls" : "up calls"));
-      if (isNum(ret.ranked_as_pct)) bits.push("counts as " + (down ? Math.abs(ret.ranked_as_pct).toFixed(1) + "%" : signed(ret.ranked_as_pct)) + " in the order");
+      if (isNum(rk) && isNum(a)) bits.push("average " + (down ? Math.abs(a).toFixed(1) + "% " + (a < 0 ? "ahead of" : "behind") : signed(a) + " vs") + " S&P 500 on " + calls(n, down ? "down calls" : "up calls"));
+      else bits.push("on " + calls(n, down ? "down calls" : "up calls"));
     } else if (!onReturn && b.scored_calls) {
       bits.push("on " + calls(b.scored_calls, "checked calls"));
       if (isNum(a)) bits.push(signed(a) + " vs S&P 500 on " + calls(n, down ? "down calls" : "up calls"));
     }
-    if (few) bits.push("\u26A0 small sample");
+    if (few) bits.push(sampleFlag(nn));
     r.appendChild(el("div", "split", bits.join(" \u00B7 ")));
     if (onReturn && b.scored_calls && isNum(b.accuracy_pct))
-      r.appendChild(el("div", "split", pct(b.accuracy_pct) + " accuracy on " + calls(b.scored_calls, "checked calls") +
-        (isNum(b.right) && isNum(b.close) && isNum(b.wrong) ? " (" + fmt(b.right) + " Right, " + fmt(b.close) + " Close, " + fmt(b.wrong) + " Wrong)" : "")));
+      r.appendChild(el("div", "split", pct(b.accuracy_pct) + " accuracy on " + calls(b.scored_calls, "checked calls")));
     return { node: r, few: few };
   }
 
@@ -543,8 +567,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       return r || b;
     });
     var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
-    var ranked = best.some(function (b) { return b.return_vs_sp500 && isNum(b.return_vs_sp500.ranked_as_pct); });
-    if (best.length && onReturn) card.appendChild(el("div", "lede", "Average gap after 13 weeks." + (ranked ? " Fewer calls count for less, so the order follows the figure each row \u201Ccounts as\u201D." : "")));
+    var ranked = best.some(function (b) { return b.return_vs_sp500 && isNum(b.return_vs_sp500.ranked_as_return_pct); });
+    if (best.length && onReturn) card.appendChild(el("div", "lede", ranked ? "Gap to the S&P 500 13 weeks after each call. The bold figure is the average weighted for sample size: fewer calls pull it toward zero, and the list is in that order." : "Average gap to the S&P 500 13 weeks after each call."));
     var rows = el("div", "rows"), few = false;
     best.forEach(function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; rows.appendChild(x.node); });
     if (!best.length)
@@ -598,14 +622,14 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     card.appendChild(rows);
     var names = (Array.isArray(d.most_right_in_period) ? d.most_right_in_period : []).filter(function (b) { return wall(b) && b.name; }).slice(0, RECENT_NAMES);
     if (names.length) {
-      card.appendChild(el("h2", "", "Most right calls in the period"));
+      card.appendChild(el("h2", "", "Most Right calls in the period"));
       var list = el("div", "rows");
       names.forEach(function (b) {
         var tb = tally(b);
-        var r = plainRow(b.name + (b.firm ? " \u00B7 " + b.firm : ""), isNum(tb.right) ? fmt(tb.right) : null, isNum(tb.right) ? "Right" : null, null, b.eidolum_url);
+        var r = plainRow(b.name + (b.firm ? " \u00B7 " + b.firm : ""), isNum(tb.right) ? fmt(tb.right) + " Right" : null, isNum(tb.scored_calls) ? "of " + fmt(tb.scored_calls) : null, null, b.eidolum_url);
         if (isNum(tb.right) && isNum(tb.close) && isNum(tb.wrong)) r.appendChild(splitBar(tb));
-        r.appendChild(el("div", "split", pct(tb.accuracy_pct) + " accuracy on " + calls(tb.scored_calls, "checked calls") +
-          " (" + fmt(tb.right) + " Right, " + fmt(tb.close) + " Close, " + fmt(tb.wrong) + " Wrong)"));
+        r.appendChild(el("div", "split", fmt(tb.close) + " Close, " + fmt(tb.wrong) + " Wrong \u00B7 " + pct(tb.accuracy_pct) + " accuracy" +
+          (sampleFlag(tb.scored_calls) ? " \u00B7 " + sampleFlag(tb.scored_calls) : "")));
         list.appendChild(r);
       });
       card.appendChild(list);
@@ -641,9 +665,19 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       var fo = f.forecaster || {}, ch = f.checked, nw = f.new_calls;
       var n = ch && isNum(ch.scored_calls) ? ch.scored_calls : 0, fresh = nw && isNum(nw.count) ? nw.count : 0;
       var bits = [];
-      if (n) bits.push(ch.right + " Right, " + ch.close + " Close, " + ch.wrong + " Wrong" + (n < 10 ? " \u26A0 too few to judge" : ""));
-      if (fresh) bits.push(calls(fresh, "new calls") + (isNum(nw.up) && isNum(nw.down)
-        ? " (" + nw.up + " up, " + nw.down + " down" + (isNum(nw.neutral) && nw.neutral ? ", " + nw.neutral + " hold" : "") + ")" : ""));
+      if (n) {
+        var cl = (Array.isArray(ch.calls) ? ch.calls : []).filter(function (c) { return c && c.ticker && c.result; }).slice(0, 3)
+          .map(function (c) { return c.ticker + (c.direction && DIR[c.direction] ? " " + DIR[c.direction] : "") + " " + cap(c.result); })
+          .reduce(function (acc, x) { var h = acc.filter(function (a) { return a.t === x; })[0]; if (h) h.n++; else acc.push({ t: x, n: 1 }); return acc; }, [])
+          .map(function (a) { return a.t + (a.n > 1 ? " \u00D7" + a.n : ""); });
+        bits.push(ch.right + " Right, " + ch.close + " Close, " + ch.wrong + " Wrong" + (sampleFlag(n) ? " " + sampleFlag(n) : "") +
+          (cl.length ? " (" + cl.join(", ") + (n > cl.length ? ", \u2026" : "") + ")" : ""));
+      }
+      if (fresh) {
+        var hold = isNum(nw.neutral) ? nw.neutral : isNum(nw.up) && isNum(nw.down) ? fresh - nw.up - nw.down : null;
+        bits.push(calls(fresh, "new calls") + (isNum(nw.up) && isNum(nw.down)
+          ? " (" + nw.up + " up, " + (hold > 0 ? hold + " hold, " : "") + nw.down + " down)" : ""));
+      }
       // A quiet row in a few words; a row with its own note (e.g. activity not available) keeps it.
       var quiet = !f.note || /^Nothing checked/.test(f.note);
       if (!n && !fresh) bits.push(!fo.name ? (f.note || "Not found on Eidolum.")
@@ -707,14 +741,14 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       var rows = el("div", "rows");
       var gaps = false;
       fresh.forEach(function (f) {
-        var r = plainRow(f.source, f.updated_through || "unknown", f.is_current === false ? "⚠ behind" : null,
+        var r = plainRow(f.source, f.updated_through ? day(f.updated_through) : "unknown", f.is_current === false ? "⚠ behind" : null,
           isNum(f.new_calls_last_7_days) ? fmt(f.new_calls_last_7_days) + " new " + (f.new_calls_last_7_days === 1 ? "call" : "calls") + " in the last 7 days" : null);
         var thin = (Array.isArray(f.thin_coverage_months) ? f.thin_coverage_months : []).filter(function (x) { return typeof x === "string"; });
         if (thin.length) { gaps = true; r.appendChild(el("div", "split", "Few or no calls collected: " + thin.join(", "))); }
         rows.appendChild(r);
       });
       card.appendChild(rows);
-      var c = caution([gaps ? "Few calls were collected in the months marked above. Silence there is not a quiet market." : null]);
+      var c = caution([gaps ? "Few calls were collected in the months listed above. Silence there is not a quiet market." : null]);
       if (c) card.appendChild(c);
     }
     card.appendChild(footer(d.eidolum_url, "How scoring works"));
@@ -752,8 +786,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         .filter(function (b) { return b && b.source === "Wall St" && b.name; });
       var r = el("div", "row"), top = el("div", "top");
       top.appendChild(el("span", "name", t));
-      if (said) top.appendChild(el("span", "val", "")).appendChild(el("small", "", said));
       r.appendChild(top);
+      if (said) r.appendChild(el("div", "split", said));
       if (cov === "could_not_load") {
         r.appendChild(el("div", "split", "Could not be loaded this time. Ask again in a minute."));
       } else if (!wall.length) {
@@ -905,15 +939,18 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
   // the stocks and the counts are the whole answer's. It reads as a record of
   // what was said, never as a list of picks: no numbering, counts in ink, and
   // the people with their record under each stock.
-  var NOW_ROWS = 5, NOW_NAMES = 2;
+  var NOW_ROWS = 3, NOW_NAMES = 2;
   var NOW_TITLE = { up: "Open up calls from top-ranked forecasters", down: "Open down calls from top-ranked forecasters", split: "Where top-ranked forecasters disagree" };
   var SRC_NAME = { "Wall St": "Wall St", YouTube: "YouTube", X: "X" };
   function nowRecord(f) {
     var ret = f.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct, bits = [];
     if (isNum(a)) bits.push(signed(a) + " vs S&P 500" + (isNum(ret.up_calls_measured) ? " on " + calls(ret.up_calls_measured, "up calls") : ""));
     if (isNum(f.accuracy_pct) && f.scored_calls) bits.push(pct(f.accuracy_pct) + " accuracy on " + calls(f.scored_calls, "checked calls") +
-      (f.scored_calls < 10 ? " \u26A0 too few to judge" : f.scored_calls < 30 ? " \u26A0 small sample" : ""));
+      (sampleFlag(f.scored_calls) ? " " + sampleFlag(f.scored_calls) : ""));
     return bits.join(" \u00B7 ");
+  }
+  function shortRecord(f) {
+    return isNum(f.accuracy_pct) && f.scored_calls ? pct(f.accuracy_pct) + " on " + calls(f.scored_calls, "checked calls") + (sampleFlag(f.scored_calls) ? " " + sampleFlag(f.scored_calls) : "") : "";
   }
   function renderNow(d) {
     var dir = NOW_TITLE[d.direction] ? d.direction : "up", f = d.filters || {};
@@ -927,7 +964,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     var rows = el("div", "rows"), one = false, seen = {};
     all.slice(0, NOW_ROWS).forEach(function (x) {
       var r = el("div", "row"), top = el("div", "top");
-      top.appendChild(el("span", "name", x.ticker + (x.company_name ? " \u00B7 " + x.company_name : "")));
+      top.appendChild(el("span", "name", x.ticker + (x.company_name ? " \u00B7 " + company(x.company_name) : "")));
       var val = el("span", "val");
       if (dir === "split") {
         val.appendChild(el("b", "", x.top_forecasters_up + " up"));
@@ -948,7 +985,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         r.appendChild(whoLine);
         var call = p.their_call && p.their_call.call_date ? "said " + (DIR[p.their_call.direction] || "") + " on " + p.their_call.call_date : "";
         // The same person under several stocks: their record once, then "record above".
-        r.appendChild(el("div", "split", [seen[key] ? "record above" : nowRecord(p), call].filter(Boolean).join(" \u00B7 ")));
+        r.appendChild(el("div", "split", [nowRecord(p), call].filter(Boolean).join(" \u00B7 ")));
         seen[key] = true;
       });
       var rest = fs.filter(function (p) { return wall.indexOf(p) < 0; });
@@ -958,7 +995,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
         rest.forEach(function (p) { var k = SRC_NAME[p.source] || "other"; by[k] = (by[k] || 0) + 1; });
         var parts = Object.keys(by).map(function (k) { return by[k] + " " + k; });
         r.appendChild(el("div", "split", "+ " + others + (wall.length ? " more" : (others === 1 ? " forecaster" : " forecasters")) +
-          (parts.length && !isNum(x.more_forecasters) ? ": " + parts.join(", ") : "") + " (names in the answer)"));
+          (parts.length && !isNum(x.more_forecasters) ? ": " + parts.join(", ") : " from other sources")));
       }
       if (x.one_opinion_only) { one = true; r.appendChild(el("div", "split", "\u26A0 one forecaster only")); }
       rows.appendChild(r);
@@ -966,7 +1003,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
     if (!all.length) rows.appendChild(el("div", "partial", d.empty_note || "Nothing to show for this question right now."));
     else if (all.length > NOW_ROWS) rows.appendChild(el("div", "partial", "+ " + (all.length - NOW_ROWS) + " more in the answer."));
     card.appendChild(rows);
-    card.appendChild(el("div", "fine", "Top-ranked: highest on Eidolum's ranking of up calls against the S&P 500 over 13 weeks, with at least 30 such calls. Names shown: Wall St."));
+    card.appendChild(el("div", "fine", "Top-ranked: highest on Eidolum's ranking of up calls against the S&P 500 over 13 weeks, with at least 30 such calls. The card names Wall St analysts; the reply names everyone."));
     var ws = (Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (q) { return q && q.source === "Wall St"; })[0];
     var c = caution([
       d.sector_note,
@@ -975,7 +1012,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       d.partial_note
     ]);
     if (c) card.appendChild(c);
-    card.appendChild(footer(d.eidolum_url, "Open Eidolum", d, FINE_NOW));
+    card.appendChild(footer(d.eidolum_url, "Open top calls on Eidolum", d, FINE_NOW));
   }
 
   function render(d) {
@@ -1002,6 +1039,15 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       card.appendChild(el("div", "partial", "This card could not be drawn. The answer has the record."));
       if (window.console && console.error) console.error("Eidolum card: " + e);
     }
+    reportSize();
+  }
+
+  // A tool error: one plain line instead of an empty frame. The reply says what went wrong.
+  function showError() {
+    while (card.firstChild) card.removeChild(card.firstChild);
+    card.setAttribute("aria-label", "Eidolum");
+    card.appendChild(el("div", "brand", "Eidolum \u00B7 on the record"));
+    card.appendChild(el("div", "partial", "Eidolum could not answer this one. The reply says why."));
     reportSize();
   }
 
@@ -1032,7 +1078,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 16px 0 0; color: var(--ink2); }
       reportSize();
       return;
     }
-    if (m.method === "ui/notifications/tool-result") render(fromResult(m.params));
+    if (m.method === "ui/notifications/tool-result") {
+      if (m.params && m.params.isError) showError();
+      else render(fromResult(m.params));
+    }
     else if (m.method === "ui/notifications/host-context-changed") applyContext(m.params);
     else if (m.method && m.id !== undefined) post({ id: m.id, result: {} });  // e.g. teardown, ping
   });

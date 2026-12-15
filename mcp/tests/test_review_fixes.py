@@ -102,11 +102,17 @@ def test_ranked_as_figure_only_when_it_follows_the_order():
         return {"return_vs_sp500": {"up_calls_measured": n, "avg_13_week_return_above_sp500_pct": a}}
     rows = [r(29.04, 68), r(28.31, 46), r(28.35, 31)]
     shape.add_ranked_as(rows, "return_on_up_calls")
-    assert [x["return_vs_sp500"]["ranked_as_pct"] for x in rows] == [22.4, 19.7, 17.2]
+    assert [x["return_vs_sp500"]["ranked_as_return_pct"] for x in rows] == [22.4, 19.7, 17.2]
     # Out of the API's order (the formula changed): no figure at all.
     rows = [r(10.0, 50), r(30.0, 50)]
     shape.add_ranked_as(rows, "return_on_up_calls")
-    assert all("ranked_as_pct" not in x["return_vs_sp500"] for x in rows)
+    assert all("ranked_as_return_pct" not in x["return_vs_sp500"] for x in rows)
     rows = [r(29.04, 68)]
     shape.add_ranked_as(rows, "accuracy")
-    assert "ranked_as_pct" not in rows[0]["return_vs_sp500"]
+    assert "ranked_as_return_pct" not in rows[0]["return_vs_sp500"]
+    # A negative figure is a return, not a broken percentage (live sweep 2026-12-15).
+    from quality.invariants import problems
+    rows = [r(1.0, 40), r(-2.0, 40)]
+    shape.add_ranked_as(rows, "return_on_up_calls")
+    assert rows[1]["return_vs_sp500"]["ranked_as_return_pct"] < 0
+    assert problems({"rows": rows}) == []
