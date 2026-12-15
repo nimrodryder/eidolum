@@ -148,6 +148,28 @@ class TestGuard(unittest.TestCase):
                 self.assertFalse(any(w in col for w in B.FORBIDDEN_WORDS), col)
 
 
+class TestCard(unittest.TestCase):
+    def _card(self, sources):
+        from scripts.open_dataset.export import render_card
+        t = build_tables(many(30), {1: "A"}, AS_OF, sources)
+        meta = {"version": "v1", "snapshot_date": "2026-12-15", "sources": list(sources)}
+        return render_card(t, meta, "hello@example.com")
+
+    def test_card_carries_disclaimer_limits_and_licence(self):
+        card = self._card(("wallst",))
+        self.assertIn("It is not investment advice.", card)
+        self.assertIn("license: cc-by-nc-4.0", card)
+        self.assertIn("covers Wall St calls only", card)
+        self.assertLess(card.index("## Limits"), card.index("## How a call is checked"))
+        self.assertNotIn("{", card.split("---", 2)[2].replace("```", ""))
+
+    def test_card_avoids_banned_words(self):
+        card = self._card(("wallst", "youtube", "x")).lower()
+        for word in (" alpha", "expert", "guru", "most accurate", "tamper-proof",
+                     "complete", "top picks", "!"):
+            self.assertNotIn(word, card, word)
+
+
 @unittest.skipUnless(os.environ.get("TEST_PG_URL"), "TEST_PG_URL not set")
 class TestExportOnPostgres(unittest.TestCase):
     """The export's SQL against a real Postgres, checked against the

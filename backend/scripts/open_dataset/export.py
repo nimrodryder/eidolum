@@ -140,12 +140,56 @@ def write_files(tables, out: Path, as_of: dt.date, version: str, sources) -> dic
     return meta
 
 
+CARD_TEMPLATE = Path(__file__).with_name("CARD_TEMPLATE.md")
+CORRECTIONS_STUB = """# Corrections
+
+Fixes to published numbers, newest first. Each entry: date, file, row
+(forecaster_id and year or sector), column, old value, new value, reason,
+and the version that carries the fix.
+
+No corrections yet.
+"""
+
+
+def render_card(tables, meta, contact: str) -> str:
+    from scripts.open_dataset.build import MIN_SCORED_CALLS, MIN_SLICE_CALLS, SOURCE_LABELS
+    labels = [SOURCE_LABELS[s] for s in meta["sources"] if s in SOURCE_LABELS]
+    left_out = [v for k, v in SOURCE_LABELS.items() if k not in meta["sources"]]
+    tot = {k: sum(r[k] for r in tables["forecasters"])
+           for k in ("checked_calls", "right", "close", "wrong")}
+    limits = (f"This version has {', '.join(labels)} only; "
+              f"{' and '.join(left_out)} are left out for now." if left_out else
+              "Counts per source are in summary_by_source.csv.")
+    gaps = {"wallst": "Wall St June to November 2026",
+            "youtube": "YouTube July to November 2026",
+            "x": "X January to February and July to November 2026"}
+    gap_long = "; ".join(gaps[s] for s in meta["sources"] if s in gaps)
+    gap_short = ("June and November 2026" if meta["sources"] == ["wallst"]
+                 else "June and November 2026 (dates per source below)")
+    lead = (f"this version covers {', '.join(labels)} calls only." if left_out
+            else "most calls are Wall Street analyst calls.")
+    return CARD_TEMPLATE.read_text(encoding="utf-8").format(
+        version=meta["version"], snapshot_date=meta["snapshot_date"],
+        source_list=", ".join(labels), min_calls=MIN_SCORED_CALLS, min_slice=MIN_SLICE_CALLS,
+        n_forecasters=f"{len(tables['forecasters']):,}",
+        n_years=f"{len(tables['forecaster_years']):,}",
+        n_sectors=f"{len(tables['forecaster_sectors']):,}",
+        n_summary=len(tables["summary_by_source"]),
+        total_checked=f"{tot['checked_calls']:,}", total_right=f"{tot['right']:,}",
+        total_close=f"{tot['close']:,}", total_wrong=f"{tot['wrong']:,}",
+        limits_sources=limits, contact=contact, gap_long=gap_long, gap_short=gap_short,
+        lead_limit=lead,
+        size_category="n<1K" if len(tables["forecasters"]) < 1000 else "1K<n<10K",
+    )
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--as-of", type=dt.date.fromisoformat, default=dt.date.today())
     ap.add_argument("--sources", default="wallst")
     ap.add_argument("--version", default=None)
+    ap.add_argument("--contact", default="see https://www.eidolum.com/about")
     args = ap.parse_args(argv)
     sources = tuple(s.strip() for s in args.sources.split(",") if s.strip())
     version = args.version or f"v{args.as_of:%Y.%m.%d}"
@@ -153,6 +197,9 @@ def main(argv=None) -> None:
     calls, names = read_calls(_db_url())
     tables = build_tables(calls, names, args.as_of, sources)
     meta = write_files(tables, args.out, args.as_of, version, sources)
+    (args.out / "README.md").write_text(render_card(tables, meta, args.contact), encoding="utf-8")
+    if not (args.out / "CORRECTIONS.md").exists():
+        (args.out / "CORRECTIONS.md").write_text(CORRECTIONS_STUB, encoding="utf-8")
     print(json.dumps({**meta, "calls_read": len(calls)}, indent=2))
 
 
