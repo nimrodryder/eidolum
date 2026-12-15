@@ -53,8 +53,15 @@ export async function searchExperts(q: string) {
 
 export const CALLS_PER_PAGE = 25;
 
-export const getForecaster = (id: number, page = 1) =>
-  apiGet<Forecaster>(`/forecaster/${id}`, { query: { page, limit: CALLS_PER_PAGE }, revalidate: FRESH.page });
+/** Which calls a forecaster page lists. The API's own filter names: hit, miss, pending. */
+export const CALL_FILTERS = { right: "hit", wrong: "miss", waiting: "pending" } as const;
+export type CallFilter = keyof typeof CALL_FILTERS;
+
+export const getForecaster = (id: number, page = 1, show?: CallFilter) =>
+  apiGet<Forecaster>(`/forecaster/${id}`, {
+    query: show ? { page, limit: CALLS_PER_PAGE, filter: CALL_FILTERS[show] } : { page, limit: CALLS_PER_PAGE },
+    revalidate: FRESH.page,
+  });
 
 export const getForecasterBySlug = (slug: string) =>
   apiGet<Forecaster>(`/forecaster/by-slug/${encodeURIComponent(slug)}`, { query: { limit: 1 }, revalidate: FRESH.page });

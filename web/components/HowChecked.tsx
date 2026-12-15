@@ -1,0 +1,44 @@
+import { OLD_SITE } from "@/lib/site";
+import { isOn } from "@/lib/switches";
+
+/**
+ * The checking rules, folded, right next to the numbers they explain.
+ * Wording follows the live "How calls are checked" page (frontend/src/pages/HowItWorks.jsx).
+ */
+export function HowChecked({ open = false }: { open?: boolean }) {
+  if (!isOn("methodHelp")) return null;
+  return (
+    <details className="group mt-4 max-w-text border-y border-line" open={open}>
+      <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-3 text-body font-semibold text-ink [&::-webkit-details-marker]:hidden">
+        How these numbers are worked out
+        <span aria-hidden="true" className="group-open:rotate-180">
+          ▾
+        </span>
+      </summary>
+      <dl className="pb-4 text-small text-ink">
+        <dt className="font-semibold">Right</dt>
+        <dd className="text-muted">The stock reached the price they named, or came very close. Counts as 1.</dd>
+        <dt className="mt-2 font-semibold">Close</dt>
+        <dd className="text-muted">It moved their way, but not far enough. Counts as half.</dd>
+        <dt className="mt-2 font-semibold">Wrong</dt>
+        <dd className="text-muted">It went the other way or barely moved. Counts as 0.</dd>
+        <dt className="mt-2 font-semibold">When a call is checked</dt>
+        <dd className="text-muted">
+          When its time is up. Longer calls get more room: a 1-week call must land within 3%, a 1-year call within 10%.
+        </dd>
+        <dt className="mt-2 font-semibold">% right</dt>
+        <dd className="text-muted">Right calls plus half the close calls, divided by all checked calls.</dd>
+        <dt className="mt-2 font-semibold">vs the S&amp;P 500</dt>
+        <dd className="text-muted">
+          For each up call: what the stock did in the 13 weeks after it, minus what the S&amp;P 500 did in the same 13 weeks.
+          The number is the average over their calls of the last 2 years.
+        </dd>
+      </dl>
+      <p className="pb-4 text-small">
+        <a href={`${OLD_SITE}/how-it-works`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+          The full method, with every call length<span className="sr-only"> (on the older site)</span>
+        </a>
+      </p>
+    </details>
+  );
+}

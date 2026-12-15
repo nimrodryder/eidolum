@@ -22,8 +22,17 @@ export function BottomTabs() {
     >
       <ul className="grid grid-cols-4">
         <Tab href="/" label="Home" icon="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />
-        <Tab href="/leaderboard" also={["/forecaster"]} label="Forecasters" icon="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
-        <Tab href="/search" label="Search" icon="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5" />
+        <Tab
+          href="/leaderboard"
+          also={["/forecaster"]}
+          label="Forecasters"
+          icon="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"
+        />
+        <Tab
+          href="/search"
+          label="Search"
+          icon="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5"
+        />
         <li>
           <details className="group">
             <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink [&::-webkit-details-marker]:hidden">
@@ -31,15 +40,23 @@ export function BottomTabs() {
               More
             </summary>
             <EscCloses />
-            <ul className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
-              {MORE.map((m) => (
-                <li key={m.href}>
-                  <a href={`${OLD_SITE}${m.href}`} className="flex min-h-14 items-center border-b border-line px-5 text-body text-ink">
-                    {m.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
+            <div className="absolute inset-x-0 bottom-full border-t-2 border-ink bg-page shadow-lg">
+              <p className="border-b border-line px-5 py-2 text-small text-muted">
+                These open the older Eidolum site while pages move over.
+              </p>
+              <ul>
+                {MORE.map((m) => (
+                  <li key={m.href}>
+                    <a
+                      href={`${OLD_SITE}${m.href}`}
+                      className="flex min-h-14 items-center border-b border-line px-5 text-body text-ink"
+                    >
+                      {m.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </details>
         </li>
       </ul>
@@ -47,10 +64,24 @@ export function BottomTabs() {
   );
 }
 
-function Tab({ href, label, icon, also }: { href: string; label: string; icon: string; also?: string[] }) {
+function Tab({
+  href,
+  label,
+  icon,
+  also,
+}: {
+  href: string;
+  label: string;
+  icon: string;
+  also?: string[];
+}) {
   return (
     <li>
-      <CurrentLink href={href} also={also} className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-ink">
+      <CurrentLink
+        href={href}
+        also={also}
+        className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-ink"
+      >
         <Icon d={icon} />
         {label}
       </CurrentLink>
@@ -60,7 +91,17 @@ function Tab({ href, label, icon, also }: { href: string; label: string; icon: s
 
 function Icon({ d }: { d: string }) {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d={d} />
     </svg>
   );

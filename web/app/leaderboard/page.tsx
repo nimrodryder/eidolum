@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ExpertList, MIN_RECORD, type RowMetric } from "@/components/ExpertRow";
 import { Source } from "@/components/Marks";
+import { HowChecked } from "@/components/HowChecked";
 import { SearchBox } from "@/components/SearchBox";
 import { WORDS } from "@/lib/words";
 import { Note, Section } from "@/components/Section";
@@ -121,7 +122,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
           Analysts, YouTubers and X accounts, checked by one rule. A title or a subscriber count gets no head start.
         </p>
         <div className="mt-5">
-          <SearchBox placeholder="A name or a stock" button="Find" />
+          <SearchBox />
         </div>
 
         <nav aria-label="Views" className="mt-6 flex gap-2 border-b border-line">
@@ -182,6 +183,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                     : "Sorted by how much the stock moved, on average, from each call to the day it was checked."}
             </p>
           )}
+          {rows.length > 0 && view === "best" && <HowChecked />}
           {rows.length > 0 ? (
             <>
               <ExpertList rows={view === "best" ? ranked : rows} metric={view === "recent" ? "hit_rate" : shownMetric} />

@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { CallList, CallRow } from "@/components/CallRow";
 import { MIN_RECORD } from "@/components/ExpertRow";
 import { FollowEmail } from "@/components/FollowEmail";
+import { HowChecked } from "@/components/HowChecked";
 import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { Stat, StatGrid } from "@/components/Stat";
 import { TrackChart } from "@/components/TrackChart";
 import {
   CALLS_PER_PAGE,
+  type CallFilter,
   type Forecaster,
   getForecaster,
   getForecasterSectors,
@@ -25,8 +27,8 @@ export function parseId(raw: string): number {
   return Number(raw);
 }
 
-export async function loadExpert(id: number, page: number) {
-  const f = await getForecaster(id, page);
+export async function loadExpert(id: number, page: number, show?: CallFilter) {
+  const f = await getForecaster(id, page, show);
   if (!f || !f.name) notFound();
   return f;
 }
@@ -41,13 +43,42 @@ export function expertDescription(f: Forecaster) {
   return `The public record of ${f.name}'s stock calls: ${n(right)} right on ${n(checked)} checked calls, each with its date, what the stock did next, and a link to where it was said.`;
 }
 
-export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
+const SHOW_LABEL: Record<CallFilter, string> = {
+  right: "Right calls",
+  wrong: "Wrong calls",
+  waiting: "Calls waiting to be checked",
+};
+const SHOW_OUTCOMES: Record<CallFilter, string[]> = {
+  right: ["hit", "correct"],
+  wrong: ["miss", "incorrect"],
+  waiting: ["pending"],
+};
+
+export async function ExpertPage({
+  f,
+  page,
+  show,
+}: {
+  f: Forecaster;
+  page: number;
+  show?: CallFilter;
+}) {
+  const first = page === 1 && !show;
   // Newest first by the day the call was made (the API can mix waiting calls in after older checked ones).
-  const calls = [...(f.predictions ?? [])].sort((a, b) => Date.parse(b.prediction_date ?? "") - Date.parse(a.prediction_date ?? "") || 0);
+  // A filtered list is also filtered here, in case the server ignores the filter.
+  const calls = [...(f.predictions ?? [])]
+    .filter((c) => !show || SHOW_OUTCOMES[show].includes(c.outcome ?? ""))
+    .sort(
+      (a, b) =>
+        Date.parse(b.prediction_date ?? "") -
+          Date.parse(a.prediction_date ?? "") || 0,
+    );
   const [track, sectors, labels] = await Promise.all([
     getTrackRecord(f.id).catch(() => null),
     getForecasterSectors(f.id).catch(() => null),
-    getRecordLabels(calls.map((c) => c.id)).catch(() => ({}) as Record<string, "locked" | "corrected">),
+    getRecordLabels(calls.map((c) => c.id)).catch(
+      () => ({}) as Record<string, "locked" | "corrected">,
+    ),
   ]);
   const pc = f.prediction_counts ?? {};
   const checked = pc.evaluated ?? f.total_predictions ?? 0;
@@ -55,12 +86,27 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
   const close = pc.nears ?? 0;
   const waiting = pc.pending ?? 0;
   const ranked = Boolean(track?.ranked && track.beat_market_pct != null);
+  // The plain yardstick, next to the big numbers so nobody stops at the flattering ones.
+  const yd =
+    track?.direction_calls && track.direction_calls >= 10 ? track : null;
+  const yardstick =
+    yd && yd.direction_right_pct != null && yd.always_up_pct != null
+      ? `On ${n(yd.direction_calls ?? 0)} calls, the stock went the way ${f.name} said ${pct(yd.direction_right_pct)} of the time. Saying "up" every time on the same stocks and days would have been right ${pct(yd.always_up_pct)} of the time. ${
+          yd.direction_right_pct > yd.always_up_pct + 2
+            ? "So their calls added something beyond a rising market."
+            : yd.direction_right_pct < yd.always_up_pct - 2
+              ? "So simply saying up would have done better."
+              : "So they did about as well as simply saying up."
+        }`
+      : null;
   const beat = ranked ? (track?.beat_market_pct ?? null) : null;
   const few = checked < MIN_RECORD;
   const wrong = pc.misses ?? Math.max(0, checked - right - close);
   const allCalls = f.total_all_predictions ?? checked + waiting;
   const pages = Math.max(1, Math.ceil(allCalls / CALLS_PER_PAGE));
-  const strengths = (sectors?.sector_strengths ?? []).filter((s) => s.count > 0).slice(0, 8);
+  const strengths = (sectors?.sector_strengths ?? [])
+    .filter((s) => s.count > 0)
+    .slice(0, 8);
   const split = sectors?.prediction_counts;
 
   return (
@@ -72,9 +118,14 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           "@type": "ProfilePage",
           url: `${SITE}/forecaster/${f.id}`,
           mainEntity: {
-            "@type": f.platform === "institutional" && !f.firm ? "Organization" : "Person",
+            "@type":
+              f.platform === "institutional" && !f.firm
+                ? "Organization"
+                : "Person",
             name: f.name,
-            ...(f.firm ? { worksFor: { "@type": "Organization", name: f.firm } } : {}),
+            ...(f.firm
+              ? { worksFor: { "@type": "Organization", name: f.firm } }
+              : {}),
             ...(f.channel_url ? { sameAs: [f.channel_url] } : {}),
           },
         })}
@@ -85,23 +136,41 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           <Source platform={f.platform} />
           {f.firm ? `, ${f.firm}` : ""}
         </p>
-        <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">{f.name}</h1>
+        <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">
+          {f.name}
+        </h1>
         <p className="num mt-4 max-w-text text-lead text-ink">
           {checked > 0 ? (
             <>
-              <span className="font-extrabold">{n(right)} right, {n(close)} close, {n(wrong)} wrong</span> on {n(checked)} checked calls.
+              <span className="font-extrabold">
+                {n(right)} right, {n(close)} close, {n(wrong)} wrong
+              </span>{" "}
+              on {n(checked)} checked calls.
               {few && <> {WORDS.fewCalls}.</>}
             </>
           ) : (
-            <>Every call is still running, so nothing is checked. {WORDS.fewCalls}.</>
+            <>
+              Every call is still running, so nothing is checked.{" "}
+              {WORDS.fewCalls}.
+            </>
           )}
         </p>
         <p className="mt-2 text-small text-muted">
-          {f.first_prediction_date && <>Calls since {year(f.first_prediction_date)}. </>}
-          {f.last_prediction_at && <>Newest call we have: {day(f.last_prediction_at)}. </>}
+          {f.first_prediction_date && (
+            <>Calls since {year(f.first_prediction_date)}. </>
+          )}
+          {f.last_prediction_at && (
+            <>Newest call we have: {day(f.last_prediction_at)}. </>
+          )}
           {f.channel_url && /^https?:\/\//.test(f.channel_url) && (
-            <a href={f.channel_url} rel="nofollow noopener" target="_blank" className="font-semibold text-ink underline underline-offset-4 hover:decoration-2">
-              Their channel<span className="sr-only"> (opens in a new tab)</span>
+            <a
+              href={f.channel_url}
+              rel="nofollow noopener"
+              target="_blank"
+              className="font-semibold text-ink underline underline-offset-4 hover:decoration-2"
+            >
+              Their channel
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
         </p>
@@ -117,64 +186,75 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
             }
           />
           <Stat
-            value={checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"}
+            value={
+              checked && f.accuracy_rate != null ? pct(f.accuracy_rate) : "–"
+            }
             label="Right"
             note={`On ${n(checked)} checked calls, ${WORDS.closeHalf}.`}
           />
           <Stat
-            value={f.avg_return == null ? "–" : pct(f.avg_return, true)}
-            label="Average stock move after a call"
-            note={`From the day each call was made to the day we checked it, on ${n(checked)} checked calls.`}
+            value={n(waiting)}
+            label="Waiting"
+            note="Calls whose time is not up yet."
           />
-          <Stat value={n(waiting)} label="Waiting" note="Calls whose time is not up yet." />
         </StatGrid>
+        {yardstick && (
+          <p className="mt-4 max-w-text text-body text-ink">
+            <span className="font-semibold">
+              Better than always saying up?{" "}
+            </span>
+            {yardstick}
+          </p>
+        )}
+        {first && <HowChecked />}
       </header>
 
-      {page === 1 && (
+      {first && (
         <>
-          {track?.direction_calls && track.direction_calls >= 10 && track.direction_right_pct != null && track.always_up_pct != null ? (
-            <Section id="yardstick" title="Better than always saying up?">
-              <p className="max-w-text text-body text-ink">
-                On {n(track.direction_calls)} checked calls, {f.name} called the direction right{" "}
-                <span className="num font-semibold">{pct(track.direction_right_pct)}</span> of the time (counting only whether the stock went the way they said, so close calls are not counted here). Someone who said
-                &ldquo;up&rdquo; on every one of the same stocks and days would have been right{" "}
-                <span className="num font-semibold">{pct(track.always_up_pct)}</span>.
-              </p>
-              <Note>
-                {track.direction_right_pct > track.always_up_pct + 2
-                  ? "So their calls added something beyond a rising market."
-                  : track.direction_right_pct < track.always_up_pct - 2
-                    ? "So simply saying up would have done better."
-                    : "So they did about as well as simply saying up."}
-              </Note>
-            </Section>
-          ) : null}
-
           {isOn("expertChart") && track?.series && track.series.length > 1 && (
             <Section
               id="vs-sp"
               title="Their up calls against the S&P 500"
               sub="$100 on each of their up calls, held 13 weeks, added up over time. The dashed line is $100 in the S&P 500 over the same days."
             >
-              <TrackChart series={track.series} label={`${f.name}'s up calls compared with the S&P 500`} />
+              <TrackChart
+                series={track.series}
+                label={`${f.name}'s up calls compared with the S&P 500`}
+              />
             </Section>
           )}
 
           {strengths.length > 0 && (
-            <Section id="industries" title="By industry" sub={`How often their checked calls were right in each industry (${WORDS.closeHalf}).`}>
+            <Section
+              id="industries"
+              title="By industry"
+              sub={`How often their checked calls were right in each industry (${WORDS.closeHalf}).`}
+            >
               <ul className="max-w-text divide-y divide-line border-b border-line">
                 {strengths.map((s) => (
-                  <li key={s.sector} className="flex items-center justify-between gap-4 py-3">
-                    <a href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`} className="min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline">
+                  <li
+                    key={s.sector}
+                    className="flex items-center justify-between gap-4 py-3"
+                  >
+                    <a
+                      href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`}
+                      className="min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline"
+                    >
                       {s.sector}
                     </a>
                     <span className="num text-right text-body">
                       {s.count < MIN_RECORD ? (
-                        <span className="text-small text-muted">{n(s.count)} checked calls, too few to judge</span>
+                        <span className="text-small text-muted">
+                          {n(s.count)} checked calls, too few to judge
+                        </span>
                       ) : (
                         <>
-                          <span className="font-extrabold text-ink">{pct(s.accuracy)} right</span>{" "}
-                          <span className="text-small text-muted">on {n(s.count)}</span>
+                          <span className="font-extrabold text-ink">
+                            {pct(s.accuracy)} right
+                          </span>{" "}
+                          <span className="text-small text-muted">
+                            on {n(s.count)}
+                          </span>
                         </>
                       )}
                     </span>
@@ -194,7 +274,7 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           ) : null}
 
           {isOn("expertFollowEmail") && (
-            <Section id="follow" title={`Follow ${f.name}`}>
+            <Section id="follow" title={`Get ${f.name}'s new calls by email`}>
               <FollowEmail id={f.id} name={f.name} />
             </Section>
           )}
@@ -203,11 +283,57 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
 
       <Section
         id="calls"
-        title={page === 1 ? "Every call" : `Every call, page ${page} of ${pages}`}
-        sub={`Newest first. ${n(allCalls)} calls in total, each with a link to where they said it when we have one.`}
+        title={
+          show
+            ? SHOW_LABEL[show]
+            : page === 1
+              ? "Every call"
+              : `Every call, page ${page} of ${pages}`
+        }
+        sub={
+          show
+            ? `The newest ${CALLS_PER_PAGE} at most, newest first.`
+            : `Newest first. ${n(allCalls)} calls in total, each with a link to where they said it when we have one.`
+        }
       >
+        {isOn("callFilters") && (
+          <nav
+            aria-label="Show calls"
+            className="mb-2 flex flex-wrap gap-x-1 border-b border-line"
+          >
+            {(
+              [
+                ["", "All"],
+                ["right", "Right"],
+                ["wrong", "Wrong"],
+                ["waiting", "Waiting"],
+              ] as [CallFilter | "", string][]
+            ).map(([k, label]) => (
+              <a
+                key={k || "all"}
+                href={
+                  k
+                    ? `/forecaster/${f.id}/calls/${k}#calls`
+                    : `/forecaster/${f.id}#calls`
+                }
+                aria-current={(show ?? "") === k ? "page" : undefined}
+                className={`-mb-px flex min-h-tap items-center border-b-4 px-3 text-body font-semibold ${
+                  (show ?? "") === k
+                    ? "border-ink text-ink"
+                    : "border-transparent text-muted hover:text-ink"
+                }`}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+        )}
         {calls.length === 0 ? (
-          <p className="text-body text-muted">No calls on this page.</p>
+          <p className="text-body text-muted">
+            {show
+              ? `No ${SHOW_LABEL[show].toLowerCase()} on the record yet.`
+              : "No calls on this page."}
+          </p>
         ) : (
           <CallList>
             {calls.map((c) => (
@@ -216,13 +342,23 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
           </CallList>
         )}
         <nav aria-label="Pages of calls" className="mt-4 flex flex-wrap gap-3">
-          {page > 1 && (
-            <a href={page === 2 ? `/forecaster/${f.id}#calls` : `/forecaster/${f.id}/calls/${page - 1}`} className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash">
+          {!show && page > 1 && (
+            <a
+              href={
+                page === 2
+                  ? `/forecaster/${f.id}#calls`
+                  : `/forecaster/${f.id}/calls/${page - 1}`
+              }
+              className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash"
+            >
               Newer calls
             </a>
           )}
-          {page < pages && (
-            <a href={`/forecaster/${f.id}/calls/${page + 1}`} className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash">
+          {!show && page < pages && (
+            <a
+              href={`/forecaster/${f.id}/calls/${page + 1}`}
+              className="inline-flex min-h-tap items-center rounded-control border-2 border-ink px-4 font-semibold text-ink hover:bg-wash"
+            >
               Older calls
             </a>
           )}
@@ -232,11 +368,17 @@ export async function ExpertPage({ f, page }: { f: Forecaster; page: number }) {
       <Section id="more" title="More about this record">
         <p className="max-w-text text-body text-ink">
           Monthly report cards for {f.name} are still on{" "}
-          <a href={`${OLD_SITE}/forecaster/${f.id}`} className="font-semibold underline underline-offset-4 hover:decoration-2">
+          <a
+            href={`${OLD_SITE}/forecaster/${f.id}`}
+            className="font-semibold underline underline-offset-4 hover:decoration-2"
+          >
             the older page<span className="sr-only"> for {f.name}</span>
           </a>
           . To put two people side by side,{" "}
-          <a href={`/compare`} className="font-semibold underline underline-offset-4 hover:decoration-2">
+          <a
+            href={`/compare`}
+            className="font-semibold underline underline-offset-4 hover:decoration-2"
+          >
             compare forecasters
           </a>
           .

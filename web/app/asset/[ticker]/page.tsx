@@ -18,6 +18,7 @@ import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
+import { HowChecked } from "@/components/HowChecked";
 
 // Built the first time someone opens it, then cached and refreshed every 15 minutes.
 // An unknown symbol gets a real 404 (the API says which symbols exist).
@@ -104,12 +105,12 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
         <Section
           id="top-now"
           title={`What forecasters near the top say about ${t} now`}
-          sub={`Open calls from the last ${Math.round((now.open_call_days ?? 180) / 30)} months by forecasters near the top of the record.`}
+          sub={`A different group from the list above: forecasters near the top of the whole record (all stocks), and their open calls on ${t} from the last ${Math.round((now.open_call_days ?? 180) / 30)} months.`}
         >
           <p className="text-lead text-ink">
             {now.verdict === "up" || now.verdict === "down" ? (
               <>
-                Of those with an open call, {(now.verdict === "up" ? now.down : now.up) === 0 ? "all" : "most"} say <Said direction={now.verdict} />: {now.up} up, {now.down} down.
+                {(now.verdict === "up" ? now.down : now.up) === 0 ? "All" : "Most"} of them say <Said direction={now.verdict} />: {now.up} up, {now.down} down.
               </>
             ) : (
               <>
@@ -129,7 +130,6 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
               </li>
             ))}
           </ul>
-          <Note>{WORDS.notAdviceShort}</Note>
         </Section>
       )}
 
@@ -225,7 +225,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
   return (
     <Section id="who-was-right" title={`Who was right about ${t} before`} sub={`Ranked by how often their checked calls on ${t} were right (${WORDS.closeHalf}). Then what each one says now.`}>
       <p className="text-lead text-ink">
-        Right now:{" "}
+        Of these {top.length} people, right now:{" "}
         {parts.map((p, i) => (
           <span key={i}>
             {i ? ", " : ""}
@@ -263,6 +263,7 @@ function WhoWasRight({ c }: { c: AssetConsensus }) {
         </Note>
       )}
       <Note>{NOTE}</Note>
+      <HowChecked />
     </Section>
   );
 }

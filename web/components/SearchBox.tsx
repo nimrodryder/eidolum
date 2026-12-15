@@ -2,6 +2,8 @@
 
 // Search for a stock or a forecaster, with suggestions as you type.
 // Without JavaScript it is a plain form that opens /search?q=..., so it always works.
+// Extras for people who come back: the last 5 places opened from search show up
+// when the box is empty ("Recent"), and "/" jumps to the box from anywhere on the page.
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { WORDS } from "@/lib/words";
@@ -9,6 +11,29 @@ import { WORDS } from "@/lib/words";
 type Suggestion =
   | { kind: "stock"; ticker: string; name: string }
   | { kind: "expert"; id: number; name: string; platform: string | null };
+
+const RECENT_KEY = "eidolum_recent_search";
+const RECENT_MAX = 5;
+
+function readRecent(): Suggestion[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? (v as Suggestion[]).slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+const keyOf = (s: Suggestion) => (s.kind === "stock" ? `s-${s.ticker}` : `e-${s.id}`);
+
+function remember(s: Suggestion) {
+  try {
+    const next = [s, ...readRecent().filter((r) => keyOf(r) !== keyOf(s))].slice(0, RECENT_MAX);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode or storage off: search still works, there is just no "Recent".
+  }
+}
 
 export function SearchBox({
   placeholder = "NVDA or a name",
@@ -23,10 +48,13 @@ export function SearchBox({
 }) {
   const router = useRouter();
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState(defaultValue);
   const [items, setItems] = useState<Suggestion[]>([]);
+  const [recent, setRecent] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,10 +63,12 @@ export function SearchBox({
     if (query && q === defaultValue) return;
     if (!query) {
       setItems([]);
+      setLoading(false);
       return;
     }
     const ctrl = new AbortController();
     const t = setTimeout(() => {
+      setLoading(true);
       fetch(`/search/suggest?q=${encodeURIComponent(query)}`, { signal: ctrl.signal })
         .then((r) => r.json())
         .then((d: { stocks: { ticker: string; name: string }[]; experts: { id: number; name: string; platform: string | null }[] }) => {
@@ -49,7 +79,10 @@ export function SearchBox({
           setActive(-1);
           setOpen(true);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
     }, 150);
     return () => {
       clearTimeout(t);
@@ -61,13 +94,28 @@ export function SearchBox({
     const close = (ev: MouseEvent) => {
       if (boxRef.current && !boxRef.current.contains(ev.target as Node)) setOpen(false);
     };
+    // "/" jumps to the search box, unless you are already typing somewhere.
+    const slash = (ev: KeyboardEvent) => {
+      if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const el = ev.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      ev.preventDefault();
+      inputRef.current?.focus();
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", slash);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", slash);
+    };
   }, []);
 
   const href = (s: Suggestion) => (s.kind === "stock" ? `/asset/${encodeURIComponent(s.ticker)}` : `/forecaster/${s.id}`);
   const listId = `${id}-list`;
-  const showList = open && items.length > 0;
+  const showingRecent = q.trim() === "" && recent.length > 0;
+  const shown = showingRecent ? recent : items;
+  const showList = open && shown.length > 0;
+  const status = loading ? "Searching…" : showList ? `${shown.length} ${showingRecent ? "recent" : "suggestions"}, use the arrow keys to pick one.` : "";
 
   return (
     <div ref={boxRef} className="relative">
@@ -76,78 +124,114 @@ export function SearchBox({
         role="search"
         className="flex gap-2"
         onSubmit={(ev) => {
-          if (active >= 0 && items[active]) {
+          if (showList && active >= 0 && shown[active]) {
             ev.preventDefault();
-            router.push(href(items[active]));
+            remember(shown[active]);
+            router.push(href(shown[active]));
           }
         }}
       >
         <label htmlFor={id} className="sr-only">
           Search for a stock or a forecaster
         </label>
-        <input
-          id={id}
-          name="q"
-          value={q}
-          onChange={(ev) => setQ(ev.target.value)}
-          onFocus={() => items.length && setOpen(true)}
-          onKeyDown={(ev) => {
-            if (!showList) return;
-            if (ev.key === "ArrowDown") {
-              ev.preventDefault();
-              setActive((a) => Math.min(items.length - 1, a + 1));
-            } else if (ev.key === "ArrowUp") {
-              ev.preventDefault();
-              setActive((a) => Math.max(-1, a - 1));
-            } else if (ev.key === "Escape") {
-              setOpen(false);
-            }
-          }}
-          required
-          autoFocus={autoFocus}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder={placeholder}
-          role="combobox"
-          aria-expanded={showList}
-          aria-controls={showList ? listId : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-          className="h-tap min-w-0 flex-1 rounded-control border-2 border-ink bg-page px-3 text-body text-ink placeholder:text-muted"
-        />
+        <div className="relative min-w-0 flex-1">
+          <input
+            ref={inputRef}
+            id={id}
+            name="q"
+            value={q}
+            onChange={(ev) => {
+              setQ(ev.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => {
+              setRecent(readRecent());
+              setOpen(true);
+            }}
+            onKeyDown={(ev) => {
+              if (ev.key === "Escape") {
+                setOpen(false);
+                return;
+              }
+              if (!showList) return;
+              if (ev.key === "ArrowDown") {
+                ev.preventDefault();
+                setActive((a) => Math.min(shown.length - 1, a + 1));
+              } else if (ev.key === "ArrowUp") {
+                ev.preventDefault();
+                setActive((a) => Math.max(-1, a - 1));
+              }
+            }}
+            required
+            autoFocus={autoFocus}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={placeholder}
+            role="combobox"
+            aria-expanded={showList}
+            aria-controls={showList ? listId : undefined}
+            aria-autocomplete="list"
+            aria-keyshortcuts="/"
+            aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
+            className="h-tap w-full rounded-control border-2 border-ink bg-page pl-3 pr-tap text-body text-ink placeholder:text-muted"
+          />
+          {q && (
+            <button
+              type="button"
+              aria-label="Clear the search"
+              onClick={() => {
+                setQ("");
+                setItems([]);
+                setActive(-1);
+                inputRef.current?.focus();
+              }}
+              className="absolute inset-y-0 right-0 flex w-tap items-center justify-center text-lead text-muted hover:text-ink"
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+        </div>
         <button type="submit" className="h-tap shrink-0 rounded-control bg-ink px-4 text-body font-semibold text-page hover:opacity-90">
           {button}
         </button>
       </form>
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      {loading && !showList && (
+        <p aria-hidden="true" className="absolute inset-x-0 top-full z-20 mt-1 rounded-control border-2 border-ink bg-page px-4 py-2.5 text-small text-muted">
+          Searching…
+        </p>
+      )}
       {showList && (
-        <ul
-          id={listId}
-          role="listbox"
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-control border-2 border-ink bg-page shadow-lg"
-        >
-          {items.map((s, i) => (
-            <li key={s.kind === "stock" ? `s-${s.ticker}` : `e-${s.id}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
-              <a
-                href={href(s)}
-                className={`flex min-h-tap items-center justify-between gap-3 px-4 py-2 ${i === active ? "bg-wash" : "hover:bg-wash"}`}
-              >
-                <span className="min-w-0 truncate text-body text-ink">
-                  {s.kind === "stock" ? (
-                    <>
-                      <span translate="no" className="font-extrabold">{s.ticker}</span> <span className="text-muted">{s.name}</span>
-                    </>
-                  ) : (
-                    <span className="font-extrabold">{s.name}</span>
-                  )}
-                </span>
-                <span className="shrink-0 text-small text-muted">
-                  {s.kind === "stock" ? "Stock" : ((WORDS.source as Record<string, string>)[s.platform ?? ""] ?? "Forecaster")}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
+        <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-control border-2 border-ink bg-page shadow-lg">
+          {showingRecent && <p className="px-4 pt-2 text-small font-semibold text-muted">Recent</p>}
+          <ul id={listId} role="listbox" aria-label={showingRecent ? "Recent" : "Suggestions"}>
+            {shown.map((s, i) => (
+              <li key={keyOf(s)} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
+                <a
+                  href={href(s)}
+                  onClick={() => remember(s)}
+                  className={`flex min-h-tap items-center justify-between gap-3 px-4 py-2 ${i === active ? "bg-wash" : "hover:bg-wash"}`}
+                >
+                  <span className="min-w-0 truncate text-body text-ink">
+                    {s.kind === "stock" ? (
+                      <>
+                        <span translate="no" className="font-extrabold">{s.ticker}</span> <span className="text-muted">{s.name}</span>
+                      </>
+                    ) : (
+                      <span className="font-extrabold">{s.name}</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-small text-muted">
+                    {s.kind === "stock" ? "Stock" : ((WORDS.source as Record<string, string>)[s.platform ?? ""] ?? "Forecaster")}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

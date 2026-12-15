@@ -21,6 +21,10 @@ export const SWITCHES = {
   stockWhoWasRight: true,
   /** Stock page: price chart. */
   stockChart: true,
+  /** Expert, stock and list pages: folded "How these numbers are worked out" next to the numbers. */
+  methodHelp: true,
+  /** Expert page: All / Right / Wrong / Waiting tabs over the calls (/forecaster/[id]/calls/right ...). */
+  callFilters: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

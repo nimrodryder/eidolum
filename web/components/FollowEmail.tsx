@@ -28,7 +28,7 @@ export function FollowEmail({ id, name }: { id: number; name: string }) {
           className="h-tap min-w-0 flex-1 rounded-control border-2 border-ink bg-page px-3 text-body text-ink placeholder:text-muted"
         />
         <button type="submit" disabled={pending} className="h-tap shrink-0 rounded-control bg-ink px-4 text-body font-semibold text-page hover:opacity-90 disabled:opacity-60">
-          {pending ? "Sending…" : "Follow by email"}
+          {pending ? "Sending…" : "Email me their calls"}
         </button>
       </div>
       <p id="follow-email-status" role="status" className={`mt-2 text-small ${state.message ? "text-ink" : "text-muted"}`}>
