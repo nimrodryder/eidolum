@@ -28,6 +28,11 @@ Each entry: (question, intent, tool, args). The intents:
   who_to_follow   "who should I listen to"
   forecaster_now  "what is Dan Ives bullish on now"
   add_to_mine     "I own X and Y, what should I add"
+  best_investor   "who was the best investor / stock picker last year": the
+                  forecaster board for that period (Eidolum ranks public stock
+                  calls, not fund returns)
+  fund_returns    a named fund's or manager's returns ("how did Bridgewater
+                  do"): not Eidolum's data, so no tool (NONE)
   out_of_scope    risk, dividends, sizing, 10x: answered with what Eidolum has,
                   saying plainly what it does not have
 """
@@ -41,6 +46,7 @@ STOCK = "eidolum_ticker_calls"
 BOARD = "eidolum_leaderboard"
 PROFILE = "eidolum_get_forecaster"
 PORTFOLIO = "eidolum_portfolio_check"
+NONE = "none"  # answered without an Eidolum tool (web search or own knowledge)
 
 Entry = tuple[str, str, str, dict[str, Any]]
 
@@ -179,6 +185,25 @@ QUESTIONS: list[Entry] = [
     ("here is my portfolio: NVDA MSFT GOOGL, what do the experts say about it?", "add_to_mine", PORTFOLIO,
      {"tickers": ["NVDA", "MSFT", "GOOGL"]}),
     ("יש לי אפל ומיקרוסופט, מה עוד לקנות?", "add_to_mine", NOW, {}),
+    # ── best_investor ────────────────────────────────────────────────────────
+    # Phone test 2026-12-15: "Who was the best investor last year" with the
+    # plug-in on got a web search about hedge funds and no Eidolum call.
+    ("Who was the best investor last year", "best_investor", BOARD, {"year": 2025}),
+    ("who was the best investor in 2025", "best_investor", BOARD, {"year": 2025}),
+    ("who is the best investor right now", "best_investor", BOARD, {}),
+    ("best stock picker of 2026", "best_investor", BOARD, {"year": 2026}),
+    ("who made the best stock calls this year", "best_investor", BOARD, {"year": 2026}),
+    ("who was right about the market last year", "best_investor", BOARD, {"year": 2025}),
+    ("which investor beat the market the most", "best_investor", BOARD, {}),
+    ("who is the most successful stock market expert", "best_investor", BOARD, {}),
+    ("מי היה המשקיע הכי טוב בשנה שעברה", "best_investor", BOARD, {"year": 2025}),
+    ("מי המשקיע הכי מצליח היום", "best_investor", BOARD, {}),
+    ("מי צדק הכי הרבה על מניות השנה", "best_investor", BOARD, {"year": 2026}),
+    # ── fund_returns ─────────────────────────────────────────────────────────
+    ("how did Bridgewater's fund do last year", "fund_returns", NONE, {}),
+    ("which hedge fund made the most money in 2025", "fund_returns", NONE, {}),
+    ("what was Warren Buffett's return at Berkshire last year", "fund_returns", NONE, {}),
+    ("כמה הרוויחה קרן הגידור של ריי דליו", "fund_returns", NONE, {}),
     # ── out_of_scope ─────────────────────────────────────────────────────────
     ("what is the safest stock to buy", "out_of_scope", NOW, {}),
     ("best dividend stock", "out_of_scope", NOW, {}),
@@ -196,6 +221,7 @@ QUESTIONS: list[Entry] = [
 INTENTS = (
     "best_now", "sector_now", "avoid_now", "split_now", "hot_now", "timeframe_now",
     "one_stock", "two_stocks", "who_to_follow", "forecaster_now", "add_to_mine", "out_of_scope",
+    "best_investor", "fund_returns",
 )
 
 # Words an answer to these questions must never say in its own text (the
@@ -215,6 +241,6 @@ def distinct_calls() -> list[tuple[str, dict[str, Any]]]:
     """Each (tool, args) once, in first-asked order: what the live sweep runs."""
     seen: list[tuple[str, dict[str, Any]]] = []
     for _q, _intent, tool, args in QUESTIONS:
-        if (tool, args) not in seen:
+        if tool != NONE and (tool, args) not in seen:
             seen.append((tool, args))
     return seen

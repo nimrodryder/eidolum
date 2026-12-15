@@ -311,6 +311,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     nm = String(nm || "");
     if (nm && nm === nm.toUpperCase() && /[A-Z]{3}/.test(nm))
       nm = nm.toLowerCase().replace(/\b([a-z])/g, function (m) { return m.toUpperCase(); });
+    nm = nm.replace(/\s*[-,]?\s*(?:(?:Class|Series)\s+[A-Z]\s+)?(?:Common\s+Stock|Ordinary\s+Shares|Common\s+Shares|American\s+Depositary\s+(?:Shares|Receipts)|Depositary\s+Shares)\s*$/i, "") || nm;
     return nm.replace(/\.Com\b/g, ".com");
   }
 
