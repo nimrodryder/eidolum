@@ -145,6 +145,8 @@ _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,120}$")
 # What a forecaster's name can be made of. Anything else is not looked up.
 _NAME_RE = re.compile(r"^[\w .,&'’()+\-]{2,120}$")
 _SHARE_CLASS_SLASH_RE = re.compile(r"^[A-Z]{1,5}/[A-Z]{1,2}$")  # BRK/B
+# "BRK B" as a portfolio screenshot shows it (also "BRK. B").
+_SHARE_CLASS_SPACE_RE = re.compile(r"^([A-Z]{1,5})\.?\s+([A-Z])$")
 _SHARE_CLASS_RE = re.compile(r"^([A-Z]{1,5})[.\-]([A-Z]{1,2})$")  # BRK.B, BRK-B
 _CRYPTO_QUOTE_RE = re.compile(r"^([A-Z0-9]{2,10})-?(USD|USDT|USDC)$")  # BTC-USD
 
@@ -166,11 +168,14 @@ def _ticker_candidates(sym: str) -> list[str]:
     return out
 
 def _symbol(raw: str) -> str | None:
-    """The symbol as typed, tidied ('$tsla ' -> 'TSLA', 'BRK/B' -> 'BRK.B'), or
+    """The symbol as typed, tidied ('$tsla ' -> 'TSLA', 'BRK/B' or 'BRK B' -> 'BRK.B'), or
     None when it cannot be a symbol."""
     sym = raw.strip().upper().lstrip("$")
     if _SHARE_CLASS_SLASH_RE.match(sym):
         sym = sym.replace("/", ".")
+    m = _SHARE_CLASS_SPACE_RE.match(sym)
+    if m:
+        sym = f"{m.group(1)}.{m.group(2)}"
     return sym if _TICKER_RE.match(sym) else None
 
 
@@ -628,6 +633,19 @@ def build_server(
                 "This Eidolum server cannot limit the leaderboard to a period yet. "
                 "Ask again without year or dates, and say the board covers the last 2 years."
             )
+        # The main boards (no sector, timeframe or period) are always ranked by
+        # return vs the S&P 500. When the API answers them with its accuracy
+        # fallback, its ranking failed for a moment: never pass that list off
+        # as the best forecasters (live 2026-12-15: analysts last seen in 2018
+        # on top).
+        if (
+            sort == "default" and fetched and not (sector_name or timeframe != "any" or period)
+            and any(r.get("ranked_by") == "accuracy_fallback" for r in fetched)
+        ):
+            raise ToolError(
+                "Eidolum's ranking of forecasters is being rebuilt right now, so the list "
+                "of the best ones is not available. Ask again in a minute or two."
+            )
         all_rows = [shape.leaderboard_row(r, today(), period) for r in fetched]
         raw, out_rows = fetched[:limit], all_rows[:limit]
 
@@ -811,6 +829,14 @@ def build_server(
         if not isinstance(body, dict):
             summary_task.cancel()
             raise ToolError("Eidolum returned an unexpected response.")
+        if complete and (body.get("available") is False or not body.get("experts")):
+            # No ranking to build on (it failed for a moment): not the same as
+            # "the top forecasters have no open calls".
+            summary_task.cancel()
+            raise ToolError(
+                "Eidolum's ranking of forecasters is being rebuilt right now, so what the "
+                "top-ranked ones are calling is not available. Ask again in a minute or two."
+            )
         out = shape.top_calls_now(
             body,
             direction=direction,

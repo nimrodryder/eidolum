@@ -92,3 +92,19 @@ class TestTopExpertsNotCachedWhenUnavailable(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFallbackMarker(unittest.TestCase):
+    """Rows of the accuracy board shown in place of the alpha board say so,
+    so the plug-in can tell 'the ranking is rebuilding' from a real board."""
+
+    def test_fallback_rows_are_marked(self):
+        rows = [{"id": 1, "accuracy": 80}, {"id": 2, "accuracy": 70}]
+        out = lb._mark_fallback(rows, True)
+        self.assertEqual([r["ranked_by"] for r in out], ["accuracy_fallback"] * 2)
+        # The cached rows themselves are not changed.
+        self.assertNotIn("ranked_by", rows[0])
+
+    def test_normal_rows_are_left_alone(self):
+        rows = [{"id": 1, "ranked_by": "alpha"}]
+        self.assertIs(lb._mark_fallback(rows, False), rows)
