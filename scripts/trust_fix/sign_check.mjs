@@ -39,6 +39,11 @@ for (const t of (process.env.TICKERS || 'NVDA,TSLA,INTC,AAPL').split(',')) {
   await page.goto(`${BASE}/asset/${t}`, { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(1500);
+  // Scored rows open on click; the panel button sits inside an open row.
+  const cards = page.locator('div.card.cursor-pointer');
+  const nc = Math.min(await cards.count(), 40);
+  for (let k = 0; k < nc; k++) { await cards.nth(k).click({ position: { x: 8, y: 8 } }).catch(() => {}); }
+  await page.waitForTimeout(500);
   const btns = page.getByRole('button', { name: /How did we check this\?|How was this scored\?/ });
   const n = await btns.count();
   for (let i = 0; i < Math.min(n, 25); i++) {
