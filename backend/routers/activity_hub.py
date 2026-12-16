@@ -173,12 +173,33 @@ def scored_summary(request: Request, days: int = Query(7, ge=1, le=31),
 # ── heavy read-only summaries ───────────────────────────────────────────────
 # These aggregate over most of the predictions table, so they run on the
 # background pool (30 s statement limit instead of the 5 s user limit), one
-# build at a time, and are cached. A client that gives up early still leaves
-# the finished value in the cache for the next request.
+# build at a time, and are cached.
+#
+# Every request has to answer inside the API's 8 s cut (RequestTimeoutMiddleware),
+# but a build can take longer when the database is busy. So a build never runs
+# on the request itself: it runs on its own thread, at most one per key, and
+#  - a fresh cached value is returned at once;
+#  - an older value (up to HEAVY_STALE_S) is returned at once while a new one
+#    is built behind it;
+#  - with nothing cached, the request waits up to HEAVY_WAIT_S for the build and
+#    otherwise answers 503 "being built" (the build keeps going and fills the
+#    cache for the next request).
+# Before this, requests that arrived during a slow build queued on the lock and
+# each rebuilt the same value after it, so all of them ran into the 8 s cut.
 
+import logging as _logging
 import threading as _threading
+import time as _time
+
+from fastapi import HTTPException
+
+_log = _logging.getLogger(__name__)
 
 _heavy_lock = _threading.Lock()
+_building_lock = _threading.Lock()
+_building: dict = {}
+HEAVY_WAIT_S = 6.0
+HEAVY_STALE_S = 24 * 3600
 
 
 def _heavy(fn):
@@ -189,6 +210,50 @@ def _heavy(fn):
             return fn(bdb)
         finally:
             bdb.close()
+
+
+def _build_into(cache, key, build, max_size, done):
+    try:
+        value = _heavy(build)
+        if len(cache) >= max_size and key not in cache:
+            cache.clear()
+        cache[key] = (value, _time.time())
+    except Exception:  # the next request starts a new build
+        _log.exception("heavy summary build failed for %s", key)
+    finally:
+        with _building_lock:
+            _building.pop((id(cache), key), None)
+        done.set()
+
+
+def _cached_heavy(cache, key, ttl, build, max_size=256,
+                  wait_s=None, stale_s=None):
+    """Value for ``key`` from ``cache`` ({key: (value, built_at)}), building it
+    with ``build(db)`` off the request when it is missing or older than ``ttl``."""
+    wait_s = HEAVY_WAIT_S if wait_s is None else wait_s
+    stale_s = HEAVY_STALE_S if stale_s is None else stale_s
+    hit = cache.get(key)
+    age = _time.time() - hit[1] if hit else None
+    if hit and age < ttl:
+        return hit[0]
+    with _building_lock:
+        done = _building.get((id(cache), key))
+        if done is None:
+            done = _threading.Event()
+            _building[(id(cache), key)] = done
+            _threading.Thread(target=_build_into, args=(cache, key, build, max_size, done),
+                              daemon=True, name="heavy-summary").start()
+    if hit and age < stale_s:
+        return hit[0]
+    done.wait(wait_s)
+    hit = cache.get(key)
+    if hit:
+        return hit[0]
+    raise HTTPException(
+        status_code=503,
+        detail="This summary is still being built. Try again in a minute.",
+        headers={"Retry-After": "30"},
+    )
 
 
 # ── GET /api/activity/decided-soon ──────────────────────────────────────────
@@ -207,18 +272,14 @@ def decided_soon(request: Request,
     """Open calls whose time window ends in the next `days` days, each with its
     caller's checked record (solid records first). Outcomes and dates only: no
     prices, targets, quotes or links. Cached for 15 minutes."""
-    import time as _time
     from services.decided_soon import build_decided_soon
 
     key = (days, source, (ticker or "").upper())
-    hit = _decided_cache.get(key)
-    if hit and (_time.time() - hit[1]) < _SUMMARY_TTL_S:
-        return hit[0]
-    value = _heavy(lambda bdb: build_decided_soon(bdb, days=days, source=source, ticker=ticker))
-    if len(_decided_cache) >= _DECIDED_CACHE_MAX:
-        _decided_cache.clear()
-    _decided_cache[key] = (value, _time.time())
-    return value
+    return _cached_heavy(
+        _decided_cache, key, _SUMMARY_TTL_S,
+        lambda bdb: build_decided_soon(bdb, days=days, source=source, ticker=ticker),
+        max_size=_DECIDED_CACHE_MAX,
+    )
 
 
 # ── GET /api/sources/showdown ───────────────────────────────────────────────
@@ -236,22 +297,14 @@ def source_showdown(request: Request,
     """Wall St vs YouTube vs X on the same yardsticks: accuracy, up calls vs
     the S&P 500 (average and median), the always-up baseline, and how many
     forecasters beat the S&P 500. Outcomes and returns only. Cached 6 hours."""
-    import time as _time
     from services.source_showdown import build_showdown
 
     key = (period, sector or "")
-    hit = _showdown_cache.get(key)
-    if hit and (_time.time() - hit[1]) < _SHOWDOWN_TTL_S:
-        return hit[0]
-    # Another request may have built it while this one waited for the lock.
-    hit = _showdown_cache.get(key)
-    if hit and (_time.time() - hit[1]) < _SHOWDOWN_TTL_S:
-        return hit[0]
-    value = _heavy(lambda bdb: build_showdown(bdb, period=period, sector=sector or None))
-    if len(_showdown_cache) >= 64:
-        _showdown_cache.clear()
-    _showdown_cache[key] = (value, _time.time())
-    return value
+    return _cached_heavy(
+        _showdown_cache, key, _SHOWDOWN_TTL_S,
+        lambda bdb: build_showdown(bdb, period=period, sector=sector or None),
+        max_size=64,
+    )
 
 
 # ── GET /api/activity/expiring ──────────────────────────────────────────────

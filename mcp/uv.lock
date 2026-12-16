@@ -264,7 +264,7 @@ wheels = [
 
 [[package]]
 name = "eidolum-mcp"
-version = "0.24.1"
+version = "0.24.4"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
