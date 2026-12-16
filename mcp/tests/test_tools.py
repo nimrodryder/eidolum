@@ -2191,6 +2191,9 @@ async def test_year_board_judges_the_whole_record_and_ranks_on_the_year():
     # "Right overall" is the whole history's share, not the year's.
     dana = by_id[2]
     assert (dana["accuracy_pct"], dana["accuracy_whole_history_pct"]) == (72.2, 65.0)
+    # Live 2026-12-16: "proven" next to "Only 18 scored calls: not proven yet".
+    # The whole-history verdict is the only verdict on a row.
+    assert "sample_warnings" not in dana and "not proven yet" not in json.dumps(dana)
     from eidolum_mcp.card import CARD_HTML
 
     assert 'pct(b.accuracy_whole_history_pct) + " right overall"' in CARD_HTML
