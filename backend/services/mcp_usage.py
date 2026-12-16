@@ -9,6 +9,19 @@ no question text, no tool arguments, no ids.
 Storage: one row per UTC day in the existing key/value `config` table
 (key "mcp_usage:YYYY-MM-DD", value = JSON {"mode|tool|client": count}), so
 no migration is needed. A day holds at most a few dozen keys.
+
+Since 2026-12-16 the ping is sent when a call ends and also says, from
+closed lists only: how the call went (OUTCOMES), the kind of input the tool
+could not use as typed (INPUT_KINDS), whether the app draws cards, and the
+plug-in's version. Extra buckets in the same day's JSON:
+  "o|<tool>|<outcome>"   calls per outcome (people's calls only)
+  "k|<tool>|<kind>"      bad-input kinds
+  "c|<mode>|<yes|no|unknown>"  card-drawing apps
+  "v|<mode>|<x.y.z>"     plug-in versions
+  "x|unknown_tool|-"     calls to tools that do not exist (scanners); the
+                         name is never kept
+  "test|<tool>|<client>" calls through the hosted app's internal test address
+                         (Eidolum's own checks), kept apart from people's
 """
 from __future__ import annotations
 
@@ -38,6 +51,16 @@ TOOLS = frozenset({
     "eidolum_top_calls_now",
 })
 MODES = frozenset({"hosted", "local"})
+TEST_MODE = "test"
+UNKNOWN_TOOL = "unknown_tool"
+OUTCOMES = ("ok", "empty", "not_found", "bad_input", "slow", "failed")
+INPUT_KINDS = ("company_name", "etf", "hebrew", "theme_word", "bad_date")
+CARDS = ("yes", "no", "unknown")
+_VERSION = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}$")
+# Health email: a tool is red when more than this share of its calls failed
+# yesterday, on at least FAIL_MIN_CALLS calls.
+FAIL_RED_SHARE = 0.10
+FAIL_MIN_CALLS = 5
 
 # App families. The raw client name is never stored: anything not matched
 # here becomes "other", so a free-text name can't smuggle in personal data.
@@ -82,14 +105,42 @@ def _load(value: str | None) -> dict[str, int]:
     return {k: int(v) for k, v in data.items() if isinstance(k, str) and isinstance(v, (int, float))}
 
 
-def record(db, tool: str, mode: str, client: str | None, day: date | None = None) -> bool:
+def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None,
+            input_kind: str | None = None, cards: str | None = None,
+            version: str | None = None, test: bool = False) -> list[str]:
+    """The counters one ping adds to; [] when the ping is not valid (nothing
+    is written then). Every part comes from a closed list."""
+    if mode not in MODES:
+        return []
+    if tool == UNKNOWN_TOOL:
+        return ["x|unknown_tool|-"]
+    if tool not in TOOLS:
+        return []
+    fam = client_family(client)
+    if test:
+        return [f"{TEST_MODE}|{tool}|{fam}"]
+    out = [f"{mode}|{tool}|{fam}"]
+    if outcome in OUTCOMES:
+        out.append(f"o|{tool}|{outcome}")
+    if input_kind in INPUT_KINDS:
+        out.append(f"k|{tool}|{input_kind}")
+    if cards in CARDS:
+        out.append(f"c|{mode}|{cards}")
+    if isinstance(version, str) and _VERSION.match(version):
+        out.append(f"v|{mode}|{version}")
+    return out
+
+
+def record(db, tool: str, mode: str, client: str | None, day: date | None = None,
+           **extra) -> bool:
     """Add one tool call to today's counts. Returns False if the input is not
-    one of the known tools / modes (nothing is written then)."""
-    if tool not in TOOLS or mode not in MODES:
+    one of the known tools / modes (nothing is written then). ``extra`` takes
+    outcome, input_kind, cards, version and test (see buckets)."""
+    keys = buckets(tool, mode, client, **extra)
+    if not keys:
         return False
     day = day or _utc_today()
     key = f"{KEY_PREFIX}{day.isoformat()}"
-    bucket = f"{mode}|{tool}|{client_family(client)}"
     for _attempt in range(2):
         try:
             row = db.execute(
@@ -100,10 +151,11 @@ def record(db, tool: str, mode: str, client: str | None, day: date | None = None
             ).first()
             if row is None:
                 db.execute(sql_text("INSERT INTO config (key, value) VALUES (:k, :v)"),
-                           {"k": key, "v": json.dumps({bucket: 1})})
+                           {"k": key, "v": json.dumps({b: 1 for b in keys}, sort_keys=True)})
             else:
                 counts = _load(row[0])
-                counts[bucket] = counts.get(bucket, 0) + 1
+                for b in keys:
+                    counts[b] = counts.get(b, 0) + 1
                 db.execute(sql_text("UPDATE config SET value = :v WHERE key = :k"),
                            {"k": key, "v": json.dumps(counts, sort_keys=True)})
             db.commit()
@@ -128,22 +180,53 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
         by_mode: dict[str, int] = {}
         by_tool: dict[str, int] = {}
         by_client: dict[str, int] = {}
+        outcomes: dict[str, dict[str, int]] = {}
+        input_kinds: dict[str, dict[str, int]] = {}
+        cards: dict[str, dict[str, int]] = {}
+        versions: dict[str, dict[str, int]] = {}
+        unknown_tool = test_calls = 0
         for bucket, n in counts.items():
             parts = bucket.split("|")
             if len(parts) != 3:
                 continue
-            mode, tool, client = parts
-            by_mode[mode] = by_mode.get(mode, 0) + n
-            by_tool[tool] = by_tool.get(tool, 0) + n
-            by_client[client] = by_client.get(client, 0) + n
+            a, b, c = parts
+            if a in MODES:
+                by_mode[a] = by_mode.get(a, 0) + n
+                by_tool[b] = by_tool.get(b, 0) + n
+                by_client[c] = by_client.get(c, 0) + n
+            elif a == TEST_MODE:
+                test_calls += n
+            elif a == "x":
+                unknown_tool += n
+            else:
+                table = {"o": outcomes, "k": input_kinds, "c": cards, "v": versions}.get(a)
+                if table is not None:
+                    table.setdefault(b, {})
+                    table[b][c] = table[b].get(c, 0) + n
         out.append({
             "day": key[len(KEY_PREFIX):],
             "total": sum(by_mode.values()),
             "by_mode": by_mode,
             "by_tool": by_tool,
             "by_client": by_client,
+            "outcomes": outcomes,
+            "input_kinds": input_kinds,
+            "cards": cards,
+            "versions": versions,
+            "unknown_tool": unknown_tool,
+            "test_calls": test_calls,
         })
     out.sort(key=lambda r: r["day"], reverse=True)
+    return out
+
+
+def _sum_tables(rows: list[dict], name: str) -> dict[str, int]:
+    """Sum one per-tool table over days into {value: count} across tools."""
+    out: dict[str, int] = {}
+    for r in rows:
+        for per in (r.get(name) or {}).values():
+            for k, n in per.items():
+                out[k] = out.get(k, 0) + n
     return out
 
 
@@ -151,7 +234,7 @@ def summary_line(db, today: date | None = None) -> str | None:
     """One Hebrew line for the daily health email; None if nothing to say."""
     today = today or _utc_today()
     rows = daily_counts(db, days=7, today=today)
-    if not rows:
+    if not rows or not any(r["total"] or r["unknown_tool"] or r["test_calls"] for r in rows):
         return "אף אחד לא השתמש בתוסף ב-7 הימים האחרונים"
     yesterday = (today - timedelta(days=1)).isoformat()
     y = next((r["total"] for r in rows if r["day"] == yesterday), 0)
@@ -159,5 +242,59 @@ def summary_line(db, today: date | None = None) -> str | None:
     hosted = sum(r["by_mode"].get("hosted", 0) for r in rows)
     local = sum(r["by_mode"].get("local", 0) for r in rows)
     days_used = sum(1 for r in rows if r["total"])
-    return (f"{y:,} שימושים אתמול, {week:,} ב-7 ימים ({days_used} ימים עם שימוש). "
+    line = (f"{y:,} שימושים אתמול, {week:,} ב-7 ימים ({days_used} ימים עם שימוש). "
             f"דרך הקישור: {hosted:,}, התקנה מקומית: {local:,}")
+    outcomes = _sum_tables(rows, "outcomes")
+    counted = sum(outcomes.values())
+    if counted:
+        names = {"ok": "תקין", "empty": "ריק", "not_found": "לא נמצא", "bad_input": "קלט שגוי",
+                 "slow": "איטי", "failed": "נכשל"}
+        parts = [f"{names[k]} {outcomes[k] * 100 // counted}%" for k in OUTCOMES if outcomes.get(k)]
+        line += ". איך עברו הקריאות: " + ", ".join(parts)
+    kinds = _sum_tables(rows, "input_kinds")
+    if kinds:
+        names = {"company_name": "שם חברה", "etf": "קרן סל", "hebrew": "עברית",
+                 "theme_word": "נושא במקום מניה", "bad_date": "תאריך לא תקני"}
+        line += ". קלט לא רגיל: " + ", ".join(f"{names[k]} {kinds[k]}" for k in INPUT_KINDS if kinds.get(k))
+    cards = _sum_tables(rows, "cards")
+    if sum(cards.values()):
+        line += (f". אפליקציות שמציירות כרטיס: {cards.get('yes', 0):,} כן, {cards.get('no', 0):,} לא, "
+                 f"{cards.get('unknown', 0):,} לא ידוע")
+    versions = _sum_tables(rows, "versions")
+    if versions:
+        top = sorted(versions.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        line += ". גרסאות: " + ", ".join(f"{v} ({n:,})" for v, n in top)
+    unknown = sum(r["unknown_tool"] for r in rows)
+    tests = sum(r["test_calls"] for r in rows)
+    if unknown or tests:
+        line += f". לא נספרו: {tests:,} בדיקות שלנו, {unknown:,} קריאות לכלים שלא קיימים (סורקים)"
+    return line
+
+
+def failing_tools(db, today: date | None = None) -> list[dict]:
+    """Tools whose calls failed more than FAIL_RED_SHARE of the time yesterday
+    (UTC), on at least FAIL_MIN_CALLS calls. Most failing first."""
+    today = today or _utc_today()
+    day = (today - timedelta(days=1)).isoformat()
+    row = next((r for r in daily_counts(db, days=2, today=today) if r["day"] == day), None)
+    out = []
+    for tool, per in ((row or {}).get("outcomes") or {}).items():
+        calls = sum(per.values())
+        failed = per.get("failed", 0)
+        if calls >= FAIL_MIN_CALLS and failed > FAIL_RED_SHARE * calls:
+            out.append({"tool": tool, "calls": calls, "failed": failed,
+                        "share": round(failed / calls, 3)})
+    out.sort(key=lambda r: (-r["share"], -r["calls"], r["tool"]))
+    return out
+
+
+def failing_check(db, today: date | None = None) -> tuple[bool, str]:
+    """(ok, Hebrew detail) for the daily health email."""
+    today = today or _utc_today()
+    bad = failing_tools(db, today)
+    if not bad:
+        return True, (f"אף כלי לא נכשל ביותר מ-{int(FAIL_RED_SHARE * 100)}% מהקריאות אתמול "
+                      f"(בודקים כלים עם {FAIL_MIN_CALLS} קריאות ומעלה)")
+    parts = [f"{b['tool'].replace('eidolum_', '')}: {b['failed']} מתוך {b['calls']} "
+             f"({round(b['share'] * 100)}%)" for b in bad]
+    return False, f"נכשלו אתמול ביותר מ-{int(FAIL_RED_SHARE * 100)}% מהקריאות: " + ", ".join(parts)

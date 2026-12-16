@@ -198,11 +198,28 @@ variables the server stays open, as the public connector is. Code: `src/eidolum_
 
 - **Read-only.** It reads the public API with `GET` requests only. Every tool is marked
   `readOnlyHint` / non-destructive.
-- **Anonymous usage count.** Each tool call sends one small ping so we can see whether
-  anyone uses this: the tool's name, "hosted" or "local", and the AI app's name, which the
-  server reduces to a family such as `claude` or `cursor` (anything else becomes `other`).
-  Never your question, the tool's arguments or any id, and no IP address is stored. Turn it
-  off for a local install with the environment variable `EIDOLUM_MCP_USAGE=off`.
+- **Anonymous usage count.** Each tool call sends one small ping when it ends, so we can see
+  whether anyone uses this and what breaks: the tool's name, "hosted" or "local", the AI
+  app's name (the server reduces it to a family such as `claude` or `cursor`; anything else
+  becomes `other`), and, each from a fixed list, how the call went (`ok`, `empty`,
+  `not_found`, `bad_input`, `slow` over 5 s, `failed`), the kind of input it could not use as
+  typed (`company_name`, `etf`, `hebrew`, `theme_word`, `bad_date`), whether the app draws
+  cards (`yes` / `no` / `unknown`) and the plug-in's version. A call to a tool that does not
+  exist is counted without its name. Never your question, and no IP address is stored.
+  Turn it off for a local install with the environment variable `EIDOLUM_MCP_USAGE=off`.
+- **Calls that went wrong are tested again.** When a call is not `ok` (or `slow`), its ping
+  also carries the call's public arguments only: stock symbols, a forecaster's numeric id, a
+  sector from the fixed list, a year or dates, and switches (source, direction, timeframe,
+  limits). Typed names, Hebrew and any other free text are never sent, and the server checks
+  the same list again before keeping anything. Eidolum keeps each case for 90 days after it
+  was last seen; GitHub Actions asks them all again every night
+  (`.github/workflows/mcp-replay-failures.yml`) and a case that works is kept as a
+  regression test. Cases never touch rankings or anyone's record.
+- **Reads what people type.** A company name (`Apple`, `Taiwan Semiconductor`, or common
+  names in Hebrew such as `אפל`) is looked up as its symbol and the answer says how it was
+  read; a theme word (`semiconductors`) points to the sector tools; an index fund (`VOO`)
+  gets a plain message; Hebrew sector and bank names work; a month or a year in a date
+  (`2025-03`, `2025`) is read as that period.
 - **Every question can make Eidolum better.** When an answer comes up short, one more small
   request says what was missing, so the most-asked gaps get collected first: a forecaster
   name that matched nobody, a stock symbol with no calls, a quoted call that is newer than
@@ -227,7 +244,9 @@ eidolum.com.
 
 The plug-in needs no account or sign-in and stores nothing about you. Besides the
 answers it reads, it sends only the anonymous per-call count described above (tool name,
-hosted or local, AI app family) and, when an answer comes up short, an anonymous gap note
+hosted or local, AI app family, and from fixed lists: outcome, input kind, cards, version;
+for a call that went wrong, its public arguments only, kept at most 90 days) and, when an
+answer comes up short, an anonymous gap note
 (a name, a symbol, a forecaster id, or who / which stock / which way for a quoted call;
 kept at most 90 days). When you check a YouTube video Eidolum has not covered, Eidolum
 saves that video's public id (nothing about you) on its list of requested videos, and the
@@ -305,7 +324,9 @@ To poke at it by hand: `npx @modelcontextprotocol/inspector eidolum-mcp`.
 `python scripts/quality_report.py`; the test suite fails while the file is out of date.
 
 Run the hosted version locally: `uvicorn eidolum_mcp.http_app:app --port 8000`, then
-connect a client to `http://localhost:8000/mcp`. On Vercel the project's root directory is
+connect a client to `http://localhost:8000/mcp`. Eidolum's own connector tests use
+`/mcp-test` instead (same tools; their calls are counted apart from people's; change the
+path with `EIDOLUM_MCP_TEST_PATH`). On Vercel the project's root directory is
 `mcp/` and `app.py` is the entrypoint.
 
 ## Licence

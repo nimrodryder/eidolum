@@ -188,8 +188,10 @@ async def test_usage_ping_is_one_small_post_per_tool_call():
     pings = _pings(api)
     assert [p["tool"] for p in pings] == ["eidolum_get_forecaster", "eidolum_overview"]
     assert [p["mode"] for p in pings] == ["hosted", "local"]
-    # Only these three fields: never the arguments or the question.
-    assert all(set(p) == {"tool", "mode", "client"} for p in pings)
+    # Only these fields from closed lists: never the arguments or the question
+    # (a call that went fine carries no case).
+    assert all(set(p) == {"tool", "mode", "client", "outcome", "cards", "version"} for p in pings)
+    assert [p["outcome"] for p in pings] == ["ok", "ok"]
     assert "1106" not in json.dumps(pings)
     # All data reads are still GET.
     assert all(

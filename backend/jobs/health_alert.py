@@ -123,6 +123,19 @@ def build_report(db, now: datetime | None = None) -> dict:
             detail += f". שגיאה אחרונה: {str(err)[:160]}"
         checks.append(_check(f"מקור: {src}", not silent, detail + " (UTC)"))
 
+    # 7. The AI plug-in: no tool failing on more than 10% of its calls
+    # yesterday (outcome counts since plug-in 0.24.2).
+    try:
+        from services.mcp_usage import failing_check
+        ok_tools, detail = failing_check(db, today)
+        checks.append(_check("תוסף ה-AI: כלים שנכשלים", ok_tools, detail))
+    except Exception as e:
+        log.warning(f"[HealthAlert] plug-in outcome read failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
     red = [c for c in checks if not c["ok"]]
     info = []
     # Info only (never red): is anyone using the AI-assistant plug-in?
@@ -147,6 +160,10 @@ def build_report(db, now: datetime | None = None) -> dict:
         line = pickup_line(db)
         if line:
             info.append({"name": "סרטונים שביקשו -> תור היוטיוב", "detail": line})
+        from services.plugin_failures import summary_line as cases_line
+        line = cases_line(db, now)
+        if line:
+            info.append({"name": "קריאות שנכשלו -> בדיקה חוזרת", "detail": line})
     except Exception as e:
         log.warning(f"[HealthAlert] plug-in gaps read failed: {e}")
         try:
