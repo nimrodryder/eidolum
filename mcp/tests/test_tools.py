@@ -1352,7 +1352,7 @@ def test_stock_card_lists_wall_st_analysts_only():
 
     # The card keeps a row only when its source is Wall St, and shows at most five.
     assert 'b.source === "Wall St"' in CARD_HTML
-    assert "var TICKER_ROWS = 5, TICKER_SHOWN = 3;" in CARD_HTML
+    assert "var TICKER_ROWS = 5, TICKER_SHOWN = 5;" in CARD_HTML  # all five, no "Show 2 more"
     assert "else if (d.ticker && d.call_counts) renderTicker(d);" in CARD_HTML
 
 
@@ -2151,3 +2151,11 @@ def test_cards_drop_data_through_ask_and_period_subtitle():
     assert "var SHOW_ASKS = false;" in CARD_HTML
     assert '" in " + per.label' in CARD_HTML and '"In " + per.label' not in CARD_HTML
     assert ': onReturn ? "Last 2 years" : "All years"' not in CARD_HTML
+
+
+def test_board_shows_all_five_without_a_show_more_button():
+    """Nimrod, 2026-12-16, on "Show 2 more forecasters": list all five."""
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "more(rows, best, BOARD_ROWS," in CARD_HTML
+    assert "more(rows, best, 3," not in CARD_HTML

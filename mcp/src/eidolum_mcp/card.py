@@ -685,7 +685,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // One stock: who was right most on it. Lists Wall St analysts only (a row
   // whose source is unknown is left out), best record first as the server
   // ordered them, with the same right / close / wrong columns as a profile.
-  var TICKER_ROWS = 5, TICKER_SHOWN = 3;
+  var TICKER_ROWS = 5, TICKER_SHOWN = 5;
   var SMALL_ALL = "Not proven yet: each record here has fewer than 30 checked calls on this stock.";
   function renderTicker(d) {
     var t = String(d.ticker), cc = d.call_counts || {};
@@ -835,7 +835,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "How much the stocks they said would rise moved, on average, 3 months after each call.")
       : (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, on average." : "Average gain over the S&P 500 13 weeks after each call.")));
     var rows = el("div", "rows");
-    more(rows, best, 3, function (b, i) { return boardRow(i, b, onReturn, down).node; }, "forecasters");
+    // All five at once, no "Show 2 more" button (Nimrod, 2026-12-16).
+    more(rows, best, BOARD_ROWS, function (b, i) { return boardRow(i, b, onReturn, down).node; }, "forecasters");
     if (!best.length)
       rows.appendChild(el("div", "partial", other
         ? "This card lists Wall St analysts only. The full list is in the answer."
