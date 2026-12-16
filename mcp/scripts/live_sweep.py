@@ -377,7 +377,7 @@ async def run(
                     row["problems"].append(f"Error text is not written for a reader: {row['error'][:160]}")
                 return None
             row["answer"] = r.structured_content
-            row["problems"] = problems(r.structured_content)
+            row["problems"] += problems(r.structured_content)  # keeps a "Slow" finding
             if expect_ok is False:
                 row["problems"].append("Answered a question that should have been an error")
             return r.structured_content
@@ -485,7 +485,7 @@ def main() -> int:
     print(report(rows, where))
     if "--answers" in args:
         for r in rows:
-            print("ANSWER " + json.dumps({k: r.get(k) for k in ("tool", "asked", "error", "answer")},
+            print("ANSWER " + json.dumps({k: r.get(k) for k in ("tool", "asked", "seconds", "error", "answer")},
                                          separators=(",", ":"), ensure_ascii=True))
     # Offline the fixtures cannot answer most of these; the exit code only matters live.
     return 1 if not offline and (not rows or any(r["problems"] for r in rows)) else 0
