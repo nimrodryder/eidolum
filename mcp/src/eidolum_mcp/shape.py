@@ -741,7 +741,15 @@ def leaderboard_ranking(
             f"13-week return above the S&P 500 on up calls {when}, with small "
             "samples pulled toward zero so a handful of calls cannot top the board"
         )
-    return "accuracy (the market-beating ranking was not available for this view)"
+    if any(r.get("ranked_by") == "accuracy_fallback" for r in rows):
+        return (
+            "accuracy, for now: the ranking by gain over the S&P 500 is being rebuilt; "
+            "ask again in a few minutes for it"
+        )
+    return (
+        "accuracy, because too few calls in this view have a 13-week result against "
+        "the S&P 500 to rank by gain"
+    )
 
 
 def board_ranked_on(rows: list[dict[str, Any]], requested: str) -> str:

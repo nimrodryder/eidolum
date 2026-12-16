@@ -32,7 +32,7 @@ class SlowBuild:
 class TestCachedHeavy(unittest.TestCase):
     def setUp(self):
         self._orig = hub._heavy
-        hub._heavy = lambda fn: fn(None)  # no database here
+        hub._heavy = lambda fn, lock=None: fn(None)  # no database here
         hub._building.clear()
 
     def tearDown(self):

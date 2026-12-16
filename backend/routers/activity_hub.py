@@ -202,9 +202,9 @@ HEAVY_WAIT_S = 6.0
 HEAVY_STALE_S = 24 * 3600
 
 
-def _heavy(fn):
+def _heavy(fn, lock=None):
     from database import BgSessionLocal
-    with _heavy_lock:
+    with lock or _heavy_lock:
         bdb = BgSessionLocal()
         try:
             return fn(bdb)
@@ -212,9 +212,16 @@ def _heavy(fn):
             bdb.close()
 
 
+# One build at a time per summary: a slow showdown build no longer holds up
+# the decided-soon lists (they used to share one lock).
+_cache_locks: dict = {}
+
+
 def _build_into(cache, key, build, max_size, done):
+    with _building_lock:
+        lock = _cache_locks.setdefault(id(cache), _threading.Lock())
     try:
-        value = _heavy(build)
+        value = _heavy(build, lock)
         if len(cache) >= max_size and key not in cache:
             cache.clear()
         cache[key] = (value, _time.time())
@@ -260,6 +267,20 @@ def _cached_heavy(cache, key, ttl, build, max_size=256,
 
 _decided_cache: dict = {}
 _DECIDED_CACHE_MAX = 256
+# Every forecaster's checked record, shared by all decided-soon lists. Records
+# move by a few calls a day, so 30 minutes old is fine.
+_RECORDS_TTL_S = 1800
+_records: dict = {}
+
+
+def _decided_records(bdb):
+    from services.decided_soon import build_records
+    hit = _records.get("all")
+    if hit and (_time.time() - hit[1]) < _RECORDS_TTL_S:
+        return hit[0]
+    value = build_records(bdb)
+    _records["all"] = (value, _time.time())
+    return value
 
 
 @router.get("/activity/decided-soon")
@@ -277,7 +298,8 @@ def decided_soon(request: Request,
     key = (days, source, (ticker or "").upper())
     return _cached_heavy(
         _decided_cache, key, _SUMMARY_TTL_S,
-        lambda bdb: build_decided_soon(bdb, days=days, source=source, ticker=ticker),
+        lambda bdb: build_decided_soon(bdb, days=days, source=source, ticker=ticker,
+                                       records=_decided_records(bdb)),
         max_size=_DECIDED_CACHE_MAX,
     )
 

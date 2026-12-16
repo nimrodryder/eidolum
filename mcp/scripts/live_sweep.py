@@ -438,6 +438,12 @@ def report(rows: list[dict[str, Any]], where: str) -> str:
         f" ({errors} were errors, {sum(1 for r in rows if 'error' in r and not r['problems'])} of them acceptable).",
         "",
     ]
+    timed = sorted((r for r in rows if isinstance(r.get("seconds"), (int, float))),
+                   key=lambda r: r["seconds"], reverse=True)
+    if timed:
+        mid = timed[len(timed) // 2]["seconds"]
+        slow = ", ".join(f"`{r['tool']}` {r['seconds']} s" for r in timed[:3])
+        lines += [f"Time per answer: middle {mid} s; slowest {slow} (over {SLOW_SECONDS:g} s fails).", ""]
     for r in rows:
         args = ", ".join(f"{k}={v}" for k, v in r["asked"].items()) or "no arguments"
         mark = "❌" if r["problems"] else ("⚪" if "error" in r else "✅")

@@ -141,6 +141,25 @@ class TestSqlOnPostgres(unittest.TestCase):
         nvda = ds.build_decided_soon(self.db, days=7, ticker="nvda", now=NOW)
         self.assertEqual([c["forecaster_name"] for c in nvda["calls"]], ["Ann Lee", "Bo Park"])
 
+    def test_shared_records_give_the_same_list(self):
+        # The API reads every record once and shares it between lists.
+        self._add(1, "AAPL", "bullish", "hit", -200, n=30)
+        self._add(1, "AAPL", "bullish", "miss", -200, n=10)
+        self._add(2, "MSFT", "bullish", "hit", -100, n=5)
+        self._add(3, "TSLA", "bullish", "near", -50, src="youtube", ts=10, n=2)
+        self._add(1, "NVDA", "bullish", "pending", 3)
+        self._add(2, "NVDA", "bearish", "pending", 2)
+        self._add(3, "TSLA", "bullish", "pending", 5, src="youtube", ts=12)
+        records = ds.build_records(self.db)
+        self.assertEqual(records, {1: (30, 0, 10), 2: (5, 0, 0), 3: (0, 2, 0)})
+        self.assertEqual(ds.build_records(self.db, [2, None]), {2: (5, 0, 0)})
+        self.assertEqual(ds.build_records(self.db, []), {})
+        for kw in ({}, {"source": "youtube"}, {"source": "x"}, {"ticker": "nvda"}):
+            self.assertEqual(ds.build_decided_soon(self.db, days=7, now=NOW, records=records, **kw),
+                             ds.build_decided_soon(self.db, days=7, now=NOW, **kw), kw)
+        x = ds.build_decided_soon(self.db, days=7, source="x", now=NOW, records=records)
+        self.assertEqual((x["open_calls_decided"], x["calls"]), (0, []))
+
     def test_one_caller_cannot_fill_the_list(self):
         self._add(1, "NVDA", "bullish", "pending", 2, n=5)
         self._add(2, "AMD", "bullish", "pending", 4)
