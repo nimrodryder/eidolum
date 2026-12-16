@@ -245,7 +245,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   }
   function spSame(p) { return "S&P 500 " + signed(p.sp) + " in the same 3 months"; }
   function fmt(n) { return isNum(n) ? n.toLocaleString("en-US") : "n/a"; }
-  function calls(n, what) { return fmt(n) + " " + (n === 1 ? what.replace("calls", "call") : what); }
+  // "1 call", "1 result", "1 forecaster": the first plural word goes singular.
+  function calls(n, what) { return fmt(n) + " " + (n === 1 ? (/calls/.test(what) ? what.replace("calls", "call") : what.replace(/s\b/, "")) : what); }
   function period(p) { return String(p || "").replace(/_/g, " "); }
   // "Technology stocks", but plain "Crypto".
   function sectorLabel(s) { return /^crypto/i.test(s) ? "Crypto" : s + " stocks"; }
@@ -255,7 +256,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     return { scored_calls: isNum(b.scored_calls) ? b.scored_calls : b.calls_checked,
              accuracy_pct: b.accuracy_pct, right: b.right, close: b.close, wrong: b.wrong };
   }
-  function span(text) { return text ? " to " + text : ""; }
+  // "Dec 9 to Dec 15", or one date when the period is one day.
+  function fromTo(a, b) { return b && String(b) !== String(a) ? a + " to " + b : a; }
   // A period never ends after the Wall St data does.
   function endAt(to, d) {
     var w = (d && Array.isArray(d.data_freshness) ? d.data_freshness : []).filter(function (f) { return f && f.source === "Wall St" && f.updated_through; })[0];
@@ -619,6 +621,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       // One sentence per measure, in words: who is ahead, or "about even".
       function said(what, v, nums) {
         if (!v) return null;
+        if (/too few|not available/i.test(v)) return what + ": " + v + ".";
         return /even/i.test(v) ? what + ": about even." : what + ": " + v + " ahead" + (nums ? " (" + nums + ")" : "") + ".";
       }
       var ra = (A.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct, rb = (B.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct;
@@ -653,6 +656,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // whose source is unknown is left out), best record first as the server
   // ordered them, with the same right / close / wrong columns as a profile.
   var TICKER_ROWS = 5, TICKER_SHOWN = 3;
+  var SMALL_ALL = "\u26A0 Each record here has fewer than 30 checked calls, so luck can play a big part.";
   function renderTicker(d) {
     var t = String(d.ticker), cc = d.call_counts || {};
     var min = isNum(d.most_accurate_min_calls) ? d.most_accurate_min_calls : 10;
@@ -665,7 +669,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     }
     var now0 = d.top_ranked_forecasters_now;
 
-    card.appendChild(el("h2", "", "Most right Wall St forecasters on " + t + " (" + min + "+ checked calls each" + (d.most_accurate_order ? "; who called it in the last year first" : "") + ")"));
+    card.appendChild(el("h2", "", "Wall St analysts most often right on " + t));
     var all = Array.isArray(d.most_accurate_on_this_ticker) ? d.most_accurate_on_this_ticker : [];
     var listed = Array.isArray(d.wall_st_most_accurate_on_this_ticker) ? d.wall_st_most_accurate_on_this_ticker : all;
     // A Wall St row the answer already lists in full points to it by place.
@@ -674,8 +678,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var top1 = best.length && isNum(best[0].accuracy_on_this_ticker_pct) ? best[0].accuracy_on_this_ticker_pct : null;
     var higher = top1 === null ? 0 : all.filter(function (b) { return b && b.source && b.source !== "Wall St" && b.accuracy_on_this_ticker_pct > top1; }).length;
     var short = best.length && best.every(function (b) { return !(b.scored_calls_on_this_ticker >= 30); });
-    var cav = [short ? "\u26A0 All small samples: under 30 checked calls each." : null,
-      higher ? higher + " from YouTube or X rank" + (higher === 1 ? "s" : "") + " above this list (names in the reply)." : null].filter(Boolean).join(" ");
+    var cav = [short ? SMALL_ALL : null,
+      higher ? (higher === 1 ? "1 YouTube or X account was" : higher + " YouTube or X accounts were") + " right more often on " + t + " than anyone here; the reply names " + (higher === 1 ? "it." : "them.") : null].filter(Boolean).join(" ");
     if (cav) card.appendChild(el("div", "partial", cav));
     if (short) NO_FLAG = true;
     var rows = el("div", "rows");
@@ -701,7 +705,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         ? "Of the forecasters whose calls to rise beat the S&P 500 most, " + now.up + " have an open call that " + t + " will rise and " + now.down + " that it will fall. One forecaster is one opinion."
         : "None of the forecasters who beat the S&P 500 most has an open call on " + t + " right now.";
     if (nowLine) card.appendChild(el("div", "partial", nowLine));
-    var c = how([best.length ? "Wall St forecasters with " + min + " or more checked calls on " + t + (d.most_accurate_order ? ", those who called it in the last year first" : "") + ". Longer records count for more than short streaks." : null,
+    var c = how([best.length ? "Only analysts with " + min + " or more of their calls on " + t + " already checked are listed" + (d.most_accurate_order ? "; those who made a call on it in the past year come first" : "") + ". A long record counts for more than a short lucky run." : null,
       best.length ? d.most_accurate_list_note : null]);
     if (c) card.appendChild(c);
     var tb0 = el("div", "asks"); tb0.appendChild(askChip("Who is calling " + t + " now?")); card.appendChild(tb0);
@@ -746,7 +750,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       bits.push("on " + calls(n, down ? "calls to fall" : "calls to rise"));
     } else if (!onReturn && b.scored_calls) {
       bits.push("on " + calls(b.scored_calls, "checked calls"));
-
+      // Accuracy lists count every year, so say when an old name last called.
+      if (b.last_call_date && Date.now() - Date.parse(b.last_call_date) > 365 * 864e5)
+        bits.push("last call " + b.last_call_date.slice(0, 4));
     }
     if (onReturn && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + (BOARD_SECTOR ? " right on " + BOARD_SECTOR : " right overall"));
     if (few) bits.push(sampleFlag(nn));
@@ -760,12 +766,13 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     BOARD_SECTOR = f.sector ? sectorLabel(f.sector).toLowerCase() : "";
     var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
     var where = [f.sector ? sectorLabel(f.sector) : "All sectors"];
-    if (per && (per.label || (per.from && per.to))) where.push(per.label || (per.from + " to " + per.to));
+    if (per && (per.label || (per.from && per.to))) where.push(per.label || fromTo(per.from, per.to));
     if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
     // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
     if (down || f.direction === "down") where.push("calls to fall");
     else if (onReturn) where.push("calls to rise");
     if (onReturn && !(per && (per.label || (per.from && per.to)))) where.push("last 2 years");
+    if (!onReturn && !(per && (per.label || (per.from && per.to)))) where.push("all years");
     card.appendChild(header(onReturn
       ? (down ? "Wall St forecasters best at calling a fall" : "Wall St forecasters who beat the S&P 500 most")
       : "Wall St analysts with the highest accuracy", where.join(", ")));
@@ -798,7 +805,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var c = how([onReturn
         ? (plain ? "The order: by how far their stocks " + (down ? "fell behind" : "beat") + " the S&P 500 in the same 3 months, and longer records count for more, so 10 lucky calls cannot top 100 steady ones. That is why a bigger number can sit lower. " : "") +
           (per ? "Counts results that came in during the period." : (BOARD_SECTOR ? "Gains count calls to rise from the last 2 years. \u201CRight on " + BOARD_SECTOR + "\u201D counts their checked calls in that sector." : "Gains count calls to rise from the last 2 years. \u201CRight overall\u201D counts all their checked calls; the reply gives the count."))
-        : "Accuracy: share of checked calls that were right" + (per ? ", among calls checked in the period." : "."),
+        : "Accuracy: share of checked calls that were right" + (per ? ", among calls checked in the period." : ", from all years on record.")
+          + (/being rebuilt/.test(d.ranked_by || "") ? " The ranking by gain over the S&P 500 is being rebuilt; ask again in a few minutes."
+            : /too few calls/.test(d.ranked_by || "") ? " Too few calls here have a 13-week result to rank by gain." : ""),
         d.sector_note, d.list_note, few ? "Small sample: some of these rest on fewer than 30 calls." : null]);
       if (c) card.appendChild(c);
     }
@@ -824,10 +833,20 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // What was checked lately. The card picks names itself, so it stays with
   // Wall St: the Wall St total, who had the most right calls, the latest results.
   var RECENT_NAMES = 3, RECENT_CALLS = 4, RECENT_MIN = 30;
+  // The period ends where the Wall St data ends, but never before the newest
+  // result listed (live 2026-12-16: "Checked Dec 16" under "Dec 9 to Dec 15").
+  function recentEnd(per, d) {
+    var end = endAt(per.to, d);
+    (Array.isArray(d.latest_checked_calls) ? d.latest_checked_calls : []).forEach(function (c) {
+      var x = c && c.check_date ? String(c.check_date) : "";
+      if (x && x > String(end) && (!per.to || x <= String(per.to))) end = x;
+    });
+    return end;
+  }
   function renderRecent(d) {
     var per = d.period || {}, wall = function (x) { return x && x.source === "Wall St"; };
     card.appendChild(header("Checked in the last " + (isNum(per.days) ? (per.days === 1 ? "day" : per.days + " days") : "days"),
-      "Wall St calls whose result came in" + (per.from ? ", " + per.from + span(endAt(per.to, d)) : "")));
+      "Wall St calls whose result came in" + (per.from ? ", " + fromTo(per.from, recentEnd(per, d)) : "")));
     var ws = Array.isArray(d.by_source) ? d.by_source.filter(wall)[0] : (d.source === "Wall St" ? d.checked : null);
     if (!ws || !ws.calls_checked) {
       var other = d.source && d.source !== "Wall St" && d.source !== "All sources";
@@ -879,7 +898,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   var WATCH_ROWS = 6;
   function renderWatch(d) {
     var per = d.period || {}, all = d.forecasters.filter(Boolean), shown = all.slice(0, WATCH_ROWS);
-    card.appendChild(header("Your watchlist", (per.from ? per.from + span(endAt(per.to, d)) + ", " : "") +
+    card.appendChild(header("Your watchlist", (per.from ? fromTo(per.from, endAt(per.to, d)) + ", " : "") +
       all.length + (all.length === 1 ? " forecaster" : " forecasters")));
     // The answer first: what got a result in the period, and how many new calls came in.
     var R = 0, C = 0, W = 0, N = 0;
@@ -1027,7 +1046,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var w = (Array.isArray(h.most_accurate_wall_st) ? h.most_accurate_wall_st : []).filter(function (b) { return b && b.source === "Wall St" && b.name; })[0];
       return !w || !(w.scored_calls_on_this_ticker >= 30);
     });
-    if (allSmall) { card.appendChild(el("div", "partial", "\u26A0 All small samples: under 30 checked calls each.")); NO_FLAG = true; }
+    if (allSmall) { card.appendChild(el("div", "partial", SMALL_ALL)); NO_FLAG = true; }
     more(rows, drawn, 5, function (h) {
       var cov = h.coverage, t = String(h.ticker);
       var cc = h.call_counts || {};
@@ -1112,7 +1131,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var per = d.period || {}, wall = function (c) { return c && c.forecaster && c.forecaster.source === "Wall St" && c.forecaster.name && c.ticker; };
     var days = isNum(per.days) ? (per.days === 1 ? "day" : per.days + " days") : "days";
     card.appendChild(header("Decided in the next " + days + (d.ticker ? " on " + d.ticker : ""),
-      "Open Wall St calls that reach their check date" + (per.from ? ", " + per.from + span(per.to) : "")));
+      "Open Wall St calls that reach their check date" + (per.from ? ", " + fromTo(per.from, per.to) : "")));
     var list = (Array.isArray(d.calls) ? d.calls : []).filter(wall).slice(0, SOON_ROWS);
     if (!list.length) {
       var other = d.source && d.source !== "Wall St" && d.source !== "All sources";
@@ -1310,6 +1329,22 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     reportSize();
   }
 
+  // The one next step that fits the error; none when the error already says
+  // what to do (a wrong tip is worse than none: live 2026-12-16 a bad sector
+  // got "Try a full name or a ticker such as NVDA").
+  function errorTip(why) {
+    if (/took too long|in time|rebuilt|being built|unavailable|busy|rate limit|HTTP \d|try again (later|in a minute|shortly)|could not (reach|check)/i.test(why))
+      return /ask again|try again|wait a minute/i.test(why) ? null : "Ask again in a minute.";
+    if (/use one of|try |pass |check the|paste /i.test(why)) return null;
+    if (/same forecaster/i.test(why)) return "Ask about two different forecasters.";
+    if (/sector/i.test(why)) return "Try a sector such as Technology, Healthcare or Energy.";
+    if (/date|period|year/i.test(why)) return "Try a year such as 2025, or a start and an end date.";
+    if (/video|link|url/i.test(why)) return "Paste the link of one YouTube video.";
+    if (/ticker|symbol|no calls on/i.test(why)) return "Try a US ticker such as NVDA.";
+    if (/no forecaster|not found|did you mean|match a forecaster|unknown name/i.test(why)) return "Try the full name, or the firm\u2019s name.";
+    return null;
+  }
+
   // A tool error: one plain line instead of an empty frame. The reply says what went wrong.
   function showError(p) {
     while (card.firstChild) card.removeChild(card.firstChild);
@@ -1324,10 +1359,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
     if (why.length > 240) why = why.slice(0, 240).replace(/\s+\S*$/, "") + "\u2026";
     card.appendChild(el("div", "partial", why || "Eidolum could not answer this one. The reply says why."));
-    card.appendChild(el("div", "split", /not found|no forecaster|did you mean|unknown name/i.test(why) ? "Try the full name, or the firm\u2019s name."
-      : /ticker|symbol/i.test(why) ? "Try a US ticker such as NVDA."
-      : /time|unavailable|try again|could not|busy/i.test(why) ? "Ask again in a minute."
-      : "Try a full name or a ticker such as NVDA, or ask again."));
+    var tip = errorTip(why);
+    if (tip) card.appendChild(el("div", "split", tip));
     reportSize();
   }
   // While the tool runs: one quiet line, replaced by the card.
