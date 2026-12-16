@@ -78,7 +78,7 @@ const METRICS = [
   // form used by the mobile segmented selector (the desktop dropdown still
   // renders `label`, so "Alpha vs S&P 500" stays intact there).
   // Order = dropdown order. Alpha is first because it is the default ranking.
-  { key: 'alpha', label: SIMPLE_MODE ? 'Their stocks, 3 months later' : 'Alpha vs S&P 500', shortLabel: SIMPLE_MODE ? 'their stocks, 3 months later' : 'alpha vs S&P 500', pillLabel: SIMPLE_MODE ? 'Beat S&P' : 'Alpha' },
+  { key: 'alpha', label: SIMPLE_MODE ? 'Their stocks, 3 months later' : 'Alpha vs S&P 500', shortLabel: SIMPLE_MODE ? 'their stocks, 3 months later' : 'alpha vs S&P 500', pillLabel: SIMPLE_MODE ? 'Stocks rose' : 'Alpha' },
   { key: 'hit_rate', label: SIMPLE_MODE ? 'How often right' : 'Hit Rate', shortLabel: SIMPLE_MODE ? 'how often right' : 'hit rate', pillLabel: SIMPLE_MODE ? 'Right' : 'Hit Rate' },
   { key: 'avg_return', label: SIMPLE_MODE ? 'Average gain per call' : 'Avg Return', shortLabel: SIMPLE_MODE ? 'average gain per call' : 'avg return', pillLabel: SIMPLE_MODE ? 'Gain per call' : 'Avg Return' },
 ];
@@ -92,8 +92,8 @@ function rankingNote(metric, rankedBy, direction) {
     const fall = direction === 'bearish';
     return (fall
       ? 'Average move of the stocks each expert said would fall, 3 months after each call, next to the S&P 500 in the same 3 months (last 2 years). '
-      : 'Average move of the stocks each expert said would rise, 3 months after each call, next to the S&P 500 in the same 3 months (last 2 years). ')
-      + 'Whoever beat the S&P 500 by the most is first. Longer records count for more, so a bigger number can sit lower.';
+      : 'How much the stocks each expert said would rise went up, on average, 3 months after each call (last 2 years). ')
+      + 'Longer records and a bigger lead over the S&P 500 come first, so a bigger number can sit lower.';
   }
   if (metric === 'alpha') {
     if (rankedBy === 'alpha') {
@@ -351,7 +351,7 @@ export default function Leaderboard() {
     <div>
       <style>{`@keyframes leaderboardFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
       <PageHeader title={SIMPLE_MODE ? 'Experts' : 'The Eidolum 100'} subtitle={SIMPLE_MODE
-        ? 'Who actually beats the market. Every call checked against real prices.'
+        ? 'How much the stocks each expert picked went up. Every call checked against real prices.'
         : rankedByAlpha
         ? 'The top 100 financial forecasters, ranked by how much their calls beat the S&P 500.'
         : 'The top 100 financial forecasters, ranked against real market data.'} watermark>
@@ -456,7 +456,7 @@ export default function Leaderboard() {
               )}
               {activeTab !== 'week' && (
                 <span className="lg:hidden shrink-0 inline-flex items-center -ml-1">
-                  <InfoTip term={metric} size={14} />
+                  <InfoTip term={SIMPLE_MODE && metric === 'alpha' ? 'stocks_rose' : metric} size={14} />
                 </span>
               )}
 
