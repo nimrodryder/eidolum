@@ -1224,7 +1224,8 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
     score_sql = shrunk_alpha_score_sql("AVG(a.alpha_13w)", "COUNT(*)", ALPHA_SHRINK_K)
 
     ranked = db.execute(sql_text(f"""
-        SELECT p.forecaster_id, COUNT(*) AS n, AVG(a.alpha_13w) AS mean_alpha
+        SELECT p.forecaster_id, COUNT(*) AS n, AVG(a.alpha_13w) AS mean_alpha,
+               AVG(a.stock_return) AS mean_stock, AVG(a.spy_return) AS mean_spy
         FROM {ALPHA_TABLE} a
         JOIN predictions p ON p.id = a.prediction_id
         WHERE {" AND ".join(alpha_where)}
@@ -1275,7 +1276,8 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
 
     import re as _re
     results = []
-    for fid, n, mean_alpha in ranked:
+    for fid, n, mean_alpha, *plain in ranked:
+        mean_stock, mean_spy = (list(plain) + [None, None])[:2]
         f = fmap.get(fid)
         if f is None:
             continue
@@ -1307,6 +1309,12 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
             "alpha": round(float(mean_alpha or 0), 2),
             "alpha_calls": int(n),
             "alpha_direction": alpha_dir,
+            # The plain numbers behind alpha, over the same calls and days:
+            # how much their stocks moved in 13 weeks, and the S&P 500 over
+            # the same bars. alpha = stock - S&P (sign-flipped for down calls).
+            # These are what the site and plug-in show; alpha only orders.
+            "avg_stock_return_13w": round(float(mean_stock), 2) if mean_stock is not None else None,
+            "avg_sp500_return_13w": round(float(mean_spy), 2) if mean_spy is not None else None,
             "ranked_by": "alpha",
             "avg_return": avg_return,
             "disclosure_count": int(f[13] or 0),

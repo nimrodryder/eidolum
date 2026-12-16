@@ -7,7 +7,7 @@ import useSEO from '../hooks/useSEO';
 import FollowButton from '../components/FollowButton';
 import Footer from '../components/Footer';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { sourceLabel } from '../components/simple/SimpleBits';
+import { sourceLabel, plainReturns } from '../components/simple/SimpleBits';
 import { EveryCall, WhereGood, SaysTheyOwn } from '../components/simple/ExpertHistory';
 
 // Simple-mode expert page: one sentence with one number, what they say now,
@@ -159,6 +159,7 @@ export default function ExpertSimple() {
   const detailsHref = `${slug ? `/analyst/${slug}` : `/forecaster/${data.id}`}?details=1`;
   const ranked = track?.ranked && track.beat_market_pct != null;
   const beat = ranked ? track.beat_market_pct : null;
+  const plain = ranked ? plainReturns(track.stock_return_pct, track.sp500_return_pct) : null;
   const showChart = track?.series?.length >= 3;
 
   return (
@@ -200,6 +201,19 @@ export default function ExpertSimple() {
         {/* The one sentence + the one number */}
         {track === null ? (
           <div className="rounded-2xl bg-surface border border-border p-5 mb-4 h-[140px] animate-pulse" />
+        ) : plain ? (
+          <div className="rounded-2xl p-5 mb-4 bg-surface border border-border">
+            <p className="text-[15px] text-text-primary leading-snug">
+              Stocks {first} said would rise, 3 months later:
+            </p>
+            <div className={`text-4xl sm:text-5xl font-bold tabular-nums leading-tight my-1 ${plain.stock >= plain.sp ? 'text-positive' : 'text-negative'}`}>
+              {fmtPct(plain.stock)} <span className="text-lg font-semibold">on average</span>
+            </div>
+            <p className="text-[15px] text-text-primary">The S&amp;P 500: {fmtPct(plain.sp)} in the same 3 months.</p>
+            <p className="text-sm text-text-secondary mt-1">
+              {checked > 0 ? `Right ${right} of ${checked} calls. ` : ''}Based on {track.recent_calls} picks from the last 2 years.
+            </p>
+          </div>
         ) : ranked ? (
           <div className="rounded-2xl p-5 mb-4 bg-surface border border-border">
             <p className="text-[15px] text-text-primary leading-snug">

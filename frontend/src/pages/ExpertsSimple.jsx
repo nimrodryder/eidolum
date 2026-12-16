@@ -7,6 +7,7 @@ import useSEO from '../hooks/useSEO';
 import Footer from '../components/Footer';
 import { useFeatures } from '../context/FeatureContext';
 import { HIDE_COMMUNITY, HIDE_COMPARE } from '../config/uiSwitches';
+import { plainReturns } from '../components/simple/SimpleBits';
 
 // Simple-mode expert ranking: one big number per expert, one Filter button.
 // The engine (alpha ranking, shrinkage, minimum calls) lives in the backend;
@@ -36,7 +37,7 @@ function initials(name) {
 // Ways to rank, in plain words. Same engine as the old leaderboard:
 // alpha is the API default, the others are its `sort` values.
 const METRICS = [
-  { key: 'alpha', label: 'Beat the S&P 500', note: 'Ranked by how much their picks beat the S&P 500, 3 months after each call.', col: 'vs S&P 500' },
+  { key: 'alpha', label: 'Beat the S&P 500', note: 'Average move of the stocks they picked, 3 months after each call, next to the S&P 500 in the same 3 months. Whoever beat the S&P 500 by the most is first; longer records count for more.', col: 'Their stocks, 3 months later' },
   { key: 'hit_rate', label: 'Calls right', note: 'Ranked by how many of their calls came true.', col: 'calls right' },
   { key: 'avg_return', label: 'Average gain', note: 'Ranked by the average gain of their calls.', col: 'avg gain' },
 ];
@@ -69,6 +70,11 @@ export function headline(f, metric = 'alpha') {
     return { big: signed(v), good: v >= 0 };
   }
   if (metric === 'alpha' && f.ranked_by === 'alpha') {
+    // The plain move of their stocks, with the S&P 500 under it; the gap
+    // between the two only orders the list.
+    const p = plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w);
+    // Green when the call beat the S&P 500 (alpha is sign-flipped for down calls).
+    if (p) return { big: signed(p.stock), good: (f.alpha ?? 0) >= 0, small: `S&P 500 ${signed(p.sp)}` };
     const up = (f.alpha ?? 0) >= 0;
     return { big: signed(f.alpha), good: up };
   }
@@ -113,6 +119,7 @@ function ExpertRow({ f, metric, rank, sub }) {
       {h && (
         <div className="text-right shrink-0">
           <div className={`text-xl font-semibold tabular-nums ${h.good ? 'text-positive' : 'text-negative'}`}>{h.big}</div>
+          {h.small && <div className="text-[12px] text-text-secondary tabular-nums">{h.small}</div>}
         </div>
       )}
     </Link>

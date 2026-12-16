@@ -4,6 +4,7 @@ import RankNumber from '../RankNumber';
 import PlatformBadge from '../PlatformBadge';
 import InfoTip from '../InfoTip';
 import { pctWhole } from '../../constants/plainWords';
+import { plainReturns } from '../simple/SimpleBits';
 
 // Homepage "Top experts" (simple mode, 2026-12-14 trust fixes).
 //
@@ -23,7 +24,7 @@ export default function TopExperts({ experts }) {
         <h2 className="text-sm sm:text-base font-bold text-text-primary">Top experts</h2>
         <p className="text-xs sm:text-sm text-text-secondary mt-1">
           {byAlpha
-            ? 'Ranked by how much their up calls beat the S&P 500, 3 months after each call, over the last 2 years.'
+            ? 'Average move of the stocks they said would rise, 3 months after each call, next to the S&P 500 in the same 3 months (last 2 years). Whoever beat the S&P 500 by the most is first.'
             : 'Ranked by how often their calls came true.'}
         </p>
       </div>
@@ -33,6 +34,8 @@ export default function TopExperts({ experts }) {
           const right = f.correct_predictions || 0;
           const url = f.slug ? `/analyst/${f.slug}` : `/forecaster/${f.id}`;
           const beat = Number(f.alpha);
+          // The plain move of their stocks, with the S&P 500 under it (2026-12-16).
+          const plain = plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w);
           return (
             <li key={f.id}>
               <Link to={url} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/30 transition-colors">
@@ -47,7 +50,14 @@ export default function TopExperts({ experts }) {
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  {byAlpha && Number.isFinite(beat) ? (
+                  {byAlpha && plain ? (
+                    <>
+                      <div className={`font-mono tnum text-base font-semibold ${beat >= 0 ? 'text-positive' : 'text-negative'}`}>
+                        {pctWhole(plain.stock, true)}
+                      </div>
+                      <div className="text-[11px] text-muted">S&amp;P 500 {pctWhole(plain.sp, true)}</div>
+                    </>
+                  ) : byAlpha && Number.isFinite(beat) ? (
                     <>
                       <div className={`font-mono tnum text-base font-semibold ${beat >= 0 ? 'text-positive' : 'text-negative'}`}>
                         {pctWhole(beat, true)}

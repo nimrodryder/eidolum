@@ -41,8 +41,8 @@ def _up_vs_sp500(db, fid, where_clauses, params):
         f"a.window_close > CURRENT_DATE - {int(ALPHA_WINDOW_DAYS)}",
     ])
     try:
-        n, avg = db.execute(sql_text(f"""
-            SELECT COUNT(*), AVG(a.alpha_13w)
+        n, avg, stock, spy = db.execute(sql_text(f"""
+            SELECT COUNT(*), AVG(a.alpha_13w), AVG(a.stock_return), AVG(a.spy_return)
             FROM {ALPHA_TABLE} a JOIN predictions p ON p.id = a.prediction_id
             WHERE {where}
         """), {**params, "fid": fid}).first()
@@ -50,11 +50,15 @@ def _up_vs_sp500(db, fid, where_clauses, params):
         print(f"[Compare] alpha unavailable for {fid}: {e}")
         try: db.rollback()
         except Exception: pass
-        return {"calls": 0, "avg_alpha": None}
+        return {"calls": 0, "avg_alpha": None, "avg_stock_return": None, "avg_sp500_return": None}
     n = int(n or 0)
     # Same floor as the track record: a few calls are not a record.
+    ok = n >= ALPHA_MIN_CALLS and avg is not None
     return {"calls": n,
-            "avg_alpha": round(float(avg), 2) if n >= ALPHA_MIN_CALLS and avg is not None else None}
+            "avg_alpha": round(float(avg), 2) if ok else None,
+            # Plain 13-week moves behind avg_alpha (stock, and the S&P 500 over the same days).
+            "avg_stock_return": round(float(stock), 2) if ok and stock is not None else None,
+            "avg_sp500_return": round(float(spy), 2) if ok and spy is not None else None}
 
 
 def compare_forecasters(db, a: int, b: int, sector: str | None = None) -> dict | None:
