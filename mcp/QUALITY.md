@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.24.10 · 69 promises · 254 automated tests · no AI model is used to check anything
+Version 0.24.11 · 69 promises · 254 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
