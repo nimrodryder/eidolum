@@ -34,7 +34,7 @@ class TestAccuracyMinimum(unittest.TestCase):
                     min_predictions=None, timeframe=None, source=None, include_dormant=False,
                     date_from=None, date_to=None)
         args.update(kw)
-        fn = getattr(lb.get_leaderboard, "__wrapped__", lb.get_leaderboard)
+        fn = lb.leaderboard_answer
         build = MagicMock(side_effect=lambda db, **k: _rows(sizes.get(k["min_predictions"], 0)))
         with patch.object(lb, "_build_filtered_leaderboard", build), \
              patch.object(lb, "_apply_dormancy", side_effect=lambda db, rows, inc: rows):
@@ -113,7 +113,7 @@ class TestBestBoardMinimum(unittest.TestCase):
                     min_predictions=None, timeframe=None, source=None, include_dormant=False,
                     date_from=None, date_to=None)
         args.update(kw)
-        fn = getattr(lb.get_leaderboard, "__wrapped__", lb.get_leaderboard)
+        fn = lb.leaderboard_answer
         alpha = MagicMock(side_effect=lambda db, **k: boards.get(k["min_predictions"]))
         with patch.object(lb, "_alpha_leaderboard_cached", alpha), \
              patch.object(lb, "_apply_dormancy", side_effect=lambda db, rows, inc: rows):
@@ -148,7 +148,7 @@ class TestBestBoardMinimum(unittest.TestCase):
 
     def test_avg_return_keeps_an_asked_30(self):
         build = MagicMock(return_value=_rows(3))
-        fn = getattr(lb.get_leaderboard, "__wrapped__", lb.get_leaderboard)
+        fn = lb.leaderboard_answer
         with patch.object(lb, "_build_filtered_leaderboard", build), \
              patch.object(lb, "_apply_dormancy", side_effect=lambda db, rows, inc: rows):
             fn(request=MagicMock(), db=MagicMock(), sector=None, period_days=None, direction=None,

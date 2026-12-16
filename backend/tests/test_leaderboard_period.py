@@ -137,7 +137,7 @@ class TestEndpoint(unittest.TestCase):
                     tab=None, filter=None, call_type=None, sort=None, limit=10, min_predictions=None,
                     timeframe=None, source=None, include_dormant=False, date_from=None, date_to=None)
         args.update(kw)
-        fn = getattr(lb.get_leaderboard, "__wrapped__", lb.get_leaderboard)
+        fn = lb.leaderboard_answer
         return fn(**args)
 
     def test_period_is_passed_on_and_cached_apart_from_the_default_board(self):

@@ -1447,6 +1447,16 @@ def _mark_fallback(rows: list, fell_back: bool) -> list:
     return [dict(r, ranked_by="accuracy_fallback") if isinstance(r, dict) else r for r in rows]
 
 
+# Whole leaderboard answers, built off the request (services/heavy_cache.py).
+# A cold filtered board (a year, a sector, calls to fall, 50 rows) can take
+# more than the API's 8 s cut while the database is busy: live 2026-12-16 the
+# strict plug-in sweep got HTTP 504 (and once a 500 from the 5 s user-query
+# limit) on 6 such boards, each asked again after 1.5 s and cut again.
+_board_answers: dict = {}
+BOARD_BUILDS_AT_ONCE = 3
+BOARD_ANSWERS_MAX = 200  # whole answers kept; each is at most 100 rows
+
+
 @router.get("/leaderboard")
 @limiter.limit("60/minute")
 def get_leaderboard(
@@ -1467,6 +1477,46 @@ def get_leaderboard(
     date_from: str = Query(None, max_length=10),
     date_to: str = Query(None, max_length=10),
 ):
+    from services.heavy_cache import cached_heavy
+
+    args = dict(sector=sector, period_days=period_days, direction=direction, tab=tab,
+                filter=filter, call_type=call_type, sort=sort, limit=limit,
+                min_predictions=min_predictions, timeframe=timeframe, source=source,
+                include_dormant=include_dormant, date_from=date_from, date_to=date_to)
+    if tab == "week":
+        return leaderboard_answer(db, **args)
+    # A bad period is the asker's mistake: say so at once, not after a build.
+    try:
+        parse_period(date_from, date_to, datetime.date.today())
+    except BadPeriod as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    key = tuple(sorted(args.items()))
+    return cached_heavy(
+        _board_answers, key, FILTERED_CACHE_TTL,
+        lambda bdb: leaderboard_answer(bdb, **args),
+        max_size=BOARD_ANSWERS_MAX, parallel=BOARD_BUILDS_AT_ONCE,
+    )
+
+
+def leaderboard_answer(
+    db: Session,
+    sector=None,
+    period_days=None,
+    direction=None,
+    tab=None,
+    filter=None,
+    call_type=None,
+    sort=None,
+    limit=100,
+    min_predictions=None,
+    timeframe=None,
+    source=None,
+    include_dormant=False,
+    date_from=None,
+    date_to=None,
+    request=None,
+):
+    """The /api/leaderboard answer, built with ``db`` (see get_leaderboard)."""
     global _leaderboard_cache, _cache_time
 
     # "This Week" tab
