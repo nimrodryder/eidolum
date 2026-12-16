@@ -800,6 +800,12 @@ def leaderboard_row(
     ]
     if vs_sp500:
         vs_sp500.pop("sample_warning", None)
+    # With a verdict on the whole history, a slice's "not proven yet" would
+    # contradict it (2025 board: Asiya "proven" next to "Only 18 scored
+    # calls: not proven yet"). The row's own counts still say how many calls
+    # each number rests on.
+    if whole_verdict(r.get("whole_record")):
+        warnings = []
 
     return _drop_none(
         {
@@ -867,7 +873,7 @@ def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> 
         return
     block["period"] = "last_2_years"
     warn = block.pop("sample_warning", None)
-    if warn:
+    if warn and not row.get("record"):
         row["sample_warnings"] = [*row.get("sample_warnings", []), warn]
     row["return_vs_sp500"] = block
 
