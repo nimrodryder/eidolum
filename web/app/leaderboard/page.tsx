@@ -33,12 +33,12 @@ const SOURCES: [string, string][] = [
   ["x", "X"],
 ];
 const METRICS: [RowMetric, string][] = [
-  ["alpha", "Weighted lead over the S&P 500"],
+  ["alpha", "Beat the S&P 500 most"],
   ["hit_rate", "Right most often (close counts half)"],
   ["avg_return", "Average move their way, per call"],
 ];
 const SORTS: [RowMetric, string][] = [
-  ["alpha", "Weighted lead"],
+  ["alpha", "Beat S&P"],
   ["hit_rate", "% right"],
   ["avg_return", "Average move"],
 ];
@@ -260,7 +260,7 @@ export default async function Leaderboard({ searchParams }: PageProps<"/leaderbo
                     view === "recent"
                       ? `This list: only calls checked in the last 30 days, and how often each person was right on them (${WORDS.closeHalf}). Highest first.`
                       : metric === "alpha" && rankedBy === "alpha"
-                        ? `This list: how far each forecaster's ${direction === "bearish" ? "down" : "up"} calls beat the S&P 500, 13 weeks after each call, last 2 years, weighted by how many calls it rests on.`
+                        ? `This list: the average move of the stocks each forecaster said would ${direction === "bearish" ? "fall" : "rise"}, 13 weeks after each call, next to the S&P 500 in the same weeks, last 2 years. Whoever beat the S&P 500 by the most is first; longer records count for more.`
                         : metric === "alpha"
                           ? `This list: too few checked calls here to compare with the S&P 500, so it is sorted by how often each forecaster was right (${WORDS.closeHalf}).`
                           : metric === "hit_rate"

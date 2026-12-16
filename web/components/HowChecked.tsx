@@ -40,13 +40,14 @@ export function HowChecked({ open = false, lead }: { open?: boolean; lead?: Reac
         <dd className="text-muted">Right calls plus half the close calls, divided by all checked calls.</dd>
         <dt className="mt-2 font-semibold">vs the S&amp;P 500</dt>
         <dd className="text-muted">
-          For each up call: what the stock did in the 13 weeks after it, minus what the S&amp;P 500 did in the same 13 weeks.
-          The number is the average over their calls of the last 2 years.
+          For each up call: what the stock did in the 13 weeks after it, and what the S&amp;P 500 did in the same 13 weeks.
+          Both are averaged over their calls of the last 2 years and shown side by side.
         </dd>
-        <dt className="mt-2 font-semibold">Weighted lead (the order of the lists)</dt>
+        <dt className="mt-2 font-semibold">The order of the lists</dt>
         <dd className="text-muted">
-          Their average lead × up calls ÷ (up calls + 20). On 20 calls half the average counts, on 60 three quarters, on
-          180 nine tenths. So a lucky run on a few calls cannot top a long record.
+          By how far their stocks beat the S&amp;P 500, with longer records counting for more: the lead × up calls ÷ (up
+          calls + 20). On 20 calls half the lead counts, on 60 three quarters, on 180 nine tenths. So a lucky run on a few
+          calls cannot top a long record. This weighted figure only sets the order and is not shown.
         </dd>
       </dl>
       <p className="pb-4 text-small">

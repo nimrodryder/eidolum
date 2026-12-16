@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { BoardRow } from "@/lib/api";
-import { n } from "@/lib/format";
+import { n, plainReturns } from "@/lib/format";
 import { expertHref } from "@/lib/site";
 import { WORDS, sourceLabel } from "@/lib/words";
 
@@ -74,6 +74,8 @@ function MetricValue({ e, metric }: { e: BoardRow; metric: RowMetric }) {
       ? `${Math.round(e.accuracy_rate ?? 0)}%`
       : metric === "avg_return"
         ? signed(Math.round(e.avg_return ?? 0))
+        : plainOf(e)
+          ? signed(Math.round(plainOf(e)!.stock))
         : e.alpha_score != null
           ? signed(Math.round(e.alpha_score))
           : e.alpha == null
@@ -82,10 +84,14 @@ function MetricValue({ e, metric }: { e: BoardRow; metric: RowMetric }) {
   return <span className="num shrink-0 text-number font-extrabold text-ink lg:text-title-wide">{v}</span>;
 }
 
+const plainOf = (e: BoardRow) => plainReturns(e.avg_stock_return_13w, e.avg_sp500_return_13w);
+
 function MetricBase({ e }: { e: BoardRow }) {
   if (!e.alpha_calls) return null;
-  const text =
-    e.alpha_score != null && e.alpha != null
+  const p = plainOf(e);
+  const text = p
+    ? `S&P 500 ${signed(Math.round(p.sp))}, ${n(e.alpha_calls)} up calls`
+    : e.alpha_score != null && e.alpha != null
       ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} up calls`
       : `on ${n(e.alpha_calls)} up calls`;
   return <span className="num shrink-0">{text}</span>;
@@ -98,6 +104,10 @@ export const METRIC_HEAD: Record<RowMetric, string> = {
   avg_return: "Average move their way, per call",
   none: "",
 };
+
+/** Said once under the head of a list that shows the plain moves (the order still follows the weighted lead). */
+export const PLAIN_NOTE =
+  "Average move of the stocks each forecaster said would rise, 3 months after each call, with the S&P 500 in the same weeks under it. Whoever beat the S&P 500 most is first. Longer records count for more, so a bigger number can sit lower.";
 
 /** Said once under the head of a list sorted by the weighted lead. */
 export const WEIGHTED_NOTE =
@@ -122,9 +132,11 @@ export function ExpertList({
   basis?: string;
 }) {
   // The server sends the number it sorts by; show it, so the order can be checked on the page.
-  const weighted = metric === "alpha" && rows.some((r) => r.alpha_score != null);
-  const headRight = weighted ? "Weighted lead over the S&P 500" : METRIC_HEAD[metric];
-  const shownNote = weighted ? WEIGHTED_NOTE : note;
+  // Plain moves first (Nimrod 2026-12-16: the weighted lead was unclear); the weighting only orders.
+  const plain = metric === "alpha" && rows.some((r) => plainOf(r) != null);
+  const weighted = !plain && metric === "alpha" && rows.some((r) => r.alpha_score != null);
+  const headRight = plain ? "Their stocks, 3 months later" : weighted ? "Weighted lead over the S&P 500" : METRIC_HEAD[metric];
+  const shownNote = plain ? PLAIN_NOTE : weighted ? WEIGHTED_NOTE : note;
   return (
     <div className="sm:-mx-2">
       {shownNote && <p className="pb-2 text-small text-muted sm:px-2">{shownNote}</p>}

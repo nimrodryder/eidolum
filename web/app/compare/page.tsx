@@ -7,7 +7,7 @@ import { Outcome, Said, Source } from "@/components/Marks";
 import { SavedList } from "@/components/SavedList";
 import { Note, Section } from "@/components/Section";
 import { type Forecaster, type TrackRecord, getBoard, getForecaster, getHeadToHead, getTrackRecord, searchExperts } from "@/lib/api";
-import { day, n, pct } from "@/lib/format";
+import { day, n, pct, plainReturns } from "@/lib/format";
 import { stockHref } from "@/lib/site";
 import { WORDS } from "@/lib/words";
 import { MIN_RECORD } from "@/components/ExpertRow";
@@ -188,13 +188,12 @@ async function Both({ a, b }: { a: number; b: number }) {
   const lead = (f: Forecaster) => {
     const i = listed.findIndex((r) => r.id === f.id);
     const row = i >= 0 ? listed[i] : null;
-    if (row?.alpha_score == null) return <span className="text-small font-normal text-muted">Not on the list</span>;
+    if (!row) return <span className="text-small font-normal text-muted">Not on the list</span>;
+    // The place only: the weighted figure that sets it is not shown (2026-12-16).
     return (
       <>
-        {pct(row.alpha_score, true)}
-        <span className="block text-small font-normal text-muted">
-          number {i + 1} of {listed.length}
-        </span>
+        {n(i + 1)}
+        <span className="block text-small font-normal text-muted">of {listed.length}</span>
       </>
     );
   };
@@ -239,10 +238,10 @@ async function Both({ a, b }: { a: number; b: number }) {
             </tr>
           </thead>
           <tbody className="num">
-            <Row label="Weighted lead over the S&P 500 (the order of the forecasters list)" a={lead(fa)} b={lead(fb)} strong />
+            <Row label="Place on the forecasters list" a={lead(fa)} b={lead(fb)} strong />
             <Row label="Checked calls" a={tally(L)} b={tally(R)} />
             <Row label={`Right (${WORDS.closeHalf})`} a={right(L)} b={right(R)} strong />
-            <Row label="Average lead per up call over the S&P 500, 13 weeks" a={beat(L)} b={beat(R)} strong />
+            <Row label="Stocks they said would rise, 3 months later (S&P 500 in the same weeks)" a={beat(L)} b={beat(R)} strong />
             <Row label="Stock went the way they said" a={direction(L)} b={direction(R)} />
             <Row label="Saying “up” every time, same calls" a={alwaysUp(L)} b={alwaysUp(R)} />
             <Row label="Waiting to be checked" a={n(fa.prediction_counts?.pending ?? 0)} b={n(fb.prediction_counts?.pending ?? 0)} />
@@ -340,6 +339,14 @@ function right(s: Side) {
 function beat(s: Side) {
   const t = s.track;
   if (!t?.ranked || t.beat_market_pct == null) return <span className="text-body font-semibold text-muted">Too few up calls</span>;
+  const p = plainReturns(t.stock_return_pct, t.sp500_return_pct);
+  if (p)
+    return (
+      <>
+        {pct(p.stock, true)}
+        <span className="block text-small font-normal text-muted">S&amp;P 500 {pct(p.sp, true)}, on {n(t.recent_calls ?? 0)} up calls</span>
+      </>
+    );
   return (
     <>
       {pct(t.beat_market_pct, true)}

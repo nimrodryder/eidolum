@@ -5,6 +5,15 @@ const nf = new Intl.NumberFormat("en-US");
 export const n = (v: number | null | undefined) => (v == null ? "" : nf.format(v));
 
 /** Whole-number percent. sign=true adds "+" to positives. Tiny moves read "<1%". */
+/**
+ * The plain 13-week moves behind "vs the S&P 500" (API 2026-12-16): how much
+ * the stocks moved, and the S&P 500 over the same days. Shown instead of the
+ * gap, which readers found unclear. Null when an older API sent neither.
+ */
+export function plainReturns(stock?: number | null, sp?: number | null): { stock: number; sp: number } | null {
+  return stock == null || sp == null || Number.isNaN(stock) || Number.isNaN(sp) ? null : { stock, sp };
+}
+
 export function pct(v: number | null | undefined, sign = false): string {
   if (v == null || Number.isNaN(v)) return "";
   const r = Math.round(v);

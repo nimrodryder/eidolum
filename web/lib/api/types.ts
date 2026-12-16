@@ -17,6 +17,9 @@ export type BoardRow = {
   alpha_calls?: number | null;
   /** The number an alpha-ranked list is sorted by: alpha weighted by how many calls it rests on (server, k = 20). */
   alpha_score?: number | null;
+  /** Plain 13-week averages behind alpha, same calls: how much their stocks moved, and the S&P 500 over the same days. */
+  avg_stock_return_13w?: number | null;
+  avg_sp500_return_13w?: number | null;
   ranked_by?: "alpha" | "accuracy" | string | null;
   accuracy_rate?: number | null;
   avg_return?: number | null;
@@ -195,6 +198,9 @@ export type TrackRecord = {
   min_calls?: number;
   recent_calls?: number;
   beat_market_pct?: number | null;
+  /** Plain averages behind beat_market_pct (same recent up calls). */
+  stock_return_pct?: number | null;
+  sp500_return_pct?: number | null;
   total_picks?: number;
   profit_expert?: number;
   profit_market?: number;

@@ -22,6 +22,9 @@ const row = (o) => ({
   bullish_count: o.bullish_count ?? o.alpha_calls, avg_return: o.avg_return ?? o.alpha,
   // Same as the server (backend/services/alpha_rank.py shrunk_alpha_score, k = 20).
   alpha_score: o.alpha != null && o.alpha_calls ? Math.round((o.alpha * o.alpha_calls) / (o.alpha_calls + 20) * 100) / 100 : undefined,
+  // Plain moves behind alpha (API 2026-12-16). DEV MOCK ONLY: the S&P 500 figure is a placeholder, not real data.
+  avg_sp500_return_13w: o.alpha != null && o.alpha_calls ? 9.0 : undefined,
+  avg_stock_return_13w: o.alpha != null && o.alpha_calls ? Math.round((o.alpha + 9.0) * 100) / 100 : undefined,
 });
 const tech = (acc, n) => [{ count: n, sector: 'Technology', accuracy: acc }];
 

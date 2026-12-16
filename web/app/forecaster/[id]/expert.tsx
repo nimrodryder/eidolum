@@ -19,7 +19,7 @@ import {
   getRecordLabels,
   getTrackRecord,
 } from "@/lib/api";
-import { day, n, pct, year } from "@/lib/format";
+import { day, n, pct, plainReturns, year } from "@/lib/format";
 import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
 import { SaveForecaster } from "@/components/SaveForecaster";
 import { RecentForm } from "@/components/RecentForm";
@@ -101,6 +101,12 @@ export async function ExpertPage({
   const place = listed.findIndex((r) => r.id === f.id);
   const listRow = place >= 0 ? listed[place] : null;
   const lead = listRow?.alpha_score ?? null;
+  // The plain moves (their stocks, the S&P 500 in the same weeks): shown instead of the weighted lead.
+  // The list row carries the same figures (same calls), so it stands in when the track record lacks them.
+  const plain =
+    (track?.ranked ? plainReturns(track.stock_return_pct, track.sp500_return_pct) : null) ??
+    (listRow ? plainReturns(listRow.avg_stock_return_13w, listRow.avg_sp500_return_13w) : null);
+  const plainCalls = track?.ranked && track.stock_return_pct != null ? (track.recent_calls ?? 0) : (listRow?.alpha_calls ?? track?.recent_calls ?? 0);
   // The plain yardstick, next to the big numbers so nobody stops at the flattering ones.
   const yd =
     track?.direction_calls && track.direction_calls >= 10 ? track : null;
@@ -226,7 +232,18 @@ export async function ExpertPage({
         {first ? (
           <>
         <StatGrid>
-          {lead != null && listRow ? (
+          {plain ? (
+            <Stat
+              value={pct(plain.stock, true)}
+              label="Their stocks, 3 months later"
+              note={
+                <>
+                  S&amp;P 500 {pct(plain.sp, true)} in the same weeks. Average of {n(plainCalls)} up calls, last 2 years
+                  {listRow ? `; number ${place + 1} of ${listed.length} on the list` : ""}.
+                </>
+              }
+            />
+          ) : lead != null && listRow ? (
             <Stat
               value={pct(lead, true)}
               label="Weighted lead over the S&P 500"
