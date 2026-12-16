@@ -1473,8 +1473,10 @@ async def test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_lis
     assert seen[0]["limit"] == "25"
     assert len(out["rows"]) == 3
     top = out["wall_st_top"]
+    # Only strong records: Priya Nair (17 calls to rise) and Mia Castellan
+    # (29) are not proven yet, so the card does not list them.
     assert [b["name"] for b in top] == [
-        "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Priya Nair", "Tom Okafor",
+        "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Tom Okafor",
     ]
     # A row already listed in full is named by its rank there, not repeated.
     by_id = {r["id"]: r for r in out["rows"]}
@@ -1520,7 +1522,7 @@ async def test_leaderboard_card_names_nobody_on_a_youtube_or_x_board():
         assert any(r["source"] == "Wall St" for r in out["rows"])  # the rows still say what they are
         assert out["wall_st_top"] == []
     out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": "wallst"}))
-    assert len(out["wall_st_top"]) == 5
+    assert len(out["wall_st_top"]) == 4  # the 4 strong records; 2 are not proven yet
     from eidolum_mcp.card import CARD_HTML
 
     assert 'var other = f.source === "youtube" || f.source === "x";' in CARD_HTML
@@ -1530,7 +1532,9 @@ async def test_leaderboard_card_names_nobody_on_a_youtube_or_x_board():
 def test_leaderboard_card_says_down_calls_whatever_the_ranking():
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'if (down || f.direction === "down") where.push("calls to fall");' in CARD_HTML
+    # The title says "a fall" on a return board; an accuracy board says it in the subtitle.
+    assert "best at calling a fall" in CARD_HTML
+    assert 'if (!onReturn && f.direction === "down") where.push("calls to fall");' in CARD_HTML
 
 
 async def test_check_call_on_a_symbol_nobody_called_is_an_error():
@@ -1766,7 +1770,7 @@ async def test_leaderboard_says_when_a_word_is_narrower_than_the_sector():
     assert out["filters"]["sector"] == "Technology" and "sector_note" not in out
     from eidolum_mcp.card import CARD_HTML
 
-    assert "d.sector_note, d.list_note," in CARD_HTML
+    assert "d.sector_note, d.list_note]" in CARD_HTML
 
 
 async def test_leaderboard_period_before_the_first_year_is_an_error():
@@ -1987,7 +1991,7 @@ async def test_accuracy_list_says_which_minimum_it_used():
 
     from eidolum_mcp.card import CARD_HTML
 
-    assert "d.sector_note, d.list_note," in CARD_HTML  # the list note is shown on the card, not folded
+    assert "d.sector_note, d.list_note]" in CARD_HTML  # the list note is shown on the card, not folded
 
 
 async def test_accuracy_list_can_ask_for_short_records():
@@ -2086,3 +2090,31 @@ async def test_did_you_mean_leaves_out_insider_filers():
     out = data(await call(api, "eidolum_check_call", {"forecaster": "goldman", "ticker": "AAPL"}))
     assert out["forecaster"]["name"] == "Goldman Sachs"
     assert all(m["id"] != 2 for m in out.get("other_matches", []))
+
+
+async def test_leaderboard_card_lists_only_strong_records():
+    """Nimrod, 2026-12-16: "people just want to know who to listen to". The
+    card lists only strong records, with no verdict per row and no legend;
+    the subtitle says it once, and "All sectors" is gone."""
+    from eidolum_mcp.card import CARD_HTML
+
+    out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": "wallst"}))
+    rows = {r["name"]: r for r in out["rows"]}
+    assert rows["Dana Whitfield"]["record"] == "strong"
+    assert rows["Priya Nair"]["record"] == "not_proven"
+    assert "record" in out["how_to_read"] and "only strong records" in out["how_to_read"]["record"]
+    assert "listenTo(b)" in CARD_HTML and "Only strong records, best first." in CARD_HTML
+    assert '"All sectors"' not in CARD_HTML
+    assert "Strong record = 30+" not in CARD_HTML
+    assert 'var vl = el("div", "split")' not in CARD_HTML
+
+
+def test_record_verdict_rule():
+    from eidolum_mcp.shape import record_verdict
+
+    assert record_verdict(41, 62.2, 43, 18.9) == "strong"
+    assert record_verdict(18, 47.2, 34, 26.1) == "not_proven"  # Asiya Merchant, 2025 board
+    assert record_verdict(266, 48.3, 92, 22.7) == "weak"
+    assert record_verdict(80, 60, 17, 5.0) == "not_proven"
+    assert record_verdict(80, 60, 40, -1.0) == "weak"
+    assert record_verdict(80, 60, None, None) is None  # down board: no calls to rise to judge
