@@ -621,6 +621,8 @@ async def test_leaderboard_market_board_rows():
     rows = fx("leaderboard")
     for r, (a, n) in zip(rows, [(53.01, 17), (9.1, 64), (7.49, 36)]):
         r["alpha"], r["alpha_calls"] = a, n
+    # The plain moves behind the gap (API 2026-12-16): stocks and the S&P 500.
+    rows[0]["avg_stock_return_13w"], rows[0]["avg_sp500_return_13w"] = 62.11, 9.1
     out = data(
         await call(
             FakeAPI({"/api/leaderboard": (200, rows)}), "eidolum_leaderboard", {}
@@ -630,13 +632,16 @@ async def test_leaderboard_market_board_rows():
     assert first["return_vs_sp500"] == {
         "up_calls_measured": 17,
         "avg_13_week_return_above_sp500_pct": 53.01,
+        "avg_13_week_stock_return_pct": 62.11,
+        "avg_13_week_sp500_return_pct": 9.1,
         "period": "last_2_years",
-        # The figure the order rests on: 53.01 x 17 / (17 + 20).
-        "ranked_as_return_pct": 24.4,
     }
+    # Only plain averages: no weighted or "adjusted" figure reaches the reader.
+    assert "ranked_as_return_pct" not in json.dumps(out)
+    assert "avg_13_week_stock_return_pct" not in out["rows"][1]["return_vs_sp500"]
     assert any("17 up calls" in w for w in first["sample_warnings"])
     assert "sample_warnings" not in out["rows"][1]
-    assert out["ranked_by"].startswith("13-week return")
+    assert out["ranked_by"].startswith("how much their stocks beat the S&P 500")
 
 
 async def test_leaderboard_rejects_unknown_source():
@@ -981,6 +986,7 @@ async def test_leaderboard_down_calls():
     rows = fx("leaderboard")
     for r, (a, n) in zip(rows, [(18.17, 44), (16.43, 46), (21.99, 16)]):
         r["alpha"], r["alpha_calls"], r["alpha_direction"] = a, n, "bearish"
+    rows[0]["avg_stock_return_13w"], rows[0]["avg_sp500_return_13w"] = -10.07, 8.1
     api = FakeAPI({"/api/leaderboard": (200, rows)})
     out = data(await call(api, "eidolum_leaderboard", {"direction": "down"}))
     assert api.requests[0].url.params["direction"] == "bearish"
@@ -988,8 +994,9 @@ async def test_leaderboard_down_calls():
     assert first["return_vs_sp500"] == {
         "down_calls_measured": 44,
         "avg_13_week_lag_of_stock_vs_sp500_pct": 18.17,
+        "avg_13_week_stock_return_pct": -10.07,
+        "avg_13_week_sp500_return_pct": 8.1,
         "period": "last_2_years",
-        "ranked_as_return_pct": 12.5,
     }
     assert "up_calls_measured" not in json.dumps(out["rows"])
     assert out["ranked_by"].startswith("how far the stocks they called down")

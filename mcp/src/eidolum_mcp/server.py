@@ -48,7 +48,12 @@ these tools return checked outcomes.
 
 When you answer:
 - Give accuracy AND return vs the S&P 500 together; one without the other
-  misleads. Mention the always-up comparison when it is available.
+  misleads. Say the return in plain numbers: how much their stocks rose on
+  average within 13 weeks (avg_13_week_stock_return_pct) and how much the
+  S&P 500 rose in the same time (avg_13_week_sp500_return_pct), e.g. "their
+  stocks rose 31% on average within 3 months; the S&P 500 rose 9%". Never
+  call a number "adjusted" or "weighted". Mention the always-up comparison
+  when it is available.
 - Always say how many calls a number rests on. Repeat any sample_warning in
   your own words rather than presenting a small-sample number as skill.
 - Report what forecasters said and how their calls turned out. Do not turn
@@ -709,7 +714,6 @@ def build_server(
                         "all of their up calls, not only the filtered ones"
                     )
 
-        shape.add_ranked_as(all_rows, shape.board_ranked_on(raw, sort))
         out: dict[str, Any] = {
             "filters": {
                 "source": source,

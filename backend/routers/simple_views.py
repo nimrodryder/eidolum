@@ -135,6 +135,9 @@ def _expert_brief(row: dict) -> dict:
         "id": row["id"], "name": row.get("name"), "slug": row.get("slug"),
         "firm": row.get("firm"), "profile_image_url": row.get("profile_image_url"),
         "alpha": row.get("alpha"),
+        # Plain 13-week moves behind alpha: their stocks, and the S&P 500.
+        "avg_stock_return_13w": row.get("avg_stock_return_13w"),
+        "avg_sp500_return_13w": row.get("avg_sp500_return_13w"),
     }
 
 
@@ -345,6 +348,8 @@ def _expert_record(row: dict) -> dict:
         "firm": row.get("firm"), "platform": row.get("platform"),
         "rank": _int(row.get("rank")),
         "alpha": row.get("alpha"), "alpha_calls": _int(row.get("alpha_calls")),
+        "avg_stock_return_13w": row.get("avg_stock_return_13w"),
+        "avg_sp500_return_13w": row.get("avg_sp500_return_13w"),
         "accuracy_rate": row.get("accuracy_rate"),
         "scored_count": _int(row.get("evaluated_predictions", row.get("scored_count"))),
         "hits": _int(row.get("hits")), "nears": _int(row.get("nears")),

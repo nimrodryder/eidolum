@@ -4,7 +4,7 @@ import { checkVideoLink, getForecasterTrackRecord } from '../api';
 import useSEO from '../hooks/useSEO';
 import Footer from '../components/Footer';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { Direction, ExpertAvatar, expertHref, money, signedPct } from '../components/simple/SimpleBits';
+import { Direction, ExpertAvatar, expertHref, money, signedPct, plainReturns } from '../components/simple/SimpleBits';
 import { OUTCOME_WORD } from '../constants/plainWords';
 
 // Simple-mode "paste a video link": should I listen to the person in this
@@ -12,6 +12,17 @@ import { OUTCOME_WORD } from '../constants/plainWords';
 
 function Score({ track, first }) {
   if (!track) return <div className="h-16 rounded-xl bg-surface-2 animate-pulse" />;
+  const plain = track.ranked ? plainReturns(track.stock_return_pct, track.sp500_return_pct) : null;
+  if (plain) {
+    return (
+      <div>
+        <p className="text-[15px] text-text-primary">Stocks {first} said would rise, 3 months later:</p>
+        <div className={`text-4xl font-bold tabular-nums ${plain.stock >= plain.sp ? 'text-positive' : 'text-negative'}`}>{signedPct(plain.stock)} <span className="text-lg font-semibold">on average</span></div>
+        <p className="text-[15px] text-text-primary">The S&amp;P 500: {signedPct(plain.sp)} in the same 3 months.</p>
+        <p className="text-sm text-text-secondary">Based on {track.recent_calls} picks from the last 2 years.</p>
+      </div>
+    );
+  }
   if (track.ranked && track.beat_market_pct != null) {
     const beat = track.beat_market_pct;
     return (

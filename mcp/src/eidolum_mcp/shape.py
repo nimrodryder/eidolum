@@ -620,10 +620,11 @@ def leaderboard_row(
     alpha_calls = num(r.get("alpha_calls"))
     vs_sp500 = None
     if alpha_calls is not None:
+        plain = (num(r.get("avg_stock_return_13w")), num(r.get("avg_sp500_return_13w")))
         if r.get("alpha_direction") == "bearish":
-            vs_sp500 = down_return_block(num(r.get("alpha")), int(alpha_calls))
+            vs_sp500 = down_return_block(num(r.get("alpha")), int(alpha_calls), *plain)
         else:
-            vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
+            vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls), *plain)
         if vs_sp500 is not None:
             vs_sp500["period"] = (
                 f"{period['from']} to {period['to']}" if period else "last_2_years"
@@ -663,41 +664,16 @@ def leaderboard_row(
     )
 
 
-# The API ranks the return boards on the average pulled toward zero for few
-# calls: average * n / (n + 20) (backend services/alpha_rank.py,
-# ALPHA_SHRINK_K). It never sends that figure, so a row with a higher average
-# could sit below one with a lower average and read as a bug.
-ALPHA_SHRINK_K = 20
-
-
-def add_ranked_as(rows: list[dict[str, Any]], ranked_on: str) -> None:
-    """Give each row of a return board the figure its place rests on
-    (`return_vs_sp500.ranked_as_return_pct`). Left out entirely when the figures do
-    not follow the API's order (the formula changed): better none than wrong."""
-    if ranked_on not in ("return_on_up_calls", "return_on_down_calls"):
-        return
-    down = ranked_on == "return_on_down_calls"
-    key = "avg_13_week_lag_of_stock_vs_sp500_pct" if down else "avg_13_week_return_above_sp500_pct"
-    count = "down_calls_measured" if down else "up_calls_measured"
-    scores = []
-    for r in rows:
-        ret = r.get("return_vs_sp500") or {}
-        a, n = ret.get(key), ret.get(count)
-        if not isinstance(a, (int, float)) or not isinstance(n, int) or n <= 0 or ret.get("covers"):
-            return
-        scores.append(a * n / (n + ALPHA_SHRINK_K))
-    if any(b > a + 0.05 for a, b in zip(scores, scores[1:])):
-        return
-    for r, sc in zip(rows, scores):
-        r["return_vs_sp500"]["ranked_as_return_pct"] = round(sc, 1)
-
-
-def down_return_block(avg: float | None, n: int) -> dict[str, Any]:
+def down_return_block(
+    avg: float | None, n: int, stock: float | None = None, sp500: float | None = None
+) -> dict[str, Any]:
     """The 13-week figure for DOWN calls: how far the stock fell behind the
-    S&P 500 (the API flips the sign, so positive means the call was right)."""
+    S&P 500 (the API flips the sign, so positive means the call was right).
+    ``stock`` / ``sp500`` are the plain moves (a stock that fell is negative)."""
     out: dict[str, Any] = {"down_calls_measured": n}
     if avg is not None and n:
         out["avg_13_week_lag_of_stock_vs_sp500_pct"] = round(avg, 2)
+        ev.add_plain_returns(out, stock, sp500)
     warn = ev.sample_warning(n, "down calls")
     if warn:
         out["sample_warning"] = warn
@@ -714,7 +690,10 @@ def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> 
         return
     avg = track.get("beat_market_pct")
     block = ev.return_block(
-        avg if isinstance(avg, (int, float)) else None, track["recent_calls"]
+        avg if isinstance(avg, (int, float)) else None,
+        track["recent_calls"],
+        track.get("stock_return_pct"),
+        track.get("sp500_return_pct"),
     )
     if block is None:
         return
@@ -735,11 +714,12 @@ def leaderboard_ranking(
         if all(r.get("alpha_direction") == "bearish" for r in rows):
             return (
                 "how far the stocks they called down fell behind the S&P 500 over 13 weeks, "
-                f"on down calls {when}, with small samples pulled toward zero"
+                f"on down calls {when}; longer records count for more, so a handful of "
+                "calls cannot top the list"
             )
         return (
-            f"13-week return above the S&P 500 on up calls {when}, with small "
-            "samples pulled toward zero so a handful of calls cannot top the board"
+            f"how much their stocks beat the S&P 500 over 13 weeks on up calls {when}; "
+            "longer records count for more, so a handful of calls cannot top the list"
         )
     return "accuracy (the market-beating ranking was not available for this view)"
 
@@ -897,14 +877,18 @@ def forecaster_profile(
 HOW_TO_READ = {
     "accuracy": ACCURACY_NOTE + " Periods group calls by the date their window ended.",
     "return_vs_sp500": (
-        "Each up call is measured over the same 13 weeks against the S&P 500; the number is "
-        "the average gap in percentage points. It shows whether following the calls would "
-        "have beaten simply holding the index, which accuracy alone does not. On a "
-        "down-call board the figure is how far the stocks they called down fell behind "
-        "the S&P 500 (positive = the call was right). On a board ranked by return, "
-        "ranked_as_return_pct is the figure the order rests on: the average pulled toward zero "
-        "for few calls (average x calls / (calls + 20)), so a short record ranks below a "
-        "longer one with a slightly lower average."
+        "Each up call is measured over the same 13 weeks (about 3 months). Lead with the two "
+        "plain numbers: avg_13_week_stock_return_pct is how much the stocks they called rose "
+        "on average 13 weeks after each call, and avg_13_week_sp500_return_pct is how much the "
+        "S&P 500 rose over the same days (say e.g. 'their stocks rose 31% on average within 3 "
+        "months; the S&P 500 rose 9% in the same time'). avg_13_week_return_above_sp500_pct is "
+        "the gap between the two; it shows whether following the calls would have beaten "
+        "simply holding the index, which accuracy alone does not. On a down-call board the "
+        "stock figure is how much the stocks they called down moved (negative = they fell) "
+        "and the lag figure is how far they fell behind the S&P 500 (positive = right). A "
+        "board ranked by return orders on the gap with longer records counting for more, so "
+        "a row can sit below one with a slightly bigger number; never present a weighted or "
+        "adjusted figure, only these plain averages."
     ),
     "vs_always_saying_up": (
         "Stocks rise more often than they fall, so being right on direction is easy in a "
@@ -953,14 +937,13 @@ def forecaster_summary(
     r2, rc = r.get("last_2_years") or {}, r.get("career") or {}
     if r2.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Their up calls from the last 2 years averaged "
-            f"{ev.fmt_pct(r2['avg_13_week_return_above_sp500_pct'])} vs the S&P 500 over 13 weeks "
+            f"Last 2 years: {ev.plain_return_words(r2)} "
             f"({r2['up_calls_measured']} calls)."
         )
     elif rc.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Over their career, up calls averaged {ev.fmt_pct(rc['avg_13_week_return_above_sp500_pct'])} "
-            f"vs the S&P 500 over 13 weeks ({rc['up_calls_measured']} calls)."
+            f"Over their career, {ev.plain_return_words(rc)} "
+            f"({rc['up_calls_measured']} calls)."
         )
     if always_up and always_up.get("edge_pts") is not None:
         parts.append(
@@ -1565,8 +1548,7 @@ def overall_sentences(overall: dict[str, Any]) -> list[str]:
     ret = overall.get("return_vs_sp500") or {}
     if ret.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
-            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"Overall, {ev.plain_return_words(ret)} ({ret['up_calls_measured']} calls, "
             f"{str(ret.get('period', 'career')).replace('_', ' ')})."
         )
     au = overall.get("vs_always_saying_up") or {}
@@ -1738,8 +1720,7 @@ def check_call(
         )
     if ret and ret.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
-            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"Overall, {ev.plain_return_words(ret)} ({ret['up_calls_measured']} calls, "
             f"{ret_period.replace('_', ' ')})."
         )
     if always_up and always_up.get("edge_pts") is not None:
@@ -2458,7 +2439,12 @@ def _compare_side(
         acc = ev.accuracy_block(*(int(num(rec.get(k)) or 0) for k in ("right", "close", "wrong")))
         up = side.get("up_vs_sp500") if isinstance(side.get("up_vs_sp500"), dict) else {}
         n_up = num(up.get("calls"))
-        ret = ev.return_block(num(up.get("avg_alpha")), int(n_up) if n_up is not None else None)
+        ret = ev.return_block(
+            num(up.get("avg_alpha")),
+            int(n_up) if n_up is not None else None,
+            num(up.get("avg_stock_return")),
+            num(up.get("avg_sp500_return")),
+        )
         if ret is not None:
             ret["period"] = "last_2_years"
             if ret.get("avg_13_week_return_above_sp500_pct") is None and ret["up_calls_measured"]:
@@ -3036,6 +3022,8 @@ def _expert_row(e: dict[str, Any], today: date | None) -> dict[str, Any]:
         "misses": e.get("misses"),
         "alpha": e.get("alpha"),
         "alpha_calls": e.get("alpha_calls"),
+        "avg_stock_return_13w": e.get("avg_stock_return_13w"),
+        "avg_sp500_return_13w": e.get("avg_sp500_return_13w"),
     }
     row = leaderboard_row(board, today)
     keep = ("rank", "id", "name", "source", "accuracy_pct", "scored_calls", "right", "close",

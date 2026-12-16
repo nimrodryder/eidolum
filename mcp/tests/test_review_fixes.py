@@ -97,22 +97,30 @@ def test_card_script_parses(tmp_path):
         assert res.returncode == 0, res.stderr
 
 
-def test_ranked_as_figure_only_when_it_follows_the_order():
-    def r(a, n):
-        return {"return_vs_sp500": {"up_calls_measured": n, "avg_13_week_return_above_sp500_pct": a}}
-    rows = [r(29.04, 68), r(28.31, 46), r(28.35, 31)]
-    shape.add_ranked_as(rows, "return_on_up_calls")
-    assert [x["return_vs_sp500"]["ranked_as_return_pct"] for x in rows] == [22.4, 19.7, 17.2]
-    # Out of the API's order (the formula changed): no figure at all.
-    rows = [r(10.0, 50), r(30.0, 50)]
-    shape.add_ranked_as(rows, "return_on_up_calls")
-    assert all("ranked_as_return_pct" not in x["return_vs_sp500"] for x in rows)
-    rows = [r(29.04, 68)]
-    shape.add_ranked_as(rows, "accuracy")
-    assert "ranked_as_return_pct" not in rows[0]["return_vs_sp500"]
-    # A negative figure is a return, not a broken percentage (live sweep 2026-12-15).
-    from quality.invariants import problems
-    rows = [r(1.0, 40), r(-2.0, 40)]
-    shape.add_ranked_as(rows, "return_on_up_calls")
-    assert rows[1]["return_vs_sp500"]["ranked_as_return_pct"] < 0
-    assert problems({"rows": rows}) == []
+def test_plain_returns_lead_and_nothing_is_adjusted():
+    # 2026-12-16 (Nimrod): "+22.4% adjusted vs the S&P 500" was unclear. The
+    # reader sees how much the stocks rose and the S&P 500 in the same weeks;
+    # the weighting only orders the list and is never shown.
+    from eidolum_mcp import evidence as ev
+    from eidolum_mcp.card import CARD_HTML
+
+    blk = ev.return_block(29.04, 68, 38.2, 9.16)
+    assert blk["avg_13_week_stock_return_pct"] == 38.2
+    assert blk["avg_13_week_sp500_return_pct"] == 9.16
+    assert "rose 38.2%" in ev.plain_return_words(blk)
+    assert "S&P 500 rose 9.2%" in ev.plain_return_words(blk)
+    # An older API (no plain numbers): the gap only, no half-filled fields.
+    old = ev.return_block(29.04, 68)
+    assert "avg_13_week_stock_return_pct" not in old
+    assert "vs the S&P 500" in ev.plain_return_words(old)
+    assert "adjusted" not in CARD_HTML and "ranked_as_return_pct" not in CARD_HTML
+    assert not hasattr(shape, "add_ranked_as")
+    # Career and last-12-months plain moves come from the running totals.
+    track = {"available": True, "total_picks": 2, "profit_expert": 30.0, "profit_market": 10.0,
+             "recent_calls": 2, "beat_market_pct": None,
+             "series": [{"date": "2026-11-01", "expert": 20.0, "market": 4.0},
+                        {"date": "2026-12-01", "expert": 30.0, "market": 10.0}]}
+    out = ev.returns_by_period(track, date(2026, 12, 16))
+    assert out["career"]["avg_13_week_stock_return_pct"] == 15.0
+    assert out["career"]["avg_13_week_sp500_return_pct"] == 5.0
+    assert out["last_12_months"]["avg_13_week_stock_return_pct"] == 15.0

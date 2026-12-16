@@ -1254,7 +1254,8 @@ def get_track_record(request: Request, forecaster_id: int, db: Session = Depends
     empty = {
         "forecaster_id": forecaster_id, "available": False,
         "min_calls": ALPHA_MIN_CALLS, "recent_calls": 0, "ranked": False,
-        "beat_market_pct": None, "total_picks": 0, "series": [],
+        "beat_market_pct": None, "stock_return_pct": None, "sp500_return_pct": None,
+        "total_picks": 0, "series": [],
     }
     built = _leaderboard_filter_clauses(db, scored_only=False)
     if built is None:
@@ -1280,6 +1281,8 @@ def get_track_record(request: Request, forecaster_id: int, db: Session = Depends
     baseline = _always_up_baseline(db, forecaster_id, where_clauses, params)
 
     recent = [float(r[1]) for r in rows if r[4]]
+    recent_stock = [float(r[2]) for r in rows if r[4]]
+    recent_spy = [float(r[3]) for r in rows if r[4]]
     n_recent = len(recent)
     ranked = n_recent >= ALPHA_MIN_CALLS
     expert = market = 0.0
@@ -1303,6 +1306,10 @@ def get_track_record(request: Request, forecaster_id: int, db: Session = Depends
         "ranked": ranked,
         # Shown only when ranked; a small sample is not a track record.
         "beat_market_pct": round(sum(recent) / n_recent, 2) if ranked else None,
+        # The plain numbers behind beat_market_pct (same calls): how much their
+        # stocks moved in 13 weeks, and the S&P 500 over the same days.
+        "stock_return_pct": round(sum(recent_stock) / n_recent, 2) if ranked else None,
+        "sp500_return_pct": round(sum(recent_spy) / n_recent, 2) if ranked else None,
         "total_picks": len(rows),
         "profit_expert": round(expert, 2),
         "profit_market": round(market, 2),

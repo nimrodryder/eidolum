@@ -236,6 +236,14 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   function isNum(x) { return typeof x === "number" && isFinite(x); }
   function pct(x) { return isNum(x) ? x.toFixed(1) + "%" : "n/a"; }
   function signed(x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(1) + "%"; }
+  // The plain 13-week moves (about 3 months): how much their stocks went, and
+  // the S&P 500 over the same days. Null when an older API sent only the gap.
+  function plainRet(ret) {
+    ret = ret || {};
+    var st = ret.avg_13_week_stock_return_pct, sp = ret.avg_13_week_sp500_return_pct;
+    return isNum(st) && isNum(sp) ? { stock: st, sp: sp } : null;
+  }
+  function spSame(p) { return "S&P 500 " + signed(p.sp) + " in the same 3 months"; }
   function fmt(n) { return isNum(n) ? n.toLocaleString("en-US") : "n/a"; }
   function calls(n, what) { return fmt(n) + " " + (n === 1 ? what.replace("calls", "call") : what); }
   function period(p) { return String(p || "").replace(/_/g, " "); }
@@ -355,7 +363,11 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // saying "rise" every time.
   function tiles(ret, retPeriod, up) {
     var box = el("div", "rows");
-    if (ret && isNum(ret.avg_13_week_return_above_sp500_pct)) {
+    var pr = plainRet(ret);
+    if (pr) {
+      box.appendChild(plainRow("Stocks they said would rise, 3 months later", signed(pr.stock), "on average",
+        spSame(pr) + ". " + calls(ret.up_calls_measured, "calls to rise") + (retPeriod ? ", " + period(retPeriod) : "")));
+    } else if (ret && isNum(ret.avg_13_week_return_above_sp500_pct)) {
       var a = ret.avg_13_week_return_above_sp500_pct;
       box.appendChild(plainRow("Their calls to rise vs the S&P 500", signed(a), null,
         "average 13 weeks after each call, " + calls(ret.up_calls_measured, "calls to rise") + (retPeriod ? ", " + period(retPeriod) : "")));
@@ -497,7 +509,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (secLine) card.appendChild(el("div", "split", secLine));
     var t = tiles(r[key], key, d.vs_always_saying_up);
     if (t) { card.appendChild(el("h2", "", "Against two simple yardsticks")); card.appendChild(t); }
-    var c = how(["Accuracy counts every checked call. The S&P 500 line counts only calls to rise, 13 weeks after each. \u201CDirection only\u201D counts calls that said rise or fall and checks only the direction; saying \u201Crise\u201D every time is the simple yardstick to beat.", career.sample_warning, (r[key] || {}).sample_warning, (d.vs_always_saying_up || {}).sample_warning]);
+    var c = how(["Accuracy counts every checked call. The 3-month line counts only calls to rise: the average move of those stocks 13 weeks after each call, next to the S&P 500 over the same days. \u201CDirection only\u201D counts calls that said rise or fall and checks only the direction; saying \u201Crise\u201D every time is the simple yardstick to beat.", career.sample_warning, (r[key] || {}).sample_warning, (d.vs_always_saying_up || {}).sample_warning]);
     if (c) card.appendChild(c);
     if (f.name) { var fb0 = el("div", "asks"); fb0.appendChild(askChip("What is " + f.name + " calling now?")); card.appendChild(fb0); }
     card.appendChild(footer(f.eidolum_url, "Open " + (f.name || "the record") + " on Eidolum", d, null, f.source ? [f.source] : null));
@@ -537,7 +549,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var ev = row("All their calls, every stock", o.accuracy);
       if (sec && typeof sec.sector === "string" && sec.sector && isNum(sec.accuracy_pct))
         ev.appendChild(el("div", "split", sectorLabel(sec.sector) + ": " + pct(sec.accuracy_pct) + " on " + calls(sec.scored_calls, "checked calls")));
-      if (ret && isNum(ret.avg_13_week_return_above_sp500_pct))
+      var prc = plainRet(ret);
+      if (prc)
+        ev.appendChild(el("div", "split", "Stocks they said would rise: " + signed(prc.stock) + " on average 3 months later (" + spSame(prc) + "), on " + calls(ret.up_calls_measured, "calls to rise")));
+      else if (ret && isNum(ret.avg_13_week_return_above_sp500_pct))
         ev.appendChild(el("div", "split", "Calls to rise: " + signed(ret.avg_13_week_return_above_sp500_pct) + " vs the S&P 500 after 13 weeks, on " + calls(ret.up_calls_measured, "calls to rise")));
       rows.appendChild(ev);
     }
@@ -584,9 +599,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var acc = S.accuracy || {};
       return isNum(acc.right) && isNum(acc.close) && isNum(acc.wrong) ? ["", [fmt(acc.right) + " Right", fmt(acc.close) + " Close", fmt(acc.wrong) + " Wrong"]] : ["", "n/a"];
     }));
-    line("Calls to rise vs the S&P 500", [A, B].map(function (S) {
-      var ret = S.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct;
-      return [isNum(a) ? signed(a) : "n/a", isNum(ret.up_calls_measured) && ret.up_calls_measured ? "average after 13 weeks, " + calls(ret.up_calls_measured, "calls") + ", last 2 years" : "none measured"];
+    var plainBoth = plainRet(A.return_vs_sp500) || plainRet(B.return_vs_sp500);
+    line(plainBoth ? "Stocks they said would rise, 3 months later" : "Calls to rise vs the S&P 500", [A, B].map(function (S) {
+      var ret = S.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct, p = plainRet(ret);
+      var n = isNum(ret.up_calls_measured) && ret.up_calls_measured ? calls(ret.up_calls_measured, "calls") + ", last 2 years" : "none measured";
+      if (p) return [signed(p.stock), spSame(p) + ", " + n];
+      return [isNum(a) ? signed(a) : "n/a", isNum(ret.up_calls_measured) && ret.up_calls_measured ? "average after 13 weeks, " + n : "none measured"];
     }));
     var h = d.head_to_head;
     if (h && h.stocks_both_called) {
@@ -604,10 +622,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         return /even/i.test(v) ? what + ": about even." : what + ": " + v + " ahead" + (nums ? " (" + nums + ")" : "") + ".";
       }
       var ra = (A.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct, rb = (B.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct;
+      // The S&P 500 sentence names who did better, without the gap figures:
+      // the plain moves are in the table below.
       var lede = [said("Accuracy", leads.accuracy),
         isNum(ra) && isNum(rb) && ra < 0 && rb < 0 && leads.return_vs_sp500 && !/even/i.test(leads.return_vs_sp500)
-          ? "Calls to rise: both trailed the S&P 500, " + leads.return_vs_sp500 + " by less (" + (leads.return_vs_sp500 === fb.name ? signed(rb) + " vs " + signed(ra) : signed(ra) + " vs " + signed(rb)) + ")."
-          : said("Calls to rise vs the S&P 500", leads.return_vs_sp500, isNum(ra) && isNum(rb) ? (leads.return_vs_sp500 === fb.name ? signed(rb) + " vs " + signed(ra) : signed(ra) + " vs " + signed(rb)) : null),
+          ? "Calls to rise: both trailed the S&P 500, " + leads.return_vs_sp500 + " by less."
+          : said("Beating the S&P 500 on calls to rise", leads.return_vs_sp500, null),
         said("On stocks both called", leads.head_to_head_accuracy)].filter(Boolean);
       if (lede.length) card.appendChild(el("div", "lede", lede.join(" ")));
     }
@@ -616,7 +636,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       ? "Neither has checked calls" + (d.sector ? " on " + sectorLabel(d.sector) : "") + ", so there is nothing to compare here."
       : [A, B].filter(function (S) { return ((S.accuracy || {}).scored_calls || 0) < 30; }).length
         ? "Small sample: at least one side has fewer than 30 checked calls, so the gap may not hold." : null;
-    var c = none ? caution([thin]) : how(["Accuracy counts every checked call. The S&P 500 row counts only calls to rise, 13 weeks after each, over the last 2 years.", thin, d.sector_note]);
+    var c = none ? caution([thin]) : how(["Accuracy counts every checked call. The 3-month row counts only calls to rise from the last 2 years: the average move of those stocks 13 weeks after each call, next to the S&P 500 over the same days.", thin, d.sector_note]);
     if (c) card.appendChild(c);
     if (fa.name && fb.name && !none) { var cb = el("div", "asks"); cb.appendChild(askChip("What are " + fa.name + " and " + fb.name + " calling now?")); card.appendChild(cb); }
     // The two names at the top are the links to each record: no second pair of buttons.
@@ -689,9 +709,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   }
 
   // The leaderboard: the first five Wall St analysts in the order the server
-  // ranked them. On a return board the bold figure is their average against
-  // the S&P 500 and the line below gives the figure the order rests on (the
-  // average pulled toward zero for few calls), so the order never looks wrong.
+  // ranked them. On a return board the bold figure is the plain average move
+  // of the stocks they called, 3 months after each call, and the line below
+  // gives the S&P 500 over the same days. The order follows the gap between
+  // the two, with longer records counting for more (said under "How to read").
   var BOARD_ROWS = 5;
   function boardRow(i, b, onReturn, down) {
     var r = el("div", "row"), top = el("div", "top");
@@ -703,11 +724,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var a = down ? ret.avg_13_week_lag_of_stock_vs_sp500_pct : ret.avg_13_week_return_above_sp500_pct;
     var n = down ? ret.down_calls_measured : ret.up_calls_measured;
     var val = el("span", "val");
-    var rk = ret.ranked_as_return_pct;
-    if (onReturn && isNum(rk)) {
-      // The bold figure is the one the order follows: the average, weighted for how many calls it rests on.
-      val.appendChild(el("b", "", down ? Math.abs(rk).toFixed(1) + "%" : signed(rk)));
-      val.appendChild(el("small", "", " adjusted"));
+    var pr = onReturn ? plainRet(ret) : null;
+    if (pr) {
+      val.appendChild(el("b", "", signed(pr.stock)));
     } else if (onReturn && isNum(a)) {
       // Down calls: the figure is how far the stock fell behind the index, so positive is good.
       val.appendChild(el("b", "", down ? Math.abs(a).toFixed(1) + "%" : signed(a)));
@@ -721,6 +740,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     top.appendChild(val);
     r.appendChild(top);
     var nn = onReturn ? n : b.scored_calls, few = !!sampleFlag(nn);
+    if (pr) r.appendChild(el("div", "split", spSame(pr)));
     var bits = [];
     if (onReturn && isNum(n)) {
       bits.push("on " + calls(n, down ? "calls to fall" : "calls to rise"));
@@ -761,9 +781,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       return r || b;
     });
     var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
-    var ranked = best.some(function (b) { return b.return_vs_sp500 && isNum(b.return_vs_sp500.ranked_as_return_pct); });
-    if (best.length && onReturn) card.appendChild(el("div", "lede", ranked
-      ? (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, adjusted so a few lucky calls count less." : "Gain over the S&P 500 13 weeks after each call, adjusted so a few lucky calls count less.")
+    var plain = best.some(function (b) { return !!plainRet(b.return_vs_sp500); });
+    if (best.length && onReturn) card.appendChild(el("div", "lede", plain
+      ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "How much the stocks they said would rise moved, on average, 3 months after each call.")
       : (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, on average." : "Average gain over the S&P 500 13 weeks after each call.")));
     var rows = el("div", "rows"), few = false;
     more(rows, best, 3, function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; return x.node; }, "forecasters");
@@ -776,7 +796,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       // A narrower word than the sector ("chips" on the Technology board) comes first.
       // A list that went below 30 checked calls says so (the API's own sentence).
       var c = how([onReturn
-        ? (ranked ? "Plain averages: " + best.map(function (b) { var q = b.return_vs_sp500 || {}, v = down ? q.avg_13_week_lag_of_stock_vs_sp500_pct : q.avg_13_week_return_above_sp500_pct; return isNum(v) ? b.name + " " + (down ? Math.abs(v).toFixed(1) + "%" : signed(v)) : null; }).filter(Boolean).join(", ") + ". Adjusted: the average pulled toward zero by an amount that shrinks as calls add up, so 10 lucky calls cannot top 100 steady ones. The list is in this order. " : "") +
+        ? (plain ? "The order: by how far their stocks " + (down ? "fell behind" : "beat") + " the S&P 500 in the same 3 months, and longer records count for more, so 10 lucky calls cannot top 100 steady ones. That is why a bigger number can sit lower. " : "") +
           (per ? "Counts results that came in during the period." : (BOARD_SECTOR ? "Gains count calls to rise from the last 2 years. \u201CRight on " + BOARD_SECTOR + "\u201D counts their checked calls in that sector." : "Gains count calls to rise from the last 2 years. \u201CRight overall\u201D counts all their checked calls; the reply gives the count."))
         : "Accuracy: share of checked calls that were right" + (per ? ", among calls checked in the period." : "."),
         d.sector_note, d.list_note, few ? "Small sample: some of these rest on fewer than 30 calls." : null]);
@@ -1174,8 +1194,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   var NOW_TITLE = { up: "Open calls to rise from top-ranked forecasters", down: "Open calls to fall from top-ranked forecasters", split: "Where top-ranked forecasters disagree" };
   var SRC_NAME = { "Wall St": "Wall St", YouTube: "YouTube", X: "X" };
   function nowRecord(f) {
-    var ret = f.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct, bits = [];
-    if (isNum(a)) bits.push("average gain " + signed(a) + " vs S&P 500" + (isNum(ret.up_calls_measured) ? " on " + calls(ret.up_calls_measured, "calls to rise") : ""));
+    var ret = f.return_vs_sp500 || {}, a = ret.avg_13_week_return_above_sp500_pct, bits = [], pr = plainRet(ret);
+    if (pr) bits.push("stocks they said would rise " + signed(pr.stock) + " in 3 months on average (S&P 500 " + signed(pr.sp) + ")" + (isNum(ret.up_calls_measured) ? " on " + calls(ret.up_calls_measured, "calls") : ""));
+    else if (isNum(a)) bits.push("average gain " + signed(a) + " vs S&P 500" + (isNum(ret.up_calls_measured) ? " on " + calls(ret.up_calls_measured, "calls to rise") : ""));
     if (isNum(f.accuracy_pct)) bits.push(pct(f.accuracy_pct) + " right overall");
     if (isNum(a) && sampleFlag(ret.up_calls_measured)) bits.push(sampleFlag(ret.up_calls_measured));
     return bits.join(", ");
@@ -1223,7 +1244,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       }
       var whoLine = el("div", "top who-line");
       whoLine.appendChild(nameNode(p.name + (p.firm ? " (" + p.firm + ")" : ""), p.eidolum_url));
-      var ret = p.return_vs_sp500 || {}, g = ret.avg_13_week_return_above_sp500_pct;
+      var ret = p.return_vs_sp500 || {}, g = ret.avg_13_week_return_above_sp500_pct, pg = plainRet(ret);
       r.appendChild(whoLine);
       var sc = isNum(p.scored_calls) ? p.scored_calls : null;
       // Their record in labelled fields: their past calls, not a forecast for the stock.
@@ -1231,7 +1252,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         ? fmt(p.right) + " of " + fmt(sc)
         : isNum(p.accuracy_pct) ? pct(p.accuracy_pct) + (sc !== null ? " of " + fmt(sc) : "") : null;
       var fs = el("div", "fields");
-      [[isNum(g) ? "Their past calls to rise vs S&P 500" : null, isNum(g) ? signed(g) + " avg" + (isNum(ret.up_calls_measured) ? ", " + calls(ret.up_calls_measured, "calls") : "") : null],
+      [[pg ? "Stocks they said would rise, 3 months later" : isNum(g) ? "Their past calls to rise vs S&P 500" : null,
+        pg ? signed(pg.stock) + " avg (S&P 500 " + signed(pg.sp) + ")" + (isNum(ret.up_calls_measured) ? ", " + calls(ret.up_calls_measured, "calls") : "")
+          : isNum(g) ? signed(g) + " avg" + (isNum(ret.up_calls_measured) ? ", " + calls(ret.up_calls_measured, "calls") : "") : null],
         [rec ? (sc !== null && sc < 10 ? "Right" : "Right, close counts half") : null, rec],
         [p.their_call && p.their_call.call_date ? "Said " + (DIR[p.their_call.direction] || "") : null, p.their_call ? p.their_call.call_date : null]
       ].filter(function (f) { return f[0] && f[1]; }).forEach(function (f) {

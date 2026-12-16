@@ -150,8 +150,10 @@ class TestSqlOnPostgres(unittest.TestCase):
         self.assertEqual((a["record"]["scored"], a["record"]["right"], a["record"]["close"]),
                          (ALPHA_MIN_CALLS + 2, ALPHA_MIN_CALLS // 2 + 1, 1))
         self.assertEqual((a["open"], a["stocks_called"]), (1, 3))
-        self.assertEqual(a["up_vs_sp500"], {"calls": ALPHA_MIN_CALLS, "avg_alpha": 4.0})
-        self.assertEqual(b["up_vs_sp500"], {"calls": 0, "avg_alpha": None})  # bearish only has alpha
+        self.assertEqual(a["up_vs_sp500"], {"calls": ALPHA_MIN_CALLS, "avg_alpha": 4.0,
+                                            "avg_stock_return": 5.0, "avg_sp500_return": 1.0})
+        self.assertEqual(b["up_vs_sp500"], {"calls": 0, "avg_alpha": None,
+                                            "avg_stock_return": None, "avg_sp500_return": None})  # bearish only has alpha
         self.assertEqual(b["record"]["scored"], 3)
         sh = out["shared"]
         self.assertEqual(sh["tickers"], 2)  # NVDA and JPM

@@ -8,6 +8,16 @@ export function signedPct(v) {
   return `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(0).replace(/^-0$/, "0")}%`;
 }
 
+// The plain numbers behind "beat the S&P 500" (API 2026-12-16): how much the
+// stocks an expert picked moved on average 3 months (13 weeks) after each
+// call, and the S&P 500 over the same days. Shown instead of the gap, which
+// readers found unclear. Null on rows from an older API.
+export function plainReturns(stock, sp) {
+  if (stock == null || sp == null) return null;
+  const s = Number(stock), m = Number(sp);
+  return Number.isFinite(s) && Number.isFinite(m) ? { stock: s, sp: m } : null;
+}
+
 export function money(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return null;

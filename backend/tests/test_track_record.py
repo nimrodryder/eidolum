@@ -65,6 +65,9 @@ class TestTrackRecord(unittest.TestCase):
         self.assertTrue(out["ranked"])
         self.assertEqual(out["recent_calls"], ALPHA_MIN_CALLS)
         self.assertAlmostEqual(out["beat_market_pct"], 2.0)
+        # The plain numbers behind it, over the same recent calls only.
+        self.assertAlmostEqual(out["stock_return_pct"], 5.0)
+        self.assertAlmostEqual(out["sp500_return_pct"], 3.0)
         self.assertEqual(out["total_picks"], ALPHA_MIN_CALLS + 1)
         self.assertAlmostEqual(out["profit_expert"], 5.0 * ALPHA_MIN_CALLS + 60.0)
         self.assertAlmostEqual(out["profit_market"], 3.0 * ALPHA_MIN_CALLS + 10.0)
@@ -76,6 +79,8 @@ class TestTrackRecord(unittest.TestCase):
         out = _call(2, db)
         self.assertFalse(out["ranked"])
         self.assertIsNone(out["beat_market_pct"])
+        self.assertIsNone(out["stock_return_pct"])
+        self.assertIsNone(out["sp500_return_pct"])
         self.assertEqual(out["recent_calls"], ALPHA_MIN_CALLS - 1)
         self.assertEqual(len(out["series"]), ALPHA_MIN_CALLS - 1)
 
