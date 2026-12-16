@@ -82,13 +82,22 @@ def best_experts(db: Session) -> dict:
     without an accuracy or a checked count stay)."""
     from routers.leaderboard import _alpha_leaderboard_cached
 
+    from services.whole_record import whole_records
+
     rows = _alpha_leaderboard_cached(db, limit=100, min_predictions=BEST_MIN_CALLS) or []
+    # The verdict on the whole record (services/whole_record), the same one
+    # every plug-in card and board uses; the board's own counts only when
+    # those records could not be built.
+    records = whole_records(db)
     return {
         r["id"]: r for r in rows
         if (r.get("alpha") or 0) > 0
         and (r.get("alpha_calls") is None or (r.get("alpha_calls") or 0) >= BEST_MIN_CALLS)
-        and (r.get("accuracy_rate") is None or float(r.get("accuracy_rate") or 0) >= BEST_MIN_ACCURACY)
-        and (_checked(r) is None or _checked(r) >= BEST_MIN_CHECKED)
+        and (
+            (records.get(r["id"]) or {}).get("record") == "proven" if records else
+            (r.get("accuracy_rate") is None or float(r.get("accuracy_rate") or 0) >= BEST_MIN_ACCURACY)
+            and (_checked(r) is None or _checked(r) >= BEST_MIN_CHECKED)
+        )
     }
 
 

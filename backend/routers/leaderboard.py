@@ -1527,7 +1527,18 @@ def warm_board(timeout=120.0, **given):
     )
 
 
-def leaderboard_answer(
+def leaderboard_answer(db: Session, **args):
+    """The /api/leaderboard answer, built with ``db`` (see get_leaderboard).
+    Each row also carries ``whole_record``: the verdict on the forecaster's
+    whole history (services/whole_record), the same on every board."""
+    answer = _leaderboard_answer(db, **args)
+    if args.get("tab") != "week" and isinstance(answer, list):
+        from services.whole_record import attach
+        attach(db, answer)
+    return answer
+
+
+def _leaderboard_answer(
     db: Session,
     sector=None,
     period_days=None,

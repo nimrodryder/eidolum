@@ -35,6 +35,11 @@ _HEDGED_NA = hedged_filter_sql("predictions", include_alt_sources=True)
 
 router = APIRouter()
 
+
+def _whole_record(db, forecaster_id, pred_counts):
+    from services.whole_record import whole_record_for
+    return whole_record_for(db, forecaster_id, pred_counts)
+
 _forecaster_cache: dict[tuple[int, str | None], tuple] = {}
 FORECASTER_CACHE_TTL = 300
 
@@ -552,6 +557,9 @@ def get_forecaster(
         "sector_strengths": [],
         "accuracy_over_time": _build_accuracy_trend(forecaster_id, db, sector),
         "prediction_counts": pred_counts,
+        # One verdict on the whole history, the same as on every board
+        # (services/whole_record).
+        "whole_record": _whole_record(db, forecaster_id, pred_counts),
         "category_stats": category_stats,
         "ranked_lists": ranked_lists,
         "ranking_stats": ranking_stats,

@@ -339,6 +339,13 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (beat === null) return { cls: "nope", text: "Not proven yet", why: "too few calls to rise to measure against the S&P 500" };
     return { cls: "", text: "\u2713 Proven record", why: null };
   }
+  // The server's verdict on the whole record (one per person, the same on
+  // every card); the numbers on the card only when an older server sends none.
+  var VERDICT_TEXT = { proven: ["", "\u2713 Proven record"], weak: ["weak", "\u2717 Weak record"], not_proven: ["nope", "Not proven yet"] };
+  function verdictOf(d, fallback) {
+    var k = d && VERDICT_TEXT[d.record];
+    return k ? { cls: k[0], text: k[1], why: d.record === "proven" ? null : (d.record_why || null) } : fallback();
+  }
   function verdictNode(v, withWhy) {
     var w = el("div", "verdict");
     w.appendChild(el("span", "badge" + (v.cls ? " " + v.cls : ""), v.text));
@@ -468,7 +475,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
 
   var CLOSE_NOTE = "Close: near the mark but not Right. Accuracy counts a close call as half. ";
   var FINE = "Close: near the mark but not Right. Accuracy counts a close call as half. Not investment advice.";
-  var PROVEN_FINE = "Proven record: 30+ checked calls, right more than half the time, and the stocks they said would rise beat the S&P 500. ";
+  var PROVEN_FINE = "Proven record: over their whole history, 30+ checked calls, right at least half the time, and the stocks they said would rise beat the S&P 500. ";
   var FINE_NOW_SHORT = PROVEN_FINE + "Right counts a close call as half. Their record, not a recommendation. A good record does not make the next call right. Not investment advice.";
   var FINE_NOW = "Close: near the mark but not Right. Accuracy counts a close call as half. A good record does not make the next call right. Not investment advice.";
   // "Wall St calls after Dec 14, 2026 are not in yet." Nothing when current.
@@ -496,6 +503,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // The Close definition only where a Close result is on the card.
     var hasClose = /(^|[^A-Za-z])Close(?![a-z])/.test(card.textContent) || !!card.querySelector("[data-close]");
     if (!hasClose) txt = txt.replace(CLOSE_NOTE, "");
+    // A row already said "close, counts half": say it once, not twice.
+    else if (HALF_SAID) txt = txt.replace("Accuracy counts a close call as half. ", "");
     addText(sm, txt);
     f.appendChild(sm);
     return f;
@@ -512,7 +521,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var r = d.return_vs_sp500 || {};
     var key = r.last_2_years && isNum(r.last_2_years.avg_13_week_return_above_sp500_pct) ? "last_2_years" : "career";
     var rk = r[key] || {};
-    card.appendChild(verdictNode(recordVerdict(career.scored_calls, career.accuracy_pct, rk.up_calls_measured, rk.avg_13_week_return_above_sp500_pct), true));
+    card.appendChild(verdictNode(verdictOf(d, function () { return recordVerdict(career.scored_calls, career.accuracy_pct, rk.up_calls_measured, rk.avg_13_week_return_above_sp500_pct); }), true));
+    // The verdict above is on the whole record: no second "not proven yet"
+    // under a shorter period's row.
+    NO_FLAG = true;
     // The big number needs a real record behind it: under 10 calls the row
     // below shows the split instead.
     if (career.scored_calls >= 10) {
@@ -549,7 +561,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       [s.company, who(f)].filter(Boolean).join(", ")));
     if (o.accuracy) {
       var orr = o.return_vs_sp500 || {};
-      card.appendChild(verdictNode(recordVerdict(o.accuracy.scored_calls, o.accuracy.accuracy_pct, orr.up_calls_measured, orr.avg_13_week_return_above_sp500_pct), true));
+      card.appendChild(verdictNode(verdictOf(d, function () { return recordVerdict(o.accuracy.scored_calls, o.accuracy.accuracy_pct, orr.up_calls_measured, orr.avg_13_week_return_above_sp500_pct); }), true));
+      NO_FLAG = true;
     }
     // What was asked comes first: their record on this stock and when those
     // calls were made. Their whole record gives it context below.
@@ -616,7 +629,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var body = el("tbody");
     function verdictCell(S) {
       var acc = S.accuracy || {}, ret = S.return_vs_sp500 || {};
-      var v = recordVerdict(acc.scored_calls, acc.accuracy_pct, ret.up_calls_measured, ret.avg_13_week_return_above_sp500_pct);
+      var v = verdictOf(S, function () { return recordVerdict(acc.scored_calls, acc.accuracy_pct, ret.up_calls_measured, ret.avg_13_week_return_above_sp500_pct); });
       return el("span", "badge" + (v.cls ? " " + v.cls : ""), v.text);
     }
     function line(label, cells) {
@@ -624,6 +637,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       cells.forEach(function (c) { var td = el("td"); if (c[0]) td.appendChild(el("b", "", c[0])); [].concat(c[1] || []).forEach(function (x) { td.appendChild(el("small", "", x)); }); tr.appendChild(td); });
       body.appendChild(tr);
     }
+    // The Record row gives each side its verdict: no second flag on "Right".
+    NO_FLAG = true;
     var vr = el("tr"), vh = el("th", "", "Record"); vh.setAttribute("scope", "row"); vr.appendChild(vh);
     [A, B].forEach(function (S) { var td = el("td"); td.appendChild(verdictCell(S)); vr.appendChild(td); });
     body.appendChild(vr);
@@ -672,7 +687,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // The Record row already gives each side its verdict, so no "few calls" note.
     if (none) card.appendChild(caution(["Neither has checked calls" + (d.sector ? " on " + sectorLabel(d.sector) : "") + ", so there is nothing to compare here."]));
     else if (d.sector_note) card.appendChild(el("div", "partial", d.sector_note));
-    if (fa.name && fb.name && !none) { var cb = el("div", "asks"); cb.appendChild(askChip("What are " + fa.name + " and " + fb.name + " calling now?")); card.appendChild(cb); }
+    if (SHOW_ASKS && fa.name && fb.name && !none) { var cb = el("div", "asks"); cb.appendChild(askChip("What are " + fa.name + " and " + fb.name + " calling now?")); card.appendChild(cb); }
     // The two names at the top are the links to each record: no second pair of buttons.
     var f = el("div", "footer");
     var sm = el("small"), a = asOf(d);
@@ -686,7 +701,6 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // whose source is unknown is left out), best record first as the server
   // ordered them, with the same right / close / wrong columns as a profile.
   var TICKER_ROWS = 5, TICKER_SHOWN = 3;
-  var SMALL_ALL = "Not proven yet: each record here has fewer than 30 checked calls on this stock.";
   function renderTicker(d) {
     var t = String(d.ticker), cc = d.call_counts || {};
     var min = isNum(d.most_accurate_min_calls) ? d.most_accurate_min_calls : 10;
@@ -708,7 +722,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var top1 = best.length && isNum(best[0].accuracy_on_this_ticker_pct) ? best[0].accuracy_on_this_ticker_pct : null;
     var higher = top1 === null ? 0 : all.filter(function (b) { return b && b.source && b.source !== "Wall St" && b.accuracy_on_this_ticker_pct > top1; }).length;
     var short = best.length && best.every(function (b) { return !(b.scored_calls_on_this_ticker >= 30); });
-    var cav = [short ? SMALL_ALL : null,
+    // Under 30 calls on one stock is normal (the bar here is 10, and the
+    // line under the list says so): no "not proven yet" line or flags.
+    var cav = [
       higher ? (higher === 1 ? "1 YouTube or X account was" : higher + " YouTube or X accounts were") + " right more often on " + t + " than anyone here; the reply names " + (higher === 1 ? "it." : "them.") : null].filter(Boolean).join(" ");
     if (cav) card.appendChild(el("div", "partial", cav));
     if (short) NO_FLAG = true;
@@ -781,7 +797,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       if (b.last_call_date && Date.now() - Date.parse(b.last_call_date) > 365 * 864e5)
         bits.push("last call " + b.last_call_date.slice(0, 4));
     }
-    if (onReturn && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + (BOARD_SECTOR ? " right on " + BOARD_SECTOR : " right overall"));
+    // "Right overall" is the whole history (the record the verdict is on);
+    // a year's own share is not "overall" (live 2026-12-16: Asiya Merchant
+    // read "47.2% right overall" on the 2025 board, 70.9% over her career).
+    if (onReturn && BOARD_SECTOR && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + " right on " + BOARD_SECTOR);
+    else if (onReturn && isNum(b.accuracy_whole_history_pct)) bits.push(pct(b.accuracy_whole_history_pct) + " right overall");
+    else if (onReturn && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + (BOARD_PERIOD ? " right in " + BOARD_PERIOD : " right overall"));
     // No verdict per row: the board lists only records worth listening to
     // (listenTo), and its subtitle says so once.
     r.appendChild(el("div", "split", bits.join(", ")));
@@ -791,16 +812,19 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // to rise to judge (a down-call board), 30+ checked calls right at least
   // half the time.
   function listenTo(b) {
+    // A row the server judged was already kept or dropped by its listen_to.
+    if (typeof b.record === "string") return true;
     var ret = b.return_vs_sp500 || {};
     if (!isNum(b.scored_calls) || b.scored_calls < STRONG_MIN || !isNum(b.accuracy_pct) || b.accuracy_pct < 50) return false;
     if (!isNum(ret.up_calls_measured)) return true;
     return recordVerdict(b.scored_calls, b.accuracy_pct, ret.up_calls_measured, ret.avg_13_week_return_above_sp500_pct).cls === "";
   }
 
-  var BOARD_SECTOR = "";
+  var BOARD_SECTOR = "", BOARD_PERIOD = "";
   function renderBoard(d) {
     var f = d.filters || {}, per = d.period;
     BOARD_SECTOR = f.sector ? sectorLabel(f.sector).toLowerCase() : "";
+    BOARD_PERIOD = d.period ? (d.period.label || "this period") : "";
     var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
     // An asked period goes into the title ("... in 2025"); the subtitle only
     // says what was filtered and that every name passed the bar. No "In 2025",
@@ -808,7 +832,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var hasPer = per && (per.label || (per.from && per.to));
     var when = hasPer ? (per.label ? " in " + per.label : " from " + fromTo(per.from, per.to)) : "";
     var where = [];
-    if (f.sector) where.push(sectorLabel(f.sector) + " stocks");
+    if (f.sector) where.push(sectorLabel(f.sector));
     if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
     // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
     if (!onReturn && f.direction === "down") where.push("calls to fall");
@@ -941,6 +965,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // The forecasters the user follows: what got a result and what is new.
   var WATCH_ROWS = 6;
   function renderWatch(d) {
+    // Each row is what came in during the period, not the person's record:
+    // no "not proven yet" under one month's results (live 2026-12-16:
+    // Goldman Sachs, 11,981 checked calls, read "Not proven yet").
+    NO_FLAG = true;
     var per = d.period || {}, all = d.forecasters.filter(Boolean), shown = all.slice(0, WATCH_ROWS);
     card.appendChild(header("Your watchlist", (per.from ? fromTo(per.from, endAt(per.to, d)) + ", " : "") +
       all.length + (all.length === 1 ? " forecaster" : " forecasters")));
@@ -1086,7 +1114,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var w = (Array.isArray(h.most_accurate_wall_st) ? h.most_accurate_wall_st : []).filter(function (b) { return b && b.source === "Wall St" && b.name; })[0];
       return !w || !(w.scored_calls_on_this_ticker >= 30);
     });
-    if (allSmall) { card.appendChild(el("div", "partial", SMALL_ALL)); NO_FLAG = true; }
+    if (allSmall) NO_FLAG = true;
     more(rows, drawn, 5, function (h) {
       var cov = h.coverage, t = String(h.ticker);
       var cc = h.call_counts || {};
@@ -1252,6 +1280,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   var PROVEN_LINE = "Only forecasters with a proven record.";
   // The bar a name must pass to be shown: the same verdict as every other card.
   function strong(p) {
+    if (p && typeof p.record === "string") return p.record === "proven";
     var ret = (p && p.return_vs_sp500) || {};
     return !!p && recordVerdict(p.scored_calls, p.accuracy_pct, ret.up_calls_measured, ret.avg_13_week_return_above_sp500_pct).cls === "";
   }
