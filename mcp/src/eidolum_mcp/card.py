@@ -839,7 +839,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (!onReturn && f.direction === "down") where.push("calls to fall");
     var downBoard = down || f.direction === "down";
     card.appendChild(header((onReturn
-      ? (down ? "Wall St forecasters best at calling a fall" : "Wall St forecasters who beat the S&P 500 most")
+      ? (down ? "Wall St forecasters best at calling a fall" : "Top Wall St forecasters: how much their stocks rose")
       : "Wall St analysts with the highest accuracy") + when,
       (where.length ? cap(where.join(", ")) + ". " : "") + "Only forecasters with a proven record, best first."));
     // A board asked for YouTube or X counts calls from that source only, so
@@ -857,7 +857,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var best = listed.filter(function (b) { return b && b.name && listenTo(b); }).slice(0, BOARD_ROWS);
     var plain = best.some(function (b) { return !!plainRet(b.return_vs_sp500); });
     if (best.length && onReturn) card.appendChild(el("div", "lede", plain
-      ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "How much the stocks they said would rise moved, on average, 3 months after each call.")
+      ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "Average for the stocks they said would rise, 3 months after each call.")
       : (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, on average." : "Average gain over the S&P 500 13 weeks after each call.")));
     var rows = el("div", "rows");
     more(rows, best, 3, function (b, i) { return boardRow(i, b, onReturn, down).node; }, "forecasters");

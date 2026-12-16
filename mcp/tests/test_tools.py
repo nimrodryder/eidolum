@@ -2259,3 +2259,14 @@ def test_long_hunt_card_fixes():
     assert "each record here has fewer than 30 checked calls" not in CARD_HTML
     watch = CARD_HTML.split("function renderWatch(d) {", 1)[1][:600]
     assert "NO_FLAG = true;" in watch
+
+
+def test_board_title_says_how_much_their_stocks_rose():
+    """Nimrod, 2026-12-16: the title should say how much their stocks made,
+    not refer to the S&P 500. The ranking is unchanged, so the title makes
+    no "most" claim that a longer record placed lower could contradict."""
+    from eidolum_mcp.card import CARD_HTML
+
+    assert '"Top Wall St forecasters: how much their stocks rose"' in CARD_HTML
+    assert "Wall St forecasters who beat the S&P 500 most" not in CARD_HTML
+    assert "Longer records count for more, so a bigger number can sit lower." in CARD_HTML

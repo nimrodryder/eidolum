@@ -74,6 +74,10 @@ export const SIMPLE_GLOSSARY = {
     title: 'Average gain per call',
     text: 'Take every checked call, see how much you would have made or lost by following it (from the day it was made to the day we checked it), then average them. A "down" call makes money when the stock falls. One huge winner can pull this number up a lot.',
   },
+  stocks_rose: {
+    title: 'Their stocks, 3 months later',
+    text: 'For each up call in the last 2 years: how much the stock rose in the 3 months after the call, averaged. Next to it, how much the S&P 500 (the 500 biggest US companies) rose in the same 3 months, so you can see who did better than simply holding the market.',
+  },
   alpha: {
     title: 'Beat S&P 500 by',
     text: 'For each up call in the last 2 years: how much the stock rose in the 3 months after the call, minus how much the S&P 500 (the 500 biggest US companies) rose in the same 3 months. Then we average them. Plus means following the expert did better than the S&P 500. Same number as on the experts list.',
