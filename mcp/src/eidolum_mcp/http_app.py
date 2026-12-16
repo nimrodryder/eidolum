@@ -10,12 +10,16 @@ Run locally:  uvicorn eidolum_mcp.http_app:app --port 8000
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
+import weakref
 from collections.abc import Callable
 
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__
 from .client import EidolumClient
@@ -26,17 +30,95 @@ from .server import build_server
 # the shared connector well inside api.eidolum.com's per-IP rate limits.
 CACHE_SECONDS = 300
 
-_clients: dict[int, EidolumClient] = {}
+# Vercel ends a function that runs this long (the plan's ceiling is 300 s).
+# One tool call makes at most a handful of API reads of 20 s each, so a
+# request still running after this is stuck, not slow: answer it with an
+# error and free the function.
+REQUEST_DEADLINE_SECONDS = 60
+
+# Keyed by the loop object itself, not id(loop): a closed loop's id can be
+# reused by a new loop, which would hand that loop a client whose connections
+# belong to the dead one.
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, EidolumClient] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _shared_client() -> EidolumClient:
     """One HTTP client (and cache) per event loop, reused across requests."""
-    loop_id = id(asyncio.get_running_loop())
-    client = _clients.get(loop_id)
+    loop = asyncio.get_running_loop()
+    client = _clients.get(loop)
     if client is None:
         client = EidolumClient(cache_seconds=CACHE_SECONDS)
-        _clients[loop_id] = client
+        _clients[loop] = client
     return client
+
+
+def quiet_logs() -> None:
+    """The hosted server keeps nothing about who asked what (README). By
+    default httpx logs every API URL at INFO, which puts people's search text,
+    tickers and video ids in the host's logs, and the MCP SDK logs each failed
+    tool's error text, which quotes what was asked. Warnings and errors still
+    show."""
+    for name in ("httpx", "httpcore", "mcp", "mcp.server"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+class HostedGuard:
+    """Two limits for a serverless host, around the MCP app.
+
+    - GET /mcp gets 405. In stateless mode there is no server-to-client
+      stream, but the SDK would hold a GET open as an empty event stream
+      until the host kills the function (Vercel logged these as 300 s
+      timeouts). The spec lets a server answer 405 instead.
+    - Any other /mcp request that runs past REQUEST_DEADLINE_SECONDS is cut
+      with a JSON-RPC error, so a stuck request cannot hold the function for
+      5 minutes.
+    """
+
+    def __init__(self, app: ASGIApp, deadline: float = REQUEST_DEADLINE_SECONDS):
+        self.app = app
+        self.deadline = deadline
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Only the MCP endpoint itself: /.well-known/oauth-protected-resource/mcp
+        # (Entra mode) also ends in /mcp and must stay a plain GET.
+        if scope["type"] != "http" or scope.get("path", "").rstrip("/") != "/mcp":
+            await self.app(scope, receive, send)
+            return
+        if scope.get("method") == "GET":
+            await Response(
+                "This server has no event stream: send requests with POST.",
+                status_code=405,
+                headers={"Allow": "POST, DELETE"},
+            )(scope, receive, send)
+            return
+        started = False
+
+        async def tracking_send(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await asyncio.wait_for(self.app(scope, receive, tracking_send), self.deadline)
+        except asyncio.TimeoutError:
+            logging.getLogger(__name__).warning(
+                "Request to %s passed %s s and was cut", scope.get("path"), self.deadline
+            )
+            if not started:
+                body = json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {
+                        "code": -32603,
+                        "message": "Eidolum took too long to answer. Try again in a minute.",
+                    },
+                })
+                await Response(body, status_code=504, media_type="application/json")(
+                    scope, receive, send
+                )
 
 
 LANDING = """<!doctype html>
@@ -92,7 +174,8 @@ def create_app(
     async def healthz(_request: Request) -> Response:
         return JSONResponse({"ok": True, "version": __version__})
 
-    return server.streamable_http_app(
+    quiet_logs()
+    inner = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
@@ -102,6 +185,11 @@ def create_app(
             enable_dns_rebinding_protection=False
         ),
     )
+    # Starlette's lifespan (which starts the MCP session manager) must still
+    # reach the inner app, so the guard wraps the ASGI callable and passes
+    # every non-HTTP scope through untouched.
+    inner.add_middleware(HostedGuard)
+    return inner
 
 
 app = create_app()
