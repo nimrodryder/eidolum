@@ -15,6 +15,7 @@ import { useFeatures } from '../context/FeatureContext';
 import RankBadge from '../components/RankBadge';
 import StreakBadge from '../components/StreakBadge';
 import LeaderboardCard from '../components/LeaderboardCard';
+import { plainReturns } from '../components/simple/SimpleBits';
 import FollowButton from '../components/FollowButton';
 import SectionHeader from '../components/SectionHeader';
 import { getLeaderboard, getAvailableTimeframes } from '../api';
@@ -77,7 +78,7 @@ const METRICS = [
   // form used by the mobile segmented selector (the desktop dropdown still
   // renders `label`, so "Alpha vs S&P 500" stays intact there).
   // Order = dropdown order. Alpha is first because it is the default ranking.
-  { key: 'alpha', label: SIMPLE_MODE ? 'Beat S&P 500 by' : 'Alpha vs S&P 500', shortLabel: SIMPLE_MODE ? 'beat S&P 500 by' : 'alpha vs S&P 500', pillLabel: SIMPLE_MODE ? 'Beat S&P' : 'Alpha' },
+  { key: 'alpha', label: SIMPLE_MODE ? 'Their stocks, 3 months later' : 'Alpha vs S&P 500', shortLabel: SIMPLE_MODE ? 'their stocks, 3 months later' : 'alpha vs S&P 500', pillLabel: SIMPLE_MODE ? 'Beat S&P' : 'Alpha' },
   { key: 'hit_rate', label: SIMPLE_MODE ? 'How often right' : 'Hit Rate', shortLabel: SIMPLE_MODE ? 'how often right' : 'hit rate', pillLabel: SIMPLE_MODE ? 'Right' : 'Hit Rate' },
   { key: 'avg_return', label: SIMPLE_MODE ? 'Average gain per call' : 'Avg Return', shortLabel: SIMPLE_MODE ? 'average gain per call' : 'avg return', pillLabel: SIMPLE_MODE ? 'Gain per call' : 'Avg Return' },
 ];
@@ -88,8 +89,11 @@ const METRICS = [
 // rank by alpha, and the copy must say what is actually on screen.
 function rankingNote(metric, rankedBy, direction) {
   if (SIMPLE_MODE && metric === 'alpha' && rankedBy === 'alpha') {
-    const side = direction === 'bearish' ? 'down' : 'up';
-    return 'How much more each expert\'s ' + side + ' calls made than the S&P 500, 13 weeks after the call (last 2 years). Experts with few calls rank lower until they prove it.';
+    const fall = direction === 'bearish';
+    return (fall
+      ? 'Average move of the stocks each expert said would fall, 3 months after each call, next to the S&P 500 in the same 3 months (last 2 years). '
+      : 'Average move of the stocks each expert said would rise, 3 months after each call, next to the S&P 500 in the same 3 months (last 2 years). ')
+      + 'Whoever beat the S&P 500 by the most is first. Longer records count for more, so a bigger number can sit lower.';
   }
   if (metric === 'alpha') {
     if (rankedBy === 'alpha') {
@@ -111,6 +115,10 @@ function getMetricValue(f, metricKey) {
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
+    // Simple mode shows the plain move of their stocks with the S&P 500 under
+    // it (2026-12-16: "beat the S&P by X" was unclear). Green = beat the index.
+    const p = SIMPLE_MODE ? plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w) : null;
+    if (p) return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: `S&P 500 ${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%` + (f.alpha_calls ? ` · ${f.alpha_calls} calls` : '') };
     // alpha_calls = how many calls the average is built from (alpha-ranked rows only).
     return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: f.alpha_calls ? `${f.alpha_calls} calls` : null };
   }

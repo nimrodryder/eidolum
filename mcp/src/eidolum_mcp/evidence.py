@@ -160,16 +160,53 @@ def exact_accuracy_by_period(body: Any) -> dict[str, Any]:
     return out
 
 
-def return_block(avg: float | None, n: int | None) -> dict[str, Any] | None:
+def return_block(
+    avg: float | None,
+    n: int | None,
+    stock: float | None = None,
+    sp500: float | None = None,
+) -> dict[str, Any] | None:
+    """13-week result of up calls. ``stock`` and ``sp500`` are the plain
+    averages behind ``avg`` (how much their stocks moved, and the S&P 500 over
+    the same days): the numbers to lead with. ``avg`` is the gap between them."""
     if n is None:
         return None
     out: dict[str, Any] = {"up_calls_measured": int(n)}
     if avg is not None and n:
         out["avg_13_week_return_above_sp500_pct"] = round(avg, 2)
+        add_plain_returns(out, stock, sp500)
     warn = sample_warning(n, "up calls")
     if warn:
         out["sample_warning"] = warn
     return out
+
+
+def add_plain_returns(out: dict[str, Any], stock: Any, sp500: Any) -> None:
+    """Add the plain 13-week averages when the API sent both (older API
+    versions did not): their stocks' move and the S&P 500's over the same days."""
+    if isinstance(stock, (int, float)) and isinstance(sp500, (int, float)):
+        out["avg_13_week_stock_return_pct"] = round(float(stock), 2)
+        out["avg_13_week_sp500_return_pct"] = round(float(sp500), 2)
+
+
+def _moved(x: float) -> str:
+    return f"rose {x:.1f}%" if x >= 0 else f"fell {abs(x):.1f}%"
+
+
+def plain_return_words(block: dict[str, Any]) -> str:
+    """One clause for a summary: the plain moves when known, else the gap.
+    E.g. "their stocks rose 31.0% on average within 13 weeks of each call; the
+    S&P 500 rose 9.0% in the same weeks"."""
+    st, sp = block.get("avg_13_week_stock_return_pct"), block.get("avg_13_week_sp500_return_pct")
+    if isinstance(st, (int, float)) and isinstance(sp, (int, float)):
+        return (
+            f"the stocks they called up {_moved(st)} on average within 13 weeks of each "
+            f"call; the S&P 500 {_moved(sp)} in the same weeks"
+        )
+    return (
+        f"their up calls averaged {fmt_pct(block.get('avg_13_week_return_above_sp500_pct'))} "
+        "vs the S&P 500 over 13 weeks"
+    )
 
 
 def returns_by_period(track: dict[str, Any], today: date) -> dict[str, Any] | None:
@@ -193,12 +230,19 @@ def returns_by_period(track: dict[str, Any], today: date) -> dict[str, Any] | No
         and isinstance(pe, (int, float))
         and isinstance(pm, (int, float))
     ):
-        out["career"] = return_block((pe - pm) / n_total, n_total)
+        out["career"] = return_block(
+            (pe - pm) / n_total, n_total, pe / n_total, pm / n_total
+        )
 
     recent_n = track.get("recent_calls")
     if isinstance(recent_n, int):
         avg2 = track.get("beat_market_pct")
-        block = return_block(avg2 if isinstance(avg2, (int, float)) else None, recent_n)
+        block = return_block(
+            avg2 if isinstance(avg2, (int, float)) else None,
+            recent_n,
+            track.get("stock_return_pct"),
+            track.get("sp500_return_pct"),
+        )
         if block is not None and avg2 is None and recent_n:
             block["note"] = (
                 f"Eidolum shows this average only from {track.get('min_calls', 10)} up calls."
@@ -210,6 +254,7 @@ def returns_by_period(track: dict[str, Any], today: date) -> dict[str, Any] | No
         since = today - timedelta(days=365)
         prev_e = prev_m = 0.0
         diffs = []
+        moves: list[tuple[float, float]] = []
         for p in series:
             e, m, d = p.get("expert"), p.get("market"), _parse_day(p.get("date"))
             if not isinstance(e, (int, float)) or not isinstance(m, (int, float)):
@@ -217,10 +262,15 @@ def returns_by_period(track: dict[str, Any], today: date) -> dict[str, Any] | No
                 break
             if d is not None and since < d <= today:
                 diffs.append((e - prev_e) - (m - prev_m))
+                moves.append((e - prev_e, m - prev_m))
             prev_e, prev_m = e, m
         if diffs is not None:
+            k = len(moves)
             out["last_12_months"] = return_block(
-                sum(diffs) / len(diffs) if diffs else None, len(diffs)
+                sum(diffs) / len(diffs) if diffs else None,
+                len(diffs),
+                sum(x for x, _ in moves) / k if k else None,
+                sum(y for _, y in moves) / k if k else None,
             )
     if "last_12_months" not in out and out:
         out["last_12_months_note"] = (

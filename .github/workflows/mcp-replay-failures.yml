@@ -1,0 +1,39 @@
+name: MCP replay failures
+
+# Every night: ask the plug-in again every call that went wrong for someone
+# (kept by Eidolum with public arguments only: symbols, numeric ids, fixed
+# sectors, periods), and send back which ones work now. A case that worked
+# before and fails again fails this job. No AI model, no usage pings.
+# Needs the repository secret EIDOLUM_ADMIN_SECRET (the API's ADMIN_SECRET);
+# without it the job says so and does nothing.
+
+on:
+  schedule:
+    - cron: "15 3 * * *"   # 03:15 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mcp
+    env:
+      EIDOLUM_MCP_USAGE: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -e ".[test]"
+      - name: Replay kept failures
+        env:
+          EIDOLUM_ADMIN_SECRET: ${{ secrets.EIDOLUM_ADMIN_SECRET }}
+        run: |
+          set -o pipefail
+          python scripts/replay_failures.py | tee -a "$GITHUB_STEP_SUMMARY"

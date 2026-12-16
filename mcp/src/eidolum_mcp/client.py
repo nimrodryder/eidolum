@@ -70,13 +70,16 @@ class EidolumClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def report_usage(self, tool: str, mode: str, client: str | None) -> None:
-        """Anonymous usage ping (see usage.py). Errors are the caller's to ignore."""
-        await self._client.post(
-            USAGE_PATH,
-            json={"tool": tool, "mode": mode, "client": client},
-            timeout=5.0,
-        )
+    async def report_usage(
+        self, tool: str, mode: str, client: str | None, **extra: Any
+    ) -> None:
+        """Anonymous usage ping (see usage.py): the tool, hosted/local, the app,
+        and how the call went (outcome, input kind, cards, version, and for a
+        failed or empty call its public arguments). Errors are the caller's to
+        ignore."""
+        body = {"tool": tool, "mode": mode, "client": client}
+        body.update({k: v for k, v in extra.items() if v is not None})
+        await self._client.post(USAGE_PATH, json=body, timeout=5.0)
 
     async def report_gap(self, note: dict[str, Any]) -> None:
         """Anonymous gap note (see usage.py): what an answer lacked, nothing

@@ -10,6 +10,7 @@ import StreakBadge from './StreakBadge';
 import CompareButton from './CompareButton';
 import FollowButton from './FollowButton';
 import { SIMPLE_MODE } from '../config/uiSwitches';
+import { plainReturns } from './simple/SimpleBits';
 
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
@@ -18,6 +19,13 @@ function getMetricValue(f, metricKey) {
   }
   if (metricKey === 'alpha') {
     const v = f.alpha ?? 0;
+    // Simple mode: the plain move of their stocks 3 months after each call,
+    // with the S&P 500 in the same months as the label. Green = beat the index.
+    const p = SIMPLE_MODE ? plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w) : null;
+    if (p) {
+      const sp = `${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%`;
+      return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label: `3 months later · S&P 500 ${sp}` + (f.alpha_calls ? ` · ${f.alpha_calls} calls` : '') };
+    }
     // alpha_calls is only present on alpha-ranked rows (13-week alpha).
     const base = SIMPLE_MODE ? 'beat the S&P 500 by' : 'alpha vs S&P 500';
     const label = f.alpha_calls ? `${base} · ${f.alpha_calls} calls` : base;

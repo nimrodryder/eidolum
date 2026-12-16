@@ -301,13 +301,55 @@ _SECTOR_ALIASES = {
     "chemicals": "Basic Materials",
     "bitcoin": "Crypto",
     "coins": "Crypto",
+    # Hebrew (counted as kind "hebrew" in the usage ping).
+    "טכנולוגיה": "Technology",
+    "טק": "Technology",
+    "הייטק": "Technology",
+    "שבבים": "Technology",
+    "בינה מלאכותית": "Technology",
+    "תוכנה": "Technology",
+    "בריאות": "Healthcare",
+    "פארמה": "Healthcare",
+    "ביוטק": "Healthcare",
+    "תרופות": "Healthcare",
+    "בנקים": "Financial Services",
+    "פיננסים": "Financial Services",
+    "פיננסי": "Financial Services",
+    "ביטוח": "Financial Services",
+    "אנרגיה": "Energy",
+    "נפט": "Energy",
+    "גז": "Energy",
+    "צריכה": "Consumer Cyclical",
+    "קמעונאות": "Consumer Cyclical",
+    "רכב": "Consumer Cyclical",
+    "רכבים חשמליים": "Consumer Cyclical",
+    "מזון": "Consumer Defensive",
+    "תעשייה": "Industrials",
+    "ביטחון": "Industrials",
+    "תעופה": "Industrials",
+    "תקשורת": "Communication Services",
+    "מדיה": "Communication Services",
+    "נדלן": "Real Estate",
+    'נדל"ן': "Real Estate",
+    "נדל״ן": "Real Estate",
+    "תשתיות": "Utilities",
+    "חשמל": "Utilities",
+    "חומרי גלם": "Basic Materials",
+    "כרייה": "Basic Materials",
+    "זהב": "Basic Materials",
+    "מתכות": "Basic Materials",
+    "קריפטו": "Crypto",
+    "ביטקוין": "Crypto",
+    "מטבעות דיגיטליים": "Crypto",
 }
 
 
 def _sector_key(raw: str) -> str:
     words = raw.replace("&", " ").replace("-", " ").replace("_", " ").lower().split()
     return " ".join(
-        w for w in words if w not in ("and", "the", "sector", "stocks", "stock", "names", "companies")
+        w for w in words
+        if w not in ("and", "the", "sector", "stocks", "stock", "names", "companies",
+                     "סקטור", "מניות", "מניה", "תחום", "ענף", "חברות", "ה")
     )
 
 
@@ -441,6 +483,11 @@ def name_queries(key: str, loose: bool = False) -> list[str]:
     for a list of candidates but not for picking one forecaster ('Dan Smith'
     must not become some other Dan)."""
     typed = " ".join(key.split())
+    hebrew = hebrew_name(typed)
+    if hebrew:
+        # A name typed in Hebrew: search the listed name (the API holds Latin
+        # names only), and keep what was typed second.
+        typed, key = hebrew, hebrew
     plain = _plain_name(typed)
     out = [typed]
 
@@ -566,17 +613,31 @@ def board_period(
     if year is not None and (date_from or date_to):
         raise ValueError("Pass either year or date_from/date_to, not both.")
 
-    def parse(raw: str, name: str) -> date:
+    def parse(raw: str, name: str, last: bool) -> date:
+        """A date, also from '2025/3/5', '2025-03' (a month) or '2025' (a
+        year): a month or year means its first day in date_from and its last
+        day in date_to."""
+        parts = re.split(r"[-/.]", raw.strip())
         try:
-            return date.fromisoformat(raw.strip())
+            nums = [int(p) for p in parts]
+            if len(nums) == 3:
+                return date(nums[0], nums[1], nums[2])
+            if len(nums) == 2:
+                y, m = nums
+                if not last:
+                    return date(y, m, 1)
+                return (date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)) - timedelta(days=1)
+            if len(nums) == 1 and len(parts[0]) == 4:
+                return date(nums[0], 12, 31) if last else date(nums[0], 1, 1)
         except ValueError:
-            raise ValueError(f"{name} must be a date like 2025-01-31.") from None
+            pass
+        raise ValueError(f"{name} must be a date like 2025-01-31.")
 
     if year is not None:
         start, end, label = date(year, 1, 1), date(year, 12, 31), str(year)
     else:
-        start = parse(date_from, "date_from") if date_from else EARLIEST_PERIOD
-        end = parse(date_to, "date_to") if date_to else today
+        start = parse(date_from, "date_from", False) if date_from else EARLIEST_PERIOD
+        end = parse(date_to, "date_to", True) if date_to else today
         label = None
     if start > today:
         raise ValueError(
@@ -620,10 +681,11 @@ def leaderboard_row(
     alpha_calls = num(r.get("alpha_calls"))
     vs_sp500 = None
     if alpha_calls is not None:
+        plain = (num(r.get("avg_stock_return_13w")), num(r.get("avg_sp500_return_13w")))
         if r.get("alpha_direction") == "bearish":
-            vs_sp500 = down_return_block(num(r.get("alpha")), int(alpha_calls))
+            vs_sp500 = down_return_block(num(r.get("alpha")), int(alpha_calls), *plain)
         else:
-            vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls))
+            vs_sp500 = ev.return_block(num(r.get("alpha")), int(alpha_calls), *plain)
         if vs_sp500 is not None:
             vs_sp500["period"] = (
                 f"{period['from']} to {period['to']}" if period else "last_2_years"
@@ -663,41 +725,16 @@ def leaderboard_row(
     )
 
 
-# The API ranks the return boards on the average pulled toward zero for few
-# calls: average * n / (n + 20) (backend services/alpha_rank.py,
-# ALPHA_SHRINK_K). It never sends that figure, so a row with a higher average
-# could sit below one with a lower average and read as a bug.
-ALPHA_SHRINK_K = 20
-
-
-def add_ranked_as(rows: list[dict[str, Any]], ranked_on: str) -> None:
-    """Give each row of a return board the figure its place rests on
-    (`return_vs_sp500.ranked_as_return_pct`). Left out entirely when the figures do
-    not follow the API's order (the formula changed): better none than wrong."""
-    if ranked_on not in ("return_on_up_calls", "return_on_down_calls"):
-        return
-    down = ranked_on == "return_on_down_calls"
-    key = "avg_13_week_lag_of_stock_vs_sp500_pct" if down else "avg_13_week_return_above_sp500_pct"
-    count = "down_calls_measured" if down else "up_calls_measured"
-    scores = []
-    for r in rows:
-        ret = r.get("return_vs_sp500") or {}
-        a, n = ret.get(key), ret.get(count)
-        if not isinstance(a, (int, float)) or not isinstance(n, int) or n <= 0 or ret.get("covers"):
-            return
-        scores.append(a * n / (n + ALPHA_SHRINK_K))
-    if any(b > a + 0.05 for a, b in zip(scores, scores[1:])):
-        return
-    for r, sc in zip(rows, scores):
-        r["return_vs_sp500"]["ranked_as_return_pct"] = round(sc, 1)
-
-
-def down_return_block(avg: float | None, n: int) -> dict[str, Any]:
+def down_return_block(
+    avg: float | None, n: int, stock: float | None = None, sp500: float | None = None
+) -> dict[str, Any]:
     """The 13-week figure for DOWN calls: how far the stock fell behind the
-    S&P 500 (the API flips the sign, so positive means the call was right)."""
+    S&P 500 (the API flips the sign, so positive means the call was right).
+    ``stock`` / ``sp500`` are the plain moves (a stock that fell is negative)."""
     out: dict[str, Any] = {"down_calls_measured": n}
     if avg is not None and n:
         out["avg_13_week_lag_of_stock_vs_sp500_pct"] = round(avg, 2)
+        ev.add_plain_returns(out, stock, sp500)
     warn = ev.sample_warning(n, "down calls")
     if warn:
         out["sample_warning"] = warn
@@ -714,7 +751,10 @@ def add_return_from_track(row: dict[str, Any], track: dict[str, Any] | None) -> 
         return
     avg = track.get("beat_market_pct")
     block = ev.return_block(
-        avg if isinstance(avg, (int, float)) else None, track["recent_calls"]
+        avg if isinstance(avg, (int, float)) else None,
+        track["recent_calls"],
+        track.get("stock_return_pct"),
+        track.get("sp500_return_pct"),
     )
     if block is None:
         return
@@ -735,11 +775,12 @@ def leaderboard_ranking(
         if all(r.get("alpha_direction") == "bearish" for r in rows):
             return (
                 "how far the stocks they called down fell behind the S&P 500 over 13 weeks, "
-                f"on down calls {when}, with small samples pulled toward zero"
+                f"on down calls {when}; longer records count for more, so a handful of "
+                "calls cannot top the list"
             )
         return (
-            f"13-week return above the S&P 500 on up calls {when}, with small "
-            "samples pulled toward zero so a handful of calls cannot top the board"
+            f"how much their stocks beat the S&P 500 over 13 weeks on up calls {when}; "
+            "longer records count for more, so a handful of calls cannot top the list"
         )
     if any(r.get("ranked_by") == "accuracy_fallback" for r in rows):
         return (
@@ -905,14 +946,18 @@ def forecaster_profile(
 HOW_TO_READ = {
     "accuracy": ACCURACY_NOTE + " Periods group calls by the date their window ended.",
     "return_vs_sp500": (
-        "Each up call is measured over the same 13 weeks against the S&P 500; the number is "
-        "the average gap in percentage points. It shows whether following the calls would "
-        "have beaten simply holding the index, which accuracy alone does not. On a "
-        "down-call board the figure is how far the stocks they called down fell behind "
-        "the S&P 500 (positive = the call was right). On a board ranked by return, "
-        "ranked_as_return_pct is the figure the order rests on: the average pulled toward zero "
-        "for few calls (average x calls / (calls + 20)), so a short record ranks below a "
-        "longer one with a slightly lower average."
+        "Each up call is measured over the same 13 weeks (about 3 months). Lead with the two "
+        "plain numbers: avg_13_week_stock_return_pct is how much the stocks they called rose "
+        "on average 13 weeks after each call, and avg_13_week_sp500_return_pct is how much the "
+        "S&P 500 rose over the same days (say e.g. 'their stocks rose 31% on average within 3 "
+        "months; the S&P 500 rose 9% in the same time'). avg_13_week_return_above_sp500_pct is "
+        "the gap between the two; it shows whether following the calls would have beaten "
+        "simply holding the index, which accuracy alone does not. On a down-call board the "
+        "stock figure is how much the stocks they called down moved (negative = they fell) "
+        "and the lag figure is how far they fell behind the S&P 500 (positive = right). A "
+        "board ranked by return orders on the gap with longer records counting for more, so "
+        "a row can sit below one with a slightly bigger number; never present a weighted or "
+        "adjusted figure, only these plain averages."
     ),
     "vs_always_saying_up": (
         "Stocks rise more often than they fall, so being right on direction is easy in a "
@@ -961,14 +1006,13 @@ def forecaster_summary(
     r2, rc = r.get("last_2_years") or {}, r.get("career") or {}
     if r2.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Their up calls from the last 2 years averaged "
-            f"{ev.fmt_pct(r2['avg_13_week_return_above_sp500_pct'])} vs the S&P 500 over 13 weeks "
+            f"Last 2 years: {ev.plain_return_words(r2)} "
             f"({r2['up_calls_measured']} calls)."
         )
     elif rc.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Over their career, up calls averaged {ev.fmt_pct(rc['avg_13_week_return_above_sp500_pct'])} "
-            f"vs the S&P 500 over 13 weeks ({rc['up_calls_measured']} calls)."
+            f"Over their career, {ev.plain_return_words(rc)} "
+            f"({rc['up_calls_measured']} calls)."
         )
     if always_up and always_up.get("edge_pts") is not None:
         parts.append(
@@ -1573,8 +1617,7 @@ def overall_sentences(overall: dict[str, Any]) -> list[str]:
     ret = overall.get("return_vs_sp500") or {}
     if ret.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
-            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"Overall, {ev.plain_return_words(ret)} ({ret['up_calls_measured']} calls, "
             f"{str(ret.get('period', 'career')).replace('_', ' ')})."
         )
     au = overall.get("vs_always_saying_up") or {}
@@ -1746,8 +1789,7 @@ def check_call(
         )
     if ret and ret.get("avg_13_week_return_above_sp500_pct") is not None:
         parts.append(
-            f"Their up calls averaged {ev.fmt_pct(ret['avg_13_week_return_above_sp500_pct'])} "
-            f"vs the S&P 500 over 13 weeks ({ret['up_calls_measured']} calls, "
+            f"Overall, {ev.plain_return_words(ret)} ({ret['up_calls_measured']} calls, "
             f"{ret_period.replace('_', ' ')})."
         )
     if always_up and always_up.get("edge_pts") is not None:
@@ -2466,7 +2508,12 @@ def _compare_side(
         acc = ev.accuracy_block(*(int(num(rec.get(k)) or 0) for k in ("right", "close", "wrong")))
         up = side.get("up_vs_sp500") if isinstance(side.get("up_vs_sp500"), dict) else {}
         n_up = num(up.get("calls"))
-        ret = ev.return_block(num(up.get("avg_alpha")), int(n_up) if n_up is not None else None)
+        ret = ev.return_block(
+            num(up.get("avg_alpha")),
+            int(n_up) if n_up is not None else None,
+            num(up.get("avg_stock_return")),
+            num(up.get("avg_sp500_return")),
+        )
         if ret is not None:
             ret["period"] = "last_2_years"
             if ret.get("avg_13_week_return_above_sp500_pct") is None and ret["up_calls_measured"]:
@@ -3044,6 +3091,8 @@ def _expert_row(e: dict[str, Any], today: date | None) -> dict[str, Any]:
         "misses": e.get("misses"),
         "alpha": e.get("alpha"),
         "alpha_calls": e.get("alpha_calls"),
+        "avg_stock_return_13w": e.get("avg_stock_return_13w"),
+        "avg_sp500_return_13w": e.get("avg_sp500_return_13w"),
     }
     row = leaderboard_row(board, today)
     keep = ("rank", "id", "name", "source", "accuracy_pct", "scored_calls", "right", "close",
@@ -3379,3 +3428,223 @@ def quoted_call_missing(on_ticker: Any, today: date) -> bool:
         return (today - date.fromisoformat(newest)).days > QUOTED_CALL_RECENT_DAYS
     except ValueError:
         return True
+
+
+# ── input people type that is not a ticker (2026-12-16) ─────────────────────
+# Counted by kind in the usage ping (usage.INPUT_KINDS) and, where it is
+# clear what was meant, read the way it was meant.
+
+# Common company names in Hebrew -> symbol. Spaces, quotes and the Hebrew
+# geresh / gershayim are dropped before the lookup.
+HEBREW_TICKERS = {
+    "אפל": "AAPL",
+    "טסלה": "TSLA",
+    "אנבידיה": "NVDA",
+    "נבידיה": "NVDA",
+    "אנווידיה": "NVDA",
+    "אינבידיה": "NVDA",
+    "מיקרוסופט": "MSFT",
+    "אמזון": "AMZN",
+    "גוגל": "GOOGL",
+    "אלפבית": "GOOGL",
+    "מטא": "META",
+    "פייסבוק": "META",
+    "נטפליקס": "NFLX",
+    "אינטל": "INTC",
+    "איאמדי": "AMD",
+    "ברודקום": "AVGO",
+    "אורקל": "ORCL",
+    "פלנטיר": "PLTR",
+    "פלאנטיר": "PLTR",
+    "טבע": "TEVA",
+    "צקפוינט": "CHKP",
+    "וויקס": "WIX",
+    "ויקס": "WIX",
+    "מובילאיי": "MBLY",
+    "מאנדיי": "MNDY",
+    "סולאראדג": "SEDG",
+    "אלביט": "ESLT",
+    "ברקשייר": "BRK.B",
+    "ברקשיירהאתאוויי": "BRK.B",
+    "קוקהקולה": "KO",
+    "פפסי": "PEP",
+    "דיסני": "DIS",
+    "בואינג": "BA",
+    "פייפאל": "PYPL",
+    "אובר": "UBER",
+    "שופיפיי": "SHOP",
+    "קוינבייס": "COIN",
+    "מיקרוסטרטג": "MSTR",
+    "מיקרוסטרטגי": "MSTR",
+    "סטרטג": "MSTR",
+    "סיילספורס": "CRM",
+    "אדובי": "ADBE",
+    "נייקי": "NKE",
+    "וולמארט": "WMT",
+    "קוסטקו": "COST",
+    "מקדונלדס": "MCD",
+    "סטארבקס": "SBUX",
+    "פייזר": "PFE",
+    "אלילילי": "LLY",
+    "נובונורדיסק": "NVO",
+    "טייוואןסמיקונדקטור": "TSM",
+    "טיאסאמסי": "TSM",
+    "ארם": "ARM",
+    "ספוטיפיי": "SPOT",
+    "איירבנבי": "ABNB",
+    "סופרמיקרו": "SMCI",
+    "ביטקוין": "BTC",
+    "אתריום": "ETH",
+    "סולנה": "SOL",
+}
+
+# Forecaster names people type in Hebrew -> the name Eidolum lists.
+HEBREW_NAMES = {
+    "גולדמןזאקס": "Goldman Sachs",
+    "גולדמןסאקס": "Goldman Sachs",
+    "גולדמן": "Goldman Sachs",
+    "מורגןסטנלי": "Morgan Stanley",
+    "גייפימורגן": "JPMorgan",
+    "גיפימורגן": "JPMorgan",
+    "גייפיימורגן": "JPMorgan",
+    "סיטי": "Citi",
+    "סיטיגרופ": "Citi",
+    "בנקאוףאמריקה": "Bank of America",
+    "ברקליס": "Barclays",
+    "גפריז": "Jefferies",
+    "דויטשהבנק": "Deutsche Bank",
+    "יוביאס": "UBS",
+    "וולספארגו": "Wells Fargo",
+    "ברנשטיין": "Bernstein",
+    "ווסבוש": "Wedbush",
+    "דןאייבס": "Dan Ives",
+    "גיםקרמר": "Jim Cramer",
+    "קתיווד": "Cathie Wood",
+    "מיטקווין": "Meet Kevin",
+}
+
+_HEBREW_DROP = re.compile(r"[\s'\"`׳״\-.]")
+_HEBREW_CHARS = re.compile(r"[֐-׿]")
+
+
+def has_hebrew(raw: Any) -> bool:
+    return isinstance(raw, str) and bool(_HEBREW_CHARS.search(raw))
+
+
+def _hebrew_key(raw: str) -> str:
+    key = _HEBREW_DROP.sub("", raw.strip())
+    # "מניית אפל" / "מניה של טסלה": the word for "stock" is not the name.
+    for lead in ("מניית", "מניה", "מנייתשל", "מניהשל", "חברת"):
+        if key.startswith(lead) and len(key) > len(lead) + 1:
+            key = key[len(lead):]
+            break
+    return key
+
+
+def hebrew_ticker(raw: str) -> str | None:
+    """The symbol for a company name typed in Hebrew, or None."""
+    return HEBREW_TICKERS.get(_hebrew_key(raw)) if has_hebrew(raw) else None
+
+
+def hebrew_name(raw: str) -> str | None:
+    """The listed name for a forecaster typed in Hebrew, or None."""
+    return HEBREW_NAMES.get(_hebrew_key(raw)) if has_hebrew(raw) else None
+
+
+# Index funds and other ETFs people hold. Eidolum checks calls on single
+# stocks, so most of these have no calls; the answer says so plainly instead
+# of suggesting a typo.
+INDEX_FUNDS = frozenset({
+    "SPY", "VOO", "IVV", "SPLG", "VTI", "ITOT", "QQQ", "QQQM", "DIA", "IWM", "VT",
+    "VXUS", "VEA", "VWO", "IEMG", "EEM", "EFA", "BND", "AGG", "TLT", "IEF", "SHY",
+    "HYG", "LQD", "SCHD", "VIG", "VYM", "DGRO", "JEPI", "JEPQ", "SCHG", "SCHX",
+    "SCHB", "VUG", "VTV", "MGK", "RSP", "IJH", "IJR", "MDY", "VGT", "XLK", "XLF",
+    "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB", "XLRE", "XLC", "SMH", "SOXX",
+    "ARKK", "ARKW", "ARKG", "GLD", "IAU", "SLV", "GDX", "IBIT", "FBTC", "GBTC",
+    "ETHA", "TQQQ", "SQQQ", "SOXL", "SPXL", "UPRO", "VNQ", "KRE", "KWEB", "ITA",
+    "URA", "XBI", "IBB", "VOOG", "VONG", "SPYG", "SPYD", "VB", "VO", "VXF",
+})
+
+
+def etf_note(sym: str) -> str:
+    return (
+        f"Eidolum has no calls on {sym}, an index fund (ETF). Eidolum checks calls on "
+        "single stocks; for a fund, ask about the companies it holds, or use "
+        "eidolum_top_calls_now for what the top-ranked forecasters are calling."
+    )
+
+
+def theme_note(raw: str, sector: str) -> str:
+    return (
+        f"'{raw.strip()}' is a theme, not a stock symbol. For what the top-ranked "
+        f"forecasters are calling there, use eidolum_top_calls_now with sector='{sector}'; "
+        f"for who has the best record on it, eidolum_leaderboard with sector='{sector}'."
+    )
+
+
+_COMPANY_TAIL = re.compile(
+    r"[\s,]+(inc|incorporated|corp|corporation|co|company|ltd|plc|sa|ag|nv|holdings?|group)\.?$",
+    re.IGNORECASE,
+)
+
+
+def _company_key(raw: str) -> str:
+    s = " ".join(str(raw).lower().replace(",", " ").split())
+    while True:
+        t = _COMPANY_TAIL.sub("", s).strip()
+        if t == s:
+            return s
+        s = t
+
+
+_COMPANY_CHARS = re.compile(r"^[A-Za-z0-9 .,&'\-]+$")
+
+
+def looks_like_company_name(raw: str) -> bool:
+    """Words rather than a symbol: worth looking up as a company name."""
+    s = " ".join(str(raw).split())
+    if not (3 <= len(s) <= 40) or not _COMPANY_CHARS.match(s):
+        return False
+    letters = sum(ch.isalpha() for ch in s)
+    return letters >= 3 and (" " in s or any(ch.islower() for ch in s) or len(s) > 5)
+
+
+# First words many company names share: alone they do not name one company.
+_GENERIC_FIRST_WORDS = frozenset({
+    "bank", "first", "american", "america", "national", "united", "general", "global",
+    "international", "energy", "capital", "financial", "health", "digital", "royal",
+    "golden", "china", "new", "great", "western", "eastern", "southern", "northern",
+    "pacific", "atlantic", "the", "us", "usa", "world", "trust", "group", "real",
+    "silver", "gold", "solar", "power", "green", "blue", "smart", "data", "cloud",
+})
+
+
+def _clear_prefix(q: str) -> bool:
+    """Is a name that starts with q clearly that company? Two words or more,
+    or one distinctive word of 5+ letters ('palantir', not 'bank')."""
+    words = q.split()
+    return len(words) >= 2 or (len(q) >= 5 and q not in _GENERIC_FIRST_WORDS)
+
+
+def pick_company(raw: str, rows: list[dict[str, Any]]) -> str | None:
+    """The symbol of the company a typed name clearly means, from the site's
+    stock search, or None when no row clearly fits. A row fits when its name
+    starts with what was typed (whole words), or when it is the search's own
+    alias for that name ('google' -> GOOGL)."""
+    q = _company_key(raw)
+    if len(q) < 3:
+        return None
+    fits: list[tuple[int, int, str]] = []
+    for i, r in enumerate(rows):
+        sym, name = r.get("ticker"), r.get("name")
+        if not isinstance(sym, str) or not isinstance(name, str):
+            continue
+        n = _company_key(name)
+        if n == q or (n.startswith(q + " ") and _clear_prefix(q)):
+            fits.append((0 if n == q else 1, len(n), sym.upper()))
+        elif i == 0 and r.get("match_type") == "name" and q not in n:
+            fits.append((0, 0, sym.upper()))  # the search's alias list
+    if not fits:
+        return None
+    fits.sort()
+    return fits[0][2]

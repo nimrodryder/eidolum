@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.24.4 · 67 promises · 217 automated tests · no AI model is used to check anything
+Version 0.24.4 · 69 promises · 243 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -21,6 +21,16 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_only_get_requests_are_sent`](tests/test_tools.py), [`test_lists_read_only_tools`](tests/test_tools.py)
 - ✅ **The usage count is one anonymous ping per tool call, can be switched off, and can never break an answer.**  
   Proved by: [`test_usage_ping_is_one_small_post_per_tool_call`](tests/test_tools.py), [`test_usage_ping_off_by_env`](tests/test_tools.py), [`test_usage_ping_failure_never_breaks_the_answer`](tests/test_tools.py)
+- ✅ **The usage ping says how the call went from fixed lists only (outcome, kind of input, cards, version). A call that did not go fine adds its public arguments (a symbol, a numeric id, a sector, a period); typed names, Hebrew text and made-up tool names are never sent.**  
+  Proved by: [`test_a_good_call_is_ok_with_version_and_cards_and_no_case`](tests/test_call_outcomes.py), [`test_forecaster_name_not_found_keeps_no_name`](tests/test_call_outcomes.py), [`test_public_case_keeps_only_closed_shape_values`](tests/test_call_outcomes.py), [`test_unknown_tool_is_counted_without_its_name`](tests/test_call_outcomes.py), [`test_hebrew_company_name_is_read_as_its_symbol`](tests/test_call_outcomes.py)
+
+## Answers how people really ask
+
+- ✅ **A company name ('Apple', 'אפל') is read as its symbol and the answer says so; a theme word points to the sector tools, an index fund gets a plain message, and a month or year in a date is read as that period.**  
+  Proved by: [`test_company_name_is_read_as_its_symbol`](tests/test_call_outcomes.py), [`test_hebrew_company_name_is_read_as_its_symbol`](tests/test_call_outcomes.py), [`test_theme_word_points_to_the_sector_tools`](tests/test_call_outcomes.py), [`test_index_fund_says_so`](tests/test_call_outcomes.py), [`test_hebrew_forecaster_name_finds_the_firm`](tests/test_call_outcomes.py), [`test_loose_dates_are_read_and_counted`](tests/test_call_outcomes.py), [`test_pick_company_needs_a_clear_fit`](tests/test_call_outcomes.py)
+
+## Never shares what it must not
+
 - ✅ **The visual scorecard makes no network requests and loads nothing from outside.**  
   Proved by: [`test_scorecard_page_is_self_contained`](tests/test_tools.py)
 

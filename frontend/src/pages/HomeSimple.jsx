@@ -6,7 +6,7 @@ import useSEO from '../hooks/useSEO';
 import Footer from '../components/Footer';
 import UniversalSearch from '../components/UniversalSearch';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { Direction, ExpertAvatar, expertHref, money, signedPct, sourceLabel, timeAgo } from '../components/simple/SimpleBits';
+import { Direction, ExpertAvatar, expertHref, money, signedPct, sourceLabel, timeAgo, plainReturns } from '../components/simple/SimpleBits';
 
 // Simple-mode home: one question per section.
 //   1. What stock do you want to check?   (search)
@@ -40,9 +40,16 @@ function ExpertRow({ f, rank }) {
       <span className="w-5 text-right text-sm text-muted tabular-nums shrink-0">{rank}</span>
       <ExpertAvatar expert={f} />
       <div className="flex-1 min-w-0 text-[15px] font-semibold text-text-primary truncate">{f.name}</div>
-      {f.ranked_by === 'alpha' && (
-        <div className={`text-lg font-semibold tabular-nums shrink-0 ${(f.alpha ?? 0) >= 0 ? 'text-positive' : 'text-negative'}`}>{signedPct(f.alpha)}</div>
-      )}
+      {f.ranked_by === 'alpha' && (() => {
+        const p = plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w);
+        if (!p) return <div className={`text-lg font-semibold tabular-nums shrink-0 ${(f.alpha ?? 0) >= 0 ? 'text-positive' : 'text-negative'}`}>{signedPct(f.alpha)}</div>;
+        return (
+          <div className="text-right shrink-0">
+            <div className={`text-lg font-semibold tabular-nums ${p.stock >= p.sp ? 'text-positive' : 'text-negative'}`}>{signedPct(p.stock)}</div>
+            <div className="text-[12px] text-text-secondary tabular-nums">S&amp;P 500 {signedPct(p.sp)}</div>
+          </div>
+        );
+      })()}
     </Link>
   );
 }
@@ -169,7 +176,7 @@ export default function HomeSimple() {
 
         <section className="mt-10">
           <h2 className="text-[17px] font-semibold text-text-primary">Best experts</h2>
-          <p className="mt-1 text-[13px] text-text-secondary">How much their picks beat the S&amp;P 500, 3 months after each call.</p>
+          <p className="mt-1 text-[13px] text-text-secondary">Average move of the stocks they picked, 3 months after each call, next to the S&amp;P 500 in the same 3 months.</p>
           <div className="mt-3 border-t border-border">
             {experts === null ? (
               <div className="py-10 flex justify-center"><LoadingSpinner /></div>
