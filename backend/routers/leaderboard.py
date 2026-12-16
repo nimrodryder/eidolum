@@ -1479,10 +1479,10 @@ def get_leaderboard(
 ):
     from services.heavy_cache import cached_heavy
 
-    args = dict(sector=sector, period_days=period_days, direction=direction, tab=tab,
-                filter=filter, call_type=call_type, sort=sort, limit=limit,
-                min_predictions=min_predictions, timeframe=timeframe, source=source,
-                include_dormant=include_dormant, date_from=date_from, date_to=date_to)
+    args = board_args(sector=sector, period_days=period_days, direction=direction, tab=tab,
+                      filter=filter, call_type=call_type, sort=sort, limit=limit,
+                      min_predictions=min_predictions, timeframe=timeframe, source=source,
+                      include_dormant=include_dormant, date_from=date_from, date_to=date_to)
     if tab == "week":
         return leaderboard_answer(db, **args)
     # A bad period is the asker's mistake: say so at once, not after a build.
@@ -1490,11 +1490,40 @@ def get_leaderboard(
         parse_period(date_from, date_to, datetime.date.today())
     except BadPeriod as e:
         raise HTTPException(status_code=400, detail=str(e))
-    key = tuple(sorted(args.items()))
     return cached_heavy(
-        _board_answers, key, FILTERED_CACHE_TTL,
+        _board_answers, board_key(args), FILTERED_CACHE_TTL,
         lambda bdb: leaderboard_answer(bdb, **args),
         max_size=BOARD_ANSWERS_MAX, parallel=BOARD_BUILDS_AT_ONCE,
+    )
+
+
+# The endpoint's query defaults: a warm-up has to build the same cache key a
+# request with the same filters would look up.
+BOARD_ARG_DEFAULTS = dict(sector=None, period_days=None, direction=None, tab=None,
+                          filter=None, call_type=None, sort=None, limit=100,
+                          min_predictions=None, timeframe=None, source=None,
+                          include_dormant=False, date_from=None, date_to=None)
+
+
+def board_args(**given):
+    unknown = set(given) - set(BOARD_ARG_DEFAULTS)
+    if unknown:
+        raise TypeError(f"not a leaderboard filter: {sorted(unknown)}")
+    return {**BOARD_ARG_DEFAULTS, **given}
+
+
+def board_key(args):
+    return tuple(sorted(args.items()))
+
+
+def warm_board(timeout=120.0, **given):
+    """Build one filtered board into the cache now (for services/board_warmup)."""
+    from services.heavy_cache import build_now
+
+    args = board_args(**given)
+    return build_now(
+        _board_answers, board_key(args), lambda bdb: leaderboard_answer(bdb, **args),
+        max_size=BOARD_ANSWERS_MAX, parallel=BOARD_BUILDS_AT_ONCE, timeout=timeout,
     )
 
 
