@@ -2100,10 +2100,10 @@ async def test_leaderboard_card_lists_only_strong_records():
 
     out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": "wallst"}))
     rows = {r["name"]: r for r in out["rows"]}
-    assert rows["Dana Whitfield"]["record"] == "strong"
+    assert rows["Dana Whitfield"]["record"] == "proven"
     assert rows["Priya Nair"]["record"] == "not_proven"
-    assert "record" in out["how_to_read"] and "only strong records" in out["how_to_read"]["record"]
-    assert "listenTo(b)" in CARD_HTML and "Only strong records, best first." in CARD_HTML
+    assert "record" in out["how_to_read"] and "only proven records" in out["how_to_read"]["record"]
+    assert "listenTo(b)" in CARD_HTML and "Only forecasters with a proven record, best first." in CARD_HTML
     assert '"All sectors"' not in CARD_HTML
     assert "Strong record = 30+" not in CARD_HTML
     assert 'var vl = el("div", "split")' not in CARD_HTML
@@ -2112,9 +2112,29 @@ async def test_leaderboard_card_lists_only_strong_records():
 def test_record_verdict_rule():
     from eidolum_mcp.shape import record_verdict
 
-    assert record_verdict(41, 62.2, 43, 18.9) == "strong"
+    assert record_verdict(41, 62.2, 43, 18.9) == "proven"
     assert record_verdict(18, 47.2, 34, 26.1) == "not_proven"  # Asiya Merchant, 2025 board
     assert record_verdict(266, 48.3, 92, 22.7) == "weak"
     assert record_verdict(80, 60, 17, 5.0) == "not_proven"
     assert record_verdict(80, 60, 40, -1.0) == "weak"
     assert record_verdict(80, 60, None, None) is None  # down board: no calls to rise to judge
+
+
+def test_no_card_says_strong_record_or_lists_a_badge_per_name():
+    """Nimrod, 2026-12-16: "what is strong record ... check it is gone
+    everywhere". Lists that show only proven records say it once under the
+    title; no card says "strong record"; top calls drops "say rise" and the
+    "Also:" list."""
+    import re
+
+    from eidolum_mcp import shape
+    from eidolum_mcp.card import CARD_HTML
+    from eidolum_mcp.server import INSTRUCTIONS
+
+    for text in (CARD_HTML, INSTRUCTIONS, shape.TOP_NOW_HOW_TO_READ, shape.PROVEN_RECORD,
+                 shape.HOW_TO_READ["record"]):
+        assert not re.search(r"strong(\\u00A0|\s)record", text, re.I)
+    now = CARD_HTML.split("function renderNow(d)")[1].split("function render(d)")[0]
+    assert '"badge"' not in now and "PROVEN_LINE" in now
+    assert '"Also: "' not in now and '" say"' not in now
+    assert "expects a " in CARD_HTML and "Only forecasters with a proven record." in CARD_HTML

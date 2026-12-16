@@ -666,7 +666,7 @@ def record_verdict(
     scored: float | None, accuracy: float | None, up_calls: float | None, above: float | None
 ) -> str | None:
     """One plain verdict on a record, the same rule as the cards (Nimrod,
-    2026-12-16): "strong" = 30+ checked calls, right at least half the time
+    2026-12-16): "proven" = 30+ checked calls, right at least half the time
     and calls to rise that beat the S&P 500 (on 30+ measured); "not_proven" =
     fewer than 30 checked calls (or calls to rise); "weak" = enough calls
     but under half right or behind the S&P 500. None when the row has no
@@ -679,7 +679,7 @@ def record_verdict(
         return None
     if up_calls < TOP_NOW_MIN_UP_CALLS or above is None:
         return "not_proven"
-    return "strong" if above > 0 else "weak"
+    return "proven" if above > 0 else "weak"
 
 
 def row_record(row: dict[str, Any]) -> str | None:
@@ -694,13 +694,13 @@ def row_record(row: dict[str, Any]) -> str | None:
 
 
 def listen_to(row: dict[str, Any]) -> bool:
-    """A row the leaderboard card lists: a strong record, or, where there are
+    """A row the leaderboard card lists: a proven record, or, where there are
     no calls to rise to judge (a down-call board), 30+ checked calls right at
     least half the time."""
     v = row_record(row)
     if v is None:
         return True
-    return v == "strong"
+    return v == "proven"
 
 
 def leaderboard_row(
@@ -1016,11 +1016,11 @@ HOW_TO_READ = {
         "'unknown' = the feed itself paused, so there is no way to tell."
     ),
     "record": (
-        "One plain verdict on each row: 'strong' (30+ checked calls, right at least half "
+        "One plain verdict on each row: 'proven' (30+ checked calls, right at least half "
         "the time, and their calls to rise beat the S&P 500), 'not_proven' (fewer than 30 "
         "checked calls) or 'weak' (enough calls, but under half right or behind the S&P "
-        "500). wall_st_top, which the card shows, lists only strong records. When you name "
-        "who to listen to, name the strong records; for anyone else you mention, say the "
+        "500). wall_st_top, which the card shows, lists only proven records. When you name "
+        "who to listen to, name the proven records; for anyone else you mention, say the "
         "verdict in plain words ('not proven yet', 'weak record'), never as a hedge."
     ),
 }
@@ -3097,8 +3097,8 @@ TOP_NOW_HOW_TO_READ = (
     "whose up calls beat the S&P 500 on average over 13 weeks, in the last 2 years) have "
     "calls still open, made in the last {days} days; each person counts once per stock "
     "(their newest call). It answers 'what are the people with the best checked record "
-    "saying now', not 'what should I buy'. Every forecaster listed passed one bar, a strong "
-    "record (record: 'strong', see record_bar): say so plainly once, with no small-sample "
+    "saying now', not 'what should I buy'. Every forecaster listed passed one bar, a proven "
+    "record (record: 'proven', see record_bar): say so plainly once, with no small-sample "
     "hedging. The verdict is about their record, never about the stock. Do not present any stock as a recommendation, "
     "a safe pick or one that will rise / fall, and do not suggest how much to put in it. "
     "Say how many top forecasters are behind each stock (one person is one opinion), give "
@@ -3168,11 +3168,11 @@ def _stock_sector_matches(raw: Any, wanted: str) -> bool:
 # (Nimrod, 2026-12-15: "bar 30", as on the site's Best board).
 TOP_NOW_MIN_UP_CALLS = 30
 # ... and this many checked calls behind the accuracy shown, right at least
-# half the time (Nimrod, 2026-12-16: one "strong record" bar, no warnings).
+# half the time (Nimrod, 2026-12-16: one "proven record" bar, no warnings (first called "strong record")).
 TOP_NOW_MIN_CHECKED = 30
 TOP_NOW_MIN_ACCURACY = 50.0
-STRONG_RECORD = (
-    f"Strong record: {TOP_NOW_MIN_CHECKED}+ checked calls, right more than half the time, "
+PROVEN_RECORD = (
+    f"Proven record: {TOP_NOW_MIN_CHECKED}+ checked calls, right more than half the time, "
     "and the stocks they said would rise beat the S&P 500 over 3 months."
 )
 
@@ -3252,7 +3252,7 @@ def top_calls_now(
             f = _expert_row(experts[c["expert_id"]], today)
             f["their_call"] = _drop_none({"direction": c["direction"], "call_date": day(c.get("date")),
                                           "still_open": True})
-            f["record"] = "strong"
+            f["record"] = "proven"
             forecasters.append(f)
         if direction == "split":
             agreement = f"{r['up']} up, {r['down']} down"
@@ -3301,7 +3301,7 @@ def top_calls_now(
             "top forecasters who called it agree."
         ),
         "how_to_read": TOP_NOW_HOW_TO_READ.format(days=days),
-        "record_bar": STRONG_RECORD,
+        "record_bar": PROVEN_RECORD,
         "data_freshness": freshness(summary_body, today) or None,
         "eidolum_url": site_url("/"),
         "note": DISCLAIMER,

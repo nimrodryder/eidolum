@@ -47,7 +47,7 @@ async def test_up_calls_ranked_by_agreement_with_records_and_dates():
     # every name listed carries the same verdict and no small-sample warning.
     names = [f["name"] for s in out["stocks"] for f in s["forecasters"]]
     assert "Lena Fischer" not in names
-    assert all(f["record"] == "strong" and "sample_warnings" not in f
+    assert all(f["record"] == "proven" and "sample_warnings" not in f
                for s in out["stocks"] for f in s["forecasters"])
     assert out["stocks"][1]["agreement"] == "1 of 1 top-ranked forecaster who called it: up"
     assert "30+ checked calls" in out["record_bar"]
@@ -177,7 +177,7 @@ def test_now_card_reads_the_answer_and_names_wall_st_only():
     # no small-sample marks and no "How to read this" fold (2026-12-16).
     assert 'p.source === "Wall St" && strong(p)' in CARD_HTML
     now = CARD_HTML.split("function renderNow(d) {", 1)[1].split("\n  function render(d) {", 1)[0]
-    assert "Strong" in now and "sampleFlag(" not in now and "how([" not in now
+    assert "PROVEN_LINE" in now and "sampleFlag(" not in now and "how([" not in now
     assert "Their record, not a recommendation." in CARD_HTML
     # The stock card says what the top-ranked forecasters are calling on it now.
     assert "d.top_ranked_forecasters_now" in CARD_HTML
