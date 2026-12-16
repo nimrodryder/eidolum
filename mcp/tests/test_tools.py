@@ -1598,6 +1598,9 @@ def test_cards_do_not_overstate_thin_or_missing_records():
     assert "small\\u00A0sample" not in CARD_HTML and "too\\u00A0few\\u00A0to\\u00A0judge" not in CARD_HTML
     assert 'n < STRONG_MIN ? "not\\u00A0proven\\u00A0yet"' in CARD_HTML
     assert "function recordVerdict(scored, accPct, upCalls, abovePct)" in CARD_HTML
+    # No card folds its meaning under "How to read this" (Nimrod, 2026-12-16:
+    # clear enough that it does not need to exist).
+    assert "How to read this" not in CARD_HTML and "function how(" not in CARD_HTML
     # Call counts are written with thousands separators.
     assert 'function calls(n, what) { return fmt(n) + " " +' in CARD_HTML
 
@@ -1984,7 +1987,7 @@ async def test_accuracy_list_says_which_minimum_it_used():
 
     from eidolum_mcp.card import CARD_HTML
 
-    assert "d.sector_note, d.list_note, few ?" in CARD_HTML
+    assert "d.sector_note, d.list_note," in CARD_HTML  # the list note is shown on the card, not folded
 
 
 async def test_accuracy_list_can_ask_for_short_records():
@@ -2034,7 +2037,7 @@ async def test_ticker_list_follows_the_api_step_down_to_five():
     assert out["most_accurate_min_calls"] == 5
     from eidolum_mcp.card import CARD_HTML
 
-    assert "best.length ? d.most_accurate_list_note : null" in CARD_HTML
+    assert "(d.most_accurate_list_note ? \" \" + d.most_accurate_list_note : \"\")" in CARD_HTML
 
 
 def test_one_stock_uses_the_stock_thresholds():
