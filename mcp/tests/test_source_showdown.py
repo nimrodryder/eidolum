@@ -52,7 +52,7 @@ async def test_showdown_puts_the_three_sources_side_by_side():
     assert ws["direction_vs_always_up"]["edge_pts"] == 1.1
     assert ws["forecasters_beating_sp500"] == {"measured": 900, "beat_sp500": 470, "share_pct": 52.2}
     # X: too few calls carries the caution and no made-up numbers.
-    assert "far too few" in x["up_calls_vs_sp500"]["sample_warning"]
+    assert "not proven yet" in x["up_calls_vs_sp500"]["sample_warning"]
     assert "edge_pts" not in x["direction_vs_always_up"]
     assert "share_pct" not in x["forecasters_beating_sp500"]
 

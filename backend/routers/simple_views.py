@@ -66,12 +66,20 @@ BEST_MIN_CALLS = 30
 # (decided 2026-12-15): beating the S&P 500 while 44% right read as a
 # contradiction next to the accuracy the same answer shows.
 BEST_MIN_ACCURACY = 50.0
+# ... and have at least this many checked (Right / Close / Wrong) calls
+# (decided 2026-12-16, "strong record"). The 30 up calls above are counted
+# on 13-week returns; the accuracy shown next to them rests on a different
+# count that can be tiny (live: Motley Fool 98 up calls, 15 checked), and
+# the plug-in then had to warn "small sample" on a top-ranked name. With
+# both counts at 30 every name shown passes one bar and needs no warning.
+BEST_MIN_CHECKED = 30
 
 
 def best_experts(db: Session) -> dict:
     """{forecaster_id: board row} for ranked experts who beat the market on
-    at least BEST_MIN_CALLS up calls and are right at least
-    BEST_MIN_ACCURACY percent of the time (rows without an accuracy stay)."""
+    at least BEST_MIN_CALLS up calls, are right at least BEST_MIN_ACCURACY
+    percent of the time on at least BEST_MIN_CHECKED checked calls (rows
+    without an accuracy or a checked count stay)."""
     from routers.leaderboard import _alpha_leaderboard_cached
 
     rows = _alpha_leaderboard_cached(db, limit=100, min_predictions=BEST_MIN_CALLS) or []
@@ -80,7 +88,17 @@ def best_experts(db: Session) -> dict:
         if (r.get("alpha") or 0) > 0
         and (r.get("alpha_calls") is None or (r.get("alpha_calls") or 0) >= BEST_MIN_CALLS)
         and (r.get("accuracy_rate") is None or float(r.get("accuracy_rate") or 0) >= BEST_MIN_ACCURACY)
+        and (_checked(r) is None or _checked(r) >= BEST_MIN_CHECKED)
     }
+
+
+def _checked(row: dict):
+    """The checked-call count behind a board row's accuracy, or None."""
+    v = row.get("evaluated_predictions", row.get("scored_count"))
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _latest_open_calls(db: Session, fids: list, ticker: str | None = None) -> list:
