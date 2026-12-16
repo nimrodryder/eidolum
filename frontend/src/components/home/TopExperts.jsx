@@ -24,7 +24,7 @@ export default function TopExperts({ experts }) {
         <h2 className="text-sm sm:text-base font-bold text-text-primary">Top experts</h2>
         <p className="text-xs sm:text-sm text-text-secondary mt-1">
           {byAlpha
-            ? 'Average move of the stocks they said would rise, 3 months after each call, next to the S&P 500 in the same 3 months (last 2 years). Whoever beat the S&P 500 by the most is first.'
+            ? 'How much the stocks they said would rise went up, on average, 3 months after each call (last 2 years).'
             : 'Ranked by how often their calls came true.'}
         </p>
       </div>
