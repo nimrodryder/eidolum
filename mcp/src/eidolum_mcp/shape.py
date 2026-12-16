@@ -662,6 +662,47 @@ def board_period(
     return out
 
 
+def record_verdict(
+    scored: float | None, accuracy: float | None, up_calls: float | None, above: float | None
+) -> str | None:
+    """One plain verdict on a record, the same rule as the cards (Nimrod,
+    2026-12-16): "strong" = 30+ checked calls, right at least half the time
+    and calls to rise that beat the S&P 500 (on 30+ measured); "not_proven" =
+    fewer than 30 checked calls (or calls to rise); "weak" = enough calls
+    but under half right or behind the S&P 500. None when the row has no
+    calls to rise to judge (a down-call board)."""
+    if scored is None or scored < TOP_NOW_MIN_CHECKED or accuracy is None:
+        return "not_proven"
+    if accuracy < TOP_NOW_MIN_ACCURACY:
+        return "weak"
+    if up_calls is None:
+        return None
+    if up_calls < TOP_NOW_MIN_UP_CALLS or above is None:
+        return "not_proven"
+    return "strong" if above > 0 else "weak"
+
+
+def row_record(row: dict[str, Any]) -> str | None:
+    """record_verdict for a shaped leaderboard row."""
+    ret = row.get("return_vs_sp500") or {}
+    return record_verdict(
+        num(row.get("scored_calls")),
+        num(row.get("accuracy_pct")),
+        num(ret.get("up_calls_measured")),
+        num(ret.get("avg_13_week_return_above_sp500_pct")),
+    )
+
+
+def listen_to(row: dict[str, Any]) -> bool:
+    """A row the leaderboard card lists: a strong record, or, where there are
+    no calls to rise to judge (a down-call board), 30+ checked calls right at
+    least half the time."""
+    v = row_record(row)
+    if v is None:
+        return True
+    return v == "strong"
+
+
 def leaderboard_row(
     r: dict[str, Any], today: date | None = None, period: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -825,7 +866,9 @@ def wall_st_board(
 ) -> list[dict[str, Any]] | None:
     """The same ranking, Wall St analysts only, for the leaderboard card.
     Taken from every fetched row, not only the ones the answer lists. None
-    when no row says where it comes from.
+    when no row says where it comes from. Only records worth listening to
+    (listen_to) are kept, so the card never mixes verdicts (Nimrod,
+    2026-12-16: "people just want to know who to listen to").
 
     A board asked for YouTube or X counts only calls from that source, also
     for a firm whose profile says Wall St (a bank's or a research house's
@@ -836,7 +879,7 @@ def wall_st_board(
     if source in ("youtube", "x"):
         return []
     keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
-            "return_vs_sp500", "sample_warnings", "eidolum_url")
+            "return_vs_sp500", "record", "eidolum_url")
     # A row the answer already lists in `rows` is named here by its rank there
     # instead of being repeated in full (answers were up to 45 KB).
     listed_rank = {
@@ -844,7 +887,7 @@ def wall_st_board(
     }
     out = []
     for r in rows:
-        if r.get("source") != "Wall St" or not r.get("name"):
+        if r.get("source") != "Wall St" or not r.get("name") or not listen_to(r):
             continue
         if r.get("id") in listed_rank:
             out.append({"id": r["id"], "name": r["name"], "same_as_row": listed_rank[r["id"]]})
@@ -971,6 +1014,14 @@ HOW_TO_READ = {
     "still_active": (
         "false = no new call in 30+ days while Eidolum's feed for them kept running. "
         "'unknown' = the feed itself paused, so there is no way to tell."
+    ),
+    "record": (
+        "One plain verdict on each row: 'strong' (30+ checked calls, right at least half "
+        "the time, and their calls to rise beat the S&P 500), 'not_proven' (fewer than 30 "
+        "checked calls) or 'weak' (enough calls, but under half right or behind the S&P "
+        "500). wall_st_top, which the card shows, lists only strong records. When you name "
+        "who to listen to, name the strong records; for anyone else you mention, say the "
+        "verdict in plain words ('not proven yet', 'weak record'), never as a hedge."
     ),
 }
 

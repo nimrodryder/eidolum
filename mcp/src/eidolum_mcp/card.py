@@ -413,7 +413,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   function more(rows, items, n, draw, noun) {
     items.slice(0, n).forEach(function (x, i) { rows.appendChild(draw(x, i)); });
     if (items.length > n) {
-      var inner = el("div", "more-rows"), lbl = "Show " + (items.length - n) + " more " + (noun || "");
+      var inner = el("div", "more-rows"), lbl = "Show " + (items.length - n) + " more " + (items.length - n === 1 ? String(noun || "").replace(/s$/, "") : noun || "");
       inner.hidden = true;
       items.slice(n).forEach(function (x, i) { inner.appendChild(draw(x, i + n)); });
       var b = el("button", "more", lbl);
@@ -747,7 +747,6 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     nm.appendChild(nameNode(b.name, b.eidolum_url));
     top.appendChild(nm);
     var ret = b.return_vs_sp500 || {};
-    var bv = recordVerdict(b.scored_calls, b.accuracy_pct, ret.up_calls_measured, ret.avg_13_week_return_above_sp500_pct);
     var a = down ? ret.avg_13_week_lag_of_stock_vs_sp500_pct : ret.avg_13_week_return_above_sp500_pct;
     var n = down ? ret.down_calls_measured : ret.up_calls_measured;
     var val = el("span", "val");
@@ -766,7 +765,6 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     }
     top.appendChild(val);
     r.appendChild(top);
-    var nn = onReturn ? n : b.scored_calls, few = !!sampleFlag(nn) || bv.cls === "nope";
     if (pr) r.appendChild(el("div", "split", spSame(pr)));
     var bits = [];
     if (onReturn && isNum(n)) {
@@ -778,13 +776,19 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         bits.push("last call " + b.last_call_date.slice(0, 4));
     }
     if (onReturn && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + (BOARD_SECTOR ? " right on " + BOARD_SECTOR : " right overall"));
-    // One verdict per row, at the end of its line, instead of a small-sample
-    // warning: Strong, or Not proven yet. A ranked row is never called Weak
-    // here; its numbers say it.
+    // No verdict per row: the board lists only records worth listening to
+    // (listenTo), and its subtitle says so once.
     r.appendChild(el("div", "split", bits.join(", ")));
-    var v = !down && (bv.cls === "" || bv.cls === "nope") ? bv : few ? { cls: "nope", text: "Not proven yet" } : null;
-    if (v && !NO_FLAG) { var vl = el("div", "split"); vl.appendChild(el("span", "badge" + (v.cls ? " " + v.cls : ""), v.text)); r.appendChild(vl); }
-    return { node: r, few: few };
+    return { node: r };
+  }
+  // Same rule as the server's listen_to: a strong record, or, with no calls
+  // to rise to judge (a down-call board), 30+ checked calls right at least
+  // half the time.
+  function listenTo(b) {
+    var ret = b.return_vs_sp500 || {};
+    if (!isNum(b.scored_calls) || b.scored_calls < STRONG_MIN || !isNum(b.accuracy_pct) || b.accuracy_pct < 50) return false;
+    if (!isNum(ret.up_calls_measured)) return true;
+    return recordVerdict(b.scored_calls, b.accuracy_pct, ret.up_calls_measured, ret.avg_13_week_return_above_sp500_pct).cls === "";
   }
 
   var BOARD_SECTOR = "";
@@ -792,17 +796,21 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var f = d.filters || {}, per = d.period;
     BOARD_SECTOR = f.sector ? sectorLabel(f.sector).toLowerCase() : "";
     var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
-    var where = [f.sector ? sectorLabel(f.sector) : "All sectors"];
-    if (per && (per.label || (per.from && per.to))) where.push(per.label || fromTo(per.from, per.to));
+    // The subtitle says, in plain words, which slice this is and that every
+    // name passed the bar. No All sectors label: an unfiltered board says nothing
+    // about sectors (Nimrod, 2026-12-16: "what does all sectors mean").
+    var hasPer = per && (per.label || (per.from && per.to));
+    var when = hasPer ? (per.label ? "In " + per.label : fromTo(per.from, per.to)) : onReturn ? "Last 2 years" : "All years";
+    var where = [when];
+    if (f.sector) where.push(sectorLabel(f.sector) + " stocks");
     if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
     // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
-    if (down || f.direction === "down") where.push("calls to fall");
-    else if (onReturn) where.push("calls to rise");
-    if (onReturn && !(per && (per.label || (per.from && per.to)))) where.push("last 2 years");
-    if (!onReturn && !(per && (per.label || (per.from && per.to)))) where.push("all years");
+    if (!onReturn && f.direction === "down") where.push("calls to fall");
+    var downBoard = down || f.direction === "down";
     card.appendChild(header(onReturn
       ? (down ? "Wall St forecasters best at calling a fall" : "Wall St forecasters who beat the S&P 500 most")
-      : "Wall St analysts with the highest accuracy", where.join(", ")));
+      : "Wall St analysts with the highest accuracy",
+      where.join(", ") + ". " + (downBoard ? "Only proven records (30+ checked calls, right at least half the time), best first." : "Only strong records, best first.")));
     // A board asked for YouTube or X counts calls from that source only, so
     // nobody on it is listed as a Wall St analyst, whatever the rows say.
     var other = f.source === "youtube" || f.source === "x";
@@ -814,17 +822,18 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var r = full.filter(function (x) { return x && x.id === b.id; })[0];
       return r || b;
     });
-    var best = listed.filter(function (b) { return b && b.name; }).slice(0, BOARD_ROWS);
+    // Only records worth listening to, so the list never mixes verdicts.
+    var best = listed.filter(function (b) { return b && b.name && listenTo(b); }).slice(0, BOARD_ROWS);
     var plain = best.some(function (b) { return !!plainRet(b.return_vs_sp500); });
     if (best.length && onReturn) card.appendChild(el("div", "lede", plain
       ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "How much the stocks they said would rise moved, on average, 3 months after each call.")
       : (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, on average." : "Average gain over the S&P 500 13 weeks after each call.")));
-    var rows = el("div", "rows"), few = false;
-    more(rows, best, 3, function (b, i) { var x = boardRow(i, b, onReturn, down); few = few || x.few; return x.node; }, "forecasters");
+    var rows = el("div", "rows");
+    more(rows, best, 3, function (b, i) { return boardRow(i, b, onReturn, down).node; }, "forecasters");
     if (!best.length)
       rows.appendChild(el("div", "partial", other
         ? "This card lists Wall St analysts only. The full list is in the answer."
-        : "No Wall St analyst has enough checked calls for this view."));
+        : "No Wall St analyst has a strong record for this view yet."));
     card.appendChild(rows);
     if (best.length) {
       // A narrower word than the sector ("chips" on the Technology board) comes first.
@@ -837,14 +846,15 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var notes = [jumps ? "Longer records count for more, so a bigger number can sit lower." : null,
         /being rebuilt/.test(d.ranked_by || "") ? "The ranking by gain over the S&P 500 is being rebuilt; ask again in a few minutes."
           : /too few calls/.test(d.ranked_by || "") ? "Too few calls here have a 13-week result to rank by gain." : null,
-        d.sector_note, d.list_note,
-        card.querySelector(".badge") ? "\u2713 Strong record = 30+ checked calls, right more than half the time, and their stocks beat the S&P 500." : null].filter(Boolean);
+        d.sector_note, d.list_note].filter(Boolean);
       notes.forEach(function (n) { card.appendChild(el("div", "partial", n)); });
     }
     // The chip pairs the top two who are right at least half the time: it should not spotlight a weak record.
     var pair = best.filter(function (b) { return b && b.name && !(isNum(b.accuracy_pct) && b.accuracy_pct < 50); }).slice(0, 2);
     if (pair.length === 2) { var bb = el("div", "asks"); bb.appendChild(askChip("Compare " + pair[0].name + " and " + pair[1].name)); card.appendChild(bb); }
-    card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d, null, ["Wall St"]));
+    // What "strong record" means goes in the small print, not as a legend.
+    var bar = down || f.direction === "down" ? "" : "Strong record: 30+ checked calls, right more than half the time, and the stocks they said would rise beat the S&P 500. ";
+    card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d, bar + FINE, ["Wall St"]));
   }
 
   // A plain row: name left, a short value right, one grey line below.

@@ -904,6 +904,12 @@ def build_server(
                         "all of their up calls, not only the filtered ones"
                     )
 
+        # One plain verdict per row, once its return is filled in.
+        for row in all_rows:
+            verdict = shape.row_record(row)
+            if verdict:
+                row["record"] = verdict
+
         out: dict[str, Any] = {
             "filters": {
                 "source": source,
