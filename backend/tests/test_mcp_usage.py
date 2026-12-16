@@ -80,6 +80,59 @@ class _Base:
     def test_summary_when_unused(self):
         self.assertIn("אף אחד", u.summary_line(self.db, today=DAY))
 
+    def test_outcome_kind_cards_version_buckets(self):
+        u.record(self.db, "eidolum_ticker_calls", "hosted", "claude-ai", DAY, outcome="not_found",
+                 input_kind="etf", cards="yes", version="0.24.2")
+        u.record(self.db, "eidolum_ticker_calls", "local", "claude-ai", DAY, outcome="ok",
+                 cards="unknown", version="0.23.0")
+        self.assertEqual(self.stored(), {
+            "hosted|eidolum_ticker_calls|claude": 1, "local|eidolum_ticker_calls|claude": 1,
+            "o|eidolum_ticker_calls|not_found": 1, "o|eidolum_ticker_calls|ok": 1,
+            "k|eidolum_ticker_calls|etf": 1, "c|hosted|yes": 1, "c|local|unknown": 1,
+            "v|hosted|0.24.2": 1, "v|local|0.23.0": 1,
+        })
+        (row,) = u.daily_counts(self.db, days=1, today=DAY)
+        self.assertEqual(row["total"], 2)  # extra buckets are not calls
+        self.assertEqual(row["outcomes"], {"eidolum_ticker_calls": {"not_found": 1, "ok": 1}})
+        self.assertEqual(row["input_kinds"], {"eidolum_ticker_calls": {"etf": 1}})
+
+    def test_values_outside_the_closed_lists_are_dropped(self):
+        u.record(self.db, "eidolum_overview", "hosted", None, DAY, outcome="exploded",
+                 input_kind="my search text", cards="maybe", version="1.0; DROP TABLE")
+        self.assertEqual(self.stored(), {"hosted|eidolum_overview|other": 1})
+
+    def test_test_traffic_and_unknown_tools_are_counted_apart(self):
+        u.record(self.db, "eidolum_overview", "hosted", "claude-ai", DAY, outcome="ok", test=True)
+        u.record(self.db, "unknown_tool", "hosted", "claude-ai", DAY)
+        self.assertEqual(self.stored(), {"test|eidolum_overview|claude": 1, "x|unknown_tool|-": 1})
+        (row,) = u.daily_counts(self.db, days=1, today=DAY)
+        self.assertEqual((row["total"], row["test_calls"], row["unknown_tool"]), (0, 1, 1))
+        line = u.summary_line(self.db, today=date(2026, 12, 11))
+        self.assertIn("1 בדיקות שלנו", line)
+        self.assertIn("1 קריאות לכלים שלא קיימים", line)
+
+    def test_failing_tool_turns_the_check_red(self):
+        for _ in range(8):
+            u.record(self.db, "eidolum_leaderboard", "hosted", None, DAY, outcome="ok")
+        for _ in range(2):
+            u.record(self.db, "eidolum_leaderboard", "hosted", None, DAY, outcome="failed")
+        for _ in range(3):  # too few calls to judge
+            u.record(self.db, "eidolum_compare", "hosted", None, DAY, outcome="failed")
+        nxt = date(2026, 12, 11)
+        self.assertEqual(u.failing_tools(self.db, nxt),
+                         [{"tool": "eidolum_leaderboard", "calls": 10, "failed": 2, "share": 0.2}])
+        ok, detail = u.failing_check(self.db, nxt)
+        self.assertFalse(ok)
+        self.assertIn("leaderboard: 2 מתוך 10", detail)
+        ok, _ = u.failing_check(self.db, DAY)  # nothing yesterday
+        self.assertTrue(ok)
+
+    def test_exactly_ten_percent_is_not_red(self):
+        for i in range(10):
+            u.record(self.db, "eidolum_overview", "local", None, DAY,
+                     outcome="failed" if i == 0 else "ok")
+        self.assertEqual(u.failing_tools(self.db, date(2026, 12, 11)), [])
+
 
 class TestMcpUsageSqlite(_Base, unittest.TestCase):
     pass
@@ -138,6 +191,23 @@ class TestRouter(unittest.TestCase):
         res = cl.get("/api/admin/mcp-usage?days=3")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["total"], 1)
+
+        # A call that went wrong keeps its public arguments only.
+        res = cl.post("/api/mcp/usage", json={
+            "tool": "eidolum_ticker_calls", "mode": "hosted", "client": "claude-ai",
+            "outcome": "not_found", "input_kind": "etf", "cards": "yes", "version": "0.24.2",
+            "case": {"ticker": "VOO", "query": "my whole question", "forecaster": "Some Name"}})
+        self.assertEqual(res.status_code, 204)
+        # Test traffic keeps no case.
+        cl.post("/api/mcp/usage", json={"tool": "eidolum_ticker_calls", "mode": "hosted",
+                                         "outcome": "not_found", "test": True,
+                                         "case": {"ticker": "ZZZ"}})
+        cases = cl.get("/api/admin/plugin-failures").json()["cases"]
+        self.assertEqual([(c["tool"], c["args"]) for c in cases],
+                         [("eidolum_ticker_calls", {"ticker": "VOO"})])
+        rep = cl.post("/api/admin/plugin-failures/replay",
+                      json={"results": [{"id": cases[0]["id"], "outcome": "ok"}]}).json()
+        self.assertEqual(rep["newly_fixed"], 1)
 
 
 if __name__ == "__main__":

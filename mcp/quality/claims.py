@@ -18,6 +18,7 @@ D = "tests/test_source_showdown.py"
 N = "tests/test_top_calls_now.py"
 B = "tests/test_question_bank.py"
 R = "tests/test_review_fixes.py"
+O = "tests/test_call_outcomes.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -48,6 +49,26 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "The usage count is one anonymous ping per tool call, can be switched off, and can never break an answer.",
         [(T, "test_usage_ping_is_one_small_post_per_tool_call"), (T, "test_usage_ping_off_by_env"),
          (T, "test_usage_ping_failure_never_breaks_the_answer")],
+    ),
+    (
+        "Never shares what it must not",
+        "The usage ping says how the call went from fixed lists only (outcome, kind of input, cards, version). A call that did not go fine adds its public arguments (a symbol, a numeric id, a sector, a period); typed names, Hebrew text and made-up tool names are never sent.",
+        [(O, "test_a_good_call_is_ok_with_version_and_cards_and_no_case"),
+         (O, "test_forecaster_name_not_found_keeps_no_name"),
+         (O, "test_public_case_keeps_only_closed_shape_values"),
+         (O, "test_unknown_tool_is_counted_without_its_name"),
+         (O, "test_hebrew_company_name_is_read_as_its_symbol")],
+    ),
+    (
+        "Answers how people really ask",
+        "A company name ('Apple', 'אפל') is read as its symbol and the answer says so; a theme word points to the sector tools, an index fund gets a plain message, and a month or year in a date is read as that period.",
+        [(O, "test_company_name_is_read_as_its_symbol"),
+         (O, "test_hebrew_company_name_is_read_as_its_symbol"),
+         (O, "test_theme_word_points_to_the_sector_tools"),
+         (O, "test_index_fund_says_so"),
+         (O, "test_hebrew_forecaster_name_finds_the_firm"),
+         (O, "test_loose_dates_are_read_and_counted"),
+         (O, "test_pick_company_needs_a_clear_fit")],
     ),
     (
         "Never shares what it must not",

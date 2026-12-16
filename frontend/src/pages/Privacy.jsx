@@ -14,7 +14,7 @@ export default function Privacy() {
     <div>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <h1 className="font-bold text-2xl sm:text-3xl mb-2">Privacy Policy</h1>
-        <p className="text-text-secondary text-xs mb-8">Last updated: December 15, 2026</p>
+        <p className="text-text-secondary text-xs mb-8">Last updated: December 16, 2026</p>
 
         <section className="mb-8">
           <p className="text-text-secondary text-sm leading-relaxed">
@@ -191,10 +191,25 @@ export default function Privacy() {
           </p>
           <p className="text-sm text-text-secondary leading-relaxed mb-3">
             <strong>What it collects.</strong> For each tool call the plug-in sends us one
-            anonymous count: the tool's name, whether it ran hosted or locally, and the AI
-            app's family (for example "claude" or "cursor"; anything else becomes "other").
-            We never receive or store your question, the tool's inputs, your name, an account
-            id or your IP address with that count. It needs no sign-in and holds no account data.
+            anonymous count: the tool's name, whether it ran hosted or locally, the AI app's
+            family (for example "claude" or "cursor"; anything else becomes "other"), and, each
+            from a fixed list: how the call went (worked, empty, not found, unusable input, slow
+            or failed), the kind of input it could not use as typed (a company name instead of
+            a symbol, an index fund, Hebrew, a theme word, a date in another format), whether the
+            app shows the plug-in's visual cards, and the plug-in's version number. A call to a
+            tool that does not exist is counted without its name. We never receive or store your
+            question, your name, an account id or your IP address with that count. It needs no
+            sign-in and holds no account data.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
+            <strong>Calls that went wrong.</strong> When a call fails, comes back empty or does
+            not find what was asked, the count also carries that call's public inputs only: a
+            stock symbol, a forecaster's numeric id, a sector from our fixed list, a year or
+            dates, and switches such as the source or up / down. Typed names, Hebrew or any
+            other free text are never sent. We keep each such case for 90 days after it was last
+            seen and ask it again every night with an automated test, to find and fix what
+            breaks; a case that works is kept as a test so it does not break again. These cases
+            are only used to test the plug-in: they never change anyone's record or ranking.
           </p>
           <p className="text-sm text-text-secondary leading-relaxed mb-3">
             <strong>Requested videos.</strong> When you check a YouTube video we have not covered
