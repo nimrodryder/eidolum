@@ -64,6 +64,32 @@ def _build_into(cache, key, build, max_size, done, gate):
         done.set()
 
 
+def _start(cache, key, build, max_size, parallel):
+    """The build of ``key`` that is running, or a new one."""
+    slot = (id(cache), key)
+    with _building_lock:
+        done = _building.get(slot)
+        if done is None:
+            _errors.pop(slot, None)
+            gate = _gates.setdefault((id(cache), parallel), threading.BoundedSemaphore(parallel))
+            done = threading.Event()
+            _building[slot] = done
+            threading.Thread(target=_build_into, args=(cache, key, build, max_size, done, gate),
+                             daemon=True, name="heavy-build").start()
+    return done
+
+
+def build_now(cache, key, build, max_size=256, parallel=1, timeout=120.0):
+    """Build ``key`` now, fresh or not (unless its build already runs), and
+    wait for it up to ``timeout``. For warm-ups: one key at a time, so they
+    take one build slot and leave the rest to people. True when built."""
+    t0 = time.time()
+    _start(cache, key, build, max_size, parallel).wait(timeout)
+    _errors.pop((id(cache), key), None)
+    hit = cache.get(key)
+    return bool(hit) and hit[1] >= t0
+
+
 def cached_heavy(cache, key, ttl, build, max_size=256, parallel=1,
                  wait_s=None, stale_s=None):
     """Value for ``key`` from ``cache`` ({key: (value, built_at)}), built with
@@ -76,15 +102,7 @@ def cached_heavy(cache, key, ttl, build, max_size=256, parallel=1,
     age = time.time() - hit[1] if hit else None
     if hit and age < ttl:
         return hit[0]
-    with _building_lock:
-        done = _building.get(slot)
-        if done is None:
-            _errors.pop(slot, None)
-            gate = _gates.setdefault((id(cache), parallel), threading.BoundedSemaphore(parallel))
-            done = threading.Event()
-            _building[slot] = done
-            threading.Thread(target=_build_into, args=(cache, key, build, max_size, done, gate),
-                             daemon=True, name="heavy-build").start()
+    done = _start(cache, key, build, max_size, parallel)
     if hit and age < stale_s:
         return hit[0]
     done.wait(wait_s)

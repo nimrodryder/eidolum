@@ -4059,6 +4059,14 @@ async def lifespan(app):
 
     threading.Thread(target=_startup_init, daemon=True).start()
 
+    # Build the filtered leaderboards asked for most, so the first answer after
+    # a deploy is not a cold build (services/board_warmup.py).
+    try:
+        from services.board_warmup import start as _start_board_warmup
+        _start_board_warmup()
+    except Exception as e:
+        print(f"[Startup] Board warm-up not started: {e}")
+
     # ── Background jobs moved to worker.py (separate Railway service) ──────
     # All scheduled jobs now run in the worker process.
     # API deploys no longer restart background jobs.
