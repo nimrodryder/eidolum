@@ -24,7 +24,7 @@ def test_accuracy_list_says_it_counts_all_years():
     out = data(asyncio.run(call(FakeAPI(), "eidolum_leaderboard", {"sector": "Energy", "sort": "accuracy"})))
     assert out["ranked_on"] == "accuracy"
     assert "all years on record" in out["covers"]
-    assert '"all years"' in CARD_HTML
+    assert '"All years"' in CARD_HTML
     assert 'bits.push("last call " + b.last_call_date.slice(0, 4))' in CARD_HTML
 
 
