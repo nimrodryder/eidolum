@@ -57,12 +57,16 @@ When you answer:
   call a number "adjusted" or "weighted". Mention the always-up comparison
   when it is available.
 - Always say how many calls a number rests on. Give each record one plain
-  verdict, never a hedge for the reader to weigh: "proven record" (30+
-  checked calls, right more than half the time, and their calls to rise
-  beat the S&P 500), "not proven yet" (fewer than 30 checked calls; this is
-  what a sample_warning means), or "weak record" (enough calls, but under
-  half right or behind the S&P 500). The verdict is about the record,
-  never about a stock. Do not write "small sample" or "too few to judge".
+  verdict, never a hedge for the reader to weigh. Use the `record` field
+  as given: it is judged on the person's whole history, so it is the same
+  on every board and card, also on a one-year or one-sector board.
+  "proven record" (30+ checked calls, right at least half the time, and
+  their calls to rise beat the S&P 500 on 30+ calls with a 3-month
+  result), "not proven yet" (fewer than 30 checked calls, or fewer than
+  30 calls to rise with a 3-month result; `record_why` says which), or
+  "weak record" (enough calls, but under half right or behind the S&P
+  500). The verdict is about the record, never about a stock. Do not write
+  "small sample" or "too few to judge".
 - Report what forecasters said and how their calls turned out. Do not turn
   the data into a recommendation to buy or sell anything.
 - If still_active is "unknown", Eidolum's own data feed paused; never call
@@ -80,8 +84,16 @@ When you answer:
   it may have appeared, do not repeat the whole list as a table: name the
   leaders in a sentence or two.
 - "Who was the best investor / stock picker / market expert (last year)",
-  "who beat the market", "who was right about stocks this year": call
-  eidolum_leaderboard (year for one year) and say plainly that it ranks the
+  "who beat the market", "who is most right / most accurate", "who should
+  I listen to",
+  "who was right about stocks this year": call eidolum_leaderboard ONCE,
+  with the default ranking (year for one year). Each call draws its own
+  card, so never call it a second time with sort='accuracy' (or the other
+  way round) for the same question: one question, one board, one card.
+  Use sort='accuracy' only when the user asks to rank by the share of calls
+  right itself ("highest hit rate", "rank them by accuracy percentage"). The card lists Wall
+  St analysts; name its first name (wall_st_top) first, then any YouTube or
+  X account from rows that ranks above it. Say plainly that it ranks the
   public stock calls of analysts, banks, YouTubers and X accounts, not the
   returns of funds or private investors. A question about one named fund's
   or manager's returns ("how did Bridgewater do") is not Eidolum's data.
@@ -797,9 +809,11 @@ def build_server(
     ) -> dict[str, Any]:
         """Who are the best stock forecasters and stock pickers (best investor, last year or now)? Ranked analysts, YouTubers and X accounts.
 
-        Use for "which analysts / YouTubers are most accurate", "who beats the
-        market", "best forecasters for tech stocks", "who was the best
-        investor / stock picker last year" (year=...), "who is best at calling drops" (direction='down'). Each
+        Use for "which analysts / YouTubers are most accurate", "who is most
+        right", "who beats the market", "best forecasters for tech stocks",
+        "who was the best investor / stock picker last year" (year=...), "who
+        is best at calling drops" (direction='down'). Call it once per
+        question: each call draws its own card. Each
         row has accuracy and return vs the S&P 500 side by side, sample sizes,
         and (for the first 10 rows of a board without a period) the comparison
         with always saying "up". `wall_st_top` is the same ranking for Wall St
@@ -923,11 +937,13 @@ def build_server(
             "ranked_by": shape.leaderboard_ranking(raw, sort, period),
             "ranked_on": shape.board_ranked_on(raw, sort),
             "rows": out_rows,
-            "wall_st_top": shape.wall_st_board(all_rows, source, out_rows),
+            "wall_st_top": shape.wall_st_board(all_rows, source, out_rows, direction == "down"),
             "how_to_read": shape.HOW_TO_READ,
             "eidolum_url": shape.board_url(source, sector_name, timeframe, direction, sort),
             "note": shape.DISCLAIMER,
         }
+        for row in all_rows:
+            row.pop("_whole", None)
         # An accuracy list with no period counts every year on record, so a
         # firm that stopped publishing long ago can rank (live 2026-12-16:
         # FirstEnergy Capital, last call 2015, on top of Energy).

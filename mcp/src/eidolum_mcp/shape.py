@@ -682,8 +682,45 @@ def record_verdict(
     return "proven" if above > 0 else "weak"
 
 
+# A board's period or filter decides what a person is ranked on, not whether
+# their record is proven (Nimrod, 2026-12-16): the verdict comes from the
+# whole history (the API's whole_record), and a row is listed when it also
+# has at least BOARD_FLOOR checked calls in the board's own slice.
+BOARD_FLOOR = 10
+VERDICTS = ("proven", "not_proven", "weak")
+
+
+def whole_verdict(block: Any) -> str | None:
+    """The API's verdict on a whole record (services/whole_record), or None."""
+    if isinstance(block, dict) and block.get("record") in VERDICTS:
+        return block["record"]
+    return None
+
+
+def record_why(block: Any) -> str | None:
+    """Why a whole record is not proven, in plain words, or None."""
+    if not isinstance(block, dict):
+        return None
+    v = block.get("record")
+    n, acc = num(block.get("checked_calls")), num(block.get("accuracy_pct"))
+    up, above = num(block.get("up_calls_measured")), num(block.get("avg_13_week_return_above_sp500_pct"))
+    if v == "not_proven":
+        if not n or n < TOP_NOW_MIN_CHECKED:
+            return f"only {int(n or 0)} checked calls" if n else "no checked calls yet"
+        return (f"only {int(up or 0)} calls to rise with a 3-month result" if up
+                else "no calls to rise with a 3-month result")
+    if v == "weak":
+        if acc is not None and acc < TOP_NOW_MIN_ACCURACY:
+            return "right under half the time"
+        return "the stocks they said would rise trailed the S&P 500"
+    return None
+
+
 def row_record(row: dict[str, Any]) -> str | None:
-    """record_verdict for a shaped leaderboard row."""
+    """record_verdict for a shaped leaderboard row: the whole-record verdict
+    when the API sends one, else from the row's own numbers."""
+    if row.get("record") in VERDICTS:
+        return row["record"]
     ret = row.get("return_vs_sp500") or {}
     return record_verdict(
         num(row.get("scored_calls")),
@@ -693,14 +730,35 @@ def row_record(row: dict[str, Any]) -> str | None:
     )
 
 
-def listen_to(row: dict[str, Any]) -> bool:
-    """A row the leaderboard card lists: a proven record, or, where there are
-    no calls to rise to judge (a down-call board), 30+ checked calls right at
-    least half the time."""
+def listen_to(row: dict[str, Any], down: bool = False) -> bool:
+    """A row the leaderboard card lists. With the API's whole record: a proven
+    record (on a down-call board: 30+ checked calls right at least half the
+    time over the whole history) and BOARD_FLOOR+ checked calls in the
+    board's slice. Without it (an older API), the row's own numbers: a proven
+    record, or on a down-call board 30+ checked calls right at least half the
+    time."""
+    whole = row.get("_whole")
+    if isinstance(whole, dict):
+        n = num(row.get("scored_calls"))
+        if n is None or n < BOARD_FLOOR:
+            return False
+        if down:
+            wn, wa = num(whole.get("checked_calls")), num(whole.get("accuracy_pct"))
+            return bool(wn and wn >= TOP_NOW_MIN_CHECKED and wa is not None and wa >= TOP_NOW_MIN_ACCURACY)
+        return whole.get("record") == "proven"
     v = row_record(row)
     if v is None:
         return True
     return v == "proven"
+
+
+def _whole_accuracy(block: Any, scored: float | None) -> float | None:
+    if not isinstance(block, dict) or whole_verdict(block) is None:
+        return None
+    n = num(block.get("checked_calls"))
+    if not n or n == scored:
+        return None
+    return num(block.get("accuracy_pct"))
 
 
 def leaderboard_row(
@@ -761,6 +819,14 @@ def leaderboard_row(
             **activity(r.get("is_dormant"), r.get("last_prediction_at"), today),
             "last_call_date": day(r.get("last_prediction_at")),
             "sample_warnings": warnings or None,
+            # The verdict on the whole history (the same on every board), and
+            # the numbers behind it for listen_to; "_whole" is dropped before
+            # the answer goes out.
+            "record": whole_verdict(r.get("whole_record")),
+            # The whole history's share right, when the row's own share is
+            # only a slice of it (a period or a filter).
+            "accuracy_whole_history_pct": _whole_accuracy(r.get("whole_record"), scored),
+            "_whole": r.get("whole_record") if whole_verdict(r.get("whole_record")) else None,
             "eidolum_url": forecaster_url(r.get("id")),
         }
     )
@@ -862,7 +928,8 @@ def board_min_calls_note(rows: list[dict[str, Any]]) -> str | None:
 
 
 def wall_st_board(
-    rows: list[dict[str, Any]], source: str = "all", listed: list[dict[str, Any]] | None = None
+    rows: list[dict[str, Any]], source: str = "all", listed: list[dict[str, Any]] | None = None,
+    down: bool = False,
 ) -> list[dict[str, Any]] | None:
     """The same ranking, Wall St analysts only, for the leaderboard card.
     Taken from every fetched row, not only the ones the answer lists. None
@@ -879,7 +946,7 @@ def wall_st_board(
     if source in ("youtube", "x"):
         return []
     keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
-            "return_vs_sp500", "record", "eidolum_url")
+            "return_vs_sp500", "record", "accuracy_whole_history_pct", "eidolum_url")
     # A row the answer already lists in `rows` is named here by its rank there
     # instead of being repeated in full (answers were up to 45 KB).
     listed_rank = {
@@ -887,7 +954,7 @@ def wall_st_board(
     }
     out = []
     for r in rows:
-        if r.get("source") != "Wall St" or not r.get("name") or not listen_to(r):
+        if r.get("source") != "Wall St" or not r.get("name") or not listen_to(r, down):
             continue
         if r.get("id") in listed_rank:
             out.append({"id": r["id"], "name": r["name"], "same_as_row": listed_rank[r["id"]]})
@@ -975,6 +1042,7 @@ def forecaster_profile(
                 }
             ),
             "summary": forecaster_summary(name, accuracy, returns, always_up),
+            **profile_record(p, accuracy, returns),
             "accuracy": accuracy,
             "return_vs_sp500": returns,
             "vs_always_saying_up": always_up,
@@ -984,6 +1052,28 @@ def forecaster_profile(
             "note": DISCLAIMER,
         }
     )
+
+
+def profile_record(
+    p: dict[str, Any], accuracy: dict[str, Any] | None, returns: dict[str, Any] | None
+) -> dict[str, Any]:
+    """{"record": verdict, "record_why": reason} on the whole history: the
+    API's whole_record when sent, else the career accuracy and the career
+    13-week numbers (the same rule)."""
+    block = p.get("whole_record")
+    if whole_verdict(block) is None:
+        c = (accuracy or {}).get("career") or {}
+        r = (returns or {}).get("career") or {}
+        v = record_verdict(num(c.get("scored_calls")), num(c.get("accuracy_pct")),
+                           num(r.get("up_calls_measured")) or 0,
+                           num(r.get("avg_13_week_return_above_sp500_pct")))
+        block = {
+            "record": v or "not_proven", "checked_calls": c.get("scored_calls"),
+            "accuracy_pct": c.get("accuracy_pct"),
+            "up_calls_measured": r.get("up_calls_measured") or 0,
+            "avg_13_week_return_above_sp500_pct": r.get("avg_13_week_return_above_sp500_pct"),
+        }
+    return _drop_none({"record": block["record"], "record_why": record_why(block)})
 
 
 HOW_TO_READ = {
@@ -1016,10 +1106,13 @@ HOW_TO_READ = {
         "'unknown' = the feed itself paused, so there is no way to tell."
     ),
     "record": (
-        "One plain verdict on each row: 'proven' (30+ checked calls, right at least half "
-        "the time, and their calls to rise beat the S&P 500), 'not_proven' (fewer than 30 "
-        "checked calls) or 'weak' (enough calls, but under half right or behind the S&P "
-        "500). wall_st_top, which the card shows, lists only proven records. When you name "
+        "One plain verdict on each row, judged on the forecaster's whole history, so it is "
+        "the same on every board: 'proven' (30+ checked calls, right at least half the time, "
+        "and their calls to rise beat the S&P 500 on 30+ calls with a 3-month result), "
+        "'not_proven' (fewer than 30 checked calls, or fewer than 30 calls to rise with a "
+        "3-month result) or 'weak' (enough calls, but under half right or behind the S&P "
+        "500). A board's period or filter only decides the order; a row needs 10+ checked "
+        "calls in it. wall_st_top, which the card shows, lists only proven records. When you name "
         "who to listen to, name the proven records; for anyone else you mention, say the "
         "verdict in plain words ('not proven yet', 'weak record'), never as a hedge."
     ),
@@ -1877,6 +1970,8 @@ def check_call(
                 }
             ),
             "summary": " ".join(parts),
+            **profile_record(profile, {"career": overall_acc},
+                             ev.returns_by_period(track or {}, today)),
             "on_this_stock": stock,
             "in_this_sector": sector_block,
             "overall": overall,
@@ -2605,6 +2700,8 @@ def _compare_side(
         )
     if sector:
         out["all_sectors_accuracy"] = overall
+    # One verdict on the whole history, the same as on every other card.
+    out.update(profile_record(who, {"career": overall}, ev.returns_by_period(track or {}, today)))
     out["other_matches"] = other_matches or None
     return _drop_none(out)
 
@@ -3172,8 +3269,8 @@ TOP_NOW_MIN_UP_CALLS = 30
 TOP_NOW_MIN_CHECKED = 30
 TOP_NOW_MIN_ACCURACY = 50.0
 PROVEN_RECORD = (
-    f"Proven record: {TOP_NOW_MIN_CHECKED}+ checked calls, right more than half the time, "
-    "and the stocks they said would rise beat the S&P 500 over 3 months."
+    f"Proven record: over their whole history, {TOP_NOW_MIN_CHECKED}+ checked calls, right at "
+    "least half the time, and the stocks they said would rise beat the S&P 500 over 3 months."
 )
 
 
