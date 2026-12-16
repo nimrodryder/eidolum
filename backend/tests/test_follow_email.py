@@ -69,7 +69,7 @@ class TestEmail(unittest.TestCase):
     def setUp(self):
         self.experts = [{"id": 7, "name": "Jim <Cramer>",
                          "new": [_call("NVDA", "bullish", target=150)],
-                         "checked": [_call("AAPL", "bearish", "miss", 12.4, 3.1),
+                         "checked": [_call("AAPL", "bearish", "miss", -12.4, 3.1),  # gain frame: a wrong "down" call is negative
                                      _call("TSLA", "bullish", "hit", 20.0, None)]}]
         self.msg = fd.build_email("a@x.com", self.experts)
 
@@ -106,6 +106,17 @@ class TestEmail(unittest.TestCase):
         e = [{"id": 1, "name": "A", "new": [_call()], "checked": []},
              {"id": 2, "name": "B", "new": [], "checked": [_call(outcome="near")]}]
         self.assertEqual(fd.subject_for(e), "Forecasters you follow: 1 new call, 1 checked")
+
+    def test_down_call_says_what_the_stock_did(self):
+        # actual_return is the call's gain: a right "down" call whose stock
+        # fell 12% is stored as +12. The email must say the stock went -12%.
+        c = {"ticker": "NVDA", "direction": "bearish", "prediction_date": date(2026, 12, 1),
+             "outcome": "hit", "actual_return": 12.0, "sp500_return": 3.0}
+        mark, s = fd.checked_line("X", c)
+        self.assertEqual(mark, "✓ Right")
+        self.assertEqual(s, "On Dec 1, 2026, expected NVDA to go down. It went -12% (S&P 500 +3%).")
+        up = dict(c, direction="bullish")
+        self.assertIn("It went +12%", fd.checked_line("X", up)[1])
 
 
 def _db_with_state(value):

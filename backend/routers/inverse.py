@@ -74,8 +74,12 @@ def get_inverse_portfolio(
         ret = p.actual_return or 0
         sp_ret = p.sp500_return or 0
 
-        # Following: if bullish and up = gain, if bullish and down = loss
-        following_trade_return = ret if p.direction == "bullish" else -ret
+        # actual_return is already the gain from following the call (the
+        # evaluators flip it for bearish calls: a right "down" call is
+        # positive). Flipping it again here turned every right "down" call
+        # into a loss. `stock_move` is what the stock itself did.
+        following_trade_return = ret
+        stock_move = -ret if p.direction == "bearish" else ret
 
         # Inverse: do the opposite
         inverse_trade_return = -following_trade_return
@@ -109,14 +113,14 @@ def get_inverse_portfolio(
             best_inverse = {
                 "ticker": p.ticker,
                 "return_pct": round(inverse_trade_return, 1),
-                "note": f"He said {'buy' if p.direction == 'bullish' else 'sell'}, stock went {'+' if ret >= 0 else ''}{ret:.0f}%",
+                "note": f"He said {'buy' if p.direction == 'bullish' else 'sell'}, stock went {'+' if stock_move >= 0 else ''}{stock_move:.0f}%",
             }
         if inverse_trade_return < worst_ret:
             worst_ret = inverse_trade_return
             worst_inverse = {
                 "ticker": p.ticker,
                 "return_pct": round(inverse_trade_return, 1),
-                "note": f"He said {'buy' if p.direction == 'bullish' else 'sell'}, stock went {'+' if ret >= 0 else ''}{ret:.0f}%",
+                "note": f"He said {'buy' if p.direction == 'bullish' else 'sell'}, stock went {'+' if stock_move >= 0 else ''}{stock_move:.0f}%",
             }
 
     inverse_accuracy = round(inverse_correct / total_trades * 100, 1)
