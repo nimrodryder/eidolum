@@ -73,6 +73,18 @@ class TestSimpleViews(unittest.TestCase):
         with patch("routers.leaderboard._alpha_leaderboard_cached", return_value=board):
             self.assertEqual(set(sv.best_experts(MagicMock())), {1, 2, 3, 8})
 
+    def test_best_experts_need_30_checked_calls(self):
+        # Live 2026-12-16: 98 up calls on returns but 15 checked calls behind
+        # the accuracy. Top-ranked needs 30 of both, so no name needs a warning.
+        board = BOARD + [{"id": 9, "name": "Fool", "slug": "fool", "alpha": 6.7, "alpha_calls": 98,
+                          "accuracy_rate": 60.0, "evaluated_predictions": 15},
+                         {"id": 10, "name": "Svan", "slug": "svan", "alpha": 4.5, "alpha_calls": 61,
+                          "accuracy_rate": 60.5, "evaluated_predictions": 215},
+                         {"id": 11, "name": "Edge", "slug": "edge", "alpha": 4.0, "alpha_calls": 40,
+                          "accuracy_rate": 55.0, "scored_count": 30}]
+        with patch("routers.leaderboard._alpha_leaderboard_cached", return_value=board):
+            self.assertEqual(set(sv.best_experts(MagicMock())), {1, 2, 3, 10, 11})
+
     def test_open_call_query_filters(self):
         db, captured = _db([])
         sv.build_top_picks(db)

@@ -69,7 +69,7 @@ async def test_decided_soon_lists_open_calls_with_each_record():
     assert first["eidolum_url"].endswith("/prediction/8001")
     # Small records carry the caution; no record says so instead of "0%".
     small = next(c for c in out["calls"] if c["ticker"] == "PLTR")
-    assert "far too few" in small["forecaster_record"]["sample_warning"]
+    assert "not proven yet" in small["forecaster_record"]["sample_warning"]
     none = next(c for c in out["calls"] if c["ticker"] == "SOFI")
     assert none["forecaster_record"] == {"scored_calls": 0, "note": "No checked calls yet."}
 

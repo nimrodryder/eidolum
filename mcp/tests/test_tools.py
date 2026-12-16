@@ -297,7 +297,7 @@ async def test_get_forecaster_by_id_and_slug():
         last12["close"],
         last12["accuracy_pct"],
     ) == (3, 2, 1, 83.3)
-    assert "far too few" in last12["sample_warning"]
+    assert "not proven yet" in last12["sample_warning"]
 
     ret = by_id["return_vs_sp500"]
     assert ret["last_2_years"] == {
@@ -362,7 +362,7 @@ async def test_small_sample_is_flagged_in_summary():
     }
     api = FakeAPI({"/api/forecaster/1106/track-record": (200, track)})
     out = data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}))
-    assert "small sample" in out["return_vs_sp500"]["last_2_years"]["sample_warning"]
+    assert "not proven yet" in out["return_vs_sp500"]["last_2_years"]["sample_warning"]
     assert out["vs_always_saying_up"]["edge_pts"] == 10.5
     assert "17 calls" in out["summary"] and "Caution" in out["summary"]
 
@@ -852,7 +852,7 @@ def test_sample_warning_grammar():
 
     assert (
         sample_warning(1, "scored calls")
-        == "Only 1 scored call: far too few to judge skill."
+        == "Only 1 scored call: not proven yet (a record needs 30)."
     )
     assert sample_warning(1, "up/down calls").startswith("Only 1 up/down call:")
     assert sample_warning(40) is None
@@ -1592,7 +1592,12 @@ def test_cards_do_not_overstate_thin_or_missing_records():
     assert "if (career.scored_calls >= 10) {" in CARD_HTML
     # A comparison where neither side has calls says so instead of "few calls".
     assert "so there is nothing to compare here." in CARD_HTML and "if (!none) {" in CARD_HTML
-    assert '(sampleFlag(acc.scored_calls) ? " " + sampleFlag(acc.scored_calls) : "")' in CARD_HTML
+    assert '(sampleFlag(acc.scored_calls) ? ", " + sampleFlag(acc.scored_calls) : "")' in CARD_HTML
+    # A thin record gets a plain verdict, never a warning to weigh (2026-12-16):
+    # no "small sample" or "too few to judge" mark on any card.
+    assert "small\\u00A0sample" not in CARD_HTML and "too\\u00A0few\\u00A0to\\u00A0judge" not in CARD_HTML
+    assert 'n < STRONG_MIN ? "not\\u00A0proven\\u00A0yet"' in CARD_HTML
+    assert "function recordVerdict(scored, accPct, upCalls, abovePct)" in CARD_HTML
     # Call counts are written with thousands separators.
     assert 'function calls(n, what) { return fmt(n) + " " +' in CARD_HTML
 
@@ -2021,7 +2026,7 @@ async def test_ticker_list_follows_the_api_step_down_to_five():
     assert [b["name"] for b in out["most_accurate_on_this_ticker"]] == ["Short Record"]
     assert out["most_accurate_min_calls"] == 5
     assert "5+" in out["most_accurate_list_note"] and "5+" in out["most_accurate_note"]
-    assert "small sample" in out["most_accurate_on_this_ticker"][0]["sample_warning"]
+    assert "not proven yet" in out["most_accurate_on_this_ticker"][0]["sample_warning"]
     # Never below 5, whatever an API says.
     body["top_min_used"] = 2
     out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
@@ -2036,8 +2041,8 @@ def test_one_stock_uses_the_stock_thresholds():
     from eidolum_mcp import evidence as ev
 
     assert ev.stock_sample_warning(12) is None
-    assert "small sample" in ev.stock_sample_warning(7)
-    assert "far too few" in ev.stock_sample_warning(3)
+    assert "not proven yet" in ev.stock_sample_warning(7)
+    assert "not proven yet" in ev.stock_sample_warning(3)
     assert shape._evidence_level(4) == "anecdote"
     assert shape._evidence_level(7) == "thin"
     assert shape._evidence_level(10) == "solid"
@@ -2054,7 +2059,7 @@ async def test_check_call_under_five_calls_on_the_stock_shows_counts_not_a_perce
     here = out["on_this_stock"]
     assert (here["scored_calls"], here["right"]) == (3, 2)
     assert "accuracy_pct" not in here and "accuracy_pct" not in here["same_direction_calls"]
-    assert "far too few" in here["sample_warning"]
+    assert "not proven yet" in here["sample_warning"]
     first = out["summary"].split("wrong")[0]
     assert "2 right, 0 close, 1 wrong." in out["summary"] and "%" not in first
     from eidolum_mcp.card import CARD_HTML
