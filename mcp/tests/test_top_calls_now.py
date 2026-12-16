@@ -169,13 +169,16 @@ async def test_limit(limit):
     assert len(out["stocks"]) == min(limit, 3) and out["stocks_found"] == 3
 
 
-def test_now_card_reads_the_answer_and_names_wall_st_only():
+def test_now_card_reads_the_answer_and_names_every_proven_record():
     from eidolum_mcp.card import CARD_HTML
 
     assert "else if (Array.isArray(d.stocks) && d.how_chosen && d.direction) renderNow(d);" in CARD_HTML
-    # Only Wall St names that pass the one bar, each with the same verdict;
-    # no small-sample marks and no "How to read this" fold (2026-12-16).
-    assert 'p.source === "Wall St" && strong(p)' in CARD_HTML
+    # Every name that passes the one bar, from any source, with its source
+    # next to it (Nimrod, 2026-12-16: Wall St only left most cards empty);
+    # no small-sample marks and no "How to read this" fold.
+    assert "return p && p.name && strong(p);" in CARD_HTML
+    assert 'SOURCE_WORD[p.source] || p.source' in CARD_HTML
+    assert "var p = ps[0]; led[p.name] = true;" in CARD_HTML  # a new name leads each stock when there is one
     now = CARD_HTML.split("function renderNow(d) {", 1)[1].split("\n  function render(d) {", 1)[0]
     assert "PROVEN_LINE" in now and "sampleFlag(" not in now and "how([" not in now
     assert "Their record, not a recommendation." in CARD_HTML
