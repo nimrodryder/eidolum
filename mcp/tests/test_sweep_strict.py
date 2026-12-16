@@ -70,3 +70,12 @@ def test_still_being_built_is_passed_on_in_plain_words():
             return r.content[0].text
 
     assert "still being built" in asyncio.run(ask())
+
+
+def test_slow_answer_fails_even_when_it_passes_the_rules(monkeypatch):
+    # 2026-12-16 on main: leaderboard answers took 16 s and still counted as passed,
+    # because the rule check replaced the "Slow" finding.
+    monkeypatch.setattr(live_sweep, "SLOW_SECONDS", -1.0)
+    rows = asyncio.run(live_sweep.run(FakeAPI().client, pause=0))
+    ok = [r for r in rows if "answer" in r]
+    assert ok and all(any(p.startswith("Slow: took") for p in r["problems"]) for r in ok)
