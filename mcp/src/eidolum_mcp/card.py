@@ -12,7 +12,8 @@ tools answer exactly the same either way.
 Two kinds of card. A card for something the user named (a forecaster, a
 comparison, a watchlist, a search, a video) shows what was asked, whatever
 its source. A card that picks names itself (leaderboard, stock, portfolio,
-calls now, checked lately, decided soon) lists Wall St analysts only.
+checked lately, decided soon) lists Wall St analysts only; "calls now"
+lists every proven record, with its source next to each name.
 
 The page is one self-contained file: no network requests, no external
 scripts, fonts or images (the brand font, Overpass, travels inside it as
@@ -1278,6 +1279,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   var NOW_ROWS = 3;
   var NOW_TITLE = { up: "Stocks top forecasters say will rise", down: "Stocks top forecasters say will fall", split: "Stocks top forecasters disagree on" };
   var PROVEN_LINE = "Only forecasters with a proven record.";
+  var SOURCE_WORD = { "Wall St": "Wall St analyst", "YouTube": "YouTube", "X": "X account" };
   // The bar a name must pass to be shown: the same verdict as every other card.
   function strong(p) {
     if (p && typeof p.record === "string") return p.record === "proven";
@@ -1307,20 +1309,32 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // Everyone shown passed the bar, so it is said once under the title: no
     // badge per name, no legend (Nimrod, 2026-12-16).
     card.appendChild(header(NOW_TITLE[dir], (scope.length ? scope.join(", ") + ". " : "") + PROVEN_LINE));
-    // Up to three stocks with a Wall St name that passes the bar; every other stock goes on one "Also" line.
-    function shown(x) { return (Array.isArray(x.forecasters) ? x.forecasters : []).filter(function (p) { return p && p.name && p.source === "Wall St" && strong(p); }); }
+    // Up to three stocks with a name that passes the bar, from any source,
+    // each name with where it comes from (Nimrod, 2026-12-16: Wall St only
+    // left 19 of 32 live cards empty while the Wall St feed was paused).
+    function shown(x) { return (Array.isArray(x.forecasters) ? x.forecasters : []).filter(function (p) { return p && p.name && strong(p); }); }
     var drawn = all.filter(function (x) { return shown(x).length; }).slice(0, NOW_ROWS);
-    var rows = el("div", "rows"), chips = [];
+    var rows = el("div", "rows"), chips = [], led = {};
     drawn.forEach(function (x) {
       var r = el("div", "row"), top = el("div", "top");
-      top.appendChild(tickerNode(x.ticker, x.company_name ? " " + company(x.company_name) : ""));
+      // "IREN Ltd", not "IREN IREN Ltd".
+      var co = x.company_name ? company(x.company_name) : "";
+      // (Same letters, same case only: "Meta Platforms" stays whole.)
+      if (co && co.indexOf(String(x.ticker) + " ") === 0) co = co.slice(String(x.ticker).length + 1);
+      top.appendChild(tickerNode(x.ticker, co ? " " + co : ""));
       var val = el("span", "val");
       val.appendChild(el("small", "", sayCount(x, dir)));
       top.appendChild(val);
       r.appendChild(top);
-      var ps = shown(x), p = ps[0];
+      // One person leading every stock reads as a list about them: a name
+      // not yet shown leads when the stock has one (the order stays the
+      // server's otherwise).
+      var ps = shown(x), fresh = ps.filter(function (q) { return !led[q.name]; });
+      if (fresh.length) ps = [fresh[0]].concat(ps.filter(function (q) { return q !== fresh[0]; }));
+      var p = ps[0]; led[p.name] = true;
       var whoLine = el("div", "top who-line");
       whoLine.appendChild(nameNode(p.name + (p.firm ? " (" + p.firm + ")" : ""), p.eidolum_url));
+      if (p.source) whoLine.appendChild(el("small", "", SOURCE_WORD[p.source] || p.source));
       r.appendChild(whoLine);
       var ret = p.return_vs_sp500 || {}, pg = plainRet(ret), g = ret.avg_13_week_return_above_sp500_pct;
       var fs = el("div", "fields");
@@ -1332,11 +1346,11 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         var c = el("div"); c.appendChild(el("span", "", q[0])); c.appendChild(addText(el("b"), String(q[1]))); fs.appendChild(c);
       });
       r.appendChild(fs);
-      if (ps.length > 1) r.appendChild(el("div", "split", (ps.length > 2 ? "Also expect a " : "Also expects a ") + DIR[dir === "split" ? "up" : dir] + ": " + ps.slice(1).map(function (q) { return q.name; }).join(", ")));
+      if (ps.length > 1) r.appendChild(el("div", "split", (ps.length > 2 ? "Also expect a " : "Also expects a ") + DIR[dir === "split" ? "up" : dir] + ": " + ps.slice(1).map(function (q) { return q.name + (q.source && q.source !== p.source ? " (" + (SOURCE_WORD[q.source] || q.source) + ")" : ""); }).join(", ")));
       rows.appendChild(r);
       chips.push(askChip("Who has been right about " + x.ticker + "?"));
     });
-    if (!drawn.length) rows.appendChild(el("div", "partial", "No Wall St forecaster with a proven record has an open call here. The reply names the others."));
+    if (!drawn.length) rows.appendChild(el("div", "partial", "No forecaster with a proven record has an open call here."));
     // No "Also:" list of other stocks: a dense list without who or why
     // (Nimrod, 2026-12-16). The reply can name more stocks when asked.
     if (chips.length) { var ab = el("div", "asks"); ab.appendChild(chips[0]); rows.appendChild(ab); }

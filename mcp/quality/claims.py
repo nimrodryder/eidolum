@@ -358,7 +358,7 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Does not overstate",
         "A stock answer and a forecaster's profile also say what the top-ranked forecasters, or that forecaster, are calling now, with dates and without price targets.",
         [(N, "test_stock_answer_says_what_top_ranked_say_now"), (N, "test_profile_lists_open_calls_newest_first"),
-         (N, "test_now_card_reads_the_answer_and_names_wall_st_only")],
+         (N, "test_now_card_reads_the_answer_and_names_every_proven_record")],
     ),
     (
         "Answers how people really ask",
