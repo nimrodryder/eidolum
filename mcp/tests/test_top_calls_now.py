@@ -27,7 +27,7 @@ async def test_up_calls_ranked_by_agreement_with_records_and_dates():
     assert problems(out) == []
     assert out["direction"] == "up"
     # Most agreeing top forecasters first, then the stronger records.
-    assert [s["ticker"] for s in out["stocks"]] == ["NVDA", "JPM", "AMD", "BTC"]
+    assert [s["ticker"] for s in out["stocks"]] == ["NVDA", "JPM", "BTC"]
     nv = out["stocks"][0]
     assert (nv["top_forecasters_up"], nv["top_forecasters_down"]) == (3, 0)
     assert nv["agreement"] == "3 of 3 top-ranked forecasters who called it: up"
@@ -42,9 +42,15 @@ async def test_up_calls_ranked_by_agreement_with_records_and_dates():
     assert dana["their_call"] == {"direction": "up", "call_date": "2026-11-20", "still_open": True}
     # A stock one person called is flagged as one opinion.
     assert out["stocks"][2]["one_opinion_only"] is True
-    # A small record says so.
-    lena = out["stocks"][1]["forecasters"][1]
-    assert lena["name"] == "Lena Fischer" and lena["sample_warnings"]
+    # One bar, no hedging (2026-12-16): a record under 30 checked calls is left
+    # out (Lena Fischer, 22), so AMD, which only she called, is gone too, and
+    # every name listed carries the same verdict and no small-sample warning.
+    names = [f["name"] for s in out["stocks"] for f in s["forecasters"]]
+    assert "Lena Fischer" not in names
+    assert all(f["record"] == "strong" and "sample_warnings" not in f
+               for s in out["stocks"] for f in s["forecasters"])
+    assert out["stocks"][1]["agreement"] == "1 of 1 top-ranked forecaster who called it: up"
+    assert "30+ checked calls" in out["record_bar"]
     # An expert the API did not describe is never shown.
     assert "ZZZ" not in [s["ticker"] for s in out["stocks"]]
     assert "NVDA: 3 top forecasters up (Dana Whitfield, Omar Reyes and others)" in out["summary"]
@@ -64,7 +70,7 @@ async def test_never_reads_as_advice():
 
 async def test_sector_source_down_and_split():
     tech = data(await call(FakeAPI(), "eidolum_top_calls_now", {"sector": "chips"}))
-    assert [s["ticker"] for s in tech["stocks"]] == ["NVDA", "AMD"]
+    assert [s["ticker"] for s in tech["stocks"]] == ["NVDA"]
     assert tech["filters"] == {"sector": "Technology"}
     assert tech["sector_note"]  # "chips" is counted as all of Technology
 
@@ -160,15 +166,19 @@ async def test_profile_lists_open_calls_newest_first():
 @pytest.mark.parametrize("limit", [1, 15])
 async def test_limit(limit):
     out = data(await call(FakeAPI(), "eidolum_top_calls_now", {"limit": limit}))
-    assert len(out["stocks"]) == min(limit, 4) and out["stocks_found"] == 4
+    assert len(out["stocks"]) == min(limit, 3) and out["stocks_found"] == 3
 
 
 def test_now_card_reads_the_answer_and_names_wall_st_only():
     from eidolum_mcp.card import CARD_HTML
 
     assert "else if (Array.isArray(d.stocks) && d.how_chosen && d.direction) renderNow(d);" in CARD_HTML
-    assert 'var p = fs.filter(function (q) { return q.source === "Wall St"; })[0];' in CARD_HTML
-    assert "not a forecast" in CARD_HTML
+    # Only Wall St names that pass the one bar, each with the same verdict;
+    # no small-sample marks and no "How to read this" fold (2026-12-16).
+    assert 'p.source === "Wall St" && strong(p)' in CARD_HTML
+    now = CARD_HTML.split("function renderNow(d) {", 1)[1].split("\n  function render(d) {", 1)[0]
+    assert "Strong" in now and "sampleFlag(" not in now and "how([" not in now
+    assert "Their record, not a recommendation." in CARD_HTML
     # The stock card says what the top-ranked forecasters are calling on it now.
     assert "d.top_ranked_forecasters_now" in CARD_HTML
 
@@ -181,12 +191,31 @@ async def test_a_record_on_fewer_than_30_up_calls_is_not_top_ranked():
 
     body = copy.deepcopy(fx("best_experts_now"))
     for e in body["experts"]:
-        if e["name"] == "Lena Fischer":
+        if e["name"] == "Omar Reyes":
             e["alpha_calls"] = 16
     out = data(await call(FakeAPI({"/api/simple/best-experts-now": (200, body)}), "eidolum_top_calls_now", {}))
     names = {f["name"] for s in out["stocks"] for f in s["forecasters"]}
-    assert "Lena Fischer" not in names
+    assert "Omar Reyes" not in names and "Dana Whitfield" in names
     assert "at least 30 up calls" in out["how_chosen"]
+
+
+async def test_a_record_on_fewer_than_30_checked_calls_is_not_top_ranked():
+    """Nimrod, 2026-12-16: the card must say "you can trust this record" with no
+    small-sample hedging. Live, Motley Fool passed on 98 up calls but had 15
+    checked calls behind its accuracy; an API from before its own floor on
+    checked calls must not bring such a name back, nor one right under half."""
+    import copy
+
+    body = copy.deepcopy(fx("best_experts_now"))
+    for e in body["experts"]:
+        if e["name"] == "Omar Reyes":
+            e["scored_count"] = 15
+        if e["name"] == "Chip Channel":
+            e["accuracy_rate"] = 44.0
+    out = data(await call(FakeAPI({"/api/simple/best-experts-now": (200, body)}), "eidolum_top_calls_now", {}))
+    names = {f["name"] for s in out["stocks"] for f in s["forecasters"]}
+    assert names.isdisjoint({"Omar Reyes", "Chip Channel", "Lena Fischer"}) and "Dana Whitfield" in names
+    assert "at least 30 checked calls" in out["how_chosen"]
 
 
 async def test_buy_answer_says_what_the_other_questions_would_find():

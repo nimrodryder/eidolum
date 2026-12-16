@@ -40,7 +40,8 @@ def _plural(n: int, what: str) -> str:
 def sample_warning(
     n: float | None, what: str = "calls", in_period: bool = True
 ) -> str | None:
-    """Plain-language warning when a number rests on few observations."""
+    """A plain verdict when a number rests on few observations: "not proven
+    yet" (Nimrod, 2026-12-16: a verdict, not a caution for the reader to weigh)."""
     if n is None:
         return None
     n = int(n)
@@ -48,10 +49,8 @@ def sample_warning(
     if n == 0:
         where = " in this period" if in_period else " yet"
         return f"No {what}{where}, so there is nothing to judge."
-    if n < VERY_SMALL_SAMPLE:
-        return f"Only {n} {what}: far too few to judge skill."
     if n < SMALL_SAMPLE:
-        return f"Only {n} {what}: a small sample, so read this number with caution."
+        return f"Only {n} {what}: not proven yet (a record needs {SMALL_SAMPLE})."
     return None
 
 
@@ -63,10 +62,8 @@ def stock_sample_warning(n: float | None, what: str = "calls on this stock") -> 
     what = _plural(n, what)
     if n == 0:
         return f"No {what} yet, so there is nothing to judge."
-    if n < STOCK_VERY_SMALL_SAMPLE:
-        return f"Only {n} {what}: far too few to judge skill."
     if n < STOCK_SMALL_SAMPLE:
-        return f"Only {n} {what}: a small sample, so read this number with caution."
+        return f"Only {n} {what}: not proven yet on this stock (a record here needs {STOCK_SMALL_SAMPLE})."
     return None
 
 

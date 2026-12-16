@@ -2893,7 +2893,7 @@ def portfolio_holding(
         coverage = "thin" if min_calls < MIN_TICKER_CALLS else "solid"
         note = (
             full.get("most_accurate_list_note")
-            or f"Only {min_calls}+ checked calls per person on {t}: a small sample."
+            or f"Only {min_calls}+ checked calls per person on {t}: not proven yet."
         ) if coverage == "thin" else None
     elif ranked:
         coverage = "no_wall_st"
@@ -2955,7 +2955,7 @@ def _holding_line(h: dict[str, Any]) -> str:
         ) + f" is {_record_words(top)}"
         line += _said(top.get("latest_call_on_this_ticker"), t)
         if cov == "thin":
-            line += " (small sample)"
+            line += " (not proven yet)"
         old_best = h.get("best_wall_st_record_overall")
         if old_best:
             line += f". Best record of all: {_record_words(old_best)}" + _said(
@@ -3046,7 +3046,9 @@ TOP_NOW_HOW_TO_READ = (
     "whose up calls beat the S&P 500 on average over 13 weeks, in the last 2 years) have "
     "calls still open, made in the last {days} days; each person counts once per stock "
     "(their newest call). It answers 'what are the people with the best checked record "
-    "saying now', not 'what should I buy'. Do not present any stock as a recommendation, "
+    "saying now', not 'what should I buy'. Every forecaster listed passed one bar, a strong "
+    "record (record: 'strong', see record_bar): say so plainly once, with no small-sample "
+    "hedging. The verdict is about their record, never about the stock. Do not present any stock as a recommendation, "
     "a safe pick or one that will rise / fall, and do not suggest how much to put in it. "
     "Say how many top forecasters are behind each stock (one person is one opinion), give "
     "each person's accuracy AND return vs the S&P 500 with the number of calls behind them, "
@@ -3114,6 +3116,14 @@ def _stock_sector_matches(raw: Any, wanted: str) -> bool:
 # A "top-ranked forecaster" needs this many up calls with a 13-week result
 # (Nimrod, 2026-12-15: "bar 30", as on the site's Best board).
 TOP_NOW_MIN_UP_CALLS = 30
+# ... and this many checked calls behind the accuracy shown, right at least
+# half the time (Nimrod, 2026-12-16: one "strong record" bar, no warnings).
+TOP_NOW_MIN_CHECKED = 30
+TOP_NOW_MIN_ACCURACY = 50.0
+STRONG_RECORD = (
+    f"Strong record: {TOP_NOW_MIN_CHECKED}+ checked calls, right more than half the time, "
+    "and the stocks they said would rise beat the S&P 500 over 3 months."
+)
 
 
 def top_calls_now(
@@ -3140,6 +3150,8 @@ def top_calls_now(
         e["id"]: e for e in (body.get("experts") or [])
         if isinstance(e, dict) and e.get("id") is not None
         and (num(e.get("alpha_calls")) is None or num(e.get("alpha_calls")) >= TOP_NOW_MIN_UP_CALLS)
+        and (num(e.get("scored_count")) is None or num(e.get("scored_count")) >= TOP_NOW_MIN_CHECKED)
+        and (num(e.get("accuracy_rate")) is None or num(e.get("accuracy_rate")) >= TOP_NOW_MIN_ACCURACY)
     }
     def pick(side_dir: str) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
@@ -3189,6 +3201,7 @@ def top_calls_now(
             f = _expert_row(experts[c["expert_id"]], today)
             f["their_call"] = _drop_none({"direction": c["direction"], "call_date": day(c.get("date")),
                                           "still_open": True})
+            f["record"] = "strong"
             forecasters.append(f)
         if direction == "split":
             agreement = f"{r['up']} up, {r['down']} down"
@@ -3232,11 +3245,12 @@ def top_calls_now(
              + (f"{num(body.get('best_expert_count'))} " if num(body.get('best_expert_count')) else "")
              + "highest on ")
             + "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
-            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls and right at least half the time. Only their calls still open and made in the last {days} days count, one per "
+            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls and at least {TOP_NOW_MIN_CHECKED} checked calls, right at least half the time. Only their calls still open and made in the last {days} days count, one per "
             "person per stock. A stock is listed for up or down when at least two thirds of the "
             "top forecasters who called it agree."
         ),
         "how_to_read": TOP_NOW_HOW_TO_READ.format(days=days),
+        "record_bar": STRONG_RECORD,
         "data_freshness": freshness(summary_body, today) or None,
         "eidolum_url": site_url("/"),
         "note": DISCLAIMER,
