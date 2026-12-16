@@ -8,7 +8,9 @@ anonymous usage ping per tool call (usage.py), which can be turned off.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -19,7 +21,7 @@ from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from . import __version__, evidence, shape, usage
 from .card import CARD_HTML, CARD_URI
@@ -150,6 +152,62 @@ READ_ONLY = ToolAnnotations(
 # The flat key is the older spelling some apps still read.
 CARD_META = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}
 
+class BadInput(ToolError):
+    """The arguments could not be used (counted as outcome "bad_input")."""
+
+
+class NoMatch(ToolError):
+    """The forecaster or stock asked about is not in Eidolum ("not_found")."""
+
+
+_STRICT_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATE_ARGS = {"date_from", "date_to", "year"}
+
+
+def _string_args(arguments: Any) -> list[str]:
+    """Every string in a call's arguments (lists included), to spot Hebrew."""
+    out: list[str] = []
+    for v in (arguments or {}).values() if isinstance(arguments, dict) else ():
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, list):
+            out.extend(x for x in v if isinstance(x, str))
+    return out
+
+
+def _result_parts(result: Any) -> tuple[bool, Any]:
+    """(is it an error, its structured answer) for what a tools/call returned:
+    a result object or, depending on the SDK layer, its plain-dict form."""
+    if result is None:
+        return True, None
+    if isinstance(result, dict):
+        return bool(result.get("isError") or result.get("is_error")), (
+            result.get("structuredContent") or result.get("structured_content")
+        )
+    return bool(getattr(result, "is_error", False)), getattr(result, "structured_content", None)
+
+
+def _error_kind(exc: BaseException) -> str:
+    """The outcome a tool error counts as (usage.OUTCOMES). The SDK wraps a
+    tool's own exception, so the whole cause chain is read."""
+    seen: BaseException | None = exc
+    for _ in range(6):
+        if seen is None:
+            break
+        if isinstance(seen, NoMatch):
+            return "not_found"
+        if isinstance(seen, BadInput):
+            return "bad_input"
+        if isinstance(seen, ValidationError):
+            with contextlib.suppress(Exception):
+                fields = {str(err["loc"][0]) for err in seen.errors() if err.get("loc")}
+                if fields & _DATE_ARGS:
+                    usage.mark_input("bad_date")
+            return "bad_input"
+        seen = seen.__cause__ or seen.__context__
+    return "failed"
+
+
 _TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,14}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,120}$")
 # What a forecaster's name can be made of. Anything else is not looked up.
@@ -239,6 +297,9 @@ def build_server(
     (entra_auth.py); both default to None, which keeps the server open.
     """
     ping = usage.enabled() if report_usage is None else report_usage
+    # Filled once every tool is registered (end of this function). A call to
+    # any other name (scanners probe made-up tools) is counted apart.
+    tool_names: set[str] = set()
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer[AppState]) -> AsyncIterator[AppState]:
@@ -294,30 +355,79 @@ def build_server(
         return True
 
     async def _count_tool_calls(rctx: Any, call_next: Any) -> Any:
-        """Send the anonymous usage ping alongside each tool call (usage.py)."""
+        """Send the anonymous usage ping when each tool call ends (usage.py):
+        which tool, how it went, and nothing about who asked."""
         name = (rctx.params or {}).get("name") if rctx.method == "tools/call" else None
         if not ping or not isinstance(name, str):
             return await call_next(rctx)
-        task = None
+        note, token = usage.start_note()
+        started = time.monotonic()
+        result: Any = None
         try:
-            client: EidolumClient = rctx.lifespan_context.client
-            task = asyncio.create_task(
-                client.report_usage(name, mode, usage.client_name(rctx))
-            )
-        except (AttributeError, RuntimeError):
-            task = None
-        try:
-            return await call_next(rctx)
+            result = await call_next(rctx)
+            return result
         finally:
-            await usage.settle(task)
+            usage.end_note(token)
+            try:
+                client: EidolumClient = rctx.lifespan_context.client
+            except AttributeError:
+                client = None  # type: ignore[assignment]
+            if client is not None:
+                known = name in tool_names
+                if not known:
+                    note.error = "unknown_tool"
+                is_error, structured = _result_parts(result)
+                if known and not is_error:
+                    usage.read_answer(note, name, structured)
+                outcome = usage.outcome(note, is_error, time.monotonic() - started)
+                extra: dict[str, Any] = {
+                    "outcome": outcome,
+                    "input_kind": note.input_kind,
+                    "cards": usage.cards(rctx),
+                    "version": __version__,
+                    "test": usage.is_test_request(rctx) or None,
+                }
+                if known and outcome != "ok":
+                    case = usage.public_case((rctx.params or {}).get("arguments"))
+                    extra["case"] = case
+                task = None
+                with contextlib.suppress(Exception):
+                    task = asyncio.create_task(
+                        client.report_usage(
+                            name if known else usage.UNKNOWN_TOOL,
+                            mode,
+                            usage.client_name(rctx),
+                            **extra,
+                        )
+                    )
+                await usage.settle(task)
 
     mcp.middleware.append(_count_tool_calls)
+
+    # How a failed call failed, for its ping: the SDK turns the exception
+    # into an error result before the middleware sees it, so it is noted here.
+    _sdk_call_tool = mcp.call_tool
+
+    async def _call_tool_noting_errors(name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        if any(shape.has_hebrew(v) for v in _string_args(arguments)):
+            usage.mark_input("hebrew")
+        try:
+            return await _sdk_call_tool(name, arguments, context)
+        except Exception as exc:
+            note = usage.current()
+            if note is not None and note.error is None:
+                note.error = _error_kind(exc)
+            raise
+
+    mcp.call_tool = _call_tool_noting_errors  # type: ignore[method-assign]
 
     async def _get(
         ctx: Context, path: str, params: dict[str, Any] | None = None
     ) -> Any:
         try:
             return await _client(ctx).get(path, params)
+        except NotFound as e:
+            raise NoMatch(str(e)) from e
         except EidolumAPIError as e:
             raise ToolError(str(e)) from e
 
@@ -343,6 +453,77 @@ def build_server(
     def _safe(out: dict[str, Any]) -> dict[str, Any]:
         shape.assert_safe(out)
         return out
+
+    async def _company_symbol(client: EidolumClient, typed: str) -> str | None:
+        """The symbol of a company typed by name ('Apple', 'nvidia'), from the
+        site's own stock search, or None when no company clearly fits."""
+        try:
+            rows = await client.get("/api/tickers/search", {"q": typed})
+        except EidolumAPIError:
+            return None
+        rows = [r for r in (rows or []) if isinstance(r, dict)] if isinstance(rows, list) else []
+        return shape.pick_company(typed, rows)
+
+    async def _symbol_for(ctx: Context, raw: str) -> tuple[str | None, str | None]:
+        """(symbol, how a name was read) for what was typed in a ticker field:
+        a symbol as is, a company name in Hebrew from a fixed list, or a
+        company name that is not a symbol at all ('Taiwan Semiconductor')."""
+        typed = " ".join(raw.split())
+        mapped = shape.hebrew_ticker(typed)
+        if mapped:
+            return mapped, f"'{typed}' was read as {mapped}."
+        sym = _symbol(typed)
+        if sym is None and shape.looks_like_company_name(typed) and shape.normalize_sector(typed) is None:
+            alt = await _company_symbol(_client(ctx), typed)
+            if alt:
+                usage.mark_input("company_name")
+                return alt, f"'{typed}' was read as {alt}."
+        return sym, None
+
+    async def _stock_page(ctx: Context, raw: str) -> tuple[str | None, Any, str | None]:
+        """(symbol, stock page or None, how a name was read). A symbol Eidolum
+        does not know that reads as a company name ('APPLE', 'Nvidia') is
+        looked up by name once. Raises EidolumAPIError."""
+        client = _client(ctx)
+        typed = " ".join(raw.split())
+        sym, read_as = await _symbol_for(ctx, typed)
+        if sym is None:
+            return None, None, None
+        body, _ = await _consensus(client, sym)
+        if (
+            body is None
+            and read_as is None
+            and shape.looks_like_company_name(typed)
+            and shape.normalize_sector(typed) is None
+        ):
+            alt = await _company_symbol(client, typed)
+            if alt and alt != sym:
+                usage.mark_input("company_name")
+                alt_body, _ = await _consensus(client, alt)
+                if alt_body is not None:
+                    return alt, alt_body, f"'{typed}' was read as {alt}."
+        return sym, body, read_as
+
+    def _not_a_stock(raw: str, sym: str | None) -> ToolError | None:
+        """The error for input that is not a stock Eidolum can look up: a
+        theme word, an index fund, Hebrew it could not read, or no symbol at
+        all. None when it is a plain symbol Eidolum has no calls on."""
+        typed = " ".join(raw.split())
+        sector = shape.normalize_sector(typed)
+        if sector:
+            usage.mark_input("theme_word")
+            return BadInput(shape.theme_note(typed, sector))
+        if sym in shape.INDEX_FUNDS:
+            usage.mark_input("etf")
+            return NoMatch(shape.etf_note(sym))
+        if shape.has_hebrew(typed):
+            return BadInput(
+                "Pass the stock's symbol in English letters, e.g. 'AAPL' for Apple or "
+                "'TEVA' for Teva."
+            )
+        if sym is None:
+            return BadInput("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
+        return None
 
     # ── tools ────────────────────────────────────────────────────────────────
 
@@ -450,7 +631,7 @@ def build_server(
         # open ones, so scored calls are taken from the front.
         page_params = {"limit": CALLS_PAGE_SIZE, "page": 1}
         others: list[dict[str, Any]] = []
-        missing = ToolError(
+        missing = NoMatch(
             f"No forecaster '{key}'. Use eidolum_search_forecasters to find the right id."
         )
         try:
@@ -464,13 +645,13 @@ def build_server(
                 if key.isdigit():
                     raise missing from None
                 if not _NAME_RE.match(key):
-                    raise ToolError(
+                    raise BadInput(
                         "Pass a numeric id, a profile slug like 'mark-miller' or a full name."
                     ) from None
                 found = await _resolve(ctx, key)
                 if found is None:
                     if await _note_gap(ctx, kind="name", value=key):
-                        raise ToolError(f"{missing} {shape.GAP_COUNTED_NAME}") from None
+                        raise NoMatch(f"{missing} {shape.GAP_COUNTED_NAME}") from None
                     raise missing from None
                 fid_found, _, others = found
                 try:
@@ -580,14 +761,14 @@ def build_server(
         date_from: Annotated[
             str | None,
             Field(
-                pattern=r"^\d{4}-\d{2}-\d{2}$",
+                pattern=r"^\s*\d{4}([-/.]\d{1,2}){0,2}\s*$",
                 description="First day of a custom period, YYYY-MM-DD. Not with year.",
             ),
         ] = None,
         date_to: Annotated[
             str | None,
             Field(
-                pattern=r"^\d{4}-\d{2}-\d{2}$",
+                pattern=r"^\s*\d{4}([-/.]\d{1,2}){0,2}\s*$",
                 description="Last day of a custom period, YYYY-MM-DD (default: today). Not with year.",
             ),
         ] = None,
@@ -619,16 +800,20 @@ def build_server(
         if sector and sector.strip():
             sector_name = shape.normalize_sector(sector)
             if sector_name is None:
-                raise ToolError(
+                raise BadInput(
                     f"Unknown sector '{sector.strip()}'. Use one of: "
                     + ", ".join(shape.SECTORS)
                     + "."
                 )
             sector_note = shape.sector_scope_note(sector, sector_name)
+        if any(d and not _STRICT_DATE_RE.match(d) for d in (date_from, date_to)):
+            usage.mark_input("bad_date")  # read anyway ('2025-03' = March 2025)
         try:
             period = shape.board_period(year, date_from, date_to, today())
         except ValueError as e:
-            raise ToolError(str(e)) from e
+            if date_from or date_to:
+                usage.mark_input("bad_date")
+            raise BadInput(str(e)) from e
         # Ask for more rows than the answer lists, so the card can show five
         # Wall St analysts even when other sources hold the first places.
         params: dict[str, Any] = {"limit": max(limit, shape.BOARD_FETCH_ROWS)}
@@ -823,7 +1008,7 @@ def build_server(
         if sector and sector.strip():
             sector_name = shape.normalize_sector(sector)
             if sector_name is None:
-                raise ToolError(
+                raise BadInput(
                     f"Unknown sector '{sector.strip()}'. Use one of: "
                     + ", ".join(shape.SECTORS)
                     + "."
@@ -893,8 +1078,9 @@ def build_server(
             str,
             Field(
                 min_length=1,
-                max_length=15,
-                description="Stock or ETF symbol, e.g. 'AAPL'.",
+                max_length=40,
+                description="Stock or ETF symbol, e.g. 'AAPL'. A company name ('Apple') is "
+                "looked up too, but the symbol is surer.",
             ),
         ],
         ctx: Context,
@@ -920,16 +1106,18 @@ def build_server(
         forecasters overall say about it now (`top_ranked_forecasters_now`).
         It reports calls and records; it does not say whether to buy.
         """
-        sym = _symbol(ticker)
-        if sym is None:
-            raise ToolError("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
         try:
-            body, _ = await _consensus(_client(ctx), sym)
+            sym, body, read_as = await _stock_page(ctx, ticker)
         except EidolumAPIError as e:
             raise ToolError(str(e)) from e
         if body is None:
+            err = _not_a_stock(ticker, sym)
+            if isinstance(err, BadInput) or sym is None:
+                raise err or BadInput("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
             counted = await _note_gap(ctx, kind="ticker", value=sym)
-            raise ToolError(
+            if err is not None:
+                raise NoMatch(f"{err} {shape.GAP_COUNTED_TICKER}" if counted else str(err))
+            raise NoMatch(
                 f"Eidolum has no calls on '{sym}'. Pass the ticker symbol, not the company "
                 "name (e.g. 'AAPL' for Apple); crypto uses the plain coin symbol ('BTC', "
                 "'ETH'). To find a person or firm instead, use eidolum_search_forecasters."
@@ -940,6 +1128,8 @@ def build_server(
         out = shape.ticker_calls(body, limit, include_open, today())
         if out.get("ticker") and out["ticker"] != sym:
             out["looked_up_as"] = out["ticker"]
+        if read_as:
+            out["read_as"] = read_as
         stored = out.get("ticker") or sym
         now = shape.top_ranked_on_ticker(
             await _optional(_client(ctx), f"/api/simple/ticker/{stored}"), stored
@@ -982,29 +1172,32 @@ def build_server(
         It reports who said what and how earlier calls ended; it does not rate
         the portfolio or say what to buy or sell.
         """
-        seen: list[tuple[str, str | None]] = []
+        seen: list[tuple[str, str]] = []
         for raw in tickers:
             if not raw.strip():
                 continue
             sym = _symbol(raw)
-            key = sym or raw.strip().upper()
+            key = sym or " ".join(raw.split()).upper()
             if key not in (k for k, _ in seen):
-                seen.append((key, sym))
+                seen.append((key, raw))
         if not seen:
-            raise ToolError("Pass at least one ticker symbol, e.g. ['AAPL', 'NVDA'].")
+            raise BadInput("Pass at least one ticker symbol, e.g. ['AAPL', 'NVDA'].")
         picked, left_out = seen[: shape.PORTFOLIO_MAX], [k for k, _ in seen[shape.PORTFOLIO_MAX:]]
         client = _client(ctx)
         gate = asyncio.Semaphore(PORTFOLIO_PARALLEL)
 
-        async def one(key: str, sym: str | None) -> dict[str, Any]:
-            if sym is None:
-                return shape.portfolio_holding(key, None, None)
+        async def one(key: str, raw: str) -> dict[str, Any]:
             async with gate:
                 try:
-                    body, _ = await _consensus(client, sym)
+                    # Company names (in English or Hebrew) are read as their symbol.
+                    sym, body, read_as = await _stock_page(ctx, raw)
                 except EidolumAPIError as e:
-                    return shape.portfolio_holding(key, sym, None, error=str(e))
-            return shape.portfolio_holding(key, sym, body, today=today())
+                    return shape.portfolio_holding(key, _symbol(raw), None, error=str(e))
+            if sym is None:
+                return shape.portfolio_holding(key, None, None)
+            if body is None and sym in shape.INDEX_FUNDS:
+                usage.mark_input("etf")
+            return shape.portfolio_holding(sym if read_as else key, sym, body, today=today())
 
         holdings, summary = await asyncio.gather(
             asyncio.gather(*(one(k, s) for k, s in picked)),
@@ -1075,7 +1268,7 @@ def build_server(
         ] = None,
         ticker: Annotated[
             str | None,
-            Field(max_length=15, description="Only calls on this stock, e.g. 'NVDA'. Leave empty for all."),
+            Field(max_length=40, description="Only calls on this stock, e.g. 'NVDA'. Leave empty for all."),
         ] = None,
         limit: Annotated[int, Field(ge=1, le=30, description="How many calls to list.")] = 10,
     ) -> dict[str, Any]:
@@ -1091,9 +1284,9 @@ def build_server(
         """
         sym = None
         if ticker and ticker.strip():
-            sym = _symbol(ticker)
+            sym, _ = await _symbol_for(ctx, ticker)
             if sym is None:
-                raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B', or leave ticker empty.")
+                raise BadInput("Pass a plain symbol such as 'AAPL' or 'BRK.B', or leave ticker empty.")
         client = _client(ctx)
 
         async def _soon() -> Any:
@@ -1136,7 +1329,7 @@ def build_server(
         ],
         ticker: Annotated[
             str,
-            Field(min_length=1, max_length=15, description="The stock the call is about, e.g. 'NVDA'."),
+            Field(min_length=1, max_length=40, description="The stock the call is about, e.g. 'NVDA'."),
         ],
         ctx: Context,
         direction: Annotated[
@@ -1157,14 +1350,14 @@ def build_server(
         plus how everyone else's calls on the stock split. It reports past
         results; it does not say whether the new call will be right.
         """
-        sym = _symbol(ticker)
+        sym, read_as = await _symbol_for(ctx, ticker)
         if sym is None:
-            raise ToolError("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
+            raise _not_a_stock(ticker, None) or BadInput("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
         key = forecaster.strip()
         resolved = await _resolve(ctx, key)
         if resolved is None:
             counted = not key.isdigit() and await _note_gap(ctx, kind="name", value=key)
-            raise ToolError(
+            raise NoMatch(
                 f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
                 "name or the firm's name (eidolum_search_forecasters)."
                 + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
@@ -1175,7 +1368,7 @@ def build_server(
         try:
             profile = await client.get(f"/api/forecaster/{fid}", {"limit": 1, "page": 1})
         except NotFound as e:
-            raise ToolError(
+            raise NoMatch(
                 f"No forecaster '{key}'. Use eidolum_search_forecasters to find the right id."
             ) from e
         except EidolumAPIError as e:
@@ -1209,8 +1402,13 @@ def build_server(
             rec.get("scored") or rec.get("open") or (on_ticker or {}).get("calls")
         )
         if consensus is None and never_called:
+            err = _not_a_stock(ticker, sym)
+            if isinstance(err, BadInput):
+                raise err
             counted = await _note_gap(ctx, kind="ticker", value=sym)
-            raise ToolError(
+            if err is not None:
+                raise NoMatch(f"{err} {shape.GAP_COUNTED_TICKER}" if counted else str(err))
+            raise NoMatch(
                 f"Eidolum has no calls on '{sym}'. Check the symbol."
                 + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
             )
@@ -1218,6 +1416,8 @@ def build_server(
             profile, sym, on_ticker, track, sectors, consensus, direction, today(),
             other_matches,
         )
+        if read_as:
+            out["read_as"] = read_as
         # The quoted call is likely newer than anything Eidolum has from this
         # source on this stock: note who, which stock and which way, so the
         # call gets collected and checked by Eidolum's own sources.
@@ -1257,7 +1457,7 @@ def build_server(
         """
         vid = shape.youtube_video_id(url)
         if vid is None:
-            raise ToolError(
+            raise BadInput(
                 "That is not a YouTube video link. Pass a link such as "
                 "https://www.youtube.com/watch?v=... or https://youtu.be/..."
             )
@@ -1271,7 +1471,7 @@ def build_server(
         if status == "not_tracked":
             return _safe(shape.video_not_tracked(vid, fresh, body.get("requested") is True))
         if status == "bad_link":
-            raise ToolError("Eidolum could not read that video link. Check it and try again.")
+            raise BadInput("Eidolum could not read that video link. Check it and try again.")
         if status != "found":
             raise ToolError("Eidolum could not check this video right now. Try again in a minute.")
         fid = (body.get("expert") or {}).get("id") if isinstance(body.get("expert"), dict) else None
@@ -1346,7 +1546,7 @@ def build_server(
             if k and k.lower() not in (x.lower() for x in keys):
                 keys.append(k)
         if not keys:
-            raise ToolError("Pass at least one forecaster name or id.")
+            raise BadInput("Pass at least one forecaster name or id.")
         keys, left_out = keys[:WATCHLIST_MAX], keys[WATCHLIST_MAX:]
         client = _client(ctx)
 
@@ -1384,7 +1584,7 @@ def build_server(
             *(_note_gap(ctx, kind="name", value=k) for k in not_found if not k.isdigit())
         )
         if not entries:
-            raise ToolError(
+            raise NoMatch(
                 "None of these names match a forecaster in Eidolum. Try shorter names or the "
                 "firm's name (eidolum_search_forecasters)."
                 + (f" {shape.GAP_COUNTED_NAME}" if any(sent) else "")
@@ -1447,7 +1647,7 @@ def build_server(
         if sector and sector.strip():
             sector_name = shape.normalize_sector(sector)
             if sector_name is None:
-                raise ToolError(
+                raise BadInput(
                     f"Unknown sector '{sector.strip()}'. Use one of: "
                     + ", ".join(shape.SECTORS)
                     + "."
@@ -1460,14 +1660,14 @@ def build_server(
                 counted = not key.strip().isdigit() and await _note_gap(
                     ctx, kind="name", value=key.strip()
                 )
-                raise ToolError(
+                raise NoMatch(
                     f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
                     "the name or the firm's name (eidolum_search_forecasters)."
                     + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
         if ida == idb:
-            raise ToolError(
+            raise BadInput(
                 "Both names point to the same forecaster. Use eidolum_search_forecasters to "
                 "pick two different ones."
             )
@@ -1484,7 +1684,7 @@ def build_server(
             # A number is taken as an id without a search, so this is where an
             # id that does not exist shows up.
             if (prof is None or prof.get("id") is None) and key.strip().isdigit():
-                raise ToolError(
+                raise NoMatch(
                     f"No forecaster with id {key.strip()}. Use eidolum_search_forecasters "
                     "to find the right id."
                 )
@@ -1548,7 +1748,7 @@ def build_server(
         if sector and sector.strip():
             sector_name = shape.normalize_sector(sector)
             if sector_name is None:
-                raise ToolError(
+                raise BadInput(
                     f"Unknown sector '{sector.strip()}'. Use one of: "
                     + ", ".join(shape.SECTORS)
                     + "."
@@ -1598,6 +1798,7 @@ def build_server(
             shape.overview(stats if isinstance(stats, dict) else {}, summary, today())
         )
 
+    tool_names.update(t.name for t in mcp._tool_manager.list_tools())
     return mcp
 
 

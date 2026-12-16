@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import weakref
 from collections.abc import Callable
 
@@ -21,9 +22,15 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__
+from . import __version__, usage
 from .client import EidolumClient
-from .entra_auth import EntraConfig, EntraTokenVerifier, KeyResolver, auth_settings, config_from_env
+from .entra_auth import (
+    EntraConfig,
+    EntraTokenVerifier,
+    KeyResolver,
+    auth_settings,
+    config_from_env,
+)
 from .server import build_server
 
 # Successful API reads are reused for this long across all users, which keeps
@@ -35,6 +42,17 @@ CACHE_SECONDS = 300
 # request still running after this is stuck, not slow: answer it with an
 # error and free the function.
 REQUEST_DEADLINE_SECONDS = 60
+
+# Eidolum's own connector tests use this address instead of /mcp, so their
+# calls are counted apart from people's (usage.TEST_SCOPE_KEY). Same tools,
+# same answers. Set EIDOLUM_MCP_TEST_PATH on the host to use another path.
+DEFAULT_TEST_PATH = "/mcp-test"
+
+
+def test_path() -> str:
+    raw = (os.environ.get("EIDOLUM_MCP_TEST_PATH") or DEFAULT_TEST_PATH).strip()
+    return "/" + raw.strip("/") if raw.strip("/") else DEFAULT_TEST_PATH
+
 
 # Keyed by the loop object itself, not id(loop): a closed loop's id can be
 # reused by a new loop, which would hand that loop a client whose connections
@@ -81,6 +99,9 @@ class HostedGuard:
         self.deadline = deadline
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path", "").rstrip("/") == test_path():
+            # The internal test address: served as /mcp, counted as a test.
+            scope = {**scope, "path": "/mcp", "raw_path": b"/mcp", usage.TEST_SCOPE_KEY: True}
         # Only the MCP endpoint itself: /.well-known/oauth-protected-resource/mcp
         # (Entra mode) also ends in /mcp and must stay a plain GET.
         if scope["type"] != "http" or scope.get("path", "").rstrip("/") != "/mcp":

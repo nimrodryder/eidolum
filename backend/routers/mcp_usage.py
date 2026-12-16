@@ -1,7 +1,11 @@
 """Anonymous usage pings from the Eidolum MCP plug-in, and an admin view.
 
-POST /api/mcp/usage        {"tool": ..., "mode": "hosted"|"local", "client": ...}
+POST /api/mcp/usage        {"tool": ..., "mode": "hosted"|"local", "client": ...,
+                            "outcome", "input_kind", "cards", "version", "test",
+                            "case": {public arguments, only when the call went wrong}}
 GET  /api/admin/mcp-usage  per-day counts (admin only, via AdminAuthMiddleware)
+GET  /api/admin/plugin-failures         kept failure cases (for the nightly replay)
+POST /api/admin/plugin-failures/replay  the replay's results
 POST /api/mcp/demand       one gap a plug-in answer hit (services/plugin_demand.py)
 GET  /api/admin/plugin-demand  the most-asked gaps (admin only)
 
@@ -26,19 +30,34 @@ class UsagePing(BaseModel):
     tool: str = Field(max_length=64)
     mode: str = Field(max_length=16)
     client: Optional[str] = Field(default=None, max_length=200)
+    # Since plug-in 0.24.2; all from closed lists (services/mcp_usage.py).
+    outcome: Optional[str] = Field(default=None, max_length=16)
+    input_kind: Optional[str] = Field(default=None, max_length=20)
+    cards: Optional[str] = Field(default=None, max_length=10)
+    version: Optional[str] = Field(default=None, max_length=16)
+    test: Optional[bool] = None
+    # Public arguments of a call that went wrong (services/plugin_failures.py
+    # keeps only symbols, numeric ids, fixed sectors, periods and switches).
+    case: Optional[dict] = None
 
 
 @router.post("/mcp/usage", status_code=204)
 @limiter.limit("120/minute")
 def mcp_usage_ping(request: Request, ping: UsagePing, db: Session = Depends(get_db)):
     try:
-        mcp_usage.record(db, ping.tool, ping.mode, ping.client)
+        mcp_usage.record(db, ping.tool, ping.mode, ping.client, outcome=ping.outcome,
+                         input_kind=ping.input_kind, cards=ping.cards,
+                         version=ping.version, test=bool(ping.test))
     except Exception as e:  # counting must never break anything
         print(f"[mcp_usage] record failed: {e}", flush=True)
         try:
             db.rollback()
         except Exception:
             pass
+    if (ping.case is not None and not ping.test and ping.mode in mcp_usage.MODES
+            and ping.outcome in mcp_usage.OUTCOMES):
+        from services import plugin_failures
+        plugin_failures.record(db, ping.tool, ping.outcome, ping.case)
     return None
 
 
@@ -49,8 +68,40 @@ def mcp_usage_admin(days: int = Query(30, ge=1, le=366), db: Session = Depends(g
         "days": days,
         "total": sum(r["total"] for r in rows),
         "per_day": rows,
+        "failing_tools_yesterday": mcp_usage.failing_tools(db),
         "note": "Counts of tool calls only. No IPs, question text or arguments are stored.",
     }
+
+
+@router.get("/admin/plugin-failures")
+def plugin_failures_admin(limit: int = Query(500, ge=1, le=2000), db: Session = Depends(get_db)):
+    """Plug-in calls that went wrong, with public arguments only, for the
+    nightly replay (.github/workflows/mcp-replay-failures.yml)."""
+    from services import plugin_failures
+    try:
+        removed = plugin_failures.purge(db)
+    except Exception:
+        db.rollback()
+        removed = 0
+    rows = plugin_failures.cases(db, limit=limit)
+    return {"count": len(rows), "cases": rows, "expired_removed": removed,
+            "note": "Public arguments only (symbols, numeric ids, fixed sectors, periods). "
+                    "No names, question text or IPs. Cases expire after 90 days."}
+
+
+class ReplayResult(BaseModel):
+    id: str = Field(max_length=16)
+    outcome: str = Field(max_length=16)
+
+
+class ReplayReport(BaseModel):
+    results: list[ReplayResult] = Field(default_factory=list, max_length=2000)
+
+
+@router.post("/admin/plugin-failures/replay")
+def plugin_failures_replay(report: ReplayReport, db: Session = Depends(get_db)):
+    from services import plugin_failures
+    return plugin_failures.save_replay(db, [r.model_dump() for r in report.results])
 
 
 @router.get("/admin/video-requests")
