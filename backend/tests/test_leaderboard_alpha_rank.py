@@ -156,6 +156,23 @@ class TestAlphaRankingQuery(unittest.TestCase):
             self.assertNotIn("score", r)
             self.assertNotIn("alpha_score", r)
 
+    def test_rows_carry_the_plain_stock_and_sp500_averages(self):
+        # alpha = stock - S&P over the same calls; the site and plug-in show
+        # the two plain numbers, alpha only orders the rows.
+        ranked = [(7, 80, 20.0, 31.04, 11.04)]
+        db, captured = _mock_db(rows_for={
+            f"FROM {ALPHA_TABLE} a": ranked,
+            "FROM forecasters f WHERE f.id = ANY": [_forecaster_row(7, "Solid Analyst")],
+        })
+        with patch.object(lb, "_enrich_primary_source"), patch.object(lb, "_enrich_sector_strengths"), \
+             patch.object(lb, "_enrich_category_stats"), patch.object(lb, "_enrich_ranking_stats"):
+            rows = lb._build_alpha_leaderboard(db)
+        self.assertIn("AVG(a.stock_return)", self._ranking_sql(captured)["sql"])
+        self.assertIn("AVG(a.spy_return)", self._ranking_sql(captured)["sql"])
+        self.assertEqual(rows[0]["avg_stock_return_13w"], 31.04)
+        self.assertEqual(rows[0]["avg_sp500_return_13w"], 11.04)
+        self.assertEqual(rows[0]["alpha"], 20.0)
+
 
 class TestFallbackToAccuracy(unittest.TestCase):
     def setUp(self):

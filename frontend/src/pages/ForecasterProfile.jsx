@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { pw, GOOD_PCT, wp } from '../constants/plainWords';
+import { plainReturns } from '../components/simple/SimpleBits';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useParams, Link } from 'react-router-dom';
 import { ExternalLink, ArrowLeft, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Lock, TrendingUp, TrendingDown, ArrowRight, Play } from 'lucide-react';
@@ -456,6 +457,21 @@ export default function ForecasterProfile() {
                 {SIMPLE_MODE ? (() => {
                   const ranked = track?.ranked && track.beat_market_pct != null;
                   const beat = ranked ? track.beat_market_pct : null;
+                  // The plain move of their stocks and the S&P 500 in the same
+                  // months (2026-12-16: "beat S&P by X" was unclear).
+                  const plain = ranked ? plainReturns(track.stock_return_pct, track.sp500_return_pct) : null;
+                  if (plain) return (
+                    <>
+                      <div className={`font-mono text-xl sm:text-2xl font-bold ${beat >= 0 ? 'text-positive' : 'text-negative'}`}>
+                        {`${plain.stock >= 0 ? '+' : ''}${wp(plain.stock)}%`}
+                      </div>
+                      <div className="text-muted text-[11px] sm:text-xs">Their stocks, 3 months later</div>
+                      <div className="text-text-secondary text-[11px] sm:text-xs mt-0.5">S&amp;P 500: {`${plain.sp >= 0 ? '+' : ''}${wp(plain.sp)}%`} in the same 3 months</div>
+                      <div className="text-muted/70 text-[9px] sm:text-[10px] mt-0.5 italic max-w-[180px] mx-auto leading-tight">
+                        Average of {track.recent_calls} calls to rise, last 2 years.
+                      </div>
+                    </>
+                  );
                   return (
                     <>
                       <div className={`font-mono text-xl sm:text-2xl font-bold ${beat == null ? 'text-muted' : beat >= 0 ? 'text-positive' : 'text-negative'}`}>

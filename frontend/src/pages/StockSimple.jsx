@@ -10,7 +10,7 @@ import { SourceLine } from '../components/simple/ExpertHistory';
 import useSEO from '../hooks/useSEO';
 import Footer from '../components/Footer';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { Direction, ExpertAvatar, expertHref, money, signedPct } from '../components/simple/SimpleBits';
+import { Direction, ExpertAvatar, expertHref, money, signedPct, plainReturns } from '../components/simple/SimpleBits';
 
 // Simple-mode stock page: one sentence ("Top experts say ↑ Up, 7 of 9"),
 // then who says what, best expert first. Under it, everything the old stock
@@ -71,7 +71,11 @@ function CallRow({ c }) {
       <div className="flex-1 min-w-0">
         <div className="text-[15px] font-semibold text-text-primary truncate">{c.expert.name}</div>
         <div className="text-[13px] text-text-secondary truncate">
-          {c.expert.alpha != null ? `${signedPct(c.expert.alpha)} vs S&P` : ''}{c.date ? ` · ${fmtDate(c.date)}` : ''}
+          {(() => {
+            const p = plainReturns(c.expert.avg_stock_return_13w, c.expert.avg_sp500_return_13w);
+            if (p) return `Their picks ${signedPct(p.stock)}, S&P ${signedPct(p.sp)}`;
+            return c.expert.alpha != null ? `${signedPct(c.expert.alpha)} vs S&P` : '';
+          })()}{c.date ? ` · ${fmtDate(c.date)}` : ''}
         </div>
       </div>
       <div className="text-right shrink-0 text-[15px]">
