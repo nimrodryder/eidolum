@@ -171,96 +171,13 @@ def scored_summary(request: Request, days: int = Query(7, ge=1, le=31),
 
 
 # ── heavy read-only summaries ───────────────────────────────────────────────
-# These aggregate over most of the predictions table, so they run on the
-# background pool (30 s statement limit instead of the 5 s user limit), one
-# build at a time, and are cached.
-#
-# Every request has to answer inside the API's 8 s cut (RequestTimeoutMiddleware),
-# but a build can take longer when the database is busy. So a build never runs
-# on the request itself: it runs on its own thread, at most one per key, and
-#  - a fresh cached value is returned at once;
-#  - an older value (up to HEAVY_STALE_S) is returned at once while a new one
-#    is built behind it;
-#  - with nothing cached, the request waits up to HEAVY_WAIT_S for the build and
-#    otherwise answers 503 "being built" (the build keeps going and fills the
-#    cache for the next request).
-# Before this, requests that arrived during a slow build queued on the lock and
-# each rebuilt the same value after it, so all of them ran into the 8 s cut.
+# These aggregate over most of the predictions table. They are built off the
+# request, once per key, and an older value is served while a new one is
+# built (services/heavy_cache.py), so they answer inside the API's 8 s cut.
 
-import logging as _logging
-import threading as _threading
 import time as _time
 
-from fastapi import HTTPException
-
-_log = _logging.getLogger(__name__)
-
-_heavy_lock = _threading.Lock()
-_building_lock = _threading.Lock()
-_building: dict = {}
-HEAVY_WAIT_S = 6.0
-HEAVY_STALE_S = 24 * 3600
-
-
-def _heavy(fn, lock=None):
-    from database import BgSessionLocal
-    with lock or _heavy_lock:
-        bdb = BgSessionLocal()
-        try:
-            return fn(bdb)
-        finally:
-            bdb.close()
-
-
-# One build at a time per summary: a slow showdown build no longer holds up
-# the decided-soon lists (they used to share one lock).
-_cache_locks: dict = {}
-
-
-def _build_into(cache, key, build, max_size, done):
-    with _building_lock:
-        lock = _cache_locks.setdefault(id(cache), _threading.Lock())
-    try:
-        value = _heavy(build, lock)
-        if len(cache) >= max_size and key not in cache:
-            cache.clear()
-        cache[key] = (value, _time.time())
-    except Exception:  # the next request starts a new build
-        _log.exception("heavy summary build failed for %s", key)
-    finally:
-        with _building_lock:
-            _building.pop((id(cache), key), None)
-        done.set()
-
-
-def _cached_heavy(cache, key, ttl, build, max_size=256,
-                  wait_s=None, stale_s=None):
-    """Value for ``key`` from ``cache`` ({key: (value, built_at)}), building it
-    with ``build(db)`` off the request when it is missing or older than ``ttl``."""
-    wait_s = HEAVY_WAIT_S if wait_s is None else wait_s
-    stale_s = HEAVY_STALE_S if stale_s is None else stale_s
-    hit = cache.get(key)
-    age = _time.time() - hit[1] if hit else None
-    if hit and age < ttl:
-        return hit[0]
-    with _building_lock:
-        done = _building.get((id(cache), key))
-        if done is None:
-            done = _threading.Event()
-            _building[(id(cache), key)] = done
-            _threading.Thread(target=_build_into, args=(cache, key, build, max_size, done),
-                              daemon=True, name="heavy-summary").start()
-    if hit and age < stale_s:
-        return hit[0]
-    done.wait(wait_s)
-    hit = cache.get(key)
-    if hit:
-        return hit[0]
-    raise HTTPException(
-        status_code=503,
-        detail="This summary is still being built. Try again in a minute.",
-        headers={"Retry-After": "30"},
-    )
+from services.heavy_cache import cached_heavy as _cached_heavy
 
 
 # ── GET /api/activity/decided-soon ──────────────────────────────────────────
