@@ -782,7 +782,15 @@ def leaderboard_ranking(
             f"how much their stocks beat the S&P 500 over 13 weeks on up calls {when}; "
             "longer records count for more, so a handful of calls cannot top the list"
         )
-    return "accuracy (the market-beating ranking was not available for this view)"
+    if any(r.get("ranked_by") == "accuracy_fallback" for r in rows):
+        return (
+            "accuracy, for now: the ranking by gain over the S&P 500 is being rebuilt; "
+            "ask again in a few minutes for it"
+        )
+    return (
+        "accuracy, because too few calls in this view have a 13-week result against "
+        "the S&P 500 to rank by gain"
+    )
 
 
 def board_ranked_on(rows: list[dict[str, Any]], requested: str) -> str:

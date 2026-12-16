@@ -38,7 +38,38 @@ def _rank_key(row):
             row["evaluation_date"] or "", row["id"])
 
 
-def build_decided_soon(db, days=7, source=None, ticker=None, now=None):
+def build_records(db, forecaster_ids=None):
+    """Checked record of forecasters: {forecaster_id: (right, close, wrong)}.
+
+    With no ids it covers every forecaster in one pass. The API keeps that for
+    a while and shares it between all "decided soon" lists, so each list only
+    has to find its open calls (live 2026-12-16: building the records again
+    for every list took past the API's 8 s cut under load).
+    """
+    params = {}
+    only = ""
+    if forecaster_ids is not None:
+        ids = sorted({int(i) for i in forecaster_ids if i is not None})
+        if not ids:
+            return {}
+        only = " AND p.forecaster_id = ANY(:ids)"
+        params["ids"] = ids
+    rows = db.execute(sql_text(f"""
+        SELECT p.forecaster_id,
+               COUNT(*) FILTER (WHERE p.outcome IN {_RIGHT}) AS right_n,
+               COUNT(*) FILTER (WHERE p.outcome = 'near') AS close_n,
+               COUNT(*) FILTER (WHERE p.outcome IN {_WRONG}) AS wrong_n
+        FROM predictions p
+        WHERE p.outcome IN {_SCORED}
+          AND {_visible()}{only}
+        GROUP BY p.forecaster_id
+    """), params).fetchall()
+    return {r[0]: (r[1], r[2], r[3]) for r in rows}
+
+
+def build_decided_soon(db, days=7, source=None, ticker=None, now=None, records=None):
+    """``records`` from build_records() (all forecasters); without it the
+    records of the listed callers are read here."""
     now = now or datetime.utcnow()
     end = now + timedelta(days=days)
     params = {"now": now, "end": end}
@@ -46,13 +77,15 @@ def build_decided_soon(db, days=7, source=None, ticker=None, now=None):
     if ticker:
         extra += " AND p.ticker = :ticker"
         params["ticker"] = ticker.upper()
-    src_filter = ""
     if source in SOURCES:
-        src_filter = " AND src = :src"
+        extra += f" AND {SOURCE_CASE} = :src"
         params["src"] = source
 
-    rows = db.execute(sql_text(f"""
-        WITH pend AS (
+    pend = db.execute(sql_text(f"""
+        SELECT pend.id, pend.ticker, pend.direction, pend.prediction_date,
+               pend.evaluation_date, pend.window_days, pend.src,
+               f.id, f.name, f.firm, ts.company_name
+        FROM (
             SELECT p.id, p.ticker, p.direction, p.prediction_date, p.evaluation_date,
                    p.window_days, p.forecaster_id, {SOURCE_CASE} AS src
             FROM predictions p
@@ -60,28 +93,14 @@ def build_decided_soon(db, days=7, source=None, ticker=None, now=None):
               AND p.direction IN ('bullish', 'bearish')
               AND p.evaluation_date > :now AND p.evaluation_date <= :end
               AND {_visible()}{extra}
-        ),
-        rec AS (
-            SELECT p.forecaster_id,
-                   COUNT(*) FILTER (WHERE p.outcome IN {_RIGHT}) AS right_n,
-                   COUNT(*) FILTER (WHERE p.outcome = 'near') AS close_n,
-                   COUNT(*) FILTER (WHERE p.outcome IN {_WRONG}) AS wrong_n
-            FROM predictions p
-            WHERE p.forecaster_id IN (SELECT DISTINCT forecaster_id FROM pend)
-              AND p.outcome IN {_SCORED}
-              AND {_visible()}
-            GROUP BY p.forecaster_id
-        )
-        SELECT pend.id, pend.ticker, pend.direction, pend.prediction_date,
-               pend.evaluation_date, pend.window_days, pend.src,
-               f.id, f.name, f.firm, ts.company_name,
-               rec.right_n, rec.close_n, rec.wrong_n
-        FROM pend
+        ) pend
         JOIN forecasters f ON f.id = pend.forecaster_id
-        LEFT JOIN rec ON rec.forecaster_id = pend.forecaster_id
         LEFT JOIN ticker_sectors ts ON ts.ticker = pend.ticker
-        WHERE src <> 'other'{src_filter}
+        WHERE pend.src <> 'other'
     """), params).fetchall()
+    if records is None:
+        records = build_records(db, [r[7] for r in pend])
+    rows = [tuple(r) + tuple(records.get(r[7], (0, 0, 0))) for r in pend]
 
     by_source = {s: 0 for s in SOURCES}
     calls = []

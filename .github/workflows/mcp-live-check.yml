@@ -50,11 +50,11 @@ jobs:
         run: |
           set -o pipefail
           python scripts/live_check.py | tee -a "$GITHUB_STEP_SUMMARY"
-      # Findings go to the run summary. The step may fail; the job (and the
-      # weekly badge) stays tied to the weekly questions above.
+      # Findings go to the run summary, and a failed sweep fails the run.
+      # (Until 2026-12-16 these steps had continue-on-error, so a sweep with
+      # failures still showed a green run.)
       - name: Wide sweep (on demand)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.sweep }}
-        continue-on-error: true
         env:
           EIDOLUM_SWEEP_DEEP: ${{ inputs.deep }}
         run: |
@@ -67,7 +67,6 @@ jobs:
       # routes "what should I buy?" questions to, with the no-advice check.
       - name: Question bank
         if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.bank)) }}
-        continue-on-error: true
         env:
           EIDOLUM_SWEEP_BANK: "1"
         run: |

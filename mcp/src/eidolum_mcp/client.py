@@ -129,6 +129,9 @@ class EidolumClient:
             raise EidolumAPIError(
                 "Eidolum's rate limit was hit. Wait a minute, then retry with fewer calls."
             )
+        if resp.status_code == 503 and _detail(resp):
+            # e.g. "This summary is still being built. Try again in a minute."
+            raise EidolumAPIError(_detail(resp))
         if resp.status_code >= 400:
             raise EidolumAPIError(
                 f"Eidolum returned HTTP {resp.status_code}. Try again later."

@@ -917,6 +917,14 @@ def build_server(
             "eidolum_url": shape.board_url(source, sector_name, timeframe, direction, sort),
             "note": shape.DISCLAIMER,
         }
+        # An accuracy list with no period counts every year on record, so a
+        # firm that stopped publishing long ago can rank (live 2026-12-16:
+        # FirstEnergy Capital, last call 2015, on top of Energy).
+        if out["ranked_on"] == "accuracy" and not period and out_rows:
+            out["covers"] = (
+                "Checked calls from all years on record, not only recent ones. Each "
+                "row's last_call_date says when that forecaster last made a call."
+            )
         # Filtered accuracy lists say which minimum of checked calls they used
         # (30 by default, fewer only when the list would be short).
         floor = shape.board_min_calls(fetched)

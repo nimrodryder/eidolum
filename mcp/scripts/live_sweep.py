@@ -30,6 +30,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -66,6 +67,19 @@ def advice_problems(answer: Any) -> list[str]:
 PAUSE_SECONDS = 1.2  # between questions, to stay far below the API's per-minute limits
 # An error the plug-in did not word itself (a traceback, a raw validation dump, a status code).
 _RAW_ERROR = re.compile(r"Traceback|Error\b.*\bline \d+|validation error|HTTP 5\d\d|KeyError|TypeError|NoneType")
+# An error that says the server could not answer (slow, down, rate limited,
+# still building) is a failure whatever the question, even one where an error
+# would be the right answer: "try again later" is not an answer. Until
+# 2026-12-16 such errors could pass as "acceptable", and the sets below never
+# asked the slow tools, so "decided this week" failing under load went unseen.
+_SERVER_TROUBLE = re.compile(
+    r"did not answer in time|took too long|HTTP \d{3}|still being built|being rebuilt"
+    r"|Could not reach Eidolum|rate limit|was not JSON|try again (later|in a minute|shortly)",
+    re.I,
+)
+# An answer slower than this is a failure too: the API itself cuts at 8 s and
+# the plug-in retries once, so anything past this was close to failing.
+SLOW_SECONDS = 10.0
 
 # (tool, arguments, should it work?). False = an error is the right answer.
 FIXED: list[tuple[str, dict[str, Any], bool]] = [
@@ -118,6 +132,35 @@ FIXED: list[tuple[str, dict[str, Any], bool]] = [
     ("eidolum_recently_scored", {"source": "x", "days": 30}, True),
     ("eidolum_watchlist", {"forecasters": ["UBS", "Nobody By This Name"], "days": 30}, True),
     ("eidolum_watchlist", {"forecasters": ["Nobody By This Name"]}, False),
+    ("eidolum_compare", {"first": "Goldman Sachs", "second": "Morgan Stanley"}, True),
+    # The slower, rarely asked tools: each built from a heavy summary on the API.
+    ("eidolum_decided_soon", {}, True),
+    ("eidolum_decided_soon", {"days": 1}, True),
+    ("eidolum_decided_soon", {"days": 30, "limit": 30}, True),
+    ("eidolum_decided_soon", {"days": 60}, True),
+    ("eidolum_decided_soon", {"source": "wallst"}, True),
+    ("eidolum_decided_soon", {"source": "youtube", "days": 30}, True),
+    ("eidolum_decided_soon", {"source": "x", "days": 30}, True),
+    ("eidolum_decided_soon", {"ticker": "NVDA", "days": 60}, True),
+    ("eidolum_decided_soon", {"ticker": "ZZZZQ"}, None),
+    ("eidolum_source_showdown", {}, True),
+    ("eidolum_source_showdown", {"period": "last_12_months"}, True),
+    ("eidolum_source_showdown", {"period": "all_time"}, True),
+    ("eidolum_source_showdown", {"sector": "tech"}, True),
+    ("eidolum_source_showdown", {"sector": "banks", "period": "last_12_months"}, True),
+    ("eidolum_source_showdown", {"sector": "no such sector"}, False),
+    ("eidolum_top_calls_now", {}, True),
+    ("eidolum_top_calls_now", {"direction": "down"}, True),
+    ("eidolum_top_calls_now", {"direction": "split"}, True),
+    ("eidolum_top_calls_now", {"sector": "tech"}, True),
+    ("eidolum_top_calls_now", {"source": "youtube"}, True),
+    ("eidolum_top_calls_now", {"sector": "Utilities", "direction": "down"}, True),
+    ("eidolum_portfolio_check", {"tickers": ["AAPL", "NVDA", "SPY"]}, True),
+    ("eidolum_portfolio_check", {"tickers": ["LUMI.TA", "TEVA", "BTC"]}, True),
+    ("eidolum_portfolio_check", {"tickers": ["ZZZZQ"]}, None),
+    ("eidolum_video_check", {"url": "https://youtu.be/dQw4w9WgXcQ"}, True),
+    ("eidolum_video_check", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"}, True),
+    ("eidolum_video_check", {"url": "https://example.com/not-a-video"}, False),
 ]
 
 
@@ -313,15 +356,22 @@ async def run(
             rows.append(row)
             if pause:
                 await asyncio.sleep(pause)
+            started = time.monotonic()
             try:
                 r = await c.call_tool(tool, args)
             except Exception as e:  # a crash is a finding, not a reason to stop
                 row["error"] = f"{type(e).__name__}: {str(e)[:300]}"
                 row["problems"].append(f"Crashed: {row['error'][:180]}")
                 return None
+            finally:
+                row["seconds"] = round(time.monotonic() - started, 2)
+            if row["seconds"] > SLOW_SECONDS:
+                row["problems"].append(f"Slow: took {row['seconds']} s")
             if r.is_error or not isinstance(r.structured_content, dict):
                 row["error"] = (r.content[0].text if r.content else "no message")[:400]
-                if expect_ok:
+                if _SERVER_TROUBLE.search(row["error"]):
+                    row["problems"].append(f"Server could not answer: {row['error'][:160]}")
+                elif expect_ok:
                     row["problems"].append(f"Returned an error: {row['error'][:160]}")
                 elif _RAW_ERROR.search(row["error"]):
                     row["problems"].append(f"Error text is not written for a reader: {row['error'][:160]}")
@@ -388,6 +438,12 @@ def report(rows: list[dict[str, Any]], where: str) -> str:
         f" ({errors} were errors, {sum(1 for r in rows if 'error' in r and not r['problems'])} of them acceptable).",
         "",
     ]
+    timed = sorted((r for r in rows if isinstance(r.get("seconds"), (int, float))),
+                   key=lambda r: r["seconds"], reverse=True)
+    if timed:
+        mid = timed[len(timed) // 2]["seconds"]
+        slow = ", ".join(f"`{r['tool']}` {r['seconds']} s" for r in timed[:3])
+        lines += [f"Time per answer: middle {mid} s; slowest {slow} (over {SLOW_SECONDS:g} s fails).", ""]
     for r in rows:
         args = ", ".join(f"{k}={v}" for k, v in r["asked"].items()) or "no arguments"
         mark = "❌" if r["problems"] else ("⚪" if "error" in r else "✅")
