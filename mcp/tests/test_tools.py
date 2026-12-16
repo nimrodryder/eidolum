@@ -2151,3 +2151,108 @@ def test_cards_drop_data_through_ask_and_period_subtitle():
     assert "var SHOW_ASKS = false;" in CARD_HTML
     assert '" in " + per.label' in CARD_HTML and '"In " + per.label' not in CARD_HTML
     assert ': onReturn ? "Last 2 years" : "All years"' not in CARD_HTML
+
+
+# ── one verdict on the whole record (Nimrod, 2026-12-16) ─────────────────────
+
+
+def _whole(n, acc, up, above):
+    from eidolum_mcp.shape import record_verdict
+
+    return {"checked_calls": n, "accuracy_pct": acc, "up_calls_measured": up,
+            "avg_13_week_return_above_sp500_pct": above,
+            "record": record_verdict(n, acc, up, above)}
+
+
+async def test_year_board_judges_the_whole_record_and_ranks_on_the_year():
+    """Asiya Merchant had 18 checked calls inside 2025 but 74 over two years:
+    the year decides the order, her whole record decides "proven". A row
+    still needs 10+ checked calls in the year, and a whole record that is
+    not proven stays off however good its year was."""
+    def route(request):
+        q = request.url.params
+        body = _board_body((q["date_from"], q["date_to"]))
+        for r in body:
+            r["whole_record"] = _whole(150, 65.0, 80, 6.0)
+        body[1].update(evaluated_predictions=18, scored_count=18, hits=12, nears=2, misses=4, accuracy_rate=72.2)  # Dana: short year
+        body[4].update(evaluated_predictions=8, scored_count=8, hits=6, nears=0, misses=2)  # Omar: under 10 in the year
+        body[5]["whole_record"] = _whole(25, 70.0, 20, 9.0)  # Lena: not proven over her whole history
+        body[7]["whole_record"] = _whole(300, 47.0, 90, 3.0)  # Priya: weak whole record
+        body[9]["whole_record"] = _whole(90, 60.0, 61, 4.0)  # Mia: 29 up calls in the year, proven overall
+        return 200, body
+
+    out = data(await call(FakeAPI({"/api/leaderboard": route}), "eidolum_leaderboard", {"year": 2025}))
+    assert_no_leaks(out)
+    by_id = {r["id"]: r for r in out["rows"]}
+    top = [by_id.get(b["id"], b) if "same_as_row" in b else b for b in out["wall_st_top"]]
+    assert [b["name"] for b in top] == ["Dana Whitfield", "Tom Okafor", "Mia Castellan"]
+    assert {r["name"]: r["record"] for r in out["rows"]}["Lena Fischer"] == "not_proven"
+    assert {r["name"]: r["record"] for r in out["rows"]}["Priya Nair"] == "weak"
+    # "Right overall" is the whole history's share, not the year's.
+    dana = by_id[2]
+    assert (dana["accuracy_pct"], dana["accuracy_whole_history_pct"]) == (72.2, 65.0)
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'pct(b.accuracy_whole_history_pct) + " right overall"' in CARD_HTML
+    assert '" right in " + BOARD_PERIOD' in CARD_HTML
+    # The numbers behind the verdict stay inside the server.
+    assert not any("_whole" in r for r in out["rows"]) and '"_whole"' not in json.dumps(out)
+
+
+async def test_accuracy_board_verdict_is_the_whole_record():
+    """Live 2026-12-16: Richard Davis (121 checked calls, 77% right) read
+    "not proven" on the accuracy board because he made one call to rise in
+    the last two years. The whole record decides it now."""
+    body = _board_body(by_return=False)
+    for r in body:
+        r["whole_record"] = _whole(121, 77.3, 64, 3.1)
+    out = data(await call(FakeAPI({"/api/leaderboard": (200, body)}), "eidolum_leaderboard",
+                          {"sort": "accuracy"}))
+    assert {r["record"] for r in out["rows"]} == {"proven"}
+
+
+def test_profile_and_compare_carry_the_same_verdict():
+    from eidolum_mcp import shape
+
+    p = {"id": 7, "name": "X", "whole_record": _whole(31, 51.0, 12, 4.0),
+         "prediction_counts": {"hits": 15, "nears": 2, "misses": 14}}
+    got = shape.profile_record(p, {"career": {"scored_calls": 31, "accuracy_pct": 51.6}}, {})
+    assert got == {"record": "not_proven", "record_why": "only 12 calls to rise with a 3-month result"}
+    p["whole_record"] = _whole(31, 45.0, 40, 4.0)
+    assert shape.profile_record(p, {}, {})["record_why"] == "right under half the time"
+    # An older API without whole_record: the career numbers, same rule.
+    del p["whole_record"]
+    got = shape.profile_record(
+        p, {"career": {"scored_calls": 40, "accuracy_pct": 60.0}},
+        {"career": {"up_calls_measured": 35, "avg_13_week_return_above_sp500_pct": 2.0}})
+    assert got == {"record": "proven"}
+
+
+def test_one_question_one_board_call():
+    """Live 2026-12-16 "which investor is most right" drew two leaderboard
+    cards: the instructions now say once, default ranking."""
+    from eidolum_mcp.card import CARD_HTML
+    from eidolum_mcp.server import INSTRUCTIONS
+
+    flat = " ".join(INSTRUCTIONS.split())
+    assert "call eidolum_leaderboard ONCE" in flat and "one question, one board, one card" in flat
+    assert '"who is most right / most accurate"' in flat
+    # Cards show the server's verdict, and no second "not proven yet" under a
+    # period row once the whole record has its verdict line.
+    assert "function verdictOf(d, fallback)" in CARD_HTML
+    assert CARD_HTML.count("NO_FLAG = true;") >= 4
+    assert "right more than half" not in CARD_HTML and "right more than half" not in flat
+
+
+def test_long_hunt_card_fixes():
+    """Live sweep 2026-12-16 (238 cards drawn): "Technology stocks stocks"
+    on every sector board, an Ask chip left on the compare card, the close
+    rule said twice, and "not proven yet" lines that weigh one slice."""
+    from eidolum_mcp.card import CARD_HTML
+
+    assert 'where.push(sectorLabel(f.sector) + " stocks")' not in CARD_HTML
+    assert "if (SHOW_ASKS && fa.name && fb.name && !none)" in CARD_HTML
+    assert 'else if (HALF_SAID) txt = txt.replace("Accuracy counts a close call as half. ", "")' in CARD_HTML
+    assert "each record here has fewer than 30 checked calls" not in CARD_HTML
+    watch = CARD_HTML.split("function renderWatch(d) {", 1)[1][:600]
+    assert "NO_FLAG = true;" in watch
