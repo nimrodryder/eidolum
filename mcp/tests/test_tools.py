@@ -2138,3 +2138,16 @@ def test_no_card_says_strong_record_or_lists_a_badge_per_name():
     assert '"badge"' not in now and "PROVEN_LINE" in now
     assert '"Also: "' not in now and '" say"' not in now
     assert "expects a " in CARD_HTML and "Only forecasters with a proven record." in CARD_HTML
+
+
+def test_cards_drop_data_through_ask_and_period_subtitle():
+    """Nimrod, 2026-12-16: "Data through ... really needed?", "and the Ask",
+    "and In 2025". The date line shows only for a feed that is behind, the
+    Ask chips are off, and an asked period sits in the board's title."""
+    from eidolum_mcp.card import CARD_HTML
+
+    assert "Data through" not in CARD_HTML
+    assert "f.is_current === false" in CARD_HTML and "are not in yet." in CARD_HTML
+    assert "var SHOW_ASKS = false;" in CARD_HTML
+    assert '" in " + per.label' in CARD_HTML and '"In " + per.label' not in CARD_HTML
+    assert ': onReturn ? "Last 2 years" : "All years"' not in CARD_HTML
