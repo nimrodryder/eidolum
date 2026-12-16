@@ -57,7 +57,7 @@ When you answer:
   call a number "adjusted" or "weighted". Mention the always-up comparison
   when it is available.
 - Always say how many calls a number rests on. Give each record one plain
-  verdict, never a hedge for the reader to weigh: "strong record" (30+
+  verdict, never a hedge for the reader to weigh: "proven record" (30+
   checked calls, right more than half the time, and their calls to rise
   beat the S&P 500), "not proven yet" (fewer than 30 checked calls; this is
   what a sample_warning means), or "weak record" (enough calls, but under

@@ -153,7 +153,7 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
-        "A record that rests on fewer than 30 checked calls gets one plain verdict, \"not proven yet\", never a hedge for the reader to weigh; the top-calls card lists only names with a strong record (30+ checked calls, right more than half the time, calls to rise beat the S&P 500).",
+        "A record that rests on fewer than 30 checked calls gets one plain verdict, \"not proven yet\", never a hedge for the reader to weigh; the top-calls card and the leaderboard card list only names with a proven record (30+ checked calls, right more than half the time, calls to rise beat the S&P 500).",
         [(T, "test_small_sample_is_flagged_in_summary"), (T, "test_sample_warning_grammar"),
          (T, "test_cards_do_not_overstate_thin_or_missing_records"),
          (N, "test_a_record_on_fewer_than_30_checked_calls_is_not_top_ranked")],
