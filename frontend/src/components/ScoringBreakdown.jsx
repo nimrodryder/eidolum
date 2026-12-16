@@ -39,8 +39,11 @@ export default function ScoringBreakdown({ prediction: p }) {
   const style = OUTCOME_STYLES[outcome] || OUTCOME_STYLES.incorrect;
   const Icon = style.icon;
 
-  // Calculate derived values
-  const evalPrice = entry && ret != null ? entry * (1 + (dir === 'bearish' ? -ret : ret) / 100) : null;
+  // actual_return is the call's gain, not the stock's move: a "down" call
+  // whose stock fell 10% arrives as +10. `move` is what the stock did.
+  // (2026-12-15: this panel said "It went up 10%" for that stock.)
+  const move = ret == null ? null : (dir === 'bearish' ? -ret : ret);
+  const evalPrice = entry && move != null ? entry * (1 + move / 100) : null;
 
   return (
     <div className="mt-1.5">
@@ -124,8 +127,8 @@ export default function ScoringBreakdown({ prediction: p }) {
                 const targetDist = evalPrice ? Math.abs(evalPrice - target) / target * 100 : null;
                 const reached = dir === 'bullish' ? (evalPrice >= target) : (evalPrice <= target);
                 const withinTol = targetDist != null && targetDist <= tol;
-                const rightDir = dir === 'bullish' ? (ret > 0) : (ret < 0);
-                const enoughMove = dir === 'bullish' ? (ret >= minMov) : (ret <= -minMov);
+                const rightDir = ret > 0;          // gain > 0 = moved the way they said
+                const enoughMove = ret >= minMov;
 
                 return (
                   <>
@@ -139,9 +142,9 @@ export default function ScoringBreakdown({ prediction: p }) {
                           : withinTol
                           ? `Price $${evalPrice?.toFixed(2)} ended between $${targetLow.toFixed(0)} and $${targetHigh.toFixed(0)} → ${OUTCOME_TEXT.hit}`
                           : enoughMove
-                          ? `It moved the right way (${pctWhole(Math.abs(ret))}) but did not get close enough to $${target.toFixed(0)} → ${OUTCOME_TEXT.near}`
+                          ? `It moved the right way (${pctWhole(Math.abs(move))}) but did not get close enough to $${target.toFixed(0)} → ${OUTCOME_TEXT.near}`
                           : !rightDir
-                          ? `It moved the wrong way (${pctWhole(ret, true)}) → ${OUTCOME_TEXT.miss}`
+                          ? `It moved the wrong way (${pctWhole(move, true)}) → ${OUTCOME_TEXT.miss}`
                           : `It moved the right way, but less than ${minMov}% → ${OUTCOME_TEXT.miss}`}
                       </span>
                     </div>
@@ -153,12 +156,12 @@ export default function ScoringBreakdown({ prediction: p }) {
               return (
                 <>
                   <Row label="Question" value={`Did the stock go ${dir === 'bullish' ? 'up' : 'down'}?`} />
-                  {ret != null && <Row label="It moved" value={pctWhole(ret, true)} className={ret >= 0 ? 'text-positive' : 'text-negative'} />}
+                  {move != null && <Row label="It moved" value={pctWhole(move, true)} className={ret >= 0 ? 'text-positive' : 'text-negative'} />}
                   <div className="pt-1">
                     <span className={`text-xs font-sans font-medium ${style.color}`}>
                       {outcome === 'hit' || outcome === 'correct'
-                        ? `It went ${ret >= 0 ? 'up' : 'down'} ${pctWhole(Math.abs(ret || 0))}, the way they said → ${OUTCOME_TEXT.hit}`
-                        : `It went ${ret >= 0 ? 'up' : 'down'} ${pctWhole(Math.abs(ret || 0))}, the other way → ${OUTCOME_TEXT.miss}`}
+                        ? `It went ${move >= 0 ? 'up' : 'down'} ${pctWhole(Math.abs(move || 0))}, the way they said → ${OUTCOME_TEXT.hit}`
+                        : `It went ${move >= 0 ? 'up' : 'down'} ${pctWhole(Math.abs(move || 0))}, the other way → ${OUTCOME_TEXT.miss}`}
                     </span>
                   </div>
                 </>
@@ -169,7 +172,7 @@ export default function ScoringBreakdown({ prediction: p }) {
           {/* Return + Alpha */}
           {ret != null && (
             <div className="border-t border-border/30 pt-1.5 mt-1.5">
-              <Row label="Gain" value={pctWhole(ret, true)}
+              <Row label="Gain for this call" value={pctWhole(ret, true)}
                 className={ret >= 0 ? 'text-positive' : 'text-negative'} />
               {spyReturn != null && (
                 <Row label="S&P 500 same period" value={pctWhole(spyReturn, true)} className="text-text-secondary" />

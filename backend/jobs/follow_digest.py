@@ -103,7 +103,10 @@ def checked_line(name: str, c: dict) -> tuple[str, str]:
     o = c.get("outcome")
     mark = "✓ Right" if o in _RIGHT else ("≈ Close" if o in _CLOSE else "✗ Wrong")
     s = f"On {_date(c.get('prediction_date'))}, expected {c['ticker']} {_dir_words(c['direction'])}."
-    moved = _pct(c.get("actual_return"))
+    # actual_return is the call's gain (a right "down" call is positive);
+    # the sentence says what the stock did, so flip it back for down calls.
+    gain = c.get("actual_return")
+    moved = _pct(-float(gain) if gain is not None and c.get("direction") == "bearish" else gain)
     if moved:
         s += f" It went {moved}"
         spx = _pct(c.get("sp500_return"))
