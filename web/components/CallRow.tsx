@@ -175,6 +175,8 @@ function DocketRow({
     ["Target", short(c.target_price)],
     ...(open ? [] : [["Moved", move == null ? "–" : <Move key="m" value={move} />] as [string, React.ReactNode]]),
   ];
+  // Big prices (a $46,867 coin, a $7,000 share) do not fit four columns on a phone: two rows then.
+  const wide = [c.entry_price, c.target_price].some((v) => v != null && v >= 10000);
   const checkedLine = (
     <span>
       {open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
@@ -211,7 +213,7 @@ function DocketRow({
             <p>&ldquo;{quote}&rdquo;</p>
           </blockquote>
         )}
-        <dl className={`num grid max-w-text grid-cols-4 gap-x-3 text-body ${quote ? "mt-4" : "mt-2"}`}>
+        <dl className={`num grid max-w-text gap-x-3 text-body ${wide ? "grid-cols-2 gap-y-2 sm:grid-cols-4" : "grid-cols-4"} ${quote ? "mt-4" : "mt-2"}`}>
           {fields.map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="text-small text-muted">{label}</dt>

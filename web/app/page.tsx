@@ -44,14 +44,16 @@ export default async function Home() {
   // so the first screen shows the record itself, not a promise about it.
   const scored = (recent ?? []).filter((c) => c.outcome && c.outcome !== "pending");
   // Stocks only: the page asks who is right about stocks, so a coin call never opens it.
-  const quoted = scored
+  const stocks = scored.filter((c) => !isCrypto(c.ticker));
+  const quoted = stocks
     .slice(0, 30)
-    .filter((c) => !isCrypto(c.ticker) && (c.source_verbatim_quote?.trim().length ?? 0) >= 24 && (c.source_verbatim_quote?.length ?? 0) <= 160);
+    .filter((c) => (c.source_verbatim_quote?.trim().length ?? 0) >= 24 && (c.source_verbatim_quote?.length ?? 0) <= 160);
   // Prefer words that read as a whole sentence (start with a capital, end with . ! or ?),
   // so the first screen never opens on a cut-off fragment.
   const whole = (q?: string | null) => /^["“'‘]?[A-Z0-9$]/.test(q?.trim() ?? "") && /[.!?]["”'’]?$/.test(q?.trim() ?? "");
-  const lead = quoted.find((c) => whole(c.source_verbatim_quote)) ?? quoted[0] ?? null;
-  const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id).slice(0, 5);
+  // Some days only coin calls carry words (analyst notes have none): then the newest checked stock call opens, without a quote.
+  const lead = quoted.find((c) => whole(c.source_verbatim_quote)) ?? quoted[0] ?? stocks[0] ?? null;
+  const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id && !isCrypto(c.ticker)).slice(0, 5);
 
   return (
     <>
@@ -217,9 +219,11 @@ function LeadEntry({ c }: { c: FeaturedCall }) {
           <Outcome outcome={c.outcome} />
         </p>
       </div>
-      <blockquote className="mt-3 text-quote-wide font-semibold text-ink lg:mt-5 lg:text-display">
-        <p>&ldquo;{c.source_verbatim_quote?.replace(/\s+/g, " ").trim()}&rdquo;</p>
-      </blockquote>
+      {c.source_verbatim_quote?.trim() && (
+        <blockquote className="mt-3 text-quote-wide font-semibold text-ink lg:mt-5 lg:text-display">
+          <p>&ldquo;{c.source_verbatim_quote.replace(/\s+/g, " ").trim()}&rdquo;</p>
+        </blockquote>
+      )}
       <p className="mt-4 text-lead text-ink">
         <Link href={`/forecaster/${c.forecaster_id}`} className="font-extrabold underline-offset-4 hover:underline">
           {c.forecaster_name}
