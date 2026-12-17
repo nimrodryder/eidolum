@@ -4,6 +4,8 @@
 const CRYPTO = new Set([
   "BTC", "ETH", "SOL", "DOGE", "ADA", "XRP", "BNB", "AVAX", "DOT", "MATIC", "LINK", "UNI", "ATOM", "LTC", "NEAR", "APT",
   "ARB", "OP", "FIL", "SHIB", "TRX", "XLM", "ALGO", "HBAR", "BCH", "SAND", "PEPE", "WIF", "TAO", "HYPE", "CORE",
+  // Funds that only hold a coin: a call on them is a coin call.
+  "IBIT", "FBTC", "GBTC", "BITB", "ARKB", "BTCO", "HODL", "BITO", "BTC-USD", "ETHA", "ETHE", "FETH",
 ]);
 
 export const isCrypto = (ticker?: string | null) => {

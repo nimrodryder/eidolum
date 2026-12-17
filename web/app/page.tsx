@@ -47,7 +47,10 @@ export default async function Home() {
   const quoted = scored
     .slice(0, 30)
     .filter((c) => !isCrypto(c.ticker) && (c.source_verbatim_quote?.trim().length ?? 0) >= 24 && (c.source_verbatim_quote?.length ?? 0) <= 160);
-  const lead = quoted[0] ?? null;
+  // Prefer words that read as a whole sentence (start with a capital, end with . ! or ?),
+  // so the first screen never opens on a cut-off fragment.
+  const whole = (q?: string | null) => /^["“'‘]?[A-Z0-9$]/.test(q?.trim() ?? "") && /[.!?]["”'’]?$/.test(q?.trim() ?? "");
+  const lead = quoted.find((c) => whole(c.source_verbatim_quote)) ?? quoted[0] ?? null;
   const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id).slice(0, 5);
 
   return (
