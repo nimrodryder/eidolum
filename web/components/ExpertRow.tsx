@@ -25,10 +25,17 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
   const few = checked < MIN_RECORD;
   // The industry where they have the most right calls (the server sorts by that), like the old "Best at".
   const main = isOn("rowIndustry") ? e.sector_strengths?.[0]?.sector : undefined;
-  const who = (
+  const base = (
     <>
       <Source platform={e.platform} />
       {e.firm ? `, ${e.firm}` : ""}
+    </>
+  );
+  // Desktop has room on the who line; on phones that line is cut short next to
+  // the S&P 500 figure, so the industry gets its own line under the counts.
+  const who = (
+    <>
+      {base}
       {main ? `. Most right calls: ${main}` : ""}
     </>
   );
@@ -43,7 +50,7 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
             {metric !== "none" && <span className="lg:hidden"><MetricValue e={e} metric={metric} /></span>}
           </span>
           <span className="flex items-baseline justify-between gap-3 text-small text-muted lg:hidden">
-            <span className="truncate">{who}</span>
+            <span className="truncate">{base}</span>
             {metric === "alpha" && <MetricBase e={e} />}
           </span>
           {/* The record in counts, the same line on every list, so "% right" is never
@@ -62,6 +69,7 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
           ) : (
             <span className="hidden lg:col-span-4 lg:block" />
           )}
+          {main && <span className="mt-1 block text-small text-muted lg:hidden">Most right calls: {main}</span>}
           {metric !== "none" ? (
             <span className="hidden text-right lg:block">
               <MetricValue e={e} metric={metric} />
