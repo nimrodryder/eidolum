@@ -100,10 +100,10 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Does not overstate",
-        "The leaderboard card lists Wall St analysts only, in the order the board ranked them. On a board asked for YouTube or X it names nobody.",
-        [(T, "test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list"),
-         (T, "test_leaderboard_card_lists_wall_st_analysts_only"),
-         (T, "test_leaderboard_card_names_nobody_on_a_youtube_or_x_board"),
+        "The leaderboard card lists proven records from every source (Wall St, YouTube, X), each labelled, in the order the board ranked them. A board asked for one source lists that source only, and no board title names the S&P 500.",
+        [(T, "test_leaderboard_card_gets_five_proven_records_however_short_the_list"),
+         (T, "test_leaderboard_card_lists_proven_records_from_every_source"),
+         (T, "test_leaderboard_card_labels_a_youtube_or_x_board_with_that_source"),
          (T, "test_leaderboard_card_says_down_calls_whatever_the_ranking")],
     ),
     (

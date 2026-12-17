@@ -78,9 +78,9 @@ When you answer:
   source is updated through if the question is about recent calls, and repeat
   any freshness_note: a month Eidolum did not collect is not a quiet month.
 - Some apps show the user a visual card next to your answer for every
-  tool (the cards that pick names themselves, such as the leaderboard, the
-  stock card and "checked lately", list Wall St analysts only; the "calls
-  now" card lists every proven record, from any source). You cannot
+  tool (the cards that pick names themselves, such as the stock card and
+  "checked lately", list Wall St analysts only; the leaderboard and "calls
+  now" cards list every proven record, from any source). You cannot
   tell whether it appeared, so still state the key numbers in words. When
   it may have appeared, do not repeat the whole list as a table: name the
   leaders in a sentence or two.
@@ -92,9 +92,9 @@ When you answer:
   card, so never call it a second time with sort='accuracy' (or the other
   way round) for the same question: one question, one board, one card.
   Use sort='accuracy' only when the user asks to rank by the share of calls
-  right itself ("highest hit rate", "rank them by accuracy percentage"). The card lists Wall
-  St analysts; name its first name (wall_st_top) first, then any YouTube or
-  X account from rows that ranks above it. Say plainly that it ranks the
+  right itself ("highest hit rate", "rank them by accuracy percentage"). The card lists
+  every proven record, from any source; name its first name (card_top)
+  first. Say plainly that it ranks the
   public stock calls of analysts, banks, YouTubers and X accounts, not the
   returns of funds or private investors. A question about one named fund's
   or manager's returns ("how did Bridgewater do") is not Eidolum's data.
@@ -822,8 +822,8 @@ def build_server(
         question: each call draws its own card. Each
         row has accuracy and return vs the S&P 500 side by side, sample sizes,
         and (for the first 10 rows of a board without a period) the comparison
-        with always saying "up". `wall_st_top` is the same ranking for Wall St
-        analysts only, which is what the leaderboard card shows. Not for
+        with always saying "up". `card_top` is the same ranking, proven records
+        only, from every source, which is what the leaderboard card shows. Not for
         "which stock should I buy": that is eidolum_top_calls_now.
         """
         sector_name = sector_note = None
@@ -845,7 +845,7 @@ def build_server(
                 usage.mark_input("bad_date")
             raise BadInput(str(e)) from e
         # Ask for more rows than the answer lists, so the card can show five
-        # Wall St analysts even when other sources hold the first places.
+        # proven records even when weaker records hold the first places.
         params: dict[str, Any] = {"limit": max(limit, shape.BOARD_FETCH_ROWS)}
         if period:
             params["date_from"], params["date_to"] = period["from"], period["to"]
@@ -943,7 +943,7 @@ def build_server(
             "ranked_by": shape.leaderboard_ranking(raw, sort, period),
             "ranked_on": shape.board_ranked_on(raw, sort),
             "rows": out_rows,
-            "wall_st_top": shape.wall_st_board(all_rows, source, out_rows, direction == "down"),
+            "card_top": shape.proven_board(all_rows, source, out_rows, direction == "down"),
             "how_to_read": shape.HOW_TO_READ,
             "eidolum_url": shape.board_url(source, sector_name, timeframe, direction, sort),
             "note": shape.DISCLAIMER,

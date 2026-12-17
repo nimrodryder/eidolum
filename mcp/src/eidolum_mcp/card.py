@@ -764,13 +764,13 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     card.appendChild(footer(d.eidolum_url, "Open " + t + " on Eidolum", d, null, ["Wall St"]));
   }
 
-  // The leaderboard: the first five Wall St analysts in the order the server
-  // ranked them. On a return board the bold figure is the plain average move
+  // The leaderboard: the first five proven records, from every source, in
+  // the order the server ranked them (card_top). On a return board the bold figure is the plain average move
   // of the stocks they called, 3 months after each call, and the line below
   // gives the S&P 500 over the same days. The order follows the gap between
   // the two, with longer records counting for more (said under "How to read").
   var BOARD_ROWS = 5;
-  function boardRow(i, b, onReturn, down) {
+  function boardRow(i, b, onReturn, down, label) {
     var r = el("div", "row"), top = el("div", "top");
     var nm = el("span", "name");
     nm.appendChild(document.createTextNode((i + 1) + ". "));
@@ -797,6 +797,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     r.appendChild(top);
     if (pr) r.appendChild(el("div", "split", spSame(pr)));
     var bits = [];
+    if (label && b.source) bits.push(SOURCE_WORD[b.source] || b.source);
     if (onReturn && isNum(n)) {
       bits.push("on " + calls(n, down ? "calls to fall" : "calls to rise"));
     } else if (!onReturn && b.scored_calls) {
@@ -845,20 +846,22 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
     if (!onReturn && f.direction === "down") where.push("calls to fall");
     var downBoard = down || f.direction === "down";
+    // Every source unless one was asked for (Nimrod, 2026-12-17: why does it
+    // say only Wall Street?), so the title names a source only then.
+    var srcWord = { youtube: "YouTube", x: "X", wallst: "Wall St" }[f.source] || "";
+    var who = srcWord === "X" ? "forecasters on X" : srcWord ? srcWord + " forecasters" : "forecasters";
     card.appendChild(header((onReturn
-      ? (down ? "Wall St forecasters best at calling a fall" : "Top Wall St forecasters: how much their stocks rose")
-      : "Wall St analysts with the highest accuracy") + when,
+      ? (down ? cap(who) + " best at calling a fall" : "Top " + who + ": how much their stocks rose")
+      : (f.source === "wallst" ? "Wall St analysts" : cap(who)) + " with the highest accuracy") + when,
       (where.length ? cap(where.join(", ")) + ". " : "") + "Only forecasters with a proven record, best first."));
-    // A board asked for YouTube or X counts calls from that source only, so
-    // nobody on it is listed as a Wall St analyst, whatever the rows say.
-    var other = f.source === "youtube" || f.source === "x";
-    var listed = !other && Array.isArray(d.wall_st_top) ? d.wall_st_top : [];
+    var listed = Array.isArray(d.card_top) ? d.card_top : [];
     // A Wall St row the answer already lists in full points to it by rank.
     var full = Array.isArray(d.rows) ? d.rows : [];
     listed = listed.map(function (b) {
       if (!b || !isNum(b.same_as_row)) return b;
       var r = full.filter(function (x) { return x && x.id === b.id; })[0];
-      return r || b;
+      // The source card_top gives wins: on a YouTube board a bank's channel is YouTube.
+      return r ? Object.assign({}, r, { source: b.source || r.source }) : b;
     });
     // Only records worth listening to, so the list never mixes verdicts.
     var best = listed.filter(function (b) { return b && b.name && listenTo(b); }).slice(0, BOARD_ROWS);
@@ -867,11 +870,11 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "Average for the stocks they said would rise, 3 months after each call.")
       : (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, on average." : "Average gain over the S&P 500 13 weeks after each call.")));
     var rows = el("div", "rows");
-    more(rows, best, 3, function (b, i) { return boardRow(i, b, onReturn, down).node; }, "forecasters");
+    // A label per row only when the board mixes sources.
+    var mixed = !srcWord && best.some(function (b) { return b.source && b.source !== best[0].source; });
+    more(rows, best, 3, function (b, i) { return boardRow(i, b, onReturn, down, mixed).node; }, "forecasters");
     if (!best.length)
-      rows.appendChild(el("div", "partial", other
-        ? "This card lists Wall St analysts only. The full list is in the answer."
-        : "No Wall St analyst has a proven record for this view yet."));
+      rows.appendChild(el("div", "partial", "No " + (srcWord ? srcWord + " forecaster" : "forecaster") + " has a proven record for this view yet."));
     card.appendChild(rows);
     if (best.length) {
       // A narrower word than the sector ("chips" on the Technology board) comes first.
@@ -892,7 +895,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (pair.length === 2) { var bb = el("div", "asks"); bb.appendChild(askChip("Compare " + pair[0].name + " and " + pair[1].name)); card.appendChild(bb); }
     // What "proven record" means goes in the small print, not as a legend.
     var bar = downBoard ? "Proven record here: 30+ checked calls, right at least half the time. " : PROVEN_FINE;
-    card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d, bar + FINE, ["Wall St"]));
+    var srcs = best.map(function (b) { return b.source; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d, bar + FINE, srcs.length ? srcs : null));
   }
 
   // A plain row: name left, a short value right, one grey line below.
