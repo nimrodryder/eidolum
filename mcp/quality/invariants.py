@@ -47,7 +47,11 @@ def _walk(node: Any, path: str, found: list[str]) -> None:
             expect = evidence._round1((right + close / 2) / total * 100)
             if abs(acc - expect) > 0.11:
                 found.append(f"{path}: accuracy {acc}% does not match its counts ({expect}%)")
-        warned = node.get("sample_warning") or node.get("sample_warnings")
+        # A row with a whole-record verdict ("proven", "not_proven", "weak")
+        # carries that instead of a small-sample note (Nimrod, 2026-12-16: one
+        # verdict, no "small sample" hedging; PR 142 dropped the notes there).
+        warned = (node.get("sample_warning") or node.get("sample_warnings")
+                  or node.get("record") in shape.VERDICTS)
         # A record on one stock is judged on the stock thresholds (5 / 10).
         one_stock = ".on_this_stock" in path
         small = evidence.STOCK_SMALL_SAMPLE if one_stock else evidence.SMALL_SAMPLE
