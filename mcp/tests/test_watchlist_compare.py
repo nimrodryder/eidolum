@@ -242,7 +242,9 @@ async def test_compare_card_is_attached():
     server = build_server(client_factory=api().client)
     async with Client(server) as c:
         tools = {t.name: t for t in (await c.list_tools()).tools}
-    assert tools["eidolum_compare"].meta["ui"]["resourceUri"] == "ui://eidolum/scorecard.html"
+    from eidolum_mcp.card import CARD_URI
+
+    assert tools["eidolum_compare"].meta["ui"]["resourceUri"] == CARD_URI
     assert "eidolum_watchlist" in tools
 
 
