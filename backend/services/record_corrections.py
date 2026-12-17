@@ -22,6 +22,19 @@ CORRECTIONS = [
         "unchanged": "The stock, up or down, price target and date of each call stayed the same.",
         "calls": 2928,
     },
+    {
+        "date": "2026-12-17",
+        "title": "Fixed misread stock symbols on 10 YouTube calls",
+        "what": (
+            "Our reader turned a few spoken company names into the wrong stock "
+            "symbol, so these calls could not be checked. We changed the symbol "
+            "on 10 calls to the company the speaker named: VCI to VICI (VICI "
+            "Properties, 7 calls), MCP to MCHP (Microchip), OZRK to OZK (Bank "
+            "OZK) and WIN to WYNN (Wynn Resorts)."
+        ),
+        "unchanged": "The person, up or down, price target, date and source of each call stayed the same.",
+        "calls": 10,
+    },
 ]
 
 

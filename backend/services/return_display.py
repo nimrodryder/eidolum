@@ -76,9 +76,26 @@ def verified_true_return(
     if entry <= 0:
         return None
     eval_date = evaluation_date or (prediction_date + timedelta(days=window_days or 90))
+    if _coin_priced(ticker):
+        got = verified_true_returns_batch(db, [(0, ticker, direction, entry_price,
+                                                prediction_date, evaluation_date, window_days)])
+        return got.get(0)
     ref = get_close(ticker, prediction_date, db=db)
     ev = get_close(ticker, eval_date, db=db)
     return _display_from_closes(direction, entry, ref, ev)
+
+
+def _coin_priced(ticker) -> bool:
+    """True for coins that are ALWAYS scored as the coin (BTC, ETH, XRP...).
+    Their letters are also ETF / stock tickers in price_bars, so they must be
+    checked against the coin price table, never price_bars. Collision symbols
+    (LTC, SOL, ...) stay on price_bars: there the equity is the analyst call."""
+    try:
+        from crypto_prices import is_crypto, COLLISION_SYMBOLS
+    except Exception:
+        return False
+    t = (ticker or "").upper()
+    return is_crypto(t) and t not in COLLISION_SYMBOLS
 
 
 def verified_true_returns_batch(db, items) -> dict:
@@ -115,20 +132,43 @@ def verified_true_returns_batch(db, items) -> dict:
 
     closes = {}
     if slot_key:
-        idxs = list(range(len(slot_key)))
-        try:
-            rows = db.execute(_t("""
+        # Coins read the coin price table (BTCUSD...), everything else
+        # price_bars. A coin must never be checked against the ETF that
+        # shares its letters.
+        from services.price_fetch import crypto_table_symbol
+        eq = [i for i, tk in enumerate(tickers) if not _coin_priced(tk)]
+        coin = [i for i, tk in enumerate(tickers) if _coin_priced(tk)]
+        lookups = (
+            (eq, "price_bars", "b.ticker", "b.bar_date", lambda tk: tk),
+            (coin, "fmp_crypto_prices", "b.symbol", "b.date", crypto_table_symbol),
+        )
+        for idxs, table, key_col, date_col, to_key in lookups:
+            if not idxs:
+                continue
+            sql = _t(f"""
                 SELECT u.idx,
-                       (SELECT b.close FROM price_bars b
-                         WHERE b.ticker = u.tk
-                           AND b.bar_date BETWEEN u.td - 10 AND u.td + 10
-                         ORDER BY ABS(b.bar_date - u.td) LIMIT 1)
+                       (SELECT b.close FROM {table} b
+                         WHERE {key_col} = u.tk
+                           AND {date_col} BETWEEN u.td - 10 AND u.td + 10
+                         ORDER BY ABS({date_col} - u.td) LIMIT 1)
                 FROM unnest(:idxs ::int[], :tks ::text[], :tds ::date[]) AS u(idx, tk, td)
-            """), {"idxs": idxs, "tks": tickers, "tds": dates}).fetchall()
+            """)
+            params = {"idxs": idxs, "tks": [to_key(tickers[i]) for i in idxs],
+                      "tds": [dates[i] for i in idxs]}
+            try:
+                if table == "price_bars":
+                    rows = db.execute(sql, params).fetchall()
+                else:
+                    # Savepoint: a missing coin table must not abort the
+                    # caller's transaction.
+                    with db.begin_nested():
+                        rows = db.execute(sql, params).fetchall()
+            except Exception:
+                if table == "price_bars":
+                    return out  # leave every still-pending key as None ("—") on failure
+                continue  # coins stay None ("—")
             for idx, close in rows:
                 closes[slot_key[idx]] = float(close) if close is not None else None
-        except Exception:
-            return out  # leave every still-pending key as None ("—") on failure
 
     for key, (direction, entry) in meta.items():
         out[key] = _display_from_closes(direction, entry, closes.get((key, "ref")), closes.get((key, "eval")))

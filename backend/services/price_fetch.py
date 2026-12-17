@@ -71,7 +71,7 @@ def polygon_crypto_history(ticker: str, days: int = 730) -> dict:
             close = bar.get("c")
             if ts_ms and close and float(close) > 0:
                 ds = datetime.utcfromtimestamp(ts_ms / 1000).strftime("%Y-%m-%d")
-                prices[ds] = round(float(close), 2)
+                prices[ds] = _crypto_round(close)
         return prices
     except Exception:
         return {}
@@ -113,24 +113,121 @@ def tiingo_crypto_history(ticker: str, days: int = 1825) -> dict:
             date_iso = bar.get("date", "")
             close = bar.get("close")
             if date_iso and close and float(close) > 0:
-                prices[date_iso[:10]] = round(float(close), 2)
+                prices[date_iso[:10]] = _crypto_round(close)
         return prices
     except Exception:
         return {}
 
 
+def _crypto_round(close) -> float:
+    """Keep enough precision for sub-cent coins. round(x, 2) turned SHIB and
+    PEPE closes into 0.0, which the evaluator then read as "no price"."""
+    return round(float(close), 8)
+
+
+def crypto_table_symbol(ticker: str) -> str:
+    """Symbol of a coin in the local fmp_crypto_prices table (BTC -> BTCUSD)."""
+    return f"{ticker.upper()}USD"
+
+
+def local_crypto_history(ticker: str, db=None) -> dict:
+    """Daily USD closes for a coin from the local fmp_crypto_prices table.
+
+    This table holds COIN prices only (BTCUSD, ETHUSD, ...). It is never
+    price_bars, where BTC / ETH / XRP are exchange-traded funds with the same
+    letters. Returns {date_str: close} or {} when the coin is not there or on
+    any error."""
+    if not is_crypto(ticker):
+        return {}
+    from sqlalchemy import text as _sql
+    own = db is None
+    if own:
+        from database import BgSessionLocal
+        db = BgSessionLocal()
+    try:
+        rows = db.execute(_sql(
+            "SELECT date, close FROM fmp_crypto_prices "
+            "WHERE symbol = :s AND close > 0"
+        ), {"s": crypto_table_symbol(ticker)}).fetchall()
+        return {r[0].strftime("%Y-%m-%d"): _crypto_round(r[1]) for r in rows}
+    except Exception as e:
+        print(f"[CryptoPrices] local read failed for {ticker}: {e}", flush=True)
+        return {}
+    finally:
+        if own:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
+def persist_crypto_bars(ticker: str, prices: dict, source: str = "live_eval", db=None) -> int:
+    """Write live coin closes into fmp_crypto_prices so the next run reads
+    them locally. Idempotent (ON CONFLICT DO NOTHING). Returns rows sent."""
+    if not prices or not is_crypto(ticker):
+        return 0
+    from sqlalchemy import text as _sql
+    own = db is None
+    if own:
+        from database import BgSessionLocal
+        db = BgSessionLocal()
+    try:
+        sym = crypto_table_symbol(ticker)
+        rows = [{"s": sym, "d": d, "c": float(c), "src": source}
+                for d, c in prices.items() if c and float(c) > 0]
+        if rows:
+            db.execute(_sql(
+                "INSERT INTO fmp_crypto_prices (symbol, date, close, source) "
+                "VALUES (:s, CAST(:d AS DATE), :c, :src) "
+                "ON CONFLICT (symbol, date) DO NOTHING"
+            ), rows)
+            db.commit()
+        return len(rows)
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        print(f"[CryptoPrices] local write failed for {ticker}: {e}", flush=True)
+        return 0
+    finally:
+        if own:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
+LOCAL_CRYPTO_FRESH_DAYS = 3
+
+
 def fetch_crypto_history(ticker: str) -> dict:
-    """Cached wrapper: try Polygon first, fall back to Tiingo on empty.
+    """Coin price history: local fmp_crypto_prices first, live on top.
+
+    The local table has years of coin closes (harvested 2026-06), so old
+    calls score with no API call. Live Polygon / Tiingo only adds the days
+    the table does not have yet; their bars are written back to the table.
     Returns {} for non-crypto tickers so callers can use this as a
-    guarded short-circuit in front of an equity fetcher chain."""
+    guarded short-circuit in front of an equity fetcher chain. Never
+    touches price_bars (equity / ETF prices)."""
     if not is_crypto(ticker):
         return {}
     sym = ticker.upper()
     if sym in _crypto_history_cache:
         return _crypto_history_cache[sym]
-    prices = polygon_crypto_history(sym)
-    if not prices:
-        prices = tiingo_crypto_history(sym)
+    local = local_crypto_history(sym)
+    today = datetime.utcnow().date()
+    if local:
+        newest = datetime.strptime(max(local), "%Y-%m-%d").date()
+        if (today - newest).days <= LOCAL_CRYPTO_FRESH_DAYS:
+            _crypto_history_cache[sym] = local
+            return local
+    live = polygon_crypto_history(sym)
+    if not live:
+        live = tiingo_crypto_history(sym)
+    if live:
+        persist_crypto_bars(sym, live)
+    prices = {**local, **live}
     if prices:
         _crypto_history_cache[sym] = prices
     return prices
@@ -148,5 +245,8 @@ __all__ = [
     "polygon_crypto_history",
     "tiingo_crypto_history",
     "fetch_crypto_history",
+    "local_crypto_history",
+    "persist_crypto_bars",
+    "crypto_table_symbol",
     "clear_crypto_cache",
 ]
