@@ -1235,7 +1235,8 @@ async def test_check_call_errors_are_actionable():
 
 
 async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
-    from eidolum_mcp.card import CARD_URI
+    from eidolum_mcp import __version__
+    from eidolum_mcp.card import CARD_URI, LEGACY_CARD_URI
 
     server = build_server(client_factory=FakeAPI().client, report_usage=False)
     async with Client(server) as c:
@@ -1262,7 +1263,10 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
     for n in with_card:
         assert tools[n].meta["ui"] == {"resourceUri": CARD_URI}
         assert tools[n].meta["ui/resourceUri"] == CARD_URI  # older spelling
-    assert [str(r.uri) for r in resources] == [CARD_URI]
+    # The address carries the version, so apps that keep a copy of the card
+    # by address fetch a fresh one after every update; the old address stays.
+    assert CARD_URI == f"ui://eidolum/scorecard-{__version__}.html"
+    assert sorted(str(r.uri) for r in resources) == sorted([CARD_URI, LEGACY_CARD_URI])
     assert page.mime_type == "text/html;profile=mcp-app"
     assert page.text.startswith("<!doctype html>")
 
@@ -1465,26 +1469,28 @@ async def test_leaderboard_period_with_no_rows_says_why():
     assert out["period"]["label"] == "2025"
 
 
-async def test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_list():
-    """The card's analysts come from every fetched row, not from the first
-    `limit` rows: other sources near the top must not push analysts off it."""
+async def test_leaderboard_card_gets_five_proven_records_however_short_the_list():
+    """The card's names come from every fetched row, not from the first
+    `limit` rows, and from every source, each with its source (Nimrod,
+    2026-12-17: why does it say only Wall Street?)."""
     seen: list = []
     out = data(await call(_board_api(seen), "eidolum_leaderboard", {"limit": 3}))
     assert seen[0]["limit"] == "25"
     assert len(out["rows"]) == 3
-    top = out["wall_st_top"]
-    # Only strong records: Priya Nair (17 calls to rise) and Mia Castellan
-    # (29) are not proven yet, so the card does not list them.
-    assert [b["name"] for b in top] == [
-        "Dana Whitfield", "Omar Reyes", "Lena Fischer", "Tom Okafor",
+    top = out["card_top"]
+    # Only proven records, any source: Priya Nair (17 calls to rise) and Mia
+    # Castellan (29) are not proven yet, so the card does not list them.
+    assert [(b["name"], b["source"]) for b in top] == [
+        ("Chip Channel", "YouTube"), ("Dana Whitfield", "Wall St"), ("Channel Two", "YouTube"),
+        ("Omar Reyes", "Wall St"), ("Lena Fischer", "Wall St"),
     ]
     # A row already listed in full is named by its rank there, not repeated.
     by_id = {r["id"]: r for r in out["rows"]}
     for b in top:
         if b["id"] in by_id:
-            assert set(b) == {"id", "name", "same_as_row"} and by_id[b["id"]]["rank"] == b["same_as_row"]
+            assert set(b) == {"id", "name", "same_as_row", "source"} and by_id[b["id"]]["rank"] == b["same_as_row"]
     top = [by_id.get(b["id"], b) if "same_as_row" in b else b for b in top]
-    first = top[0]
+    first = next(b for b in top if b["name"] == "Dana Whitfield")
     assert first["return_vs_sp500"]["avg_13_week_return_above_sp500_pct"] == 14.2
     assert first["right"] + first["close"] + first["wrong"] == first["scored_calls"] == 120
     assert first["eidolum_url"].startswith("https://www.eidolum.com/")
@@ -1496,37 +1502,39 @@ async def test_leaderboard_card_gets_five_wall_st_analysts_however_short_the_lis
     out = data(await call(_board_api(seen, by_return=False), "eidolum_leaderboard", {}))
     assert out["ranked_on"] == "accuracy"
 
-    # A YouTube-only board has no analysts: an empty list, and the card says so.
+    # A YouTube-only board lists its proven YouTube records.
     body = [r for r in _board_body() if r["platform"] == "youtube"]
     out = data(await call(FakeAPI({"/api/leaderboard": (200, body)}), "eidolum_leaderboard",
                           {"source": "youtube"}))
-    assert out["wall_st_top"] == []
+    assert out["card_top"] and {b["source"] for b in out["card_top"]} == {"YouTube"}
 
 
-def test_leaderboard_card_lists_wall_st_analysts_only():
+def test_leaderboard_card_lists_proven_records_from_every_source():
     from eidolum_mcp.card import CARD_HTML
 
-    assert "d.wall_st_top" in CARD_HTML and "var BOARD_ROWS = 5;" in CARD_HTML
+    assert "d.card_top" in CARD_HTML and "var BOARD_ROWS = 5;" in CARD_HTML
     assert "else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);" in CARD_HTML
-    assert "This card lists Wall St analysts only." in CARD_HTML
+    assert "This card lists Wall St analysts only." not in CARD_HTML
+    # No title says Wall St unless Wall St was asked for, and none names the S&P 500.
+    assert '"Top " + who + ": how much their stocks rose"' in CARD_HTML
+    assert "beat the S&P 500 most" not in CARD_HTML.split("function renderBoard")[1].split("function ")[0]
 
 
 # ── found by the wide live sweep (December 2026) ────────────────────────────
 
 
-async def test_leaderboard_card_names_nobody_on_a_youtube_or_x_board():
+async def test_leaderboard_card_labels_a_youtube_or_x_board_with_that_source():
     """A board asked for YouTube counts YouTube calls only, also for a firm
-    whose profile says Wall St. The card must not list it as a Wall St analyst."""
-    for source in ("youtube", "x"):
+    whose profile says Wall St (a bank's channel): the card labels it YouTube."""
+    for source, word in (("youtube", "YouTube"), ("x", "X")):
         out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": source}))
         assert any(r["source"] == "Wall St" for r in out["rows"])  # the rows still say what they are
-        assert out["wall_st_top"] == []
+        assert out["card_top"] and {b["source"] for b in out["card_top"]} == {word}
     out = data(await call(_board_api([]), "eidolum_leaderboard", {"source": "wallst"}))
-    assert len(out["wall_st_top"]) == 4  # the 4 strong records; 2 are not proven yet
+    assert [b["source"] for b in out["card_top"]] == ["Wall St"] * 4  # the 4 proven Wall St records
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'var other = f.source === "youtube" || f.source === "x";' in CARD_HTML
-    assert "var listed = !other && Array.isArray(d.wall_st_top) ? d.wall_st_top : [];" in CARD_HTML
+    assert "var listed = Array.isArray(d.card_top) ? d.card_top : [];" in CARD_HTML
 
 
 def test_leaderboard_card_says_down_calls_whatever_the_ranking():
@@ -2184,8 +2192,12 @@ async def test_year_board_judges_the_whole_record_and_ranks_on_the_year():
     out = data(await call(FakeAPI({"/api/leaderboard": route}), "eidolum_leaderboard", {"year": 2025}))
     assert_no_leaks(out)
     by_id = {r["id"]: r for r in out["rows"]}
-    top = [by_id.get(b["id"], b) if "same_as_row" in b else b for b in out["wall_st_top"]]
-    assert [b["name"] for b in top] == ["Dana Whitfield", "Tom Okafor", "Mia Castellan"]
+    top = [by_id.get(b["id"], b) if "same_as_row" in b else b for b in out["card_top"]]
+    # Every source; Omar (under 10 in the year), Lena (not proven overall)
+    # and Priya (weak overall) stay off however good their year was.
+    assert [b["name"] for b in top] == [
+        "Chip Channel", "Dana Whitfield", "Channel Two", "Semis Trader", "Channel Three",
+    ]
     assert {r["name"]: r["record"] for r in out["rows"]}["Lena Fischer"] == "not_proven"
     assert {r["name"]: r["record"] for r in out["rows"]}["Priya Nair"] == "weak"
     # "Right overall" is the whole history's share, not the year's.
@@ -2267,6 +2279,6 @@ def test_board_title_says_how_much_their_stocks_rose():
     no "most" claim that a longer record placed lower could contradict."""
     from eidolum_mcp.card import CARD_HTML
 
-    assert '"Top Wall St forecasters: how much their stocks rose"' in CARD_HTML
-    assert "Wall St forecasters who beat the S&P 500 most" not in CARD_HTML
+    assert '"Top " + who + ": how much their stocks rose"' in CARD_HTML
+    assert "beat the S&P 500 most" not in CARD_HTML.split("function renderBoard")[1].split("function ")[0]
     assert "Longer records count for more, so a bigger number can sit lower." in CARD_HTML

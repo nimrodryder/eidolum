@@ -593,7 +593,7 @@ def search_row(r: dict[str, Any]) -> dict[str, Any]:
 
 
 # Rows on the leaderboard card, which lists Wall St analysts only.
-WALL_ST_BOARD_ROWS = 5
+PROVEN_BOARD_ROWS = 5
 # Fewest up calls with a 13-week result on the default (return) board, as on
 # the site's Best board; the API steps down to 20 / 10 on a thin board.
 BOARD_MIN_UP_CALLS = 30
@@ -933,24 +933,24 @@ def board_min_calls_note(rows: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def wall_st_board(
+def proven_board(
     rows: list[dict[str, Any]], source: str = "all", listed: list[dict[str, Any]] | None = None,
     down: bool = False,
 ) -> list[dict[str, Any]] | None:
-    """The same ranking, Wall St analysts only, for the leaderboard card.
-    Taken from every fetched row, not only the ones the answer lists. None
+    """The same ranking, proven records only, for the leaderboard card: every
+    source (Wall St, YouTube, X), each with its source, so the card can label
+    it. Taken from every fetched row, not only the ones the answer lists. None
     when no row says where it comes from. Only records worth listening to
     (listen_to) are kept, so the card never mixes verdicts (Nimrod,
-    2026-12-16: "people just want to know who to listen to").
+    2026-12-16: "people just want to know who to listen to"; 2026-12-17: why
+    does it say only Wall Street).
 
     A board asked for YouTube or X counts only calls from that source, also
-    for a firm whose profile says Wall St (a bank's or a research house's
-    video channel). Those rows are not Wall St analyst calls, so the list is
-    empty there and the card says it lists Wall St analysts only."""
+    for a firm whose profile says Wall St (a bank's video channel), so there
+    every row is labelled with the asked source."""
     if not any(r.get("source") for r in rows):
         return None
-    if source in ("youtube", "x"):
-        return []
+    asked = {"youtube": "YouTube", "x": "X"}.get(source)
     keep = ("id", "name", "accuracy_pct", "scored_calls", "right", "close", "wrong",
             "return_vs_sp500", "record", "accuracy_whole_history_pct", "eidolum_url")
     # A row the answer already lists in `rows` is named here by its rank there
@@ -960,13 +960,18 @@ def wall_st_board(
     }
     out = []
     for r in rows:
-        if r.get("source") != "Wall St" or not r.get("name") or not listen_to(r, down):
+        src = asked or r.get("source")
+        if not src or not r.get("name") or not listen_to(r, down):
+            continue
+        if source == "wallst" and src != "Wall St":
             continue
         if r.get("id") in listed_rank:
-            out.append({"id": r["id"], "name": r["name"], "same_as_row": listed_rank[r["id"]]})
+            item = {"id": r["id"], "name": r["name"], "same_as_row": listed_rank[r["id"]]}
         else:
-            out.append({k: r[k] for k in keep if k in r})
-        if len(out) >= WALL_ST_BOARD_ROWS:
+            item = {k: r[k] for k in keep if k in r}
+        item["source"] = src
+        out.append(item)
+        if len(out) >= PROVEN_BOARD_ROWS:
             break
     return out
 
@@ -1118,7 +1123,7 @@ HOW_TO_READ = {
         "'not_proven' (fewer than 30 checked calls, or fewer than 30 calls to rise with a "
         "3-month result) or 'weak' (enough calls, but under half right or behind the S&P "
         "500). A board's period or filter only decides the order; a row needs 10+ checked "
-        "calls in it. wall_st_top, which the card shows, lists only proven records. When you name "
+        "calls in it. card_top, which the card shows, lists only proven records, from every source. When you name "
         "who to listen to, name the proven records; for anyone else you mention, say the "
         "verdict in plain words ('not proven yet', 'weak record'), never as a hedge."
     ),
