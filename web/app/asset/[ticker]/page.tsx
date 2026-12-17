@@ -141,7 +141,15 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
 
       {prices.length > 1 && (
         <Section id="price" title={`${t} price, ${monthYear(prices[0].date)} to ${monthYear(lastPrice.date)}`}>
-          <PriceChart prices={prices} label={`${t} closing price over the last year`} />
+          <PriceChart
+            prices={prices}
+            label={`${t} closing price over the last year${isOn("stockChartCalls") ? ", with a mark where each of the newest checked calls was made" : ""}`}
+            calls={
+              isOn("stockChartCalls")
+                ? recent.map((r) => ({ date: r.prediction_date, direction: r.direction, outcome: r.outcome, who: r.forecaster?.name ?? "A forecaster" }))
+                : []
+            }
+          />
         </Section>
       )}
 
@@ -189,7 +197,12 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
 
 function WhoWasRight({ c }: { c: AssetConsensus }) {
   const t = c.ticker;
-  const top = c.top_accurate_forecasters ?? [];
+  // The heading says "sorted by % right", so sort by the number each row shows
+  // (rounded the same way), then by how many calls it rests on. The API's own
+  // order can differ by a point or two after rounding.
+  const top = [...(c.top_accurate_forecasters ?? [])].sort(
+    (a, b) => Math.round(b.ticker_accuracy ?? 0) - Math.round(a.ticker_accuracy ?? 0) || (b.ticker_predictions ?? 0) - (a.ticker_predictions ?? 0),
+  );
   const few = c.few_calls_forecasters ?? [];
   if (top.length === 0) {
     return (

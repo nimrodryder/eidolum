@@ -9,6 +9,7 @@ import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
 import { getBoard, getGlobalStats, getHomepageData, getRecentlyScored, getTopPicks } from "@/lib/api";
 import type { FeaturedCall } from "@/lib/api";
+import { isCrypto } from "@/lib/crypto";
 import { company, day, n, roundDown } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
@@ -42,7 +43,10 @@ export default async function Home() {
   // The opening specimen: the newest checked call that has the person's own words,
   // so the first screen shows the record itself, not a promise about it.
   const scored = (recent ?? []).filter((c) => c.outcome && c.outcome !== "pending");
-  const quoted = scored.slice(0, 12).filter((c) => (c.source_verbatim_quote?.trim().length ?? 0) >= 24 && (c.source_verbatim_quote?.length ?? 0) <= 160);
+  // Stocks only: the page asks who is right about stocks, so a coin call never opens it.
+  const quoted = scored
+    .slice(0, 30)
+    .filter((c) => !isCrypto(c.ticker) && (c.source_verbatim_quote?.trim().length ?? 0) >= 24 && (c.source_verbatim_quote?.length ?? 0) <= 160);
   const lead = quoted[0] ?? null;
   const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id).slice(0, 5);
 

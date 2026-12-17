@@ -190,7 +190,7 @@ function DocketRow({
         <div className="flex items-center justify-between gap-4">
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             {who && (
-              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center truncate text-lead font-extrabold text-ink underline-offset-4 hover:underline lg:min-h-0">
+              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center text-lead font-extrabold text-ink underline-offset-4 [overflow-wrap:anywhere] hover:underline lg:min-h-0">
                 {who.name}
               </Link>
             )}

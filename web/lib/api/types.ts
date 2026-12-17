@@ -167,6 +167,8 @@ export type Forecaster = {
   avg_return?: number | null;
   first_prediction_date?: string | null;
   total_all_predictions?: number;
+  /** Share right (close counts half) after each checked call, oldest check first; thinned to about 50 points. */
+  accuracy_over_time?: { prediction_number: number; cumulative_accuracy: number; correct: number; total: number }[];
   prediction_counts?: {
     evaluated?: number;
     hits?: number;

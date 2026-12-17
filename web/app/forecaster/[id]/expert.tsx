@@ -9,6 +9,7 @@ import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { Stat, StatGrid } from "@/components/Stat";
 import { TrackChart } from "@/components/TrackChart";
+import { AccuracyLine } from "@/components/AccuracyLine";
 import {
   CALLS_PER_PAGE,
   type CallFilter,
@@ -386,6 +387,12 @@ export async function ExpertPage({
 
       {first && (
         <>
+          {isOn("expertAccuracyLine") && (f.accuracy_over_time?.length ?? 0) > 2 && (
+            <Section id="over-time" title="How their % right changed" sub={`After each checked call, from their 10th on (${WORDS.closeHalf}).`}>
+              <AccuracyLine points={f.accuracy_over_time ?? []} name={f.name} />
+            </Section>
+          )}
+
           {isOn("expertChart") && track?.series && track.series.length > 1 && (
             <Section
               id="vs-sp"

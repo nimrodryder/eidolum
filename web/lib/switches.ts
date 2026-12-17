@@ -21,6 +21,11 @@ export const SWITCHES = {
   stockWhoWasRight: true,
   /** Stock page: price chart. */
   stockChart: true,
+  /** Stock page: on the price chart, a mark where each of the newest checked calls was made
+   *  (triangle = up/down, solid green = Right, solid ink = Close, open red = Wrong). Nimrod said yes 2026-12-17. */
+  stockChartCalls: true,
+  /** Expert page: one line of their % right (close counts half) after each checked call. Nimrod said yes 2026-12-17. */
+  expertAccuracyLine: true,
   /** Expert, stock and list pages: folded "How these numbers are worked out" next to the numbers. */
   methodHelp: true,
   /** Expert page: All / Right / Wrong / Waiting tabs over the calls (/forecaster/[id]/calls/right ...). */
