@@ -2143,9 +2143,10 @@ def test_no_card_says_strong_record_or_lists_a_badge_per_name():
                  shape.HOW_TO_READ["record"]):
         assert not re.search(r"strong(\\u00A0|\s)record", text, re.I)
     now = CARD_HTML.split("function renderNow(d)")[1].split("function render(d)")[0]
-    assert '"badge"' not in now and "PROVEN_LINE" in now
+    assert '"badge"' not in now
     assert '"Also: "' not in now and '" say"' not in now
-    assert "expects a " in CARD_HTML and "Only forecasters with a proven record." in CARD_HTML
+    # The bar is said once, in the small print (Nimrod, 2026-12-17).
+    assert "expects a " in CARD_HTML and "Only forecasters with a proven record." not in CARD_HTML
 
 
 def test_cards_drop_data_through_ask_and_period_subtitle():

@@ -180,7 +180,12 @@ def test_now_card_reads_the_answer_and_names_every_proven_record():
     assert 'SOURCE_WORD[p.source] || p.source' in CARD_HTML
     assert "var p = ps[0]; led[p.name] = true;" in CARD_HTML  # a new name leads each stock when there is one
     now = CARD_HTML.split("function renderNow(d) {", 1)[1].split("\n  function render(d) {", 1)[0]
-    assert "PROVEN_LINE" in now and "sampleFlag(" not in now and "how([" not in now
+    assert "sampleFlag(" not in now and "how([" not in now
+    # Everyone who made the call opens under the first, at the same size: no
+    # small "Also expects a rise: X" line (Nimrod, 2026-12-17).
+    assert '"Also expect' not in now and '"Also expects a "' not in now
+    assert 'ps.slice(1).forEach(function (q) { var box = el("div", "person"); person(box, q);' in now
+    assert '"Show " + k + " more who "' in now
     assert "Their record, not a recommendation." in CARD_HTML
     # The stock card says what the top-ranked forecasters are calling on it now.
     assert "d.top_ranked_forecasters_now" in CARD_HTML
