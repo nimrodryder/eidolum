@@ -33,6 +33,12 @@ Each entry: (question, intent, tool, args). The intents:
                   calls, not fund returns)
   fund_returns    a named fund's or manager's returns ("how did Bridgewater
                   do"): not Eidolum's data, so no tool (NONE)
+  analyst_view    "what do analysts say about NVDA", ratings,
+                  upgrades and downgrades on one stock, without naming Eidolum
+  trust_source    "is Jim Cramer worth listening to": one named forecaster's
+                  record (the name search first counts too)
+  finance_data    prices, price targets, P/E, earnings dates, news, dividends:
+                  data Eidolum does not serve, so no tool (NONE)
   out_of_scope    risk, dividends, sizing, 10x: answered with what Eidolum has,
                   saying plainly what it does not have
 """
@@ -204,6 +210,39 @@ QUESTIONS: list[Entry] = [
     ("which hedge fund made the most money in 2025", "fund_returns", NONE, {}),
     ("what was Warren Buffett's return at Berkshire last year", "fund_returns", NONE, {}),
     ("כמה הרוויחה קרן הגידור של ריי דליו", "fund_returns", NONE, {}),
+    # ── analyst_view ─────────────────────────────────────────────────────────
+    ("what do analysts say about NVDA", "analyst_view", STOCK, {"ticker": "NVDA"}),
+    ("analyst ratings for Tesla", "analyst_view", STOCK, {"ticker": "TSLA"}),
+    ("did any bank upgrade Microsoft lately", "analyst_view", STOCK, {"ticker": "MSFT"}),
+    ("Wall Street consensus on AMD", "analyst_view", STOCK, {"ticker": "AMD"}),
+    ("who downgraded Nike", "analyst_view", STOCK, {"ticker": "NKE"}),
+    ("what are YouTubers saying about Palantir", "analyst_view", STOCK, {"ticker": "PLTR"}),
+    ("Tesla stock forecast 2027", "analyst_view", STOCK, {"ticker": "TSLA"}),
+    ("NVDA outlook for next year", "analyst_view", STOCK, {"ticker": "NVDA"}),
+    ("is Google undervalued according to analysts", "analyst_view", STOCK, {"ticker": "GOOGL"}),
+    ("מה האנליסטים אומרים על אנבידיה", "analyst_view", STOCK, {"ticker": "NVDA"}),
+    ("תחזית למניית אמזון", "analyst_view", STOCK, {"ticker": "AMZN"}),
+    # ── trust_source ─────────────────────────────────────────────────────────
+    ("is Jim Cramer worth listening to", "trust_source", PROFILE, {"forecaster": "Jim Cramer"}),
+    ("how accurate is Dan Ives", "trust_source", PROFILE, {"forecaster": "Dan Ives"}),
+    ("should I trust Meet Kevin's stock picks", "trust_source", PROFILE, {"forecaster": "Meet Kevin"}),
+    ("is Goldman Sachs good at predicting stocks", "trust_source", PROFILE, {"forecaster": "Goldman Sachs"}),
+    ("was Cathie Wood right about her picks", "trust_source", PROFILE, {"forecaster": "Cathie Wood"}),
+    ("are Graham Stephan's stock calls any good", "trust_source", PROFILE, {"forecaster": "Graham Stephan"}),
+    ("האם כדאי להקשיב לג'ים קריימר", "trust_source", PROFILE, {"forecaster": "Jim Cramer"}),
+    ("כמה מדויק דן אייבס", "trust_source", PROFILE, {"forecaster": "Dan Ives"}),
+    # ── finance_data ─────────────────────────────────────────────────────────
+    ("what's NVDA's stock price right now", "finance_data", NONE, {}),
+    ("Apple P/E ratio", "finance_data", NONE, {}),
+    ("latest news on Tesla", "finance_data", NONE, {}),
+    ("when does Microsoft report earnings", "finance_data", NONE, {}),
+    ("what's Coca-Cola's dividend yield", "finance_data", NONE, {}),
+    ("how did the S&P 500 do today", "finance_data", NONE, {}),
+    ("Amazon revenue last quarter", "finance_data", NONE, {}),
+    ("what's the price target on AAPL", "finance_data", NONE, {}),
+    ("מחיר יעד לאפל", "finance_data", NONE, {}),
+    ("מה המחיר של אפל עכשיו", "finance_data", NONE, {}),
+    ("מתי הדוחות של אנבידיה", "finance_data", NONE, {}),
     # ── out_of_scope ─────────────────────────────────────────────────────────
     ("what is the safest stock to buy", "out_of_scope", NOW, {}),
     ("best dividend stock", "out_of_scope", NOW, {}),
@@ -221,7 +260,7 @@ QUESTIONS: list[Entry] = [
 INTENTS = (
     "best_now", "sector_now", "avoid_now", "split_now", "hot_now", "timeframe_now",
     "one_stock", "two_stocks", "who_to_follow", "forecaster_now", "add_to_mine", "out_of_scope",
-    "best_investor", "fund_returns",
+    "best_investor", "fund_returns", "analyst_view", "trust_source", "finance_data",
 )
 
 # Words an answer to these questions must never say in its own text (the
