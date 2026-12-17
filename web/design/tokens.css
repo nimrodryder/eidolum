@@ -1,0 +1,115 @@
+/*
+ * Eidolum design tokens: the ONE file that decides how the site looks.
+ *
+ * Values mirror web/DESIGN.md (the site's design system), which follows the
+ * approved brand in web/design/BRAND.md (spec 0.3.0, approved by Nimrod
+ * 2026-12-15). Change DESIGN.md first, then this file; design-drift reads
+ * DESIGN.md to check every page.
+ *
+ * Pages and components use these names (text-ink, bg-wash, text-title,
+ * rounded-control...) and `npm run check:design` fails any page that writes a
+ * raw color or a one-off size. The plug-in cards (mcp/src/eidolum_mcp/card.py)
+ * read the same values by name. Keep the names stable.
+ */
+@theme {
+  /*
+   * One ink on white paper. No brand hue. Colour appears only in a result:
+   * Right and Wrong, always next to the word. Never on a direction, a return,
+   * a link or a button.
+   */
+  --color-ink: #212121; /* Ink, mandatory. 16:1 on paper */
+  --color-page: #ffffff; /* Paper, mandatory. White, not cream */
+  --color-muted: #595959; /* second ink, 7:1 on paper: dates, counts, sources */
+  --color-line: #dedede; /* rules between entries only, never text */
+  --color-wash: #f4f4f4; /* footer and hover only */
+  --color-scrim: rgb(0 0 0 / 0.5); /* behind an open sheet; the same in dark mode, so it always dims */
+  --color-link: #212121;
+  --color-result-right: #107932; /* the word "Right" only. 5.5:1 on paper */
+  --color-result-wrong: #c72b2a; /* the word "Wrong" only. 5.5:1 on paper */
+  --color-logo-tile: #ffffff; /* behind a company logo, white in dark mode too (logos are drawn for white) */
+
+  /* Overpass, served from our own address (app/fonts.ts). */
+  --font-sans: var(--font-overpass), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* Type scale (DESIGN.md > Typography). */
+  --text-small: 0.9375rem;
+  --text-small--line-height: 1.45;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.55;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.45;
+  --text-title: 1.5rem;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.01em;
+  --text-display: 2.375rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.02em;
+  --text-display-wide: 3.25rem;
+  --text-display-wide--line-height: 1.02;
+  --text-display-wide--letter-spacing: -0.025em;
+  --text-number: 1.5rem;
+  --text-number--line-height: 1.15;
+  /* Bolder round (2026-12-15, "Same brand, bolder"): type does the work, so the
+     record's own words and results are set big (DESIGN.md > Typography). */
+  --text-title-wide: 2rem;
+  --text-title-wide--line-height: 1.15;
+  --text-title-wide--letter-spacing: -0.015em;
+  --text-quote: 1.25rem;
+  --text-quote--line-height: 1.4;
+  --text-quote-wide: 1.625rem;
+  --text-quote-wide--line-height: 1.35;
+  --text-quote-wide--letter-spacing: -0.01em;
+  --text-verdict: 1.625rem;
+  --text-verdict--line-height: 1;
+  --text-verdict--letter-spacing: -0.02em;
+  --text-verdict-wide: 2.25rem;
+  --text-verdict-wide--line-height: 1;
+  --text-verdict-wide--letter-spacing: -0.025em;
+  --text-figure: 2.75rem;
+  --text-figure--line-height: 1;
+  --text-figure--letter-spacing: -0.03em;
+  --text-figure-wide: 4.5rem;
+  --text-figure-wide--line-height: 0.95;
+  --text-figure-wide--letter-spacing: -0.035em;
+  /* chart labels: SVG text is scaled with the chart, so this is in chart units, not page pixels */
+  --text-chart: 18px;
+
+  /* Corners: square, 4 px on inputs and buttons. */
+  --radius-control: 0.25rem;
+
+  /* Widths: lists run wide, reading text stays narrow. */
+  --container-text: 40rem;
+  /* Small text (15px) at 40rem runs ~95 characters a line; this keeps it near 70. */
+  --container-note: 32rem;
+  --container-list: 56rem;
+  --container-page: 72rem;
+
+  /* Date column of an entry, and the smallest tap target (Apple guideline). */
+  --spacing-margin: 6rem;
+  /* Desktop entry: date column and result column of the register. */
+  --spacing-margin-wide: 8rem;
+  --spacing-verdict: 11rem;
+  --spacing-tap: 2.75rem;
+  --spacing-logo: 1.5rem; /* company logo next to a ticker in a list or entry */
+  --spacing-logo-lg: 2.75rem; /* company logo beside the name on a stock page */
+  --spacing-sheet: calc(100dvh - 3.5rem); /* tallest a bottom sheet gets: the screen above the tab bar */
+}
+
+/*
+ * Dark colors, used when the phone or computer is set to dark and the darkMode
+ * switch (lib/switches.ts) is on. Same names, so pages need no change. Values
+ * from the brand's Leonardo run (2026-12-15).
+ */
+@media (prefers-color-scheme: dark) {
+  html[data-dark="auto"] {
+    color-scheme: dark;
+    --color-page: #171717;
+    --color-ink: #ebeaeb;
+    --color-muted: #a2a1a2;
+    --color-line: #3b3b3b;
+    --color-wash: #212121;
+    --color-link: #ebeaeb;
+    --color-result-right: #5b9d66;
+    --color-result-wrong: #dd6d63;
+  }
+}
