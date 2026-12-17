@@ -361,8 +361,12 @@ def get_ticker_chart(
     end_date = datetime.utcnow().strftime("%Y-%m-%d")
     start_date = (datetime.utcnow() - _td(days=days)).strftime("%Y-%m-%d")
 
-    # 1. Try Polygon (free, 5 calls/min, 2 years of data)
-    if POLYGON_KEY and not prices:
+    from crypto_prices import is_crypto as _is_coin
+    coin_ticker = _is_coin(ticker)
+
+    # 1. Try Polygon (free, 5 calls/min, 2 years of data). Not for coins: the
+    # stock endpoint would answer with a stock that shares the letters.
+    if POLYGON_KEY and not prices and not coin_ticker:
         try:
             r = httpx.get(
                 f"https://api.polygon.io/v2/aggs/ticker/{ticker}/range/1/day/{start_date}/{end_date}",
@@ -388,7 +392,7 @@ def get_ticker_chart(
     # /stable/ requires from/to to be present and rejects the legacy v3
     # 'serietype=line' param with 404. Use the chart's existing start/end
     # window — it's already in scope above as start_date / end_date.
-    if not prices and FMP_KEY:
+    if not prices and FMP_KEY and not coin_ticker:
         try:
             r = httpx.get(
                 "https://financialmodelingprep.com/stable/historical-price-eod/full",
@@ -418,6 +422,38 @@ def get_ticker_chart(
                 prices.sort(key=lambda x: x["date"])
         except Exception as e:
             print(f"[Chart] FMP error for {ticker}: {e}")
+
+    # 3. Coins: Polygon's stock endpoint above has no coin prices, and a coin
+    # ticker can collide with a real stock (BTC). Use the crypto fetcher.
+    if not prices and coin_ticker:
+        try:
+            from services.price_fetch import fetch_crypto_history
+            coin = fetch_crypto_history(ticker)
+            for d in sorted(coin):
+                if d >= start_date and coin[d] and float(coin[d]) > 0:
+                    prices.append({"date": d, "close": round(float(coin[d]), 2), "volume": 0})
+        except Exception as e:
+            print(f"[Chart] crypto error for {ticker}: {e}")
+
+    # 4. Local price_bars (filled every night for all US stocks, no API call).
+    # The free Polygon key above allows 5 calls a minute, shared with the
+    # nightly price job, so busy minutes used to leave stock pages without a
+    # chart (NVDA, TSLA, META, AMD on 2026-12-17).
+    if not prices and not coin_ticker:
+        try:
+            from sqlalchemy import text as _bt
+            rows = db.execute(_bt(
+                "SELECT bar_date, close FROM price_bars "
+                "WHERE ticker = :t AND bar_date >= :s AND close > 0 ORDER BY bar_date"
+            ), {"t": ticker, "s": start_date}).fetchall()
+            prices = [
+                {"date": r[0].strftime("%Y-%m-%d") if hasattr(r[0], "strftime") else str(r[0]),
+                 "close": round(float(r[1]), 2), "volume": 0}
+                for r in rows
+            ]
+        except Exception as e:
+            db.rollback()
+            print(f"[Chart] price_bars error for {ticker}: {e}")
 
     # Fetch prediction markers from DB
     from models import Prediction, Forecaster
@@ -463,5 +499,8 @@ def get_ticker_chart(
         print(f"[Chart] prediction query error for {ticker}: {e}")
 
     result = {"ticker": ticker, "period": period, "prices": prices, "predictions": predictions}
-    _chart_cache[cache_key] = (result, time.time())
+    # An empty result is often a passing rate limit: keep it one minute only,
+    # so the next visitor gets a chart instead of an hour of none.
+    stamp = time.time() if prices else time.time() - ttl + 60
+    _chart_cache[cache_key] = (result, stamp)
     return result
