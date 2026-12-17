@@ -50,6 +50,18 @@ def test_rules_catch_a_broken_answer():
         assert any(expected in p for p in found), (expected, found)
 
 
+def test_a_verdict_stands_in_for_the_small_sample_note():
+    """Live sweep 2026-12-17: every board row with under 30 calls failed the
+    small-sample rule, though each carried its whole-record verdict, which
+    replaced those notes on his word (PR 142). A row without one still needs
+    the note."""
+    short = {"scored_calls": 13, "right": 9, "close": 0, "wrong": 4, "accuracy_pct": 69.2}
+    for verdict in ("proven", "not_proven", "weak"):
+        assert problems({"rows": [{**short, "record": verdict}]}) == []
+    assert any("no small-sample warning" in p for p in problems({"rows": [short]}))
+    assert any("no small-sample warning" in p for p in problems({"rows": [{**short, "record": "maybe"}]}))
+
+
 def test_a_failing_tool_is_reported_not_hidden():
     api = FakeAPI({"/api/leaderboard": (500, {"detail": "boom"})})
     import asyncio
