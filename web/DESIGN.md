@@ -235,6 +235,10 @@ One ink on paper; colour appears only where a call is scored.
   scored call in a chart if one is ever added. Never a direction (Up, Down),
   never a return, never "beat the S&P 500", never a button or a link. "Close" is
   ink.
+- **Company logos and source marks** (Nimrod, 2026-12-17: bring back what the
+  old site had): a company's own logo sits on a small white tile next to its
+  ticker, in light and dark mode (token `logo-tile`); the YouTube and X marks are
+  drawn in ink next to the source words. Switch `logos` in `lib/switches.ts`.
 - **Dark mode** follows the phone (Nimrod's pick, 2026-12-14): ground #171717,
   ink #EBEAEB, second #A2A1A2, rule #3B3B3B, Right #5B9D66, Wrong #DD6D63.
 

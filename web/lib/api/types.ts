@@ -213,8 +213,8 @@ export type TrackRecord = {
 };
 
 export type ForecasterSectors = {
-  sector_strengths?: { sector: string; accuracy: number; count: number }[];
-  prediction_counts?: { bullish?: number; bearish?: number; neutral?: number; total?: number };
+  sector_strengths?: { sector: string; accuracy: number; count: number; scored?: number }[];
+  prediction_counts?: { all?: number; bullish?: number; bearish?: number; neutral?: number; total?: number };
 };
 
 export type RecordLabels = { labels?: Record<string, "locked" | "corrected">; verified_at?: string | null };
@@ -276,3 +276,16 @@ export type PriceChart = {
 };
 
 export type Price = { current_price?: number | null; price_change_percent?: number | null; price?: number | null; updated_at?: string | null };
+
+/** One row of /consensus: a stock and how its calls split (counts from the server). */
+export type ConsensusRow = {
+  ticker: string;
+  company_name?: string | null;
+  sector?: string | null;
+  total_predictions: number;
+  bullish_count: number;
+  bearish_count: number;
+  neutral_count: number;
+  /** Share of ALL its calls that said up (holds count in the total). */
+  bullish_percentage: number;
+};

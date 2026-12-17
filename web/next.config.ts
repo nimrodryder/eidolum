@@ -57,6 +57,8 @@ const nextConfig: NextConfig = {
         { source: "/sitemap.xml", destination: `${API}/sitemap.xml` },
         { source: "/robots.txt", destination: `${API}/robots.txt` },
         { source: "/api/og-image/:path*", destination: `${API}/api/og-image/:path*` },
+        // Company logos (components/TickerLogo.tsx), straight from the API like the old site's edge function.
+        { source: "/api/logo/:path*", destination: `${API}/api/logo/:path*` },
       ],
       afterFiles: [],
       // Every URL the old site still owns goes to it (list: inventory/old-site.json).

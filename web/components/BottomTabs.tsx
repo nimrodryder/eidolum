@@ -1,40 +1,13 @@
 import { OLD_SITE } from "@/lib/site";
-import { isOn } from "@/lib/switches";
+import { navGroups } from "@/lib/nav";
 import { CurrentLink } from "./CurrentLink";
 import { EscCloses } from "./EscCloses";
 import { HereMark } from "./HereMark";
 
 // Phone-only tab bar: the three places people need, plus "More" for everything
-// else the site has (it opens without JavaScript, using <details>).
-const MORE: { group: string; older: boolean; items: { href: string; label: string }[] }[] = [
-  {
-    group: "Yours",
-    older: false,
-    items: [
-      ...(isOn("savedList") ? [{ href: "/saved", label: "Your list" }] : []),
-      ...(isOn("compare") ? [{ href: "/compare", label: "Compare two forecasters" }] : []),
-    ],
-  },
-  {
-    group: "Explore",
-    older: true,
-    items: [
-      { href: "/consensus", label: "What analysts say about each stock" },
-      { href: "/smart-money", label: "Open calls, with each forecaster's record" },
-      { href: "/discover", label: "Industries and themes" },
-      { href: "/check", label: "Check a YouTube video" },
-    ],
-  },
-  {
-    group: "About and account",
-    older: true,
-    items: [
-      { href: "/how-it-works", label: "How calls are checked" },
-      { href: "/about", label: "Who we are" },
-      { href: "/login", label: "Log in" },
-    ],
-  },
-];
+// else the site has (it opens without JavaScript, using <details>). The list is
+// shared with the desktop menu (lib/nav.ts).
+const MORE = navGroups().filter((g) => g.items.length > 0);
 
 export function BottomTabs() {
   return (

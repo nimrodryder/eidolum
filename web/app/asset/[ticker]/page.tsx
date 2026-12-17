@@ -4,6 +4,8 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { CallList, CallRow } from "@/components/CallRow";
 import { Said } from "@/components/Marks";
 import { PriceChart } from "@/components/PriceChart";
+import { PriceRanges } from "@/components/PriceRanges";
+import { TickerLogo } from "@/components/TickerLogo";
 import { Note, Section } from "@/components/Section";
 import {
   type AssetConsensus,
@@ -17,6 +19,7 @@ import {
 import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd } from "@/lib/site";
 import { OlderTag } from "@/components/Links";
+import { INDUSTRIES, industryHref } from "@/lib/industries";
 import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
 import { HowChecked } from "@/components/HowChecked";
@@ -44,7 +47,11 @@ async function load(raw: string) {
 }
 
 const nameOf = (c: AssetConsensus) => c.company_name || c.ticker;
-const monthYear = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
+/** The company description's first sentence: what the company does, in one line. */
+const firstSentence = (text: string) => {
+  const m = text.match(/^.{40,280}?[.!?](?=\s|$)/);
+  return m ? m[0] : text.length > 280 ? `${text.slice(0, 277).replace(/\s+\S*$/, "")}…` : text;
+};
 
 export async function generateMetadata({ params }: PageProps<"/asset/[ticker]">): Promise<Metadata> {
   const c = await load((await params).ticker);
@@ -60,11 +67,17 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
   const waiting = (c.pending_predictions ?? []).slice(0, 15);
   const [now, chart, labels] = await Promise.all([
     getTopExpertsOnStock(t).catch(() => null),
-    isOn("stockChart") ? getPriceChart(t).catch(() => null) : null,
+    isOn("stockChart") ? getPriceChart(t, isOn("chartRanges") ? "all" : "1y").catch(() => null) : null,
     getRecordLabels([...recent, ...waiting].map((p) => p.prediction_id ?? p.id)).catch(() => ({}) as Record<string, "locked" | "corrected">),
   ]);
   const prices = chart?.prices ?? [];
   const lastPrice = prices[prices.length - 1];
+  const yearAgo = lastPrice ? new Date(Date.parse(`${lastPrice.date}T00:00:00Z`) - 365 * 864e5).toISOString().slice(0, 10) : "";
+  const yearPrices = prices.filter((p) => p.date >= yearAgo);
+  const chartCalls = isOn("stockChartCalls")
+    ? recent.map((r) => ({ date: r.prediction_date, direction: r.direction, outcome: r.outcome, who: r.forecaster?.name ?? "A forecaster" }))
+    : [];
+  const industry = c.sector && INDUSTRIES.includes(c.sector) ? c.sector : null;
   const total = c.total_all_predictions ?? c.total_predictions ?? 0;
 
   return (
@@ -83,9 +96,27 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       <header className="pt-8 sm:pt-12 lg:pt-16">
         <p className="text-body text-muted">
           <span translate="no">{t}</span>
-          {c.sector ? `, ${c.sector}` : ""}
+          {industry && isOn("stockAbout") ? (
+            <>
+              {", "}
+              <Link href={industryHref(industry)} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+                {industry}
+                <span className="sr-only">: forecasters ranked in this industry</span>
+              </Link>
+            </>
+          ) : c.sector ? (
+            `, ${c.sector}`
+          ) : (
+            ""
+          )}
         </p>
-        <h1 className="mt-1 text-display font-extrabold text-ink sm:text-display-wide">{nameOf(c)}</h1>
+        <h1 className="mt-1 flex items-center gap-3 text-display font-extrabold text-ink sm:text-display-wide">
+          <TickerLogo ticker={t} size="lg" />
+          <span className="min-w-0">{nameOf(c)}</span>
+        </h1>
+        {isOn("stockAbout") && c.description && (
+          <p className="mt-3 max-w-text text-body text-ink">{firstSentence(c.description)}</p>
+        )}
         {/* The size of the record on this stock, set large like a forecaster's record. */}
         <dl className="num mt-6 grid grid-cols-4 gap-x-3 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4">
           {([["Calls", total], ["Said up", c.bullish_count ?? 0], ["Said down", c.bearish_count ?? 0], ["Hold", c.neutral_count ?? 0]] as const).map(([label, v]) => (
@@ -140,16 +171,16 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
       )}
 
       {prices.length > 1 && (
-        <Section id="price" title={`${t} price, ${monthYear(prices[0].date)} to ${monthYear(lastPrice.date)}`}>
-          <PriceChart
-            prices={prices}
-            label={`${t} closing price over the last year${isOn("stockChartCalls") ? ", with a mark where each of the newest checked calls was made" : ""}`}
-            calls={
-              isOn("stockChartCalls")
-                ? recent.map((r) => ({ date: r.prediction_date, direction: r.direction, outcome: r.outcome, who: r.forecaster?.name ?? "A forecaster" }))
-                : []
-            }
-          />
+        <Section id="price" title={`${t} price`}>
+          {isOn("chartRanges") ? (
+            <PriceRanges ticker={t} prices={prices} calls={chartCalls} />
+          ) : yearPrices.length > 1 ? (
+            <PriceChart
+              prices={yearPrices}
+              label={`${t} closing price over the last year${chartCalls.length ? ", with a mark where each of the newest checked calls was made" : ""}`}
+              calls={chartCalls}
+            />
+          ) : null}
         </Section>
       )}
 
@@ -183,11 +214,17 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           <a href={`${OLD_SITE}/asset/${t}`} className="font-semibold underline underline-offset-4 hover:decoration-2">
             the older stock page
           </a>
-          . To see what analysts say about many stocks at once, open{" "}
-          <a href={`${OLD_SITE}/consensus`} className="font-semibold underline underline-offset-4 hover:decoration-2">
-            What analysts say
-            <OlderTag />
-          </a>
+          . To see what forecasters say about many stocks at once, open{" "}
+          {isOn("stocksList") ? (
+            <Link href="/consensus" className="font-semibold underline underline-offset-4 hover:decoration-2">
+              Stocks
+            </Link>
+          ) : (
+            <a href={`${OLD_SITE}/consensus`} className="font-semibold underline underline-offset-4 hover:decoration-2">
+              What analysts say
+              <OlderTag />
+            </a>
+          )}
           .
         </p>
       </Section>

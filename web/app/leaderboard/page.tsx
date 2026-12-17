@@ -10,6 +10,7 @@ import { Note, Section } from "@/components/Section";
 import { type BoardQuery, getBoard, getTimeframes } from "@/lib/api";
 import { n } from "@/lib/format";
 import { SITE, expertHref, jsonLd } from "@/lib/site";
+import { INDUSTRIES } from "@/lib/industries";
 import { isOn } from "@/lib/switches";
 
 // Same address and the same ?options as the old list, so links from the
@@ -22,10 +23,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/leaderboard" },
 };
 
-const INDUSTRIES = [
-  "Technology", "Healthcare", "Financial Services", "Consumer Cyclical", "Consumer Defensive", "Energy",
-  "Industrials", "Communication Services", "Real Estate", "Utilities", "Basic Materials", "Crypto",
-];
 const SOURCES: [string, string][] = [
   ["all", "Everyone"],
   ["wallst", "Wall St analysts"],

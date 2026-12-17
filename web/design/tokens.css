@@ -26,6 +26,7 @@
   --color-link: #212121;
   --color-result-right: #107932; /* the word "Right" only. 5.5:1 on paper */
   --color-result-wrong: #c72b2a; /* the word "Wrong" only. 5.5:1 on paper */
+  --color-logo-tile: #ffffff; /* behind a company logo, white in dark mode too (logos are drawn for white) */
 
   /* Overpass, served from our own address (app/fonts.ts). */
   --font-sans: var(--font-overpass), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
@@ -89,6 +90,8 @@
   --spacing-margin-wide: 8rem;
   --spacing-verdict: 11rem;
   --spacing-tap: 2.75rem;
+  --spacing-logo: 1.5rem; /* company logo next to a ticker in a list or entry */
+  --spacing-logo-lg: 2.75rem; /* company logo beside the name on a stock page */
   --spacing-sheet: calc(100dvh - 3.5rem); /* tallest a bottom sheet gets: the screen above the tab bar */
 }
 

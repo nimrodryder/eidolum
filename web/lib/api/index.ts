@@ -1,7 +1,7 @@
 // Everything the site reads from the API server, in one list.
 // A page asks for data only through these functions.
 import { FRESH, apiGet } from "./client";
-import type { FeaturedCall, AssetConsensus, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, RecordLabels, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
+import type { FeaturedCall, AssetConsensus, ConsensusRow, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, RecordLabels, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
 
 export * from "./types";
 
@@ -69,6 +69,10 @@ export const getForecaster = (id: number, page = 1, show?: CallFilter) =>
 export const getForecasterOnStock = (id: number, ticker: string) =>
   apiGet<Forecaster>(`/forecaster/${id}`, { query: { ticker, limit: 100 }, revalidate: FRESH.page });
 
+/** One person's newest calls in one industry (?sector=), up to 100. */
+export const getForecasterInIndustry = (id: number, sector: string) =>
+  apiGet<Forecaster>(`/forecaster/${id}`, { query: { sector, limit: 100 }, revalidate: FRESH.page });
+
 export const getForecasterBySlug = (slug: string) =>
   apiGet<Forecaster>(`/forecaster/by-slug/${encodeURIComponent(slug)}`, { query: { limit: 1 }, revalidate: FRESH.page });
 
@@ -115,6 +119,10 @@ export const getAssetConsensus = (ticker: string) =>
 /** What the top-ranked experts say about this stock now (same rule as the home page block). */
 export const getTopExpertsOnStock = (ticker: string) =>
   apiGet<TopExpertsOnStock>(`/simple/ticker/${encodeURIComponent(ticker)}`, { revalidate: FRESH.page });
+
+/** Every stock with 5+ calls (the 200 most called), with how its calls split. sort: bullish | bearish | divided. */
+export const getConsensusList = (q: { sector?: string; sort?: string }) =>
+  apiGet<ConsensusRow[]>("/consensus", { query: q, revalidate: FRESH.minutes });
 
 export const getPriceChart = (ticker: string, period = "1y") =>
   apiGet<PriceChart>(`/ticker/${encodeURIComponent(ticker)}/chart`, { query: { period }, revalidate: FRESH.slow });

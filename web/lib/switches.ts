@@ -43,6 +43,21 @@ export const SWITCHES = {
   savedList: true,
   /** /claude: how to add the Eidolum plug-in to Claude (copy address, 3 steps). Asked by Nimrod 2026-12-17. */
   claudeInstall: true,
+  // Brought back 2026-12-17 (Nimrod: "תעשה" to the list of what the new site dropped).
+  /** /consensus: every stock with what forecasters say about it (the old "Consensus" page, rebuilt). */
+  stocksList: true,
+  /** Company logo next to a ticker, and the YouTube / X mark next to a source. */
+  logos: true,
+  /** Stock page: the company's one-line description, and the industry as a link to that industry's forecasters. */
+  stockAbout: true,
+  /** Stock page: price chart over 1 month / 6 months / 1 year / everything we have (no JavaScript). */
+  chartRanges: true,
+  /** Expert page: each industry links to their calls in it (/forecaster/[id]/industry/[sector]). */
+  industryCalls: true,
+  /** Forecaster lists: the industry each person makes most of their calls in, on their row. */
+  rowIndustry: true,
+  /** Expert page: up / down / hold counts as their own small table, like the stock page. */
+  expertDirections: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

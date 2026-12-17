@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Call } from "@/lib/api";
 import { company, day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
+import { TickerLogo } from "./TickerLogo";
 import { OLD_SITE, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
@@ -48,7 +49,8 @@ export function CallRow({
               {who.name}
             </Link>
           ) : (
-            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center truncate text-body text-ink">
+            <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-body text-ink">
+              <TickerLogo ticker={c.ticker} />
               <span translate="no" className="font-extrabold underline decoration-1 underline-offset-4 hover:decoration-2">{c.ticker}</span>
               {c.company_name && <span className="ml-2 text-muted">{company(c.company_name)}</span>}
             </Link>
@@ -198,6 +200,7 @@ function DocketRow({
             )}
             {(!who || showStock) && (
               <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-lead text-ink underline-offset-4 hover:underline lg:min-h-0">
+                <TickerLogo ticker={c.ticker} />
                 <span translate="no" className={who ? "font-semibold" : "font-extrabold"}>{c.ticker}</span>
                 {c.company_name && !who && <span className="truncate text-body text-muted">{company(c.company_name)}</span>}
               </Link>

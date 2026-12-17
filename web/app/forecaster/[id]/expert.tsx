@@ -25,6 +25,7 @@ import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
 import { SaveForecaster } from "@/components/SaveForecaster";
 import { RecentForm } from "@/components/RecentForm";
 import { StockPick } from "@/components/StockPick";
+import { industryCallsHref, industryHref } from "@/lib/industries";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -412,6 +413,19 @@ export async function ExpertPage({
             </Section>
           )}
 
+          {isOn("expertDirections") && split && (split.bullish || split.bearish) ? (
+            <Section id="directions" title="Up or down" sub="What they said on every call on the record, checked or not.">
+              <dl className="num grid max-w-text grid-cols-4 gap-x-3 pt-2">
+                {([["Calls", split.all ?? (split.bullish ?? 0) + (split.bearish ?? 0) + (split.neutral ?? 0)], ["Said up", split.bullish ?? 0], ["Said down", split.bearish ?? 0], ["Hold", split.neutral ?? 0]] as const).map(([label, v]) => (
+                  <div key={label}>
+                    <dt className="text-small font-extrabold text-ink">{label}</dt>
+                    <dd className="mt-1 text-title font-extrabold text-ink sm:text-figure">{n(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
+          ) : null}
+
           {strengths.length > 0 && (
             <Section
               id="industries"
@@ -424,12 +438,27 @@ export async function ExpertPage({
                     key={s.sector}
                     className="flex flex-wrap items-center justify-between gap-x-4 py-3"
                   >
-                    <a
-                      href={`/leaderboard?sector=${encodeURIComponent(s.sector)}`}
-                      className="min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline"
-                    >
-                      {s.sector}
-                    </a>
+                    <span className="flex flex-wrap items-baseline gap-x-4">
+                      {isOn("industryCalls") ? (
+                        <Link
+                          href={industryCallsHref(f.id, s.sector)}
+                          className="min-h-tap content-center text-body font-semibold text-ink underline underline-offset-4 hover:decoration-2"
+                        >
+                          {s.sector}
+                          <span className="sr-only">: {f.name}&rsquo;s calls in this industry</span>
+                        </Link>
+                      ) : null}
+                      <a
+                        href={industryHref(s.sector)}
+                        className={
+                          isOn("industryCalls")
+                            ? "min-h-tap content-center text-small text-muted underline underline-offset-4 hover:text-ink"
+                            : "min-h-tap content-center text-body font-semibold text-ink underline-offset-4 hover:underline"
+                        }
+                      >
+                        {isOn("industryCalls") ? <>Everyone in {s.sector}</> : s.sector}
+                      </a>
+                    </span>
                     <span className="num text-body">
                       {s.count < MIN_RECORD ? (
                         <span className="text-small text-muted">

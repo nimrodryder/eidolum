@@ -2,7 +2,9 @@ import Link from "next/link";
 import type { BoardRow } from "@/lib/api";
 import { n, plainReturns } from "@/lib/format";
 import { expertHref } from "@/lib/site";
-import { WORDS, sourceLabel } from "@/lib/words";
+import { Source } from "./Marks";
+import { isOn } from "@/lib/switches";
+import { WORDS } from "@/lib/words";
 
 export type RowMetric = "alpha" | "hit_rate" | "avg_return" | "none";
 
@@ -21,7 +23,15 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
   const checked = e.scored_count ?? e.total_predictions ?? 0;
   const wrong = e.misses ?? Math.max(0, checked - right - close);
   const few = checked < MIN_RECORD;
-  const who = [sourceLabel(e.platform), e.firm].filter(Boolean).join(", ");
+  // The industry where they have the most right calls (the server sorts by that), like the old "Best at".
+  const main = isOn("rowIndustry") ? e.sector_strengths?.[0]?.sector : undefined;
+  const who = (
+    <>
+      <Source platform={e.platform} />
+      {e.firm ? `, ${e.firm}` : ""}
+      {main ? `. Most right calls: ${main}` : ""}
+    </>
+  );
   return (
     <li>
       <Link href={expertHref(e)} className="group flex min-h-tap gap-3 py-4 hover:bg-wash sm:px-2 lg:grid lg:board-cols lg:items-baseline lg:gap-x-4 lg:py-5">

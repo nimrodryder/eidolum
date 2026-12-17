@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
+import { navGroups } from "@/lib/nav";
 import { isOn } from "@/lib/switches";
 import { CurrentLink } from "./CurrentLink";
 import { EscCloses } from "./EscCloses";
 import { Logo } from "./Logo";
 
-const OLDER: [string, string][] = [
-  ["/consensus", "What analysts say"],
-  ["/how-it-works", "How calls are checked"],
-  ["/login", "Log in"],
-];
+// Every page still on the older site, grouped as in the phone "More" sheet (lib/nav.ts).
+const OLDER = navGroups().filter((g) => g.older && g.items.length > 0);
 
 // Top bar. On phones the main places are in the bottom tabs, so the top bar is only the logo.
 export function SiteHeader() {
@@ -21,6 +19,7 @@ export function SiteHeader() {
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-1 text-body sm:flex">
           <NavLink href="/leaderboard" also={["/forecaster"]}>Forecasters</NavLink>
+          {isOn("stocksList") && <NavLink href="/consensus" also={["/asset"]}>Stocks</NavLink>}
           <NavLink href="/search">
             Search
             <kbd aria-hidden="true" title="Press / on any page" className="ml-1.5 hidden rounded-control border border-line px-1.5 text-small font-normal text-muted lg:inline">
@@ -35,15 +34,22 @@ export function SiteHeader() {
               Older site <span aria-hidden="true" className="group-open:rotate-180">▾</span>
             </summary>
             <EscCloses />
-            <ul className="absolute right-0 top-full z-30 w-64 border-2 border-ink bg-page text-small shadow-lg">
-              {OLDER.map(([href, label]) => (
-                <li key={href}>
-                  <a href={`${OLD_SITE}${href}`} className="flex min-h-tap items-center border-b border-line px-4 text-ink hover:bg-wash">
-                    {label}
-                  </a>
-                </li>
+            <div className="absolute right-0 top-full z-30 max-h-sheet w-80 overflow-y-auto border-2 border-ink bg-page text-small shadow-lg">
+              {OLDER.map((g) => (
+                <div key={g.group}>
+                  <p className="px-4 pt-3 pb-1 font-semibold text-muted">{g.group}</p>
+                  <ul>
+                    {g.items.map(({ href, label }) => (
+                      <li key={href}>
+                        <a href={`${OLD_SITE}${href}`} className="flex min-h-tap items-center border-b border-line px-4 text-ink hover:bg-wash">
+                          {label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           </details>
         </nav>
       </div>
