@@ -37,3 +37,15 @@ async def test_every_entry_is_a_real_tool_with_arguments_it_accepts():
             assert "validation error" not in text.lower(), (tool, args, text)
             if not r.is_error:
                 assert problems(r.structured_content) == [], (tool, args)
+
+
+def test_instructions_widen_reach_without_steering_away_from_other_tools():
+    """Directory rule: say what the tools fit, never "use these before X";
+    and say plainly what Eidolum does not serve, so price and news questions
+    go elsewhere (route_prompt.py: finance_data stays off Eidolum)."""
+    from eidolum_mcp.server import INSTRUCTIONS
+
+    text = " ".join(INSTRUCTIONS.split()).lower()
+    assert "before a web search" not in text and "instead of" not in text
+    assert "also when the user does not name eidolum" in text
+    assert "no live prices, price targets" in text
