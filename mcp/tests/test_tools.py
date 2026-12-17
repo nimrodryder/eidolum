@@ -1516,7 +1516,7 @@ def test_leaderboard_card_lists_proven_records_from_every_source():
     assert "else if (Array.isArray(d.rows) && d.filters && d.ranked_on) renderBoard(d);" in CARD_HTML
     assert "This card lists Wall St analysts only." not in CARD_HTML
     # No title says Wall St unless Wall St was asked for, and none names the S&P 500.
-    assert '"Top " + who + ": how much their stocks rose"' in CARD_HTML
+    assert 'var title = onReturn ? (down ? cap(who) + " best at calling a fall" : "Top " + who)' in CARD_HTML
     assert "beat the S&P 500 most" not in CARD_HTML.split("function renderBoard")[1].split("function ")[0]
 
 
@@ -1542,7 +1542,7 @@ def test_leaderboard_card_says_down_calls_whatever_the_ranking():
 
     # The title says "a fall" on a return board; an accuracy board says it in the subtitle.
     assert "best at calling a fall" in CARD_HTML
-    assert 'if (!onReturn && f.direction === "down") where.push("calls to fall");' in CARD_HTML
+    assert 'if (!onReturn && f.direction === "down") title += " on calls to fall";' in CARD_HTML
 
 
 async def test_check_call_on_a_symbol_nobody_called_is_an_error():
@@ -2111,7 +2111,7 @@ async def test_leaderboard_card_lists_only_strong_records():
     assert rows["Dana Whitfield"]["record"] == "proven"
     assert rows["Priya Nair"]["record"] == "not_proven"
     assert "record" in out["how_to_read"] and "only proven records" in out["how_to_read"]["record"]
-    assert "listenTo(b)" in CARD_HTML and "Only forecasters with a proven record, best first." in CARD_HTML
+    assert "listenTo(b)" in CARD_HTML and "Proven records only: 30+ checked calls" in CARD_HTML
     assert '"All sectors"' not in CARD_HTML
     assert "Strong record = 30+" not in CARD_HTML
     assert 'var vl = el("div", "split")' not in CARD_HTML
@@ -2157,7 +2157,7 @@ def test_cards_drop_data_through_ask_and_period_subtitle():
     assert "Data through" not in CARD_HTML
     assert "f.is_current === false" in CARD_HTML and "are not in yet." in CARD_HTML
     assert "var SHOW_ASKS = false;" in CARD_HTML
-    assert '" in " + per.label' in CARD_HTML and '"In " + per.label' not in CARD_HTML
+    assert '" in ") + per.label' in CARD_HTML and '"In " + per.label' not in CARD_HTML
     assert ': onReturn ? "Last 2 years" : "All years"' not in CARD_HTML
 
 
@@ -2208,8 +2208,10 @@ async def test_year_board_judges_the_whole_record_and_ranks_on_the_year():
     assert "sample_warnings" not in dana and "not proven yet" not in json.dumps(dana)
     from eidolum_mcp.card import CARD_HTML
 
-    assert 'pct(b.accuracy_whole_history_pct) + " right overall"' in CARD_HTML
-    assert '" right in " + BOARD_PERIOD' in CARD_HTML
+    assert 'Math.round(whole) + "% right overall"' in CARD_HTML
+    # Without the whole history, a year's or a sector's own share is left out
+    # rather than shown as "overall".
+    assert '(typeof b.record === "string" || (!BOARD_SECTOR && !BOARD_PERIOD)) ? b.accuracy_pct : null' in CARD_HTML
     # The numbers behind the verdict stay inside the server.
     assert not any("_whole" in r for r in out["rows"]) and '"_whole"' not in json.dumps(out)
 
@@ -2273,12 +2275,19 @@ def test_long_hunt_card_fixes():
     assert "NO_FLAG = true;" in watch
 
 
-def test_board_title_says_how_much_their_stocks_rose():
-    """Nimrod, 2026-12-16: the title should say how much their stocks made,
-    not refer to the S&P 500. The ranking is unchanged, so the title makes
-    no "most" claim that a longer record placed lower could contradict."""
+def test_board_card_is_short_and_its_title_mirrors_the_question():
+    """Nimrod, 2026-12-17: "still too much" (the title's "how much their
+    stocks rose", the "Only forecasters..." and "Average for..." lines); the
+    title should reflect the question briefly, a year only when asked. The
+    meaning of the number moves to one line of small print."""
     from eidolum_mcp.card import CARD_HTML
 
-    assert '"Top " + who + ": how much their stocks rose"' in CARD_HTML
-    assert "beat the S&P 500 most" not in CARD_HTML.split("function renderBoard")[1].split("function ")[0]
-    assert "Longer records count for more, so a bigger number can sit lower." in CARD_HTML
+    board = CARD_HTML.split("function renderBoard")[1].split("\n  function ")[0]
+    for gone in ("how much their stocks rose", "Only forecasters with a proven record",
+                 "Average for the stocks they said would rise", 'el("div", "lede"'):
+        assert gone not in board, gone
+    assert "card.appendChild(header(title));" in board  # no subtitle
+    assert 'if (f.sector) title += " in " + f.sector;' in board
+    assert "Average rise of the stocks they said would go up, 3 months after each call. " in board
+    assert '"Longer records rank higher. "' in board
+    assert "beat the S&P 500 most" not in board

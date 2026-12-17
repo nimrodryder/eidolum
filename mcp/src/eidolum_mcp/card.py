@@ -770,6 +770,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // gives the S&P 500 over the same days. The order follows the gap between
   // the two, with longer records counting for more (said under "How to read").
   var BOARD_ROWS = 5;
+  // One row: name and one number on top, one short grey line below
+  // (Nimrod, 2026-12-17: "still too much"). Whole percentages.
   function boardRow(i, b, onReturn, down, label) {
     var r = el("div", "row"), top = el("div", "top");
     var nm = el("span", "name");
@@ -781,39 +783,41 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var n = down ? ret.down_calls_measured : ret.up_calls_measured;
     var val = el("span", "val");
     var pr = onReturn ? plainRet(ret) : null;
+    var acc = isNum(b.accuracy_pct) && b.scored_calls;
     if (pr) {
-      val.appendChild(el("b", "", signed(pr.stock)));
+      val.appendChild(el("b", "", signed0(pr.stock)));
     } else if (onReturn && isNum(a)) {
       // Down calls: the figure is how far the stock fell behind the index, so positive is good.
-      val.appendChild(el("b", "", down ? Math.abs(a).toFixed(1) + "%" : signed(a)));
+      val.appendChild(el("b", "", down ? Math.abs(a).toFixed(0) + "%" : signed0(a)));
       val.appendChild(el("small", "", down ? (a < 0 ? " ahead of S&P 500" : " behind S&P 500") : " vs S&P 500"));
-    } else if (isNum(b.accuracy_pct) && b.scored_calls) {
-      val.appendChild(el("b", "", pct(b.accuracy_pct)));
-      val.appendChild(el("small", "", " accuracy"));
+    } else if (acc) {
+      val.appendChild(el("b", "", Math.round(b.accuracy_pct) + "%"));
     } else {
       val.appendChild(el("small", "", "no checked calls"));
     }
     top.appendChild(val);
     r.appendChild(top);
-    if (pr) r.appendChild(el("div", "split", spSame(pr)));
     var bits = [];
-    if (label && b.source) bits.push(SOURCE_WORD[b.source] || b.source);
+    if (label && b.source) bits.push(b.source);  // "Wall St", "YouTube", "X"
+    if (pr) bits.push("S&P 500 " + signed0(pr.sp));
     if (onReturn && isNum(n)) {
-      bits.push("on " + calls(n, down ? "calls to fall" : "calls to rise"));
-    } else if (!onReturn && b.scored_calls) {
-      bits.push("on " + calls(b.scored_calls, "checked calls"));
+      bits.push(calls(n, "calls"));
+    } else if (!onReturn && acc) {
+      bits.push("right on " + calls(b.scored_calls, "calls"));
       // Accuracy lists count every year, so say when an old name last called.
       if (b.last_call_date && Date.now() - Date.parse(b.last_call_date) > 365 * 864e5)
         bits.push("last call " + b.last_call_date.slice(0, 4));
     }
-    // "Right overall" is the whole history (the record the verdict is on);
-    // a year's own share is not "overall" (live 2026-12-16: Asiya Merchant
+    // "Right overall" is the whole history (the record the verdict is on),
+    // not a year's or a sector's own share (live 2026-12-16: Asiya Merchant
     // read "47.2% right overall" on the 2025 board, 70.9% over her career).
-    if (onReturn && BOARD_SECTOR && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + " right on " + BOARD_SECTOR);
-    else if (onReturn && isNum(b.accuracy_whole_history_pct)) bits.push(pct(b.accuracy_whole_history_pct) + " right overall");
-    else if (onReturn && isNum(b.accuracy_pct)) bits.push(pct(b.accuracy_pct) + (BOARD_PERIOD ? " right in " + BOARD_PERIOD : " right overall"));
-    // No verdict per row: the board lists only records worth listening to
-    // (listenTo), and its subtitle says so once.
+    // The server leaves accuracy_whole_history_pct out when it equals the
+    // row's own share, so a row it judged falls back to that share.
+    var whole = isNum(b.accuracy_whole_history_pct) ? b.accuracy_whole_history_pct
+      : (typeof b.record === "string" || (!BOARD_SECTOR && !BOARD_PERIOD)) ? b.accuracy_pct : null;
+    if (onReturn && isNum(whole)) bits.push(Math.round(whole) + "% right overall");
+    // No verdict per row: the board lists only proven records (listenTo),
+    // and the small print says so once.
     r.appendChild(el("div", "split", bits.join(", ")));
     return { node: r };
   }
@@ -835,25 +839,20 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     BOARD_SECTOR = f.sector ? sectorLabel(f.sector).toLowerCase() : "";
     BOARD_PERIOD = d.period ? (d.period.label || "this period") : "";
     var down = d.ranked_on === "return_on_down_calls", onReturn = down || d.ranked_on === "return_on_up_calls";
-    // An asked period goes into the title ("... in 2025"); the subtitle only
-    // says what was filtered and that every name passed the bar. No "In 2025",
-    // Last-2-years or All sectors label of its own (Nimrod, 2026-12-16).
     var hasPer = per && (per.label || (per.from && per.to));
-    var when = hasPer ? (per.label ? " in " + per.label : " from " + fromTo(per.from, per.to)) : "";
-    var where = [];
-    if (f.sector) where.push(sectorLabel(f.sector));
-    if (f.timeframe && f.timeframe !== "any") where.push(f.timeframe + "-term calls");
-    // A board asked for down calls counts down calls only, also when it is ranked by accuracy.
-    if (!onReturn && f.direction === "down") where.push("calls to fall");
     var downBoard = down || f.direction === "down";
-    // Every source unless one was asked for (Nimrod, 2026-12-17: why does it
-    // say only Wall Street?), so the title names a source only then.
+    // A short title that mirrors the question and adds only what was asked
+    // for: source, sector, call length, a year or dates. No subtitle
+    // (Nimrod, 2026-12-17: "still too much"; "the title should reflect the
+    // question, briefly"; a year only when they ask for one).
     var srcWord = { youtube: "YouTube", x: "X", wallst: "Wall St" }[f.source] || "";
-    var who = srcWord === "X" ? "forecasters on X" : srcWord ? srcWord + " forecasters" : "forecasters";
-    card.appendChild(header((onReturn
-      ? (down ? cap(who) + " best at calling a fall" : "Top " + who + ": how much their stocks rose")
-      : (f.source === "wallst" ? "Wall St analysts" : cap(who)) + " with the highest accuracy") + when,
-      (where.length ? cap(where.join(", ")) + ". " : "") + "Only forecasters with a proven record, best first."));
+    var who = f.source === "wallst" ? "Wall St analysts" : srcWord === "X" ? "forecasters on X" : srcWord ? srcWord + " forecasters" : "forecasters";
+    var title = onReturn ? (down ? cap(who) + " best at calling a fall" : "Top " + who) : "Most accurate " + who;
+    if (!onReturn && f.direction === "down") title += " on calls to fall";
+    if (f.sector) title += " in " + f.sector;
+    if (f.timeframe && f.timeframe !== "any") title += ", " + f.timeframe + "-term calls";
+    if (hasPer) title += per.label ? (f.sector || f.timeframe !== "any" && f.timeframe ? ", " : " in ") + per.label : " from " + fromTo(per.from, per.to);
+    card.appendChild(header(title));
     var listed = Array.isArray(d.card_top) ? d.card_top : [];
     // A Wall St row the answer already lists in full points to it by rank.
     var full = Array.isArray(d.rows) ? d.rows : [];
@@ -865,10 +864,6 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     });
     // Only records worth listening to, so the list never mixes verdicts.
     var best = listed.filter(function (b) { return b && b.name && listenTo(b); }).slice(0, BOARD_ROWS);
-    var plain = best.some(function (b) { return !!plainRet(b.return_vs_sp500); });
-    if (best.length && onReturn) card.appendChild(el("div", "lede", plain
-      ? (down ? "How much the stocks they said would fall moved, on average, 3 months after each call." : "Average for the stocks they said would rise, 3 months after each call.")
-      : (down ? "How far the stock fell behind the S&P 500 13 weeks after each call, on average." : "Average gain over the S&P 500 13 weeks after each call.")));
     var rows = el("div", "rows");
     // A label per row only when the board mixes sources.
     var mixed = !srcWord && best.some(function (b) { return b.source && b.source !== best[0].source; });
@@ -884,8 +879,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       // and what the verdict words mean.
       var vals = best.map(function (b) { var p = plainRet(b.return_vs_sp500); return p ? p.stock : (b.return_vs_sp500 || {}).avg_13_week_return_above_sp500_pct; });
       var jumps = onReturn && !down && vals.some(function (v, i) { return i && isNum(v) && isNum(vals[i - 1]) && v > vals[i - 1]; });
-      var notes = [jumps ? "Longer records count for more, so a bigger number can sit lower." : null,
-        /being rebuilt/.test(d.ranked_by || "") ? "The ranking by gain over the S&P 500 is being rebuilt; ask again in a few minutes."
+      var notes = [/being rebuilt/.test(d.ranked_by || "") ? "The ranking by gain over the S&P 500 is being rebuilt; ask again in a few minutes."
           : /too few calls/.test(d.ranked_by || "") ? "Too few calls here have a 13-week result to rank by gain." : null,
         d.sector_note, d.list_note].filter(Boolean);
       notes.forEach(function (n) { card.appendChild(el("div", "partial", n)); });
@@ -893,8 +887,13 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // The chip pairs the top two who are right at least half the time: it should not spotlight a weak record.
     var pair = best.filter(function (b) { return b && b.name && !(isNum(b.accuracy_pct) && b.accuracy_pct < 50); }).slice(0, 2);
     if (pair.length === 2) { var bb = el("div", "asks"); bb.appendChild(askChip("Compare " + pair[0].name + " and " + pair[1].name)); card.appendChild(bb); }
-    // What "proven record" means goes in the small print, not as a legend.
-    var bar = downBoard ? "Proven record here: 30+ checked calls, right at least half the time. " : PROVEN_FINE;
+    // What the number means and what "proven" means: one short small print.
+    var bar = (onReturn ? (down ? "Average move of the stocks they said would fall, 3 months after each call. "
+        : "Average rise of the stocks they said would go up, 3 months after each call. ")
+      : "Share of their calls that were right. ") +
+      (downBoard ? "Proven records only: 30+ checked calls, right at least half the time. "
+        : "Proven records only: 30+ checked calls, right at least half the time, beat the S&P 500. ") +
+      (jumps ? "Longer records rank higher. " : "");
     var srcs = best.map(function (b) { return b.source; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d, bar + FINE, srcs.length ? srcs : null));
   }
