@@ -34,6 +34,9 @@ Usage:
   DATABASE_PUBLIC_URL=... python3 judge.py --start-id N    # first run: set cursor
   python3 judge.py --report [--days 7]                     # verdict + usage summary
   DATABASE_PUBLIC_URL=... python3 judge.py --revert [--commit]
+  DATABASE_PUBLIC_URL=... python3 judge.py --apply-shadow [--commit]
+      hide the rows that shadow runs already rejected, from verdicts.jsonl,
+      without asking the model again (use when switching shadow -> enforce)
 
 Env:
   PREDICTION_JUDGE_MODE     shadow | enforce (default shadow)
@@ -355,6 +358,25 @@ def revert(commit: bool) -> None:
     log(f"revert: restored {len(latest)} rows")
 
 
+def apply_shadow(commit: bool) -> None:
+    """Enforce past shadow verdicts. The latest verdict per id wins."""
+    latest = {}
+    for v in read_jsonl(VERDICTS_FILE):
+        latest[int(v["id"])] = v
+    rejected = [(pid, str(v.get("reason") or "other")) for pid, v in sorted(latest.items())
+                if v.get("mode") == "shadow" and not v.get("valid")]
+    log(f"apply-shadow: {len(rejected)} rejected rows in shadow verdicts "
+        f"({'COMMIT' if commit else 'DRY-RUN'})")
+    if not commit or not rejected:
+        return
+    conn, cursor_cls = db_connect()
+    hidden = 0
+    for i in range(0, len(rejected), 100):
+        hidden += enforce(conn, cursor_cls, rejected[i:i + 100])
+    conn.close()
+    log(f"apply-shadow: hid {hidden} rows (others were already hidden by another flag)")
+
+
 # ── one pass ───────────────────────────────────────────────────────────────
 def run_once(start_id: int | None) -> int:
     if MODE not in ("shadow", "enforce"):
@@ -464,6 +486,7 @@ def main(argv=None) -> int:
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--revert", action="store_true")
+    ap.add_argument("--apply-shadow", action="store_true")
     ap.add_argument("--commit", action="store_true")
     a = ap.parse_args(argv)
     if a.report:
@@ -471,6 +494,9 @@ def main(argv=None) -> int:
         return 0
     if a.revert:
         revert(a.commit)
+        return 0
+    if a.apply_shadow:
+        apply_shadow(a.commit)
         return 0
     return run_once(a.start_id)
 
