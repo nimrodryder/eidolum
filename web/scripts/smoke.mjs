@@ -15,6 +15,8 @@ const expect = [
   ["/asset/MU", 200],
   ["/search?q=mu", 200],
   ["/llms.txt", 200],
+  ["/claude", 200],
+  ["/plugin-icon-512.png", 200],
   ["/forecaster/99999999", 404],
   ["/forecaster/abc", 404],
   ["/asset/ZZZZQ", 404],

@@ -41,6 +41,8 @@ export const SWITCHES = {
   compare: true,
   // "Your list": save people on this device, at /saved. Nimrod said yes 2026-12-15.
   savedList: true,
+  /** /claude: how to add the Eidolum plug-in to Claude (copy address, 3 steps). Asked by Nimrod 2026-12-17. */
+  claudeInstall: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

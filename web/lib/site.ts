@@ -23,3 +23,10 @@ export function jsonLd(data: object) {
   // Escape "<" so a name can never close the script tag.
   return { __html: JSON.stringify(data).replace(/</g, "\\u003c") };
 }
+
+/**
+ * The plug-in's address: what people paste into Claude (Customize > Connectors >
+ * Add custom connector). Hosted on Vercel project eidolum-mcp, so it does not
+ * move when the website does. Shown on /claude.
+ */
+export const MCP_URL = "https://eidolum-mcp.vercel.app/mcp";

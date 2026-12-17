@@ -54,6 +54,11 @@ export async function SiteFooter() {
             </li>
           ))}
         </ul>
+        <p className="mt-3 text-small text-ink">
+          <a href="/claude" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
+            Use Eidolum inside Claude
+          </a>
+        </p>
         <p className="mt-2 text-small text-muted">
           Built by{" "}
           <a href="https://nimrodryder.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
