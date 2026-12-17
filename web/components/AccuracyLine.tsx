@@ -3,7 +3,7 @@
 // API's accuracy_over_time (backend/routers/forecasters.py _build_accuracy_trend):
 // cumulative, so the last point is their record as of today.
 // One series: no legend. The dashed line at 50% is a reference ("half right"),
-// named at its end. Text is page text in the text inks; the line is ink.
+// named in the caption; scale names sit in a gutter, never over the line. Text is page text in the text inks; the line is ink.
 import { useId } from "react";
 
 export type AccuracyPoint = { prediction_number: number; cumulative_accuracy: number; total: number };
@@ -39,7 +39,8 @@ export function AccuracyLine({ points, name }: { points: AccuracyPoint[]; name: 
 
   return (
     <figure className="max-w-text">
-      <div className="relative">
+      {/* Scale names sit in their own gutter left of the plot, so they never cover the line. */}
+      <div className="relative pl-11">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${name}: share of checked calls right after each one`} aria-describedby={capId} className="h-auto w-full overflow-visible border-y border-line">
           {/* 100% and 0% as hairlines, 50% as the dashed reference. */}
           <line x1={P.l} x2={W - P.r} y1={y(100)} y2={y(100)} className="stroke-line" strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -49,14 +50,18 @@ export function AccuracyLine({ points, name }: { points: AccuracyPoint[]; name: 
           {/* End dot, ringed in the page colour. */}
           <circle cx={x(end.prediction_number)} cy={y(end.cumulative_accuracy)} r="9" className="fill-ink stroke-page" strokeWidth="4" />
         </svg>
-        {/* Scale and reference names as page text, so they stay readable on phones. */}
-        <span className="pointer-events-none absolute left-1 top-1 bg-page pr-1 text-small text-muted">100%</span>
-        <span className="pointer-events-none absolute bottom-1 left-1 bg-page pr-1 text-small text-muted">0%</span>
-        <span className="pointer-events-none absolute left-1 top-1/2 -translate-y-full bg-page pr-1 text-small text-muted">
-          Half right, 50%
-        </span>
+        {[100, 50, 0].map((v) => (
+          <span
+            key={v}
+            aria-hidden="true"
+            className="num pointer-events-none absolute left-0 -translate-y-1/2 text-small text-muted"
+            style={{ top: `${(y(v) / H) * 100}%` }}
+          >
+            {v}%
+          </span>
+        ))}
       </div>
-      <div className="mt-1 flex justify-between text-small text-muted">
+      <div className="mt-1 flex justify-between pl-11 text-small text-muted">
         <span>{ord(firstN)} checked call</span>
         <span>
           {ord(lastN)}: <span className="num font-semibold text-ink">{r(end.cumulative_accuracy)}</span>
@@ -64,7 +69,7 @@ export function AccuracyLine({ points, name }: { points: AccuracyPoint[]; name: 
       </div>
       <figcaption id={capId} className="mt-2 text-small text-muted">
         After their {ord(firstN)} checked call they were right {r(start.cumulative_accuracy)} of the time; after their {ord(lastN)},{" "}
-        {r(end.cumulative_accuracy)}. Lowest along the way {r(lo)}, highest {r(hi)}. Close counts half. Oldest check first.
+        {r(end.cumulative_accuracy)}. Lowest along the way {r(lo)}, highest {r(hi)}. The dashed line is half right (50%). Close counts half. Oldest check first.
       </figcaption>
     </figure>
   );
