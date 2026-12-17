@@ -1235,7 +1235,8 @@ async def test_check_call_errors_are_actionable():
 
 
 async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
-    from eidolum_mcp.card import CARD_URI
+    from eidolum_mcp import __version__
+    from eidolum_mcp.card import CARD_URI, LEGACY_CARD_URI
 
     server = build_server(client_factory=FakeAPI().client, report_usage=False)
     async with Client(server) as c:
@@ -1262,7 +1263,10 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
     for n in with_card:
         assert tools[n].meta["ui"] == {"resourceUri": CARD_URI}
         assert tools[n].meta["ui/resourceUri"] == CARD_URI  # older spelling
-    assert [str(r.uri) for r in resources] == [CARD_URI]
+    # The address carries the version, so apps that keep a copy of the card
+    # by address fetch a fresh one after every update; the old address stays.
+    assert CARD_URI == f"ui://eidolum/scorecard-{__version__}.html"
+    assert sorted(str(r.uri) for r in resources) == sorted([CARD_URI, LEGACY_CARD_URI])
     assert page.mime_type == "text/html;profile=mcp-app"
     assert page.text.startswith("<!doctype html>")
 

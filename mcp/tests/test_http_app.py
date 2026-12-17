@@ -65,8 +65,12 @@ async def test_hosted_app_end_to_end():
             assert out["result"]["structuredContent"]
 
         # The visual scorecard page is served by the hosted connector too.
-        card = await _rpc(http, "resources/read", {"uri": "ui://eidolum/scorecard.html"}, rid=5)
-        assert card["result"]["contents"][0]["mimeType"] == "text/html;profile=mcp-app"
+        # Both the versioned address and the old fixed one answer.
+        from eidolum_mcp.card import CARD_URI
+
+        for rid, uri in ((5, CARD_URI), (6, "ui://eidolum/scorecard.html")):
+            card = await _rpc(http, "resources/read", {"uri": uri}, rid=rid)
+            assert card["result"]["contents"][0]["mimeType"] == "text/html;profile=mcp-app"
 
         landing = await http.get("/")
         assert "https://mcp.test/mcp" in landing.text

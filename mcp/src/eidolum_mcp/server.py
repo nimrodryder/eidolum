@@ -24,7 +24,7 @@ from mcp.types import Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
 from . import __version__, evidence, shape, usage
-from .card import CARD_HTML, CARD_URI
+from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
 # The plug-in's icon, served by the Eidolum website. Apps that show server
@@ -300,6 +300,17 @@ def _utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
 
+
+def _add_card(apps: Apps, uri: str, name: str) -> None:
+    apps.add_html_resource(
+        uri,
+        CARD_HTML,
+        name=name,
+        title="Eidolum scorecard",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, Wall St vs YouTube vs X, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
+        prefers_border=False,
+    )
+
 def build_server(
     client_factory: Callable[[], EidolumClient] | None = None,
     today: Callable[[], date] = _utc_today,
@@ -338,14 +349,8 @@ def build_server(
                 await client.aclose()
 
     apps = Apps()
-    apps.add_html_resource(
-        CARD_URI,
-        CARD_HTML,
-        name="eidolum_scorecard",
-        title="Eidolum scorecard",
-        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, Wall St vs YouTube vs X, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
-        prefers_border=False,
-    )
+    for uri, name in ((CARD_URI, "eidolum_scorecard"), (LEGACY_CARD_URI, "eidolum_scorecard_legacy")):
+        _add_card(apps, uri, name)
 
     mcp: MCPServer[AppState] = MCPServer(
         "eidolum",

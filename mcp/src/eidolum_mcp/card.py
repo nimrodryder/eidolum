@@ -24,9 +24,16 @@ Links open through the host app and only if they point to eidolum.com.
 
 from __future__ import annotations
 
+from . import __version__
 from .card_fonts import FONT_CSS
 
-CARD_URI = "ui://eidolum/scorecard.html"
+# The card's address carries the plug-in version. Apps such as Claude keep a
+# copy of a card page by its address, so a fixed address kept showing an old
+# card (old title, "stocks stocks") after an update. A new version now means a
+# new address, which they have to fetch fresh. The old fixed address still
+# serves the current card for clients that remember it.
+CARD_URI = f"ui://eidolum/scorecard-{__version__}.html"
+LEGACY_CARD_URI = "ui://eidolum/scorecard.html"
 
 CARD_HTML = r"""<!doctype html>
 <html lang="en">
