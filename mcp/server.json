@@ -25,7 +25,7 @@
     "source": "github",
     "subfolder": "mcp"
   },
-  "version": "0.24.15",
+  "version": "0.24.16",
   "remotes": [
     {
       "type": "streamable-http",

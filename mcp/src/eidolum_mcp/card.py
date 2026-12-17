@@ -1288,7 +1288,6 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // The verdict is about the record, never about the stock: no pick, no "will rise".
   var NOW_ROWS = 3;
   var NOW_TITLE = { up: "Stocks top forecasters say will rise", down: "Stocks top forecasters say will fall", split: "Stocks top forecasters disagree on" };
-  var PROVEN_LINE = "Only forecasters with a proven record.";
   var SOURCE_WORD = { "Wall St": "Wall St analyst", "YouTube": "YouTube", "X": "X account" };
   // The bar a name must pass to be shown: the same verdict as every other card.
   function strong(p) {
@@ -1304,6 +1303,24 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var k = dir === "down" ? dn : up, other = dir === "down" ? up : dn;
     return expect(k, DIR[dir]) + (other ? ", " + other + " a " + (dir === "down" ? "rise" : "fall") : "");
   }
+  // One forecaster on a "calls now" stock: name, source, record, their call.
+  function person(into, p) {
+    var whoLine = el("div", "top who-line");
+    whoLine.appendChild(nameNode(p.name + (p.firm ? " (" + p.firm + ")" : ""), p.eidolum_url));
+    if (p.source) whoLine.appendChild(el("small", "", SOURCE_WORD[p.source] || p.source));
+    into.appendChild(whoLine);
+    var ret = p.return_vs_sp500 || {}, pg = plainRet(ret), g = ret.avg_13_week_return_above_sp500_pct;
+    var fs = el("div", "fields");
+    [["Right", Math.round(p.accuracy_pct) + "% of " + calls(p.scored_calls, "calls")],
+     [pg ? "Their rise calls, 3 months later" : "Their rise calls vs S&P 500",
+      pg ? signed0(pg.stock) + " (S&P 500 " + signed0(pg.sp) + ")" : signed0(g)],
+     [p.their_call && p.their_call.call_date ? "Said " + (DIR[p.their_call.direction] || "") : null, p.their_call ? p.their_call.call_date : null]
+    ].filter(function (q) { return q[0] && q[1]; }).forEach(function (q) {
+      var c = el("div"); c.appendChild(el("span", "", q[0])); c.appendChild(addText(el("b"), String(q[1]))); fs.appendChild(c);
+    });
+    into.appendChild(fs);
+  }
+
   function renderNow(d) {
     var dir = NOW_TITLE[d.direction] ? d.direction : "up", f = d.filters || {};
     var scope = [];
@@ -1316,9 +1333,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       card.appendChild(footer(null, null, d, FINE_NOW_SHORT));
       return;
     }
-    // Everyone shown passed the bar, so it is said once under the title: no
-    // badge per name, no legend (Nimrod, 2026-12-16).
-    card.appendChild(header(NOW_TITLE[dir], (scope.length ? scope.join(", ") + ". " : "") + PROVEN_LINE));
+    // Everyone shown passed the bar; it is said once, in the small print
+    // (Nimrod, 2026-12-17: cut the "Only forecasters..." line, as on the board).
+    card.appendChild(header(NOW_TITLE[dir], scope.length ? scope.join(", ") : null));
     // Up to three stocks with a name that passes the bar, from any source,
     // each name with where it comes from (Nimrod, 2026-12-16: Wall St only
     // left 19 of 32 live cards empty while the Wall St feed was paused).
@@ -1342,21 +1359,27 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var ps = shown(x), fresh = ps.filter(function (q) { return !led[q.name]; });
       if (fresh.length) ps = [fresh[0]].concat(ps.filter(function (q) { return q !== fresh[0]; }));
       var p = ps[0]; led[p.name] = true;
-      var whoLine = el("div", "top who-line");
-      whoLine.appendChild(nameNode(p.name + (p.firm ? " (" + p.firm + ")" : ""), p.eidolum_url));
-      if (p.source) whoLine.appendChild(el("small", "", SOURCE_WORD[p.source] || p.source));
-      r.appendChild(whoLine);
-      var ret = p.return_vs_sp500 || {}, pg = plainRet(ret), g = ret.avg_13_week_return_above_sp500_pct;
-      var fs = el("div", "fields");
-      [["Right", Math.round(p.accuracy_pct) + "% of " + calls(p.scored_calls, "calls")],
-       [pg ? "Their rise calls, 3 months later" : "Their rise calls vs S&P 500",
-        pg ? signed0(pg.stock) + " (S&P 500 " + signed0(pg.sp) + ")" : signed0(g)],
-       [p.their_call && p.their_call.call_date ? "Said " + (DIR[p.their_call.direction] || "") : null, p.their_call ? p.their_call.call_date : null]
-      ].filter(function (q) { return q[0] && q[1]; }).forEach(function (q) {
-        var c = el("div"); c.appendChild(el("span", "", q[0])); c.appendChild(addText(el("b"), String(q[1]))); fs.appendChild(c);
-      });
-      r.appendChild(fs);
-      if (ps.length > 1) r.appendChild(el("div", "split", (ps.length > 2 ? "Also expect a " : "Also expects a ") + DIR[dir === "split" ? "up" : dir] + ": " + ps.slice(1).map(function (q) { return q.name + (q.source && q.source !== p.source ? " (" + (SOURCE_WORD[q.source] || q.source) + ")" : ""); }).join(", ")));
+      ps.slice(0, 1).forEach(function (q) { person(r, q); });
+      // Everyone else who made the call opens under the first, each at the
+      // same size (Nimrod, 2026-12-17: the small Also-expects-a-rise
+      // line left it unclear why one name led and the others were small).
+      if (ps.length > 1) {
+        var k = ps.length - 1, inner = el("div", "more-rows"), word = DIR[dir === "split" ? "up" : dir];
+        var lbl = dir === "split" ? "Show " + k + " more" : "Show " + k + " more who " + (k === 1 ? "expects a " : "expect a ") + word;
+        inner.hidden = true;
+        ps.slice(1).forEach(function (q) { var box = el("div", "person"); person(box, q); inner.appendChild(box); });
+        var b = el("button", "more", lbl);
+        b.type = "button";
+        b.setAttribute("aria-expanded", "false");
+        b.addEventListener("click", function () {
+          inner.hidden = !inner.hidden;
+          b.textContent = inner.hidden ? lbl : "Show fewer";
+          b.setAttribute("aria-expanded", String(!inner.hidden));
+          reportSize();
+        });
+        r.appendChild(inner);
+        r.appendChild(b);
+      }
       rows.appendChild(r);
       chips.push(askChip("Who has been right about " + x.ticker + "?"));
     });
