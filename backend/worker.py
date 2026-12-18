@@ -394,6 +394,19 @@ def _analyst_feed_backfill():
     except Exception as e:
         log.error(f"[analyst_feed] backfill: {e}", exc_info=True)
 
+def _server_collector(job):
+    """X scout / newsletters+Bluesky / prediction judge on the worker. OFF unless
+    X_SCOUT_SERVER / FREE_SOURCES_SERVER / PREDICTION_JUDGE_SERVER enable them."""
+    def run():
+        try:
+            from jobs.server_collectors import run_job
+            res = run_job(job, BgSessionLocal)
+            if res.get("status") != "off":
+                log.info(f"[server_collectors] {res}")
+        except Exception as e:
+            log.error(f"[server_collectors:{job}] {e}", exc_info=True)
+    return run
+
 def _weekly_digest():
     try:
         from jobs.weekly_digest import run_weekly_digest
@@ -2294,6 +2307,10 @@ def main():
         'default': APThreadPool(max_workers=3),
         'maintenance': APThreadPool(max_workers=1),
         'ts_backfill': APThreadPool(max_workers=1),
+        # collectors: the PC-only collectors run on the server (jobs/server_collectors.py).
+        #   Runs can take an hour or more, so they get their own thread and never
+        #   hold up the maintenance jobs.
+        'collectors': APThreadPool(max_workers=1),
     }
     job_defaults = {
         'coalesce': True,        # if a job missed multiple runs, just run once
@@ -2946,6 +2963,18 @@ def main():
     sched.add_job(_analyst_feed_backfill, "cron", hour=6, minute=10, timezone="UTC",
                   id="analyst_feed_backfill", misfire_grace_time=3600,
                   max_instances=1, coalesce=True, executor='maintenance')
+    # PC-only collectors, on the server (jobs/server_collectors.py). Each returns at
+    # once unless its switch is set. Times match the PC crons (Israel = UTC+2):
+    # X 07:30, newsletters/Bluesky 06:40, judge every hour at :17.
+    sched.add_job(_server_collector("x_scout"), "cron", hour=5, minute=30, timezone="UTC",
+                  id="server_x_scout", misfire_grace_time=3 * 3600,
+                  max_instances=1, coalesce=True, executor='collectors')
+    sched.add_job(_server_collector("free_sources"), "cron", hour=4, minute=40, timezone="UTC",
+                  id="server_free_sources", misfire_grace_time=3 * 3600,
+                  max_instances=1, coalesce=True, executor='collectors')
+    sched.add_job(_server_collector("prediction_judge"), "cron", minute=17, timezone="UTC",
+                  id="server_prediction_judge", misfire_grace_time=1800,
+                  max_instances=1, coalesce=True, executor='collectors')
     sched.add_job(_watchdog, "interval", minutes=5, id="watchdog", executor='default')
 
     # Benzinga historical backfill — runs as daemon thread (forward + reverse)
