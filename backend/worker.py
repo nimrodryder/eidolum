@@ -2408,6 +2408,20 @@ def main():
             log.error(f"[youtube_backfill] {e}")
     sched.add_job(_standalone("youtube_backfill", _youtube_backfill), "interval", hours=1, id="youtube_backfill", next_run_time=t0 + timedelta(minutes=10), executor='default')
 
+    # Gemini video reader (2026-12-18): reads queued YouTube videos on the
+    # server so the queue moves when Nimrod's PC is off. Does nothing unless
+    # GEMINI_API_KEY is set (GEMINI_READER_MODE=off stops it). Always runs in
+    # a forked child: it swaps functions inside youtube_channel_monitor for
+    # the run, which must never leak into the channel_monitor job here.
+    def _gemini_reader():
+        from jobs.gemini_video_reader import run_gemini_reader
+        run_gemini_reader()
+    sched.add_job(
+        _standalone("gemini_reader", _wrap_job("gemini_reader", _gemini_reader, True, False, 50 * 60)),
+        "interval", hours=1, id="gemini_reader",
+        next_run_time=t0 + timedelta(minutes=12), executor='default',
+        max_instances=1, coalesce=True)
+
     # YouTube Timestamp Backfill — every 15 min, processes 20 legacy
     # NULL-timestamp predictions per run via Qwen. Own executor so a
     # long Qwen/transcript run can't block the channel_monitor or
