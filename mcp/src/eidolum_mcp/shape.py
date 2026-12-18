@@ -697,11 +697,38 @@ def whole_verdict(block: Any) -> str | None:
     return None
 
 
+# Why a record is not proven, by the API's record_reason (services/
+# whole_record, 2026-12-18 rule: repeats counted once, more than half of the
+# calls to rise must beat the S&P 500, the lead must not come from a few
+# calls, and the calls must span a year).
+_REASON_WHY = {
+    "short_history": "their calls to rise with a 3-month result span less than a year",
+    "low_accuracy": "right under half the time",
+    "behind_sp500": "the stocks they said would rise trailed the S&P 500",
+    "most_calls_behind": "most of the stocks they said would rise trailed the S&P 500",
+    "rests_on_few_calls": "their lead over the S&P 500 comes from a few calls",
+}
+
+
 def record_why(block: Any) -> str | None:
     """Why a whole record is not proven, in plain words, or None."""
     if not isinstance(block, dict):
         return None
     v = block.get("record")
+    if v == "proven":
+        return None
+    reason = block.get("record_reason")
+    if reason == "few_checked":
+        n = num(block.get("distinct_checked_calls"))
+        return f"only {int(n)} checked calls, a stock said again the same month counted once" if n \
+            else "no checked calls yet"
+    if reason == "few_up_calls":
+        up = num(block.get("distinct_up_calls"))
+        return (f"only {int(up)} calls to rise with a 3-month result" if up
+                else "no calls to rise with a 3-month result")
+    if reason in _REASON_WHY:
+        return _REASON_WHY[reason]
+    # An API from before record_reason: the four numbers.
     n, acc = num(block.get("checked_calls")), num(block.get("accuracy_pct"))
     up, above = num(block.get("up_calls_measured")), num(block.get("avg_13_week_return_above_sp500_pct"))
     if v == "not_proven":
@@ -1118,11 +1145,14 @@ HOW_TO_READ = {
     ),
     "record": (
         "One plain verdict on each row, judged on the forecaster's whole history, so it is "
-        "the same on every board: 'proven' (30+ checked calls, right at least half the time, "
-        "and their calls to rise beat the S&P 500 on 30+ calls with a 3-month result), "
-        "'not_proven' (fewer than 30 checked calls, or fewer than 30 calls to rise with a "
-        "3-month result) or 'weak' (enough calls, but under half right or behind the S&P "
-        "500). A board's period or filter only decides the order; a row needs 10+ checked "
+        "the same on every board. A stock said again the same month counts once. 'proven' "
+        "(30+ checked calls, right at least half the time, and 30+ calls to rise with a "
+        "3-month result over at least a year that beat the S&P 500 on average, with most "
+        "of them beating it and the lead not coming from a few calls), 'not_proven' (fewer "
+        "than 30 checked calls, fewer than 30 calls to rise with a 3-month result, or less "
+        "than a year of them) or 'weak' (enough calls, but under half right, behind the S&P "
+        "500, most calls behind it, or the lead comes from a few calls). record_why says "
+        "why. A board's period or filter only decides the order; a row needs 10+ checked "
         "calls in it. card_top, which the card shows, lists only proven records, from every source. When you name "
         "who to listen to, name the proven records; for anyone else you mention, say the "
         "verdict in plain words ('not proven yet', 'weak record'), never as a hedge."

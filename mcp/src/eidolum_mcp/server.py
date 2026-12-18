@@ -64,11 +64,12 @@ When you answer:
   as given: it is judged on the person's whole history, so it is the same
   on every board and card, also on a one-year or one-sector board.
   "proven record" (30+ checked calls, right at least half the time, and
-  their calls to rise beat the S&P 500 on 30+ calls with a 3-month
-  result), "not proven yet" (fewer than 30 checked calls, or fewer than
-  30 calls to rise with a 3-month result; `record_why` says which), or
-  "weak record" (enough calls, but under half right or behind the S&P
-  500). The verdict is about the record, never about a stock. Do not write
+  30+ calls to rise with a 3-month result, over at least a year, that beat
+  the S&P 500 on average, most of them beating it, the lead not coming
+  from a few calls; a stock said again the same month counts once), "not
+  proven yet" (too few checked calls or calls to rise, or under a year of
+  them), or "weak record" (enough calls, but under half right, behind the
+  S&P 500, or the lead comes from a few calls). `record_why` says why. The verdict is about the record, never about a stock. Do not write
   "small sample" or "too few to judge".
 - Report what forecasters said and how their calls turned out. Do not turn
   the data into a recommendation to buy or sell anything.
