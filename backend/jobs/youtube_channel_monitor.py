@@ -33,7 +33,7 @@ import os
 import time
 import json
 import httpx
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text as sql_text
 
@@ -1498,6 +1498,12 @@ def _run_inner(db, channels_with_new=None):
 def _process_one_video(db, channel_name, channel_id, video_id, title, publish_date_str, stats):
     """Fetch transcript → classify → insert. Returns (inserted, transcript_chars, status)."""
     publish_dt = _parse_publish_date(publish_date_str)
+    if publish_dt is None:
+        # A call is dated by the day the video came out. Without that date
+        # it cannot be checked fairly, so the video is not read at all
+        # (before 2026-12-18 it fell back to "now", which misdated calls).
+        print(f"[ChannelMonitor] {channel_name}: no publish date for {video_id}, skipped", flush=True)
+        return 0, 0, "no_publish_date"
 
     # Ship #9: check the rich transcript for timestamp deep-links. Always use the rich
     # path so transcript_data (segments + words + has_word_level) stays
@@ -1551,10 +1557,6 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
 
     transcript_chars = len(text)
     transcript_snippet = text[:500]
-
-    # Default publish date if YouTube didn't return one
-    if not publish_dt:
-        publish_dt = datetime.utcnow()
 
     _clf_start = time.time()
     preds, telem = classify_video(
@@ -1822,16 +1824,31 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
     return inserted, transcript_chars, "ok_inserted" if inserted > 0 else "ok_no_predictions"
 
 
-def _parse_publish_date(s: str):
+def _parse_publish_date(s):
+    """A video's publish time as naive UTC, or None.
+
+    Takes YouTube's "2026-04-09T13:21:18Z", an offset ("+00:00"), a plain
+    ISO string without a zone (what ``datetime.isoformat()`` gives for the
+    naive youtube_videos.publish_date column, as the recovery worker sends
+    it), a bare date, or a datetime. Before 2026-12-18 the zone-less form
+    matched no format, so every call from the recovery worker was dated the
+    moment it was processed instead of the day the video came out.
+    """
     if not s:
         return None
-    # YouTube returns 2026-04-09T13:21:18Z
-    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d"):
+    if isinstance(s, datetime):
+        d = s
+    else:
+        t = str(s).strip()
+        if t.endswith("Z"):
+            t = t[:-1] + "+00:00"
         try:
-            return datetime.strptime(s, fmt).replace(tzinfo=None)
+            d = datetime.fromisoformat(t)
         except ValueError:
-            continue
-    return None
+            return None
+    if d.tzinfo is not None:
+        d = d.astimezone(timezone.utc).replace(tzinfo=None)
+    return d
 
 
 # ── Per-channel yield tracking + auto-prune ─────────────────────────────────
