@@ -111,7 +111,8 @@ def _call_summary(db: Session, prediction_id: int, locked_at) -> dict:
     try:
         r = db.execute(sql_text("""
             SELECT p.ticker, p.direction, p.target_price, p.prediction_date, p.window_days,
-                   p.evaluation_date, p.outcome, p.forecaster_id, f.name
+                   p.evaluation_date, p.outcome, p.forecaster_id, f.name,
+                   p.source_url, p.source_timestamp_seconds, p.video_timestamp_sec
             FROM predictions p LEFT JOIN forecasters f ON f.id = p.forecaster_id
             WHERE p.id = :pid
         """), {"pid": prediction_id}).fetchone()
@@ -136,6 +137,10 @@ def _call_summary(db: Session, prediction_id: int, locked_at) -> dict:
             "outcome": r[6],
             "forecaster_id": r[7],
             "forecaster_name": r[8],
+            # Where it was said, so the page can show the video at the right second.
+            "source_url": r[9],
+            "source_timestamp_seconds": r[10],
+            "video_timestamp_sec": r[11],
         },
     }
 
