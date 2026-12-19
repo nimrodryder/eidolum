@@ -7,7 +7,8 @@ import { HowChecked } from "@/components/HowChecked";
 import { Move, Outcome, Said } from "@/components/Marks";
 import { SearchBox } from "@/components/SearchBox";
 import { Note, Section } from "@/components/Section";
-import { getBoard, getGlobalStats, getHomepageData, getRecentlyScored, getTopPicks } from "@/lib/api";
+import { getBoard, getGlobalStats, getHomepageData, getRecentlyScored, getRecordStatus, getSourceSummary, getTopPicks } from "@/lib/api";
+import type { RecordStatus } from "@/lib/api";
 import type { FeaturedCall } from "@/lib/api";
 import { isCrypto } from "@/lib/crypto";
 import { company, day, n, roundDown } from "@/lib/format";
@@ -23,7 +24,8 @@ export const metadata: Metadata = {
 };
 
 export default async function Home() {
-  const [home, stats, picks, board, recent] = await Promise.all([
+  const sealedBlock = isOn("homeSealedRecord");
+  const [home, stats, picks, board, recent, seal, yt, x] = await Promise.all([
     getHomepageData(),
     getGlobalStats().catch(() => null),
     isOn("homeTopCalls") ? getTopPicks().catch(() => null) : null,
@@ -31,6 +33,9 @@ export default async function Home() {
     getBoard({ min_predictions: MIN_RECORD }).catch(() => null),
     // The record itself, newest checks first, in place of one hand-picked example.
     getRecentlyScored().catch(() => null),
+    sealedBlock ? getRecordStatus().catch(() => null) : null,
+    sealedBlock ? getSourceSummary("youtube").catch(() => null) : null,
+    sealedBlock ? getSourceSummary("twitter").catch(() => null) : null,
   ]);
   const total = stats?.total_predictions ?? home?.stats?.total_predictions ?? 0;
   const checked = stats?.total_scored ?? home?.stats?.verified_predictions ?? 0;
@@ -94,6 +99,9 @@ export default async function Home() {
         {lead && <LeadEntry c={lead} />}
       </section>
 
+      {sealedBlock && seal?.available && (
+        <SealedRecordBlock seal={seal} youtube={yt?.forecaster_count} xAccounts={x?.forecaster_count} />
+      )}
       {justChecked.length > 0 ? (
         <Section id="entry" title="Just checked">
           <CallList>
@@ -245,5 +253,57 @@ function LeadEntry({ c }: { c: FeaturedCall }) {
         {c.evaluation_date ? <> by {day(c.evaluation_date)}.</> : "."}
       </p>
     </figure>
+  );
+}
+
+/**
+ * Why this record can be checked (Nimrod, 2026-12-19: "our advantage must be shown").
+ * Every figure is read live from the API; the wording passed the brand-voice check:
+ * the seal's limits are stated, and unexplained changes are counted, not hidden.
+ */
+function SealedRecordBlock({ seal, youtube, xAccounts }: { seal: RecordStatus; youtube?: number; xAccounts?: number }) {
+  const changed = (seal.changed ?? 0) + (seal.deleted ?? 0);
+  const explained = Math.min(seal.explained ?? 0, changed);
+  const open = changed - explained;
+  const since = seal.first_locked_at ? day(seal.first_locked_at) : "Dec 9, 2026";
+  const Item = ({ title, children }: { title: string; children: React.ReactNode }) => (
+    <div className="border-b border-line py-4">
+      <dt className="text-lead font-extrabold text-ink">{title}</dt>
+      <dd className="mt-1 max-w-text text-body text-muted">{children}</dd>
+    </div>
+  );
+  return (
+    <Section id="check-the-record" title="Don’t take our word. Check the record.">
+      <dl className="lg:grid lg:grid-cols-2 lg:gap-x-16">
+        <Item title={`Sealed since ${since}.`}>
+          New calls are sealed in groups with a public timestamp, sometimes days after they come in, so a change after
+          sealing would show. Calls made before then were sealed that day, so the seal does not show when they were made.
+        </Item>
+        <Item title="Corrections are public.">
+          A corrected call says so.{" "}
+          {changed === 0 ? (
+            "No sealed call has changed."
+          ) : (
+            <span className="num">
+              {n(explained)} of {n(changed)} changes to sealed calls are explained so far
+              {open > 0 ? `; we are listing the other ${n(open)}.` : "."}
+            </span>
+          )}
+        </Item>
+        <Item title="One rule for the bank and the YouTuber.">
+          {youtube && xAccounts ? (
+            <span className="num">
+              Analysts, {n(youtube)} YouTubers and {n(xAccounts)} X accounts, checked the same way.
+            </span>
+          ) : (
+            "Analysts, YouTubers and X accounts, checked the same way."
+          )}{" "}
+          A title or a subscriber count gets no head start.
+        </Item>
+        <Item title="Free. No account.">Names and records are free to read, and the method is open.</Item>
+      </dl>
+      <Note>Counts read from the live record, {day(new Date().toISOString())}.</Note>
+      <MoreLink href="/record">See the sealed record and its corrections</MoreLink>
+    </Section>
   );
 }

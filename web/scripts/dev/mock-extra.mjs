@@ -35,7 +35,15 @@ export default {
   },
   'forecaster/624/track-record': { available: true, ranked: true, recent_calls: 46, beat_market_pct: 28.31, series, direction_calls: 48, direction_right_pct: 64.6, always_up_pct: 64.6 },
   'forecaster/624/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 66.9, count: 77 }, { sector: 'Communication Services', accuracy: 100, count: 3 }], prediction_counts: { bullish: 90, bearish: 10, neutral: 8 } },
-  'record/labels': { labels: { 151080: 'locked', 147986: 'locked', 146059: 'corrected' } },
+  'record/labels': {
+    labels: { 151080: 'locked', 147986: 'locked', 146059: 'corrected', 780076: 'locked' },
+    seals: {
+      151080: { sealed_at: '2026-12-09T11:06:52.1+00:00', before_check_day: false },
+      147986: { sealed_at: '2026-12-09T11:06:52.1+00:00', before_check_day: false },
+      146059: { sealed_at: '2026-12-09T11:06:52.0+00:00', before_check_day: false },
+      780076: { sealed_at: '2026-12-09T11:06:59.2+00:00', before_check_day: true },
+    },
+  },
   'forecaster/by-slug/ruben-roy': { id: 624, name: 'Ruben Roy' },
   'forecaster/5838': {
     id: 5838, name: 'Asiya Merchant', slug: 'asiya-merchant', platform: 'institutional', firm: 'Citi', channel_url: '',

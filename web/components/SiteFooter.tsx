@@ -1,6 +1,7 @@
 import { getFreshness } from "@/lib/api";
 import { shortDay } from "@/lib/format";
 import { OLD_SITE } from "@/lib/site";
+import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
 const SOURCES: [string, string][] = [
@@ -43,7 +44,7 @@ export async function SiteFooter() {
           {[
             ["/about", "Who we are"],
             ["/how-it-works", "How calls are checked"],
-            ["/record", "Sealed record and corrections"],
+            ...(isOn("sealedRecord") ? [] : [["/record", "Sealed record and corrections"]]),
             ["/terms", "Terms"],
             ["/privacy", "Privacy"],
           ].map(([href, label]) => (
@@ -54,6 +55,13 @@ export async function SiteFooter() {
             </li>
           ))}
         </ul>
+        {isOn("sealedRecord") && (
+          <p className="mt-3 text-small text-ink">
+            <a href="/record" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
+              Sealed since December 2026: the record and its corrections
+            </a>
+          </p>
+        )}
         <p className="mt-3 text-small text-ink">
           <a href="/claude" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
             Use Eidolum inside Claude

@@ -18,6 +18,7 @@ export function navGroups(): NavGroup[] {
         ...(isOn("stocksList") ? [{ href: "/consensus", label: "Stocks: what forecasters say about each" }] : []),
         ...(isOn("savedList") ? [{ href: "/saved", label: "Your list" }] : []),
         ...(isOn("compare") ? [{ href: "/compare", label: "Compare two forecasters" }] : []),
+        ...(isOn("sealedRecord") ? [{ href: "/record", label: "Sealed record and corrections" }] : []),
       ],
     },
     {
@@ -37,7 +38,7 @@ export function navGroups(): NavGroup[] {
       older: true,
       items: [
         { href: "/how-it-works", label: "How calls are checked" },
-        { href: "/record", label: "Sealed record and corrections" },
+        ...(isOn("sealedRecord") ? [] : [{ href: "/record", label: "Sealed record and corrections" }]),
         { href: "/about", label: "Who we are" },
         { href: "/login", label: "Log in" },
       ],

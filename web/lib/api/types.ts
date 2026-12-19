@@ -217,7 +217,67 @@ export type ForecasterSectors = {
   prediction_counts?: { all?: number; bullish?: number; bearish?: number; neutral?: number; total?: number };
 };
 
-export type RecordLabels = { labels?: Record<string, "locked" | "corrected">; verified_at?: string | null };
+export type RecordLabels = {
+  labels?: Record<string, "locked" | "corrected">;
+  /** Newer API (PR 154): when each call's group was sealed, and whether that was before its check day. */
+  seals?: Record<string, { sealed_at?: string | null; before_check_day?: boolean | null }>;
+  verified_at?: string | null;
+};
+
+/** The tag next to one call: sealed (or corrected after sealing), and when. */
+export type SealTag = {
+  label: "locked" | "corrected";
+  sealedAt?: string | null;
+  beforeCheckDay?: boolean | null;
+};
+
+export type RecordCorrection = { date: string; title: string; what: string; unchanged?: string | null; calls?: number };
+
+/** /record/status: how much of the record is sealed, since when, and what changed after. */
+export type RecordStatus = {
+  available?: boolean;
+  batches?: number;
+  calls_locked?: number;
+  from_id?: number;
+  locked_through_id?: number;
+  first_locked_at?: string | null;
+  last_locked_at?: string | null;
+  batches_stamped?: number;
+  first_stamped_batch?: number | null;
+  verified_at?: string | null;
+  changed?: number;
+  deleted?: number;
+  broken_batches?: number[];
+  corrections?: RecordCorrection[];
+  explained?: number;
+  groups?: { batch_no: number; from_id: number; to_id: number; n_calls: number; locked_at?: string | null }[];
+};
+
+/** /record/check/{id}: was this call changed after it was sealed? */
+export type RecordCheck = {
+  prediction_id: number;
+  status: "locked" | "changed" | "deleted" | "not_yet" | "unknown" | "unavailable";
+  batch_no?: number;
+  locked_at?: string | null;
+  fingerprint?: string;
+  seal?: string;
+  /** Newer API (PR 154). */
+  check_day?: string | null;
+  sealed_before_check_day?: boolean | null;
+  call?: {
+    ticker?: string | null;
+    direction?: string | null;
+    target_price?: number | null;
+    prediction_date?: string | null;
+    window_days?: number | null;
+    outcome?: string | null;
+    forecaster_id?: number | null;
+    forecaster_name?: string | null;
+  };
+};
+
+/** /platforms/{id}: one source's list. Only the count of people on it is read. */
+export type PlatformSummary = { id: string; forecaster_count?: number; total_predictions?: number };
 
 export type LatestCall = { direction: string; outcome?: string | null; prediction_date: string };
 

@@ -1,19 +1,19 @@
 import Link from "next/link";
-import type { Call } from "@/lib/api";
+import type { Call, SealTag } from "@/lib/api";
 import { company, day } from "@/lib/format";
 import { proofLink } from "@/lib/proof";
 import { TickerLogo } from "./TickerLogo";
-import { OLD_SITE, stockHref } from "@/lib/site";
+import { stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
-import { OlderTag } from "./Links";
+import { SealLink } from "./SealLink";
 import { Move, Outcome, Said } from "./Marks";
 
 /**
  * One call, set as an entry in a register (DESIGN.md > Components > Entry):
  * the date in the margin; then who or which stock, what they said, what the
- * stock did, the result word, a link to where they said it, and "Sealed" only
- * when the sealed record (since 2026-12-09) holds this call.
+ * stock did, the result word, a link to where they said it, and the seal line
+ * (with its date) when the sealed record (since 2026-12-09) holds this call.
  */
 export function CallRow({
   c,
@@ -22,7 +22,7 @@ export function CallRow({
   showStock = false,
 }: {
   c: Call;
-  lock?: "locked" | "corrected";
+  lock?: SealTag;
   who?: { name: string; href: string };
   /** With `who`: also name the stock ("Said Up on NVDA"). */
   showStock?: boolean;
@@ -110,23 +110,7 @@ export function CallRow({
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             )}
-            {lock === "locked" && (
-              <a
-                href={`${OLD_SITE}/record`}
-                title="Timestamped in public when we recorded it, so a later change would show."
-                className="inline-flex min-h-tap items-center text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
-              >
-                {WORDS.sealed}
-                <span className="sr-only">: what this means</span>
-                <OlderTag />
-              </a>
-            )}
-            {lock === "corrected" && (
-              <a href={`${OLD_SITE}/record#fixes`} className="inline-block min-h-tap py-2.5 text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
-                {WORDS.corrected}, see the correction
-                <OlderTag />
-              </a>
-            )}
+            <SealLink id={c.id} tag={lock} said={c.prediction_date} />
           </p>
         )}
       </div>
@@ -162,7 +146,7 @@ function DocketRow({
   open,
 }: {
   c: Call;
-  lock?: "locked" | "corrected";
+  lock?: SealTag;
   who?: { name: string; href: string };
   showStock: boolean;
   move: number | null;
@@ -232,23 +216,7 @@ function DocketRow({
               <span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
-          {lock === "locked" && (
-            <a
-              href={`${OLD_SITE}/record`}
-              title="Timestamped in public when we recorded it, so a later change would show."
-              className="inline-flex min-h-tap items-center gap-1 text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
-            >
-              {WORDS.sealed}
-              <span className="sr-only">: what this means</span>
-              <OlderTag />
-            </a>
-          )}
-          {lock === "corrected" && (
-            <a href={`${OLD_SITE}/record#fixes`} className="inline-block min-h-tap py-2.5 text-ink underline underline-offset-4" title="This call was corrected after it was sealed. The correction is listed.">
-              {WORDS.corrected}, see the correction
-              <OlderTag />
-            </a>
-          )}
+          <SealLink id={c.id} tag={lock} said={c.prediction_date} />
         </p>
       </div>
       {/* Desktop: the verdict column, with when it was checked under it. Hidden from

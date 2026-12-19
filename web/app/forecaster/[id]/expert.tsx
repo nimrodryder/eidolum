@@ -20,6 +20,7 @@ import {
   getRecordLabels,
   getTrackRecord,
 } from "@/lib/api";
+import type { SealTag } from "@/lib/api";
 import { day, n, pct, plainReturns, year } from "@/lib/format";
 import { OLD_SITE, SITE, jsonLd } from "@/lib/site";
 import { SaveForecaster } from "@/components/SaveForecaster";
@@ -86,7 +87,7 @@ export async function ExpertPage({
     getTrackRecord(f.id).catch(() => null),
     getForecasterSectors(f.id).catch(() => null),
     getRecordLabels(calls.map((c) => c.id)).catch(
-      () => ({}) as Record<string, "locked" | "corrected">,
+      () => ({}) as Record<string, SealTag>,
     ),
     // The forecasters list, to show where this person stands on it (same query as its default view).
     first ? getBoard({ min_predictions: MIN_RECORD }).catch(() => null) : null,

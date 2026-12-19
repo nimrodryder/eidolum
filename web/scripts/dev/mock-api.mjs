@@ -92,6 +92,39 @@ API['activity/scored-summary'] = { last_checked_at: '2026-12-14T13:05:00', score
 API['leaderboard/available-timeframes'] = { all: true, short: true, medium: true, long: true };
 API['tickers/search'] = [{ ticker: 'MU', name: 'Micron Technology' }, { ticker: 'MSFT', name: 'Microsoft' }];
 API['forecasters/all'] = [{ id: 624, name: 'Ruben Roy', platform: 'institutional', scored_predictions: 80 }];
+// Sealed record (live answers of 2026-12-19, groups trimmed; seals per call as the API of PR 154 sends them).
+API['record/status'] = {
+  available: true, batches: 149, calls_locked: 733055, from_id: 1, locked_through_id: 783783,
+  first_locked_at: '2026-12-09T11:06:49.951681+00:00', last_locked_at: '2026-12-19T06:59:59.184826+00:00',
+  batches_stamped: 149, first_stamped_batch: 1, verified_at: '2026-12-19T07:01:08Z', changed: 3014, deleted: 4,
+  broken_batches: [], explained: 2938,
+  corrections: [
+    { date: '2026-12-10', title: 'Merged duplicate analyst profiles and stock symbols', calls: 2928,
+      what: 'Some analysts appeared twice under slightly different names (for example "Ken Goldman" and "Kenneth Goldman"). We moved 2,824 calls to the right person, corrected 100 calls where the same stock was spelled two ways (for example BRK-B and BRK.B), and removed 4 calls that were exact copies of another call.',
+      unchanged: 'The company, up or down, price target and date of each call stayed the same.' },
+    { date: '2026-12-17', title: 'Corrected misread stock symbols on 10 YouTube calls', calls: 10,
+      what: 'Our reader turned a few spoken company names into the wrong stock symbol, so these calls could not be checked. We changed the symbol on 10 calls to the company the speaker named.',
+      unchanged: 'The person, up or down, price target, date and source of each call stayed the same.' },
+  ],
+  groups: [{ batch_no: 1, from_id: 1, to_id: 5300, n_calls: 5000, locked_at: '2026-12-09T11:06:49.951681+00:00' },
+    { batch_no: 146, from_id: 775500, to_id: 780900, n_calls: 5000, locked_at: '2026-12-09T11:06:59.292118+00:00' },
+    { batch_no: 147, from_id: 780901, to_id: 781900, n_calls: 1000, locked_at: '2026-12-13T23:39:16.698932+00:00' },
+    { batch_no: 149, from_id: 782800, to_id: 783783, n_calls: 980, locked_at: '2026-12-19T06:59:59.184826+00:00' }],
+};
+API['record/check/781000'] = { prediction_id: 781000, status: 'locked', batch_no: 147, locked_at: '2026-12-13T23:39:16.698932+00:00',
+  fingerprint: '8fa6bb63aad5ab20d2ca2e5beed7a56e7584f5a5d934b7fe451e8a5c6d424988', seal: '42089ecfb93a7bc8b7c1e1e5b86c7b2f01e7cd118455a8aedd5fa325d607993f',
+  check_day: '2027-03-12T00:00:00', sealed_before_check_day: true,
+  call: { ticker: 'NVDA', direction: 'bullish', target_price: 160, prediction_date: '2026-12-12T00:00:00', window_days: 90, outcome: 'pending', forecaster_id: 624, forecaster_name: 'Ruben Roy' } };
+API['record/check/151080'] = { prediction_id: 151080, status: 'locked', batch_no: 31, locked_at: '2026-12-09T11:06:52.1+00:00',
+  fingerprint: '389883e20e024ad418d256ac1d968af37398a14ad941aef3c87486e7f2ef4e72', seal: '2a42eb610bde98683c7ef986ae6b377d80651ef971792e6c2ff9e6c19eac1426' };
+API['record/check/146059'] = { prediction_id: 146059, status: 'changed', batch_no: 30, locked_at: '2026-12-09T11:06:52.0+00:00',
+  fingerprint: '11'.repeat(32), seal: '22'.repeat(32), check_day: '2026-10-29T00:00:00', sealed_before_check_day: false,
+  call: { ticker: 'CLS', direction: 'bullish', target_price: 140, prediction_date: '2025-10-29T00:00:00', window_days: 365, outcome: 'miss', forecaster_id: 624, forecaster_name: 'Ruben Roy' } };
+API['record/check/790000'] = { prediction_id: 790000, status: 'not_yet' };
+API['record/check/5'] = { prediction_id: 5, status: 'not_yet' };
+API['record/check/999999999'] = { prediction_id: 999999999, status: 'unknown' };
+API['platforms/youtube'] = { id: 'youtube', forecaster_count: 140, total_predictions: 14363 };
+API['platforms/twitter'] = { id: 'twitter', forecaster_count: 94, total_predictions: 4572 };
 const extra = {};
 export function add(key, value) { extra[key] = value; }
 try { Object.assign(extra, (await import(process.env.MOCK_EXTRA ?? './mock-extra.mjs')).default); } catch {}
