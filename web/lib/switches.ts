@@ -63,6 +63,11 @@ export const SWITCHES = {
   sealedRecord: true,
   /** Home: "Don't take our word. Check the record." with live counts and the seal. */
   homeSealedRecord: true,
+  // Asked by Nimrod 2026-12-19.
+  /** A YouTube call's "Watch at 4:38" plays the video inside the page at that second (as on the old site). */
+  inlineVideo: true,
+  /** Record bars instead of the old site's pies: right / close / wrong and up / down (Nimrod: "תוסיף"). */
+  splitBars: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

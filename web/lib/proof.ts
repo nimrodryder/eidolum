@@ -24,7 +24,25 @@ function withSeconds(url: string, seconds: number) {
   return `${cleaned}${cleaned.includes("?") ? "&" : "?"}t=${Math.floor(seconds)}s`;
 }
 
-export function proofLink(p: Pick<Call, "source_url" | "url_quality" | "source_timestamp_seconds" | "video_timestamp_sec">) {
+/** The 11-character video id in a YouTube address (watch?v=, youtu.be/, /shorts/, /live/, /embed/). */
+export function youtubeId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!YT.test(u.hostname)) return null;
+  const id = u.hostname.endsWith("youtu.be")
+    ? u.pathname.slice(1)
+    : u.searchParams.get("v") ?? u.pathname.match(/^\/(?:shorts|live|embed)\/([^/?#]+)/)?.[1] ?? "";
+  return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+}
+
+export type Proof = { href: string; label: string; videoId?: string; start?: number | null };
+
+export function proofLink(p: Pick<Call, "source_url" | "url_quality" | "source_timestamp_seconds" | "video_timestamp_sec">): Proof | null {
   const url = p.source_url ?? "";
   if (!/^https?:\/\//i.test(url)) return null;
   let u: URL;
@@ -38,7 +56,13 @@ export function proofLink(p: Pick<Call, "source_url" | "url_quality" | "source_t
     const m = url.match(/[?&]t=(\d+)s?(?:&|$)/);
     const ts = p.source_timestamp_seconds ?? p.video_timestamp_sec ?? (m ? Number(m[1]) : null);
     const c = clock(ts);
-    return { href: ts != null ? withSeconds(url, ts) : url, label: c ? `Watch at ${c}` : "Watch video" };
+    const start = ts != null && Number.isFinite(Number(ts)) && Number(ts) >= 0 ? Math.floor(Number(ts)) : null;
+    return {
+      href: ts != null ? withSeconds(url, ts) : url,
+      label: c ? `Watch at ${c}` : "Watch video",
+      videoId: youtubeId(url) ?? undefined,
+      start,
+    } as Proof;
   }
   if (X.test(host)) return /\/status\/\d+/.test(url) ? { href: url, label: "See post on X" } : null;
   if (REDDIT.test(host)) return /\/comments\//.test(url) ? { href: url, label: "See post" } : null;

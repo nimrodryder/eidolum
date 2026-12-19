@@ -120,6 +120,14 @@ API['record/check/151080'] = { prediction_id: 151080, status: 'locked', batch_no
 API['record/check/146059'] = { prediction_id: 146059, status: 'changed', batch_no: 30, locked_at: '2026-12-09T11:06:52.0+00:00',
   fingerprint: '11'.repeat(32), seal: '22'.repeat(32), check_day: '2026-10-29T00:00:00', sealed_before_check_day: false,
   call: { ticker: 'CLS', direction: 'bullish', target_price: 140, prediction_date: '2025-10-29T00:00:00', window_days: 365, outcome: 'miss', forecaster_id: 624, forecaster_name: 'Ruben Roy' } };
+API['record/check/781573'] = { prediction_id: 781573, status: 'locked', batch_no: 147, locked_at: '2026-12-13T23:39:16.698932+00:00',
+  fingerprint: 'ab'.repeat(32), seal: 'cd'.repeat(32), check_day: '2027-03-10T00:00:00', sealed_before_check_day: true,
+  call: { ticker: 'BTC', direction: 'bullish', target_price: null, prediction_date: '2026-12-10T00:00:00', window_days: 90, outcome: 'pending',
+    forecaster_id: 9944, forecaster_name: 'Meet Kevin', source_url: 'https://www.youtube.com/watch?v=orstkXlS7dg', source_timestamp_seconds: 754, video_timestamp_sec: null } };
+API['predictions/781573/evidence'] = { prediction_id: 781573, ticker: 'BTC',
+  source_verbatim_quote: "I think Bitcoin is going higher from here, I'm buying more of it this week.",
+  source_timestamp_seconds: 754, video_id: 'orstkXlS7dg', video_url: 'https://www.youtube.com/watch?v=orstkXlS7dg&t=754s',
+  video_title: 'Sample video title', channel_name: 'Meet Kevin', video_publish_date: '2026-12-04T21:09:32', video_available: true };
 API['record/check/790000'] = { prediction_id: 790000, status: 'not_yet' };
 API['record/check/5'] = { prediction_id: 5, status: 'not_yet' };
 API['record/check/999999999'] = { prediction_id: 999999999, status: 'unknown' };

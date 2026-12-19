@@ -1,5 +1,6 @@
 // The expert page body, shared by /forecaster/[id] and its later pages of calls.
 import Link from "next/link";
+import { SplitBar } from "@/components/SplitBar";
 import { notFound } from "next/navigation";
 import { CallList, CallRow } from "@/components/CallRow";
 import { MIN_RECORD } from "@/components/ExpertRow";
@@ -183,6 +184,16 @@ export async function ExpertPage({
                 </div>
               ))}
             </dl>
+            {isOn("splitBars") && (
+              <SplitBar
+                className="mt-3"
+                parts={[
+                  { label: "Right", value: right, tone: "right" },
+                  { label: "Close", value: close, tone: "close" },
+                  { label: "Wrong", value: wrong, tone: "wrong" },
+                ]}
+              />
+            )}
             {few && <p className="mt-1 text-small text-ink">{WORDS.fewCalls}.</p>}
           </>
         ) : (
@@ -424,6 +435,16 @@ export async function ExpertPage({
                   </div>
                 ))}
               </dl>
+              {isOn("splitBars") && (
+                <SplitBar
+                  className="mt-3 max-w-text"
+                  parts={[
+                    { label: "Said up", value: split.bullish ?? 0, tone: "up" },
+                    { label: "Said down", value: split.bearish ?? 0, tone: "down" },
+                    { label: "Hold", value: split.neutral ?? 0, tone: "rest" },
+                  ]}
+                />
+              )}
             </Section>
           ) : null}
 

@@ -273,7 +273,25 @@ export type RecordCheck = {
     outcome?: string | null;
     forecaster_id?: number | null;
     forecaster_name?: string | null;
+    /** Where it was said (PR 154, second round). */
+    source_url?: string | null;
+    source_timestamp_seconds?: number | null;
+    video_timestamp_sec?: number | null;
   };
+};
+
+/** A YouTube call's own words: the quote, the video and the second (/predictions/{id}/evidence). */
+export type CallEvidence = {
+  prediction_id: number;
+  ticker?: string | null;
+  source_verbatim_quote?: string | null;
+  source_timestamp_seconds?: number | null;
+  video_id?: string | null;
+  video_url?: string | null;
+  video_title?: string | null;
+  channel_name?: string | null;
+  video_publish_date?: string | null;
+  video_available?: boolean | null;
 };
 
 /** /platforms/{id}: one source's list. Only the count of people on it is read. */

@@ -7,6 +7,7 @@ import { stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { WORDS, dirKey } from "@/lib/words";
 import { SealLink } from "./SealLink";
+import { ProofLine } from "./ProofLine";
 import { Move, Outcome, Said } from "./Marks";
 
 /**
@@ -98,20 +99,12 @@ export function CallRow({
           )}
         </p>
         {(proof || lock) && (
-          <p className="flex flex-wrap gap-x-5 text-small">
-            {proof && (
-              <a
-                href={proof.href}
-                rel="nofollow noopener"
-                target="_blank"
-                className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2"
-              >
-                {proof.label}
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            )}
-            <SealLink id={c.id} tag={lock} said={c.prediction_date} />
-          </p>
+          <ProofLine
+            proof={proof}
+            title={`${who?.name ?? ""}${who ? " on " : ""}${c.ticker}`}
+            after={<SealLink id={c.id} tag={lock} said={c.prediction_date} />}
+            className="flex flex-wrap gap-x-5 text-small"
+          />
         )}
       </div>
     </li>
@@ -208,16 +201,13 @@ function DocketRow({
             </div>
           ))}
         </dl>
-        <p className="mt-2 flex flex-wrap items-center gap-x-5 text-small text-muted">
-          <span className="lg:sr-only">{checkedLine}</span>
-          {proof && (
-            <a href={proof.href} rel="nofollow noopener" target="_blank" className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4 hover:decoration-2">
-              {proof.label}
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          )}
-          <SealLink id={c.id} tag={lock} said={c.prediction_date} />
-        </p>
+        <ProofLine
+          proof={proof}
+          title={`${who?.name ?? ""}${who ? " on " : ""}${c.ticker}`}
+          before={<span className="lg:sr-only">{checkedLine}</span>}
+          after={<SealLink id={c.id} tag={lock} said={c.prediction_date} />}
+          className="mt-2 flex flex-wrap items-center gap-x-5 text-small text-muted"
+        />
       </div>
       {/* Desktop: the verdict column, with when it was checked under it. Hidden from
           screen readers: the phone copy above carries the same words. */}

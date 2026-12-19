@@ -3,6 +3,7 @@ import type { BoardRow } from "@/lib/api";
 import { n, plainReturns } from "@/lib/format";
 import { expertHref } from "@/lib/site";
 import { Source } from "./Marks";
+import { SplitBar } from "./SplitBar";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -64,6 +65,18 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
                 <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(wrong)}</b><span className="lg:sr-only"> wrong</span></span>
                 <span className="lg:text-right"><span className="lg:sr-only">of </span><b className="font-semibold text-ink lg:text-lead lg:font-normal">{n(checked)}</b></span>
               </span>
+              {isOn("splitBars") && (
+                <SplitBar
+                  thin
+                  decorative
+                  className="mt-1.5 lg:hidden"
+                  parts={[
+                    { label: "Right", value: right, tone: "right" },
+                    { label: "Close", value: close, tone: "close" },
+                    { label: "Wrong", value: wrong, tone: "wrong" },
+                  ]}
+                />
+              )}
               {few && metric !== "none" && <span className="block text-small text-ink lg:col-start-2">{WORDS.fewCalls}</span>}
             </>
           ) : (
