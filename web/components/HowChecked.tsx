@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { OLD_SITE } from "@/lib/site";
 import { isOn } from "@/lib/switches";
 import { OlderTag } from "./Links";
@@ -30,11 +31,18 @@ export function HowChecked({ open = false, lead }: { open?: boolean; lead?: Reac
         </dd>
         <dt className="mt-2 font-semibold">Sealed</dt>
         <dd className="text-muted">
-          The entry got a public timestamp when we recorded it (we started on 9 December 2026), so any later change to it
-          would show. A call we had to fix says &ldquo;Corrected&rdquo; and links to the correction.{" "}
-          <a href={`${OLD_SITE}/record`} className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">
-            The sealed record and every correction<OlderTag />
-          </a>
+          Each call is sealed with a public timestamp, so a later change to it would show. Sealing began on Dec 9,
+          2026: calls made before then were sealed that day, and the line under each call says when it was sealed. A call
+          we had to change says &ldquo;Corrected&rdquo; and links to what changed.{" "}
+          {isOn("sealedRecord") ? (
+            <Link href="/record" className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+              The sealed record and its corrections
+            </Link>
+          ) : (
+            <a href={`${OLD_SITE}/record`} className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+              The sealed record and every correction<OlderTag />
+            </a>
+          )}
         </dd>
         <dt className="mt-2 font-semibold">% right</dt>
         <dd className="text-muted">Right calls plus half the close calls, divided by all checked calls.</dd>

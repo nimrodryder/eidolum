@@ -7,6 +7,7 @@ import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { MIN_STOCK } from "@/components/StockPick";
 import { cleanTicker, getForecasterOnStock, getRecordLabels } from "@/lib/api";
+import type { SealTag } from "@/lib/api";
 import { n, pct, plural } from "@/lib/format";
 import { stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
@@ -49,7 +50,7 @@ export default async function Page({ params }: PageProps<"/forecaster/[id]/stock
     .filter((c) => c.ticker === t)
     .sort((a, b) => Date.parse(b.prediction_date ?? "") - Date.parse(a.prediction_date ?? "") || 0);
   const tc = f.ticker_counts ?? null;
-  const labels = await getRecordLabels(calls.map((c) => c.id)).catch(() => ({}) as Record<string, "locked" | "corrected">);
+  const labels = await getRecordLabels(calls.map((c) => c.id)).catch(() => ({}) as Record<string, SealTag>);
   return (
     <>
       <header className="max-w-list pt-8 sm:pt-12">

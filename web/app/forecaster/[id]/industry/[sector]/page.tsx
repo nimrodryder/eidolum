@@ -7,6 +7,7 @@ import { HowChecked } from "@/components/HowChecked";
 import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { getForecasterInIndustry, getForecasterSectors, getRecordLabels } from "@/lib/api";
+import type { SealTag } from "@/lib/api";
 import { n, pct } from "@/lib/format";
 import { INDUSTRIES, industryHref } from "@/lib/industries";
 import { isOn } from "@/lib/switches";
@@ -49,7 +50,7 @@ export default async function Page({ params }: PageProps<"/forecaster/[id]/indus
   const calls = (f.predictions ?? [])
     .filter((c) => !c.sector || c.sector === sector)
     .sort((a, b) => Date.parse(b.prediction_date ?? "") - Date.parse(a.prediction_date ?? "") || 0);
-  const labels = await getRecordLabels(calls.map((c) => c.id)).catch(() => ({}) as Record<string, "locked" | "corrected">);
+  const labels = await getRecordLabels(calls.map((c) => c.id)).catch(() => ({}) as Record<string, SealTag>);
   const scored = stats?.scored ?? null;
   return (
     <>

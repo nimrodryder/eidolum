@@ -30,3 +30,6 @@ export function jsonLd(data: object) {
  * move when the website does. Shown on /claude.
  */
 export const MCP_URL = "https://eidolum-mcp.vercel.app/mcp";
+
+/** The API's public address, for files a reader downloads (seal proofs, group lists). */
+export const PUBLIC_API = "https://api.eidolum.com/api";

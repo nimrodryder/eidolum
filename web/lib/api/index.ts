@@ -1,7 +1,7 @@
 // Everything the site reads from the API server, in one list.
 // A page asks for data only through these functions.
 import { FRESH, apiGet } from "./client";
-import type { FeaturedCall, AssetConsensus, ConsensusRow, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, RecordLabels, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
+import type { FeaturedCall, AssetConsensus, ConsensusRow, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, PlatformSummary, RecordCheck, RecordLabels, RecordStatus, SealTag, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
 
 export * from "./types";
 
@@ -81,12 +81,27 @@ export const getTrackRecord = (id: number) => apiGet<TrackRecord>(`/forecaster/$
 export const getForecasterSectors = (id: number) =>
   apiGet<ForecasterSectors>(`/forecaster/${id}/sectors`, { revalidate: FRESH.page });
 
-/** "locked" / "corrected" tags for calls, from the locked record. */
-export async function getRecordLabels(ids: number[]): Promise<Record<string, "locked" | "corrected">> {
+/** The sealed-record tag for each call: "locked" / "corrected", with the seal date where the API sends it. */
+export async function getRecordLabels(ids: number[]): Promise<Record<string, SealTag>> {
   if (ids.length === 0) return {};
   const res = await apiGet<RecordLabels>("/record/labels", { query: { ids: ids.slice(0, 200).join(",") }, revalidate: FRESH.page });
-  return res?.labels ?? {};
+  const out: Record<string, SealTag> = {};
+  for (const [id, label] of Object.entries(res?.labels ?? {})) {
+    const s = res?.seals?.[id];
+    out[id] = { label, sealedAt: s?.sealed_at ?? null, beforeCheckDay: s?.before_check_day ?? null };
+  }
+  return out;
 }
+
+/** The sealed record as a whole: counts, dates, corrections (the /record page). */
+export const getRecordStatus = () => apiGet<RecordStatus>("/record/status", { revalidate: FRESH.minutes });
+
+/** One call's live seal check (the /record/check/[id] page). */
+export const getRecordCheck = (id: number) => apiGet<RecordCheck>(`/record/check/${id}`, { revalidate: FRESH.minutes });
+
+/** How many people one source has on the record (youtube, twitter). */
+export const getSourceSummary = (id: "youtube" | "twitter") =>
+  apiGet<PlatformSummary>(`/platforms/${id}`, { revalidate: FRESH.slow });
 
 // ---- Compare two forecasters ----
 

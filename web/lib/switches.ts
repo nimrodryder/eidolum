@@ -58,6 +58,11 @@ export const SWITCHES = {
   rowIndustry: true,
   /** Expert page: up / down / hold counts as their own small table, like the stock page. */
   expertDirections: true,
+  // The sealed record on the new site (Nimrod picked "A + B" on 2026-12-19: "our advantage must be shown").
+  /** /record (brought back from the old site) and /record/check/[id], and call rows link to them. */
+  sealedRecord: true,
+  /** Home: "Don't take our word. Check the record." with live counts and the seal. */
+  homeSealedRecord: true,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

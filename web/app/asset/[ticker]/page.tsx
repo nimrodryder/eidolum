@@ -16,6 +16,7 @@ import {
   getRecordLabels,
   getTopExpertsOnStock,
 } from "@/lib/api";
+import type { SealTag } from "@/lib/api";
 import { day, n, pct, year } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd } from "@/lib/site";
 import { OlderTag } from "@/components/Links";
@@ -68,7 +69,7 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
   const [now, chart, labels] = await Promise.all([
     getTopExpertsOnStock(t).catch(() => null),
     isOn("stockChart") ? getPriceChart(t, isOn("chartRanges") ? "all" : "1y").catch(() => null) : null,
-    getRecordLabels([...recent, ...waiting].map((p) => p.prediction_id ?? p.id)).catch(() => ({}) as Record<string, "locked" | "corrected">),
+    getRecordLabels([...recent, ...waiting].map((p) => p.prediction_id ?? p.id)).catch(() => ({}) as Record<string, SealTag>),
   ]);
   const prices = chart?.prices ?? [];
   const lastPrice = prices[prices.length - 1];
