@@ -94,5 +94,68 @@ class TestLabels(unittest.TestCase):
         self.assertGreater(explained_calls(), 0)
 
 
+class TestSealDates(unittest.TestCase):
+    """2026-12-19: the site shows each call's seal date and whether the seal is
+    older than the call's check day (never implying calls before 9 Dec 2026
+    were sealed from the start)."""
+
+    def test_check_day_prefers_evaluation_date(self):
+        from datetime import timedelta
+        from routers.record_lock import check_day
+        said = datetime(2026, 12, 12)
+        self.assertEqual(check_day(datetime(2027, 3, 12), said, 90), datetime(2027, 3, 12))
+        self.assertEqual(check_day(None, said, 90), said + timedelta(days=90))
+        self.assertIsNone(check_day(None, None, 90))
+        self.assertIsNone(check_day(None, said, None))
+
+    def test_sealed_before_check_day_mixes_aware_and_naive(self):
+        from routers.record_lock import sealed_before_check_day
+        sealed = datetime(2026, 12, 13, 23, 39, tzinfo=timezone.utc)
+        self.assertTrue(sealed_before_check_day(sealed, datetime(2027, 3, 12)))
+        self.assertFalse(sealed_before_check_day(sealed, datetime(2025, 9, 2)))
+        self.assertIsNone(sealed_before_check_day(sealed, None))
+        self.assertIsNone(sealed_before_check_day(None, datetime(2027, 1, 1)))
+
+    def test_seals_for_uses_the_group_of_each_call(self):
+        from routers.record_lock import seals_for, sealed_at_for
+        first = datetime(2026, 12, 9, 11, 6, tzinfo=timezone.utc)
+        later = datetime(2026, 12, 13, 23, 39, tzinfo=timezone.utc)
+        s = {"_group_rows": [(1, 100, first), (101, 150, later)]}
+        self.assertEqual(sealed_at_for(s, 50), first)
+        self.assertEqual(sealed_at_for(s, 120), later)
+        self.assertIsNone(sealed_at_for(s, 151))
+        db = MagicMock()
+        res = MagicMock()
+        res.fetchall.return_value = [
+            (50, datetime(2025, 9, 2), datetime(2025, 6, 1), 90),    # checked before the seal
+            (120, datetime(2027, 3, 12), datetime(2026, 12, 12), 90),  # open when sealed
+        ]
+        db.execute.return_value = res
+        out = seals_for(db, s, [50, 120, 151])
+        self.assertEqual(out["50"], {"sealed_at": first.isoformat(), "before_check_day": False})
+        self.assertEqual(out["120"], {"sealed_at": later.isoformat(), "before_check_day": True})
+        self.assertNotIn("151", out)
+        self.assertEqual(seals_for(db, s, []), {})
+
+    def test_group_file_lets_anyone_recompute_the_seal(self):
+        import hashlib
+        from routers.record_lock import get_record_group
+        rows = [_row(i) for i in range(1, 6)]
+        (b,) = _make_batches(rows, 5)
+        db = MagicMock()
+        res = MagicMock()
+        res.fetchone.return_value = (b[0], b[1], b[2], 5, b[7], b[3], b[4], b[5], b[6])
+        db.execute.return_value = res
+        fn = getattr(get_record_group, "__wrapped__", get_record_group)
+        out = fn(MagicMock(), 1, db)
+        self.assertEqual([c[0] for c in out["calls"]], [1, 2, 3, 4, 5])
+        h = hashlib.sha256()
+        h.update(out["prev_seal"].encode("ascii"))
+        h.update(b"\n")
+        h.update(b"".join(bytes.fromhex(c[1]) for c in out["calls"]))
+        self.assertEqual(h.hexdigest(), out["seal"])
+        self.assertEqual(out["calls"][0][1], fingerprint(rows[0]).hex())
+
+
 if __name__ == "__main__":
     unittest.main()
