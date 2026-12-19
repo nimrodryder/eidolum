@@ -24,8 +24,13 @@
   --color-wash: #f4f4f4; /* footer and hover only */
   --color-scrim: rgb(0 0 0 / 0.5); /* behind an open sheet; the same in dark mode, so it always dims */
   --color-link: #212121;
-  --color-result-right: #107932; /* the word "Right" only. 5.5:1 on paper */
-  --color-result-wrong: #c72b2a; /* the word "Wrong" only. 5.5:1 on paper */
+  --color-result-right: #107932; /* the word "Right", and its part of a record bar (Nimrod 2026-12-19). 5.5:1 on paper */
+  --color-result-wrong: #c72b2a; /* the word "Wrong", and its part of a record bar. 5.5:1 on paper */
+  /* Record bars (components/SplitBar.tsx), in place of the old site's pies. Greys, so
+     colour still means only Right and Wrong. Checked with the dataviz palette validator
+     (normal-vision and colour-blind separation) in light and dark, 2026-12-19. */
+  --color-bar-close: #9a9a9a; /* "Close" between Right and Wrong */
+  --color-bar-down: #8f8f8f; /* "Said down" next to ink for "Said up" */
   --color-logo-tile: #ffffff; /* behind a company logo, white in dark mode too (logos are drawn for white) */
 
   /* Overpass, served from our own address (app/fonts.ts). */
@@ -111,5 +116,7 @@
     --color-link: #ebeaeb;
     --color-result-right: #5b9d66;
     --color-result-wrong: #dd6d63;
+    --color-bar-close: #b8b8b8;
+    --color-bar-down: #7a7a7a;
   }
 }

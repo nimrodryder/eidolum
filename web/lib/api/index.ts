@@ -1,7 +1,7 @@
 // Everything the site reads from the API server, in one list.
 // A page asks for data only through these functions.
 import { FRESH, apiGet } from "./client";
-import type { FeaturedCall, AssetConsensus, ConsensusRow, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, PlatformSummary, RecordCheck, RecordLabels, RecordStatus, SealTag, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
+import type { CallEvidence, FeaturedCall, AssetConsensus, ConsensusRow, PriceChart, TopExpertsOnStock, BoardRow, Forecaster, ForecasterSectors, PlatformSummary, RecordCheck, RecordLabels, RecordStatus, SealTag, TrackRecord, ExpertHit, Freshness, GlobalStats, HomepageData, StockHit, Timeframes, TopPicks, WeekBoard } from "./types";
 
 export * from "./types";
 
@@ -98,6 +98,10 @@ export const getRecordStatus = () => apiGet<RecordStatus>("/record/status", { re
 
 /** One call's live seal check (the /record/check/[id] page). */
 export const getRecordCheck = (id: number) => apiGet<RecordCheck>(`/record/check/${id}`, { revalidate: FRESH.minutes });
+
+/** A YouTube call's quote, video and second. Other sources answer 400, read as "none". */
+export const getCallEvidence = (id: number) =>
+  apiGet<CallEvidence>(`/predictions/${id}/evidence`, { revalidate: FRESH.slow, timeoutMs: 6_000 }).catch(() => null);
 
 /** How many people one source has on the record (youtube, twitter). */
 export const getSourceSummary = (id: "youtube" | "twitter") =>
