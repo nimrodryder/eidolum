@@ -7,9 +7,11 @@ result with the stored seal (services/record_lock.py). Plain answers:
     status = "changed"    the call no longer matches what was locked
     status = "deleted"    the call was locked and has since been removed
     status = "not_yet"    the call is newer than the last sealed batch
+    status = "unknown"    there is no call with this id
     status = "unavailable" the lock table does not exist yet
 """
 import time as _time
+from datetime import timedelta as _timedelta
 
 import base64
 import json
@@ -20,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from rate_limit import limiter
-from services.record_lock import LOCK_TABLE, SELECT_CALLS_SQL, fingerprint, seal
+from services.record_lock import FINGERPRINT_COLUMNS, LOCK_TABLE, SELECT_CALLS_SQL, fingerprint, seal
 
 router = APIRouter()
 
@@ -46,7 +48,16 @@ def check_call(db: Session, prediction_id: int) -> dict:
             pass
         return {**out, "status": "unavailable"}
     if b is None or b[6] is None:
-        return {**out, "status": "not_yet"}
+        # Not in any sealed group: a call that is newer than the last seal, or no call at all.
+        try:
+            exists = db.execute(sql_text("SELECT 1 FROM predictions WHERE id = :pid"), {"pid": prediction_id}).fetchone()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            exists = True
+        return {**out, "status": "not_yet" if exists else "unknown"}
     batch_no, prev_seal, stored, locked_at, _ids, blob, pos = b
     blob = bytes(blob)
     i = int(pos) - 1                       # array_position is 1-based
@@ -61,13 +72,76 @@ def check_call(db: Session, prediction_id: int) -> dict:
         status = "changed"
     else:
         status = "locked" if fingerprint(row) == locked_fp else "changed"
-    return {
+    result = {
         **out,
         "status": status,
         "batch_no": int(batch_no),
         "locked_at": locked_at.isoformat() if locked_at else None,
         "fingerprint": locked_fp.hex(),
         "seal": stored,
+    }
+    if row is not None:
+        result.update(_call_summary(db, prediction_id, locked_at))
+    return result
+
+
+def check_day(evaluation_date, prediction_date, window_days):
+    """The day a call is due to be checked: its evaluation date, else said date + time frame."""
+    if evaluation_date is not None:
+        return evaluation_date
+    if prediction_date is not None and window_days:
+        return prediction_date + _timedelta(days=int(window_days))
+    return None
+
+
+def sealed_before_check_day(locked_at, due) -> bool | None:
+    """True when the seal is older than the call's check day, so the call was on the
+    sealed record before its result could be known. None when either date is missing."""
+    if locked_at is None or due is None:
+        return None
+    return _naive(locked_at) < _naive(due)
+
+
+def _naive(d):
+    return d.replace(tzinfo=None) if getattr(d, "tzinfo", None) else d
+
+
+def _call_summary(db: Session, prediction_id: int, locked_at) -> dict:
+    """What the call is, in plain fields, for the public check page."""
+    try:
+        r = db.execute(sql_text("""
+            SELECT p.ticker, p.direction, p.target_price, p.prediction_date, p.window_days,
+                   p.evaluation_date, p.outcome, p.forecaster_id, f.name,
+                   p.source_url, p.source_timestamp_seconds, p.video_timestamp_sec
+            FROM predictions p LEFT JOIN forecasters f ON f.id = p.forecaster_id
+            WHERE p.id = :pid
+        """), {"pid": prediction_id}).fetchone()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {}
+    if r is None:
+        return {}
+    due = check_day(r[5], r[3], r[4])
+    return {
+        "check_day": due.isoformat() if due else None,
+        "sealed_before_check_day": sealed_before_check_day(locked_at, due),
+        "call": {
+            "ticker": r[0],
+            "direction": r[1],
+            "target_price": float(r[2]) if r[2] is not None else None,
+            "prediction_date": r[3].isoformat() if r[3] else None,
+            "window_days": r[4],
+            "outcome": r[6],
+            "forecaster_id": r[7],
+            "forecaster_name": r[8],
+            # Where it was said, so the page can show the video at the right second.
+            "source_url": r[9],
+            "source_timestamp_seconds": r[10],
+            "video_timestamp_sec": r[11],
+        },
     }
 
 
@@ -107,6 +181,47 @@ def get_record_proof(request: Request, batch_no: int, db: Session = Depends(get_
         media_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="eidolum-batch-{batch_no}.ots"'},
     )
+
+
+@router.get("/record/group/{batch_no}.json")
+@limiter.limit("10/minute")
+def get_record_group(request: Request, batch_no: int, db: Session = Depends(get_db)):
+    """One sealed group in full: its call ids and their fingerprints, the previous
+    seal and its own seal. With it anyone can recompute the seal without us
+    (SHA-256 of prev_seal + newline + the fingerprints in order) and compare it
+    with the public timestamp from /record/proof/{batch_no}.ots."""
+    try:
+        r = db.execute(sql_text(
+            f"SELECT batch_no, from_id, to_id, n_calls, locked_at, prev_seal, seal, call_ids, fingerprints "
+            f"FROM {LOCK_TABLE} WHERE batch_no = :b"
+        ), {"b": batch_no}).fetchone()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        r = None
+    if not r:
+        raise HTTPException(status_code=404, detail="No such sealed group")
+    blob = bytes(r[8])
+    ids = list(r[7])
+    return {
+        "batch_no": int(r[0]),
+        "from_id": int(r[1]),
+        "to_id": int(r[2]),
+        "n_calls": int(r[3]),
+        "locked_at": r[4].isoformat() if r[4] else None,
+        "prev_seal": r[5],
+        "seal": r[6],
+        "fingerprint_columns": list(FINGERPRINT_COLUMNS),
+        "how": (
+            "fingerprint = SHA-256 of the call's fields joined by '|' in fingerprint_columns order "
+            "(ticker upper-case, target as a number, date in ISO form, empty for a missing value). "
+            "seal = SHA-256 of prev_seal (or 'eidolum-record-lock-v1' for the first group), a newline, "
+            "then every fingerprint's 32 raw bytes in id order."
+        ),
+        "calls": [[int(i), blob[k * 32:(k + 1) * 32].hex()] for k, i in enumerate(ids)],
+    }
 
 
 # ── Site-facing summary + per-call labels ──────────────────────────────────
@@ -163,6 +278,22 @@ def _summary(db: Session) -> dict:
             "_changed": set(changed),
             "_deleted": set(deleted),
         }
+        try:
+            groups = db.execute(sql_text(
+                f"SELECT batch_no, from_id, to_id, n_calls, locked_at FROM {LOCK_TABLE} ORDER BY batch_no"
+            )).fetchall()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            groups = []
+        out["groups"] = [
+            {"batch_no": int(g[0]), "from_id": int(g[1]), "to_id": int(g[2]), "n_calls": int(g[3]),
+             "locked_at": g[4].isoformat() if g[4] else None}
+            for g in groups
+        ]
+        out["_group_rows"] = [(int(g[1]), int(g[2]), g[4]) for g in groups]
     _summary_cache["s"] = (out, _time.time())
     return out
 
@@ -197,4 +328,40 @@ def get_record_labels(request: Request, ids: str = "", db: Session = Depends(get
         lab = label_for(s, int(part))
         if lab:
             out[part] = lab
-    return {"labels": out, "verified_at": s.get("verified_at")}
+    return {"labels": out, "seals": seals_for(db, s, [int(k) for k in out]), "verified_at": s.get("verified_at")}
+
+
+def sealed_at_for(s: dict, pid: int):
+    """When the group holding this call was sealed (None if not sealed yet)."""
+    for lo, hi, at in s.get("_group_rows") or []:
+        if lo <= pid <= hi:
+            return at
+    return None
+
+
+def seals_for(db: Session, s: dict, pids: list[int]) -> dict:
+    """{id: {"sealed_at", "before_check_day"}} for sealed calls, so a page can say
+    "Sealed 13 Dec, before its check day" or "Sealed 9 Dec 2026, after its result"."""
+    if not pids:
+        return {}
+    due = {}
+    try:
+        for r in db.execute(sql_text(
+            "SELECT id, evaluation_date, prediction_date, window_days FROM predictions WHERE id = ANY(:ids)"
+        ), {"ids": pids}).fetchall():
+            due[int(r[0])] = check_day(r[1], r[2], r[3])
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    out = {}
+    for pid in pids:
+        at = sealed_at_for(s, pid)
+        if at is None:
+            continue
+        out[str(pid)] = {
+            "sealed_at": at.isoformat(),
+            "before_check_day": sealed_before_check_day(at, due.get(pid)),
+        }
+    return out
