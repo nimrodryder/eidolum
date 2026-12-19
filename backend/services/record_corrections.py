@@ -15,16 +15,16 @@ CORRECTIONS = [
         "what": (
             "Some analysts appeared twice under slightly different names "
             "(for example \"Ken Goldman\" and \"Kenneth Goldman\"). We moved "
-            "2,824 calls to the right person, fixed 100 calls where the same "
+            "2,824 calls to the right person, corrected 100 calls where the same "
             "stock was spelled two ways (for example BRK-B and BRK.B), and "
             "removed 4 calls that were exact copies of another call."
         ),
-        "unchanged": "The stock, up or down, price target and date of each call stayed the same.",
+        "unchanged": "The company, up or down, price target and date of each call stayed the same.",
         "calls": 2928,
     },
     {
         "date": "2026-12-17",
-        "title": "Fixed misread stock symbols on 10 YouTube calls",
+        "title": "Corrected misread stock symbols on 10 YouTube calls",
         "what": (
             "Our reader turned a few spoken company names into the wrong stock "
             "symbol, so these calls could not be checked. We changed the symbol "
