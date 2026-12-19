@@ -104,7 +104,15 @@ function Headline({ id, call, evidence }: { id: number; call: RecordCheck["call"
 
 export default async function CheckPage({ params }: PageProps<"/record/check/[id]">) {
   const { id: raw } = await params;
-  const { id, check, status, evidence } = await load(raw);
+  const { id, check, status, evidence: rawEvidence } = await load(raw);
+  // The evidence endpoint answers for any call with a source id, including analyst
+  // calls whose id is not a video ("_CLS_Ruben"). Only a real video counts.
+  const evidence =
+    rawEvidence &&
+    /^[A-Za-z0-9_-]{11}$/.test(rawEvidence.video_id ?? "") &&
+    (rawEvidence.channel_name || rawEvidence.video_title || rawEvidence.source_verbatim_quote)
+      ? rawEvidence
+      : null;
   const st = check?.status ?? "unavailable";
   const call = check?.call;
   const said = call?.prediction_date ?? null;
@@ -198,9 +206,10 @@ export default async function CheckPage({ params }: PageProps<"/record/check/[id
             <span className="text-muted">Sealed</span>
             <span className="num col-span-2 text-ink">{day(check?.locked_at)}</span>
           </li>
-          <li className="grid grid-cols-3 gap-x-4 border-b border-line py-3">
-            <span className="text-muted">Result</span>
-            <span className="col-span-2 text-ink">
+          {call && (
+            <li className="grid grid-cols-3 gap-x-4 border-b border-line py-3">
+              <span className="text-muted">Result</span>
+              <span className="col-span-2 text-ink">
               {call?.outcome && result !== "open" ? (
                 <>
                   <Outcome outcome={call.outcome} />
@@ -211,8 +220,9 @@ export default async function CheckPage({ params }: PageProps<"/record/check/[id
               ) : (
                 <span className="text-muted">Filled in when the call&rsquo;s time is up</span>
               )}
-            </span>
-          </li>
+              </span>
+            </li>
+          )}
         </ol>
       )}
       {sealed && madeBeforeSeal && (
