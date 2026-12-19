@@ -7,6 +7,7 @@ result with the stored seal (services/record_lock.py). Plain answers:
     status = "changed"    the call no longer matches what was locked
     status = "deleted"    the call was locked and has since been removed
     status = "not_yet"    the call is newer than the last sealed batch
+    status = "unknown"    there is no call with this id
     status = "unavailable" the lock table does not exist yet
 """
 import time as _time
@@ -47,7 +48,16 @@ def check_call(db: Session, prediction_id: int) -> dict:
             pass
         return {**out, "status": "unavailable"}
     if b is None or b[6] is None:
-        return {**out, "status": "not_yet"}
+        # Not in any sealed group: a call that is newer than the last seal, or no call at all.
+        try:
+            exists = db.execute(sql_text("SELECT 1 FROM predictions WHERE id = :pid"), {"pid": prediction_id}).fetchone()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            exists = True
+        return {**out, "status": "not_yet" if exists else "unknown"}
     batch_no, prev_seal, stored, locked_at, _ids, blob, pos = b
     blob = bytes(blob)
     i = int(pos) - 1                       # array_position is 1-based

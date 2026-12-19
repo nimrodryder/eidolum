@@ -156,6 +156,16 @@ class TestSealDates(unittest.TestCase):
         self.assertEqual(h.hexdigest(), out["seal"])
         self.assertEqual(out["calls"][0][1], fingerprint(rows[0]).hex())
 
+    def test_check_says_unknown_for_an_id_with_no_call(self):
+        from routers.record_lock import check_call
+        db = MagicMock()
+        none = MagicMock(); none.fetchone.return_value = None
+        db.execute.return_value = none
+        self.assertEqual(check_call(db, 999999999)["status"], "unknown")
+        exists = MagicMock(); exists.fetchone.return_value = (1,)
+        db.execute.side_effect = [none, exists]
+        self.assertEqual(check_call(db, 790000)["status"], "not_yet")
+
 
 if __name__ == "__main__":
     unittest.main()
