@@ -23,6 +23,7 @@ const expect = [
   ["/record", 200],
   ["/record/check/781000", 200],
   ["/record/check/abc", 404],
+  ["/record/check/999999999", 404],
   ["/plugin-icon-512.png", 200],
   ["/forecaster/99999999", 404],
   ["/forecaster/abc", 404],

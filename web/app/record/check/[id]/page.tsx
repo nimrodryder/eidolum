@@ -38,7 +38,8 @@ async function load(rawId: string) {
   const id = parse(rawId);
   const [check, status] = await Promise.all([getRecordCheck(id).catch(() => null), getRecordStatus().catch(() => null)]);
   if (!check) return { id, check: null, status };
-  // Inside the sealed range but not in any group: there is no such call.
+  // No call with this id (newer API), or inside the sealed range but in no group (older API).
+  if (check.status === "unknown") notFound();
   if (check.status === "not_yet" && status?.locked_through_id && id <= status.locked_through_id) notFound();
   return { id, check, status };
 }

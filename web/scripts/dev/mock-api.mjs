@@ -122,6 +122,7 @@ API['record/check/146059'] = { prediction_id: 146059, status: 'changed', batch_n
   call: { ticker: 'CLS', direction: 'bullish', target_price: 140, prediction_date: '2025-10-29T00:00:00', window_days: 365, outcome: 'miss', forecaster_id: 624, forecaster_name: 'Ruben Roy' } };
 API['record/check/790000'] = { prediction_id: 790000, status: 'not_yet' };
 API['record/check/5'] = { prediction_id: 5, status: 'not_yet' };
+API['record/check/999999999'] = { prediction_id: 999999999, status: 'unknown' };
 API['platforms/youtube'] = { id: 'youtube', forecaster_count: 140, total_predictions: 14363 };
 API['platforms/twitter'] = { id: 'twitter', forecaster_count: 94, total_predictions: 4572 };
 const extra = {};

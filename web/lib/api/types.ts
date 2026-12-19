@@ -256,7 +256,7 @@ export type RecordStatus = {
 /** /record/check/{id}: was this call changed after it was sealed? */
 export type RecordCheck = {
   prediction_id: number;
-  status: "locked" | "changed" | "deleted" | "not_yet" | "unavailable";
+  status: "locked" | "changed" | "deleted" | "not_yet" | "unknown" | "unavailable";
   batch_no?: number;
   locked_at?: string | null;
   fingerprint?: string;
