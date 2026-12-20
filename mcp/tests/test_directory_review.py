@@ -28,6 +28,7 @@ TOOL_ORDER = [
     "eidolum_watchlist",
     "eidolum_compare",
     "eidolum_source_showdown",
+    "eidolum_verify_call",
     "eidolum_overview",
 ]
 

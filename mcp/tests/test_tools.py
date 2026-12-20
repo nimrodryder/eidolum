@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -18,6 +18,7 @@ from eidolum_mcp.client import EidolumClient
 from eidolum_mcp.server import build_server
 
 TODAY = date(2026, 12, 9)
+NOW = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -33,6 +34,43 @@ def _leaderboard_route(request: httpx.Request) -> tuple[int, Any]:
         for r in rows:
             r["period_from"], r["period_to"] = q.get("date_from"), q.get("date_to")
     return 200, rows
+
+
+# The test record: calls up to this id are sealed; this one was corrected.
+SEALED_THROUGH = 783_783
+CORRECTED_ID = 7001
+# Still-open fixture calls (decided soon, the open call in a video): their
+# check day is after 9 Dec 2026, so a 9 Dec seal came before it.
+OPEN_IDS = frozenset({8001, 8002, 8003, 8004, 8005, 504})
+
+
+def _labels_route(request: httpx.Request) -> tuple[int, Any]:
+    """Like GET /api/record/labels: sealed ids get a label and a seal date;
+    newer ids are left out (not sealed yet). Ids 781000 and up were sealed on
+    13 Dec 2026 before their check day; older ids on 9 Dec 2026, after their
+    check day, except the still-open calls in OPEN_IDS (before it)."""
+    labels, seals = {}, {}
+    for part in request.url.params.get("ids", "").split(",")[:200]:
+        if not part.isdigit() or int(part) > SEALED_THROUGH:
+            continue
+        pid = int(part)
+        labels[part] = "corrected" if pid == CORRECTED_ID else "locked"
+        late = pid >= 781_000
+        seals[part] = {
+            "sealed_at": "2026-12-13T05:00:02+00:00" if late else "2026-12-09T11:06:12+00:00",
+            "before_check_day": late or pid in OPEN_IDS,
+        }
+    return 200, {"available": True, "labels": labels, "seals": seals, "verified_at": "2026-12-19T07:01:08Z"}
+
+
+# Requests the plug-in sends for the proof every answer carries (proof.py):
+# seal labels, the sealed record's status, and the source dates.
+PROOF_PATHS = ("/api/record/labels", "/api/record/status")
+
+
+def data_paths(api: "FakeAPI") -> list[str]:
+    """The paths a tool read for its data, without the proof requests."""
+    return [r.url.path for r in api.requests if r.url.path not in PROOF_PATHS]
 
 
 class FakeAPI:
@@ -61,6 +99,8 @@ class FakeAPI:
                                             "sources": {}}),
             "/api/simple/best-experts-now": (200, fx("best_experts_now")),
             "/api/simple/ticker/AAPL": (200, fx("simple_ticker")),
+            "/api/record/labels": _labels_route,
+            "/api/record/status": (200, fx("record_status")),
         }
         self.routes.update(overrides or {})
 
@@ -83,6 +123,8 @@ async def call(
     **server_kwargs: Any,
 ):
     server_kwargs.setdefault("report_usage", False)
+    # A fixed clock: two answers built a second apart must still compare equal.
+    server_kwargs.setdefault("now", lambda: NOW)
     server = build_server(client_factory=api.client, today=lambda: TODAY, **server_kwargs)
     async with Client(server) as c:
         return await c.call_tool(tool, args or {})
@@ -139,6 +181,7 @@ async def test_lists_read_only_tools():
         "eidolum_source_showdown",
         "eidolum_ticker_calls",
         "eidolum_top_calls_now",
+        "eidolum_verify_call",
         "eidolum_video_check",
         "eidolum_watchlist",
     ]
@@ -351,6 +394,7 @@ async def test_get_forecaster_by_id_and_slug():
         "result": "close",
         "sector": "Financial Services",
         "eidolum_url": "https://www.eidolum.com/prediction/143317",
+        "seal": "sealed 2026-12-09, after its check day",
     }
     assert "not investment advice" in by_id["note"]
 
@@ -728,7 +772,7 @@ async def test_recently_scored_all_sources():
     api = FakeAPI()
     out = data(await call(api, "eidolum_recently_scored"))
     assert_no_leaks(out)
-    assert api.requests[-1].url.params["days"] == "7"
+    assert [r for r in api.requests if r.url.path == "/api/activity/scored-summary"][0].url.params["days"] == "7"
     assert out["period"] == {"from": "2026-12-02", "to": "2026-12-09", "days": 7}
     assert out["checked"] == {
         "calls_checked": 435, "right": 191, "close": 62, "wrong": 182, "accuracy_pct": 51.0
@@ -748,6 +792,7 @@ async def test_recently_scored_all_sources():
         "forecaster": {"id": 1106, "name": "Nathan Race",
                        "eidolum_url": "https://www.eidolum.com/forecaster/1106"},
         "source": "Wall St", "eidolum_url": "https://www.eidolum.com/prediction/9001",
+        "seal": "sealed 2026-12-09, after its check day",
     }
     assert [c["result"] for c in out["latest_checked_calls"]] == ["right", "wrong", "close", "wrong"]
     assert len(out["data_freshness"]) == 3
@@ -1069,8 +1114,11 @@ async def test_ticker_other_spellings(given, path):
 async def test_ticker_first_spelling_is_one_request():
     api = FakeAPI()
     data(await call(api, "eidolum_ticker_calls", {"ticker": "AAPL"}))
-    # One stock page, plus the stock page's "top-ranked forecasters now" line.
-    assert [r.url.path for r in api.requests] == ["/api/asset/AAPL/consensus", "/api/simple/ticker/AAPL"]
+    # One stock page, plus the stock page's "top-ranked forecasters now" line,
+    # plus the date each source is updated through (proof.py, data_through).
+    assert data_paths(api) == [
+        "/api/asset/AAPL/consensus", "/api/simple/ticker/AAPL", "/api/activity/scored-summary",
+    ]
 
 
 async def test_ticker_known_but_no_calls():
@@ -1131,6 +1179,8 @@ async def test_check_call_by_id_reads_narrow_to_wide():
         "window_days": 365,
         "result": "open",
         "eidolum_url": "https://www.eidolum.com/prediction/7004",
+        "seal": "sealed 2026-12-09, after its check day",
+        "seal_check_url": "https://www.eidolum.com/record/check/7004",
     }
     # the stock's sector is matched against the forecaster's sector records
     assert out["in_this_sector"]["sector"] == "Financial Services"
@@ -1260,6 +1310,7 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
         "eidolum_source_showdown",
         "eidolum_ticker_calls",
         "eidolum_top_calls_now",
+        "eidolum_verify_call",
         "eidolum_video_check",
         "eidolum_watchlist",
     ]
@@ -1269,7 +1320,7 @@ async def test_scorecard_is_offered_on_every_tool_and_served_as_an_app_page():
     # The address carries the version, so apps that keep a copy of the card
     # by address fetch a fresh one after every update; the old address stays.
     assert CARD_URI == f"ui://eidolum/scorecard-{__version__}.html"
-    assert sorted(str(r.uri) for r in resources) == sorted([CARD_URI, LEGACY_CARD_URI])
+    assert sorted(str(r.uri) for r in resources) == sorted([CARD_URI, LEGACY_CARD_URI, "eidolum://method"])
     assert page.mime_type == "text/html;profile=mcp-app"
     assert page.text.startswith("<!doctype html>")
 
@@ -1421,7 +1472,7 @@ async def test_leaderboard_for_one_year():
     assert "in the asked period" in out["ranked_by"] and "2 years" not in out["ranked_by"]
     assert "fall in the period" in out["filter_note"]
     # The 2-year track record says nothing about one year: not fetched, not shown.
-    assert [r.url.path for r in api.requests] == ["/api/leaderboard"]
+    assert data_paths(api) == ["/api/leaderboard", "/api/activity/scored-summary"]
     assert all("vs_always_saying_up" not in r for r in out["rows"])
 
 

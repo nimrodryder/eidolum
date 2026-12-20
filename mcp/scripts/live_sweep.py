@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from mcp import Client  # noqa: E402
 
-from eidolum_mcp import __version__  # noqa: E402
+from eidolum_mcp import __version__, proof  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
 from eidolum_mcp import shape  # noqa: E402
 from quality.invariants import _ADVICE as _TEXT_ADVICE  # noqa: E402
@@ -181,6 +181,14 @@ FIXED: list[tuple[str, dict[str, Any], bool]] = [
     ("eidolum_video_check", {"url": "https://youtu.be/dQw4w9WgXcQ"}, True),
     ("eidolum_video_check", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"}, True),
     ("eidolum_video_check", {"url": "https://example.com/not-a-video"}, False),
+    # Was this call changed? A call sealed before its check day (by number and
+    # by link), a number no call has, and a link that is not Eidolum's. The
+    # standard run also asks about a sealed, a corrected and a not-yet-sealed
+    # call found in its own answers (end of run()).
+    ("eidolum_verify_call", {"call_id": 781573}, True),
+    ("eidolum_verify_call", {"call_url": "https://www.eidolum.com/prediction/781573"}, True),
+    ("eidolum_verify_call", {"call_id": 999999999}, False),
+    ("eidolum_verify_call", {"call_url": "https://example.com/prediction/1"}, False),
 ]
 
 
@@ -441,7 +449,7 @@ async def run(
                     row["problems"].append(f"Error text is not written for a reader: {row['error'][:160]}")
                 return None
             row["answer"] = r.structured_content
-            row["problems"] += problems(r.structured_content)  # keeps a "Slow" finding
+            row["problems"] += problems(r.structured_content, whole=True)  # keeps a "Slow" finding
             row["problems"] += text_problems(tool, r)
             if r.content and getattr(r.content[0], "text", None):
                 row["text_bytes"] = len(r.content[0].text.encode())
@@ -492,7 +500,29 @@ async def run(
         if follow:
             await ask("eidolum_watchlist", {"forecasters": follow})
             await ask("eidolum_watchlist", {"forecasters": follow[:1], "days": 1})
+
+        # One call of each seal status the answers above listed: sealed when
+        # sealing began, sealed later, corrected, not sealed yet.
+        for pid in seal_samples(rows):
+            await ask("eidolum_verify_call", {"call_id": pid})
     return rows
+
+
+def seal_samples(rows: list[dict[str, Any]]) -> list[int]:
+    """Up to one call id per seal status found in the answers so far."""
+    picked: dict[str, int] = {}
+    for r in rows:
+        for row, pid in proof.call_rows(r.get("answer") or {}):
+            seal = row.get("seal")
+            if not isinstance(seal, str):
+                continue
+            # Kind = the phrase without its date: sealed before / after its
+            # check day, sealed on the day sealing began, corrected, not yet.
+            kind = re.sub(r"\d{4}-\d{2}-\d{2}", "", seal)
+            if seal.startswith("sealed " + proof.SEAL_START.isoformat()):
+                kind += ":start"
+            picked.setdefault(kind, pid)
+    return list(picked.values())
 
 
 def report(rows: list[dict[str, Any]], where: str) -> str:

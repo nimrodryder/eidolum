@@ -20,6 +20,7 @@ B = "tests/test_question_bank.py"
 R = "tests/test_review_fixes.py"
 O = "tests/test_call_outcomes.py"
 L = "tests/test_learn_from_use.py"
+X = "tests/test_proof.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -463,5 +464,48 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "Never shares what it must not",
         "A name search leaves out people and companies known only from insider filings, unless that exact name was asked for.",
         [(R, "test_search_leaves_out_insider_filers_but_keeps_an_exact_name")],
+    ),
+    (
+        "Shows its proof",
+        "Every answer says when it was built, and every answer that rests on calls says the date its data reaches.",
+        [(X, "test_every_answer_says_when_it_was_built_and_passes_the_rules"), (X, "test_as_of_is_the_server_clock"),
+         (X, "test_data_through_reuses_the_answers_own_freshness"),
+         (X, "test_an_answer_resting_on_no_calls_skips_the_source_dates_request")],
+    ),
+    (
+        "Shows its proof",
+        "Every call an answer lists carries its seal as one finished phrase (sealed on a date, before or after its check day; corrected after sealing; or not sealed yet), read in one request for the whole answer. Two lists are the exception until Eidolum's API sends their call numbers: a stock's top-ranked open calls and the calls in a top-calls answer; once it does, they carry seals too. A second rule finds calls by their shape, not their link, so no other call can go without a seal.",
+        [(X, "test_every_listed_call_carries_its_seal"), (X, "test_labels_are_read_once_per_answer_for_all_its_calls"),
+         (X, "test_api_labels_map_to_one_seal_phrase"), (X, "test_top_ranked_open_calls_carry_their_seal_once_the_api_sends_ids"), (X, "test_a_corrected_and_a_not_yet_sealed_call_are_marked_so"),
+         (X, "test_more_than_200_calls_go_in_several_requests"), (X, "test_one_call_answers_link_each_calls_check_page")],
+    ),
+    (
+        "Shows its proof",
+        "Seal facts are never made up: if the seal service fails, is slow, answers in part or cannot read its own record, the answer goes out without them (never a wrong \"not sealed yet\"), and answers with no calls carry no seal note.",
+        [(X, "test_a_failing_seal_service_never_breaks_or_falsifies_an_answer"),
+         (X, "test_a_blind_labels_answer_is_unknown_not_unsealed"), (X, "test_a_blind_seal_service_marks_no_call_not_sealed_yet"),
+         (X, "test_a_half_answer_from_the_seal_service_writes_nothing"), (X, "test_a_slow_seal_service_is_cut_off"),
+         (X, "test_answers_without_calls_carry_no_seal_note")],
+    ),
+    (
+        "Shows its proof",
+        "One call can be checked by its number or its eidolum.com link: sealed, corrected or not sealed yet, when it was sealed, and how to check the public timestamp yourself, never claiming a call made before Dec 9, 2026 was sealed when it was made.",
+        [(X, "test_verify_a_sealed_call_by_number"), (X, "test_verify_by_link"), (X, "test_verify_bad_input_says_what_to_pass"),
+         (X, "test_verify_a_call_made_before_sealing_began"), (X, "test_verify_a_corrected_call"),
+         (X, "test_verify_a_removed_call"), (X, "test_verify_a_call_not_sealed_yet"),
+         (X, "test_verify_a_number_no_call_has"), (X, "test_verify_when_the_record_cannot_be_read_says_try_again"),
+         (X, "test_the_guard_still_blocks_what_the_check_route_sends")],
+    ),
+    (
+        "Shows its proof",
+        "The overview and a readable method page say how calls are picked, checked and sealed, the measured error rate of the filter that picks calls, and what Eidolum knows it gets wrong.",
+        [(X, "test_overview_carries_the_method_and_the_sealed_record"),
+         (X, "test_overview_without_the_sealed_record_still_answers"),
+         (X, "test_method_resource_is_the_same_method_as_markdown")],
+    ),
+    (
+        "Shows its proof",
+        "The card shows each call's seal in the brand's words (sealed, corrected) and has a one-call seal card; the rules catch any answer that says \"locked\" or dates a seal before sealing began.",
+        [(X, "test_card_shows_the_seal_in_brand_words_and_has_a_verify_card"), (X, "test_rules_catch_a_false_seal")],
     ),
 ]

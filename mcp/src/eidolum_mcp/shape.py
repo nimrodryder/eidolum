@@ -3831,8 +3831,11 @@ def top_calls_now(
         forecasters = []
         for c in r["calls"][:TOP_NOW_NAMES] if direction == "split" else r["side"][:TOP_NOW_NAMES]:
             f = _expert_row(experts[c["expert_id"]], today)
-            f["their_call"] = _drop_none({"direction": c["direction"], "call_date": day(c.get("date")),
-                                          "still_open": True})
+            cid = c.get("id")
+            f["their_call"] = _drop_none({
+                "call_id": cid if isinstance(cid, int) and not isinstance(cid, bool) else None,
+                "direction": c["direction"], "call_date": day(c.get("date")), "still_open": True,
+            })
             f["record"] = "proven"
             forecasters.append(f)
         if direction == "split":
@@ -3983,8 +3986,10 @@ def top_ranked_on_ticker(body: Any, ticker: str) -> dict[str, Any] | None:
         if not isinstance(c, dict) or c.get("direction") not in ("up", "down"):
             continue
         e = c.get("expert") if isinstance(c.get("expert"), dict) else {}
+        cid = c.get("id")
         calls.append(_drop_none({
             "id": e.get("id"),
+            "call_id": cid if isinstance(cid, int) and not isinstance(cid, bool) else None,
             "name": _text(e.get("name")),
             "firm": _text(e.get("firm")) if e.get("firm") != e.get("name") else None,
             "direction": c["direction"],

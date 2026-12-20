@@ -78,15 +78,17 @@ async def test_own_check_is_the_tools_answer_cached_and_counted_without_the_symb
         sc = body["result"]["structuredContent"]
         # One code path: exactly what the tool itself answers.
         direct = await call(_api(), "eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI"]})
-        # (the test call runs on the fixtures' fixed date; only the freshness lines differ)
-        drop = ("data_freshness",)
+        # (the test call runs on the fixtures' fixed date; only the freshness
+        # lines and the time the answer was built differ)
+        drop = ("data_freshness", "as_of", "data_through")
         assert {k: v for k, v in sc.items() if k not in drop} == {
             k: v for k, v in direct.structured_content.items() if k not in drop}
         assert problems(sc) == []
         assert_no_leaks(sc)
         reads = len([q for q in api.requests if q.method == "GET"])
-        # API reads one check costs (two stocks): one stock page each + the 7-day summary.
-        assert reads == 3
+        # API reads one check costs (two stocks): one stock page each, the
+        # 7-day summary, and one seal-labels read for the calls it lists (PR 157).
+        assert reads == 4
         # Same set in another order: from the cache, no new API read.
         again = await http.post("/try", json={"tickers": ["sofi", "nvda"]})
         assert again.status_code == 200

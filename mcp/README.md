@@ -53,9 +53,12 @@ over the same page.
 | `eidolum_recently_scored` | What was checked lately: calls whose time window just ended, how many were right / close / wrong per source, who had the most right calls in the period, and the latest checked calls. |
 | `eidolum_decided_soon` | Which open calls reach their check date soon ("what gets decided this week?", optionally for one stock or source): how many, and each call with the caller's own checked record, strongest records first. Still-open calls, not a forecast. |
 | `eidolum_source_showdown` | Wall St vs YouTube vs X on the same yardsticks ("are YouTubers better than Wall Street?", optionally for one sector and period): accuracy, up calls vs the S&P 500 (average and middle call), direction vs always saying up, how many forecasters beat the S&P 500, and who leads on each (or "about even"). |
-| `eidolum_overview` | What Eidolum tracks, how calls are scored, and the date each source (Wall St, YouTube, X) is updated through. |
+| `eidolum_verify_call` | Has this call changed since it was sealed? Pass a call's number or its eidolum.com link: whether it is sealed, corrected since its seal or not sealed yet, the seal date, whether the seal came before the call's check day, and how to check the public timestamp yourself. A seal does not show the call was right, or that its date is right. |
+| `eidolum_overview` | What Eidolum tracks, how calls are picked, checked and sealed (with the measured error rate of the filter that picks calls and the known limits), and the date each source (Wall St, YouTube, X) is updated through. |
 
 Every result includes `eidolum_url` links so a reader can check the source page.
+Every answer also says when it was built (`as_of`) and the date its data reaches
+(`data_through`), and every call it lists carries its seal (see "Proof in every answer").
 
 ### Visual scorecard
 
@@ -296,6 +299,40 @@ section 9. Questions: open an issue on this repository.
 
 The server's instructions also tell the assistant to reach for these tools, before a web
 search, whenever a question is about whether an analyst, bank or influencer is any good.
+
+## Proof in every answer
+
+Eidolum seals its calls in groups: each group of calls is fingerprinted and the
+fingerprint gets a public [OpenTimestamps](https://opentimestamps.org) timestamp, so a
+later change to a stored call would show. A new call waits until its group is sealed. Sealing began on Dec 9, 2026: a call made
+before then was sealed on that day or later, not when it was made.
+
+- **Each listed call** carries `seal`, one finished phrase: `sealed 2026-12-13, before its
+  check day`, `sealed 2026-12-09, after its check day`, `sealed 2026-12-13` (check day
+  unknown), `corrected after sealing on 2026-12-09` or `not sealed yet`. If the seal
+  service cannot read its table, no call gets a seal rather than a wrong "not sealed yet".
+  An answer that lists calls adds one `seal_note` and a `seal_check_url`
+  (the record page); answers about one or a few calls also link each call's own check page.
+  The seal facts are read in one request per answer (at most 200 calls a request, 3 seconds
+  at most). If that fails or is slow, the answer goes out without them: never a guess.
+- **`eidolum_verify_call`** checks one call in full and says how to check it yourself:
+  open the call's check page on eidolum.com and download the group file and the timestamp
+  proof; hash the list the way the file explains (the result must equal the seal, and the
+  call's fingerprint must be in it); update the timestamp with the free OpenTimestamps tool
+  (`ots upgrade`), then open it: it names a Bitcoin block, and that block on any block
+  explorer must show the same value (`ots verify` does this with your own Bitcoin node;
+  `ots --no-bitcoin verify` prints the block and the value to compare). That shows the
+  seal existed by the block's time. It also carries the seal as fields
+  (`seal_status`, `sealed_on`, `sealed_before_check_day`).
+- **What a seal shows**: that the stored call has not changed since the seal. It does not
+  show that the call was right, or that its date was right, and for a call made before
+  Dec 9, 2026 it says nothing about the time before its seal.
+- **Method**: the overview's `method` block, and the same text as the resource
+  `eidolum://method`, say how calls are picked, checked and sealed, the measured error
+  rate of the filter that decides what counts as a call (and what was not measured), and
+  `known_limits`, each with the date it applies from.
+- **`as_of` and `data_through`** head every answer: when it was built, and per source the
+  date of the newest call Eidolum has.
 
 ## Quality report
 

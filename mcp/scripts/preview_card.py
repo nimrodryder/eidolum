@@ -136,6 +136,19 @@ async def results() -> list[dict]:
     api.routes["/api/activity/scored-summary"] = (200, _recent_body())
     api.routes["/api/analysts"] = (200, _search_rows())
     api.routes.update(_watch_routes())
+    check = fx("record_check")
+    check["call"]["forecaster_name"] = "Dana Whitfield"
+    api.routes["/api/record/check/781573"] = (200, check)
+    # A call made before sealing began, and a corrected one: the other two
+    # ways the verify card reads.
+    early = json.loads(json.dumps(check))
+    early.update(prediction_id=500000, batch_no=40, locked_at="2026-12-09T11:06:12+00:00",
+                 check_day="2026-06-01T00:00:00", sealed_before_check_day=False)
+    early["call"].update(prediction_date="2025-12-01T14:00:00", window_days=180, outcome="hit")
+    api.routes["/api/record/check/500000"] = (200, early)
+    fixed = json.loads(json.dumps(check))
+    fixed.update(prediction_id=781574, status="changed")
+    api.routes["/api/record/check/781574"] = (200, fixed)
     server = build_server(client_factory=api.client, today=lambda: TODAY, report_usage=False)
     out = []
     async with Client(server) as c:
@@ -156,6 +169,9 @@ async def results() -> list[dict]:
             ("eidolum_source_showdown", {}),
             ("eidolum_top_calls_now", {}),
             ("eidolum_top_calls_now", {"direction": "split"}),
+            ("eidolum_verify_call", {"call_id": 781573}),
+            ("eidolum_verify_call", {"call_id": 500000}),
+            ("eidolum_verify_call", {"call_id": 781574}),
         ):
             if tool == "eidolum_source_showdown":
                 api.routes["/api/sources/showdown"] = (200, _showdown_body())

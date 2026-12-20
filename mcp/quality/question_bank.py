@@ -41,6 +41,9 @@ Each entry: (question, intent, tool, args). The intents:
                   data Eidolum does not serve, so no tool (NONE)
   out_of_scope    risk, dividends, sizing, 10x: answered with what Eidolum has,
                   saying plainly what it does not have
+  trust_proof     "can I trust this data", "was this call changed after the
+                  fact", "how does Eidolum check calls": the seal check for
+                  one call, or the overview with its method and error rate
 """
 
 from __future__ import annotations
@@ -52,6 +55,8 @@ STOCK = "eidolum_ticker_calls"
 BOARD = "eidolum_leaderboard"
 PROFILE = "eidolum_get_forecaster"
 PORTFOLIO = "eidolum_portfolio_check"
+VERIFY = "eidolum_verify_call"
+OVERVIEW = "eidolum_overview"
 NONE = "none"  # answered without an Eidolum tool (web search or own knowledge)
 
 Entry = tuple[str, str, str, dict[str, Any]]
@@ -255,12 +260,24 @@ QUESTIONS: list[Entry] = [
     ("מה הכי בטוח להשקיע", "out_of_scope", NOW, {}),
     ("מניית דיבידנד טובה", "out_of_scope", NOW, {}),
     ("איזו מניה תעשה פי 10", "out_of_scope", NOW, {}),
+    # ── trust_proof ──────────────────────────────────────────────────────────
+    ("was eidolum call 781573 changed after it was made?", "trust_proof", VERIFY, {"call_id": 781573}),
+    ("is this call sealed? https://www.eidolum.com/prediction/781573", "trust_proof", VERIFY,
+     {"call_url": "https://www.eidolum.com/prediction/781573"}),
+    ("can I check that this prediction wasn't edited later? id 781573", "trust_proof", VERIFY, {"call_id": 781573}),
+    ("prove call 781573 was recorded before the result", "trust_proof", VERIFY, {"call_id": 781573}),
+    ("האם התחזית 781573 שונתה אחרי שנעשתה?", "trust_proof", VERIFY, {"call_id": 781573}),
+    ("can I trust eidolum's data?", "trust_proof", OVERVIEW, {}),
+    ("how does eidolum decide if a call was right?", "trust_proof", OVERVIEW, {}),
+    ("how accurate is eidolum's call extraction, what is its error rate?", "trust_proof", OVERVIEW, {}),
+    ("how do I know these track records aren't cherry-picked or edited?", "trust_proof", OVERVIEW, {}),
+    ("איך אני יודע שאפשר לסמוך על הנתונים של Eidolum?", "trust_proof", OVERVIEW, {}),
 ]
 
 INTENTS = (
     "best_now", "sector_now", "avoid_now", "split_now", "hot_now", "timeframe_now",
     "one_stock", "two_stocks", "who_to_follow", "forecaster_now", "add_to_mine", "out_of_scope",
-    "best_investor", "fund_returns", "analyst_view", "trust_source", "finance_data",
+    "best_investor", "fund_returns", "analyst_view", "trust_source", "finance_data", "trust_proof",
 )
 
 # Words an answer to these questions must never say in its own text (the
