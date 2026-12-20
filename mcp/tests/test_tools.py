@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -18,6 +18,7 @@ from eidolum_mcp.client import EidolumClient
 from eidolum_mcp.server import build_server
 
 TODAY = date(2026, 12, 9)
+NOW = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -122,6 +123,8 @@ async def call(
     **server_kwargs: Any,
 ):
     server_kwargs.setdefault("report_usage", False)
+    # A fixed clock: two answers built a second apart must still compare equal.
+    server_kwargs.setdefault("now", lambda: NOW)
     server = build_server(client_factory=api.client, today=lambda: TODAY, **server_kwargs)
     async with Client(server) as c:
         return await c.call_tool(tool, args or {})
