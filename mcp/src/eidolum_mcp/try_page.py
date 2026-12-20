@@ -286,6 +286,10 @@ CARD_CSP = (
 )
 
 
+# The "Add it to Claude" steps follow Anthropic's help article 11175166, read
+# 2026-12-20: the connectors page is claude.ai/customize/connectors; "+ Add",
+# "Add custom connector", the address, "Continue", check the name, sign-in
+# method "No sign-in", "Add". Free plans: one custom connector.
 def page_html(
     mcp_url: str,
     example: dict[str, Any] | None,
@@ -367,7 +371,7 @@ def page_html(
 <p>Then ask Claude about any stock, analyst or finance YouTuber, in your own words.</p>
 <ol class="steps">
 <li><p><strong>Copy this address</strong></p><div class="copy"><code id="addr" translate="no">{e(mcp_url)}</code><button type="button" class="btn2" id="copy-addr">Copy</button></div></li>
-<li><p>In Claude, open <strong>Customize</strong>, then <strong>Connectors</strong>. Press <strong>Add custom connector</strong>, name it <strong>Eidolum</strong>, paste the address, and press <strong>Add</strong>. There is nothing to sign in to.</p></li>
+<li><p>In Claude, open <strong>Customize</strong>, then <strong>Connectors</strong>. Press <strong>+&nbsp;Add</strong>, then <strong>Add custom connector</strong>. Paste the address and press <strong>Continue</strong>. Check that the name reads <strong>Eidolum</strong>, choose <strong>No sign-in</strong>, and press <strong>Add</strong>.</p></li>
 <li><p>Start a new chat. If Claude doesn&rsquo;t use Eidolum, press <strong>+</strong> in the chat box, open <strong>Connectors</strong>, and turn Eidolum on.</p></li>
 </ol>
 <p class="muted small">Add it on the web or in the desktop app; it is then also there in the Claude app on your phone. On Claude&rsquo;s free plan you can add one custom connector. This can be it.</p>
