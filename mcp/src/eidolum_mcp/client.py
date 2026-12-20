@@ -50,7 +50,7 @@ class EidolumClient:
         cache_seconds: float = 0.0,
         cache_size: int = 512,
         retry_pause: float = RETRY_PAUSE_SECONDS,
-        extra_headers: dict[str, str] | None = None,
+        api_headers: dict[str, str] | None = None,
     ):
         self._retry_pause = retry_pause
         # Optional short-lived cache of successful GETs. The hosted server
@@ -66,11 +66,22 @@ class EidolumClient:
             headers={
                 "Accept": "application/json",
                 "User-Agent": f"eidolum-mcp/{__version__}",
-                # The hosted service may add the API's site key (hosting.py).
-                **(extra_headers or {}),
             },
             follow_redirects=True,
+            event_hooks={"request": [self._api_only_headers]},
         )
+        # Headers only the API itself may see (the hosted service's site key,
+        # hosting.py). Added per request when the request goes to the API's
+        # own host, so a redirect to another host never carries them.
+        self._api_headers = dict(api_headers or {})
+        self._api_host = self._client.base_url.host
+
+    async def _api_only_headers(self, request: httpx.Request) -> None:
+        for name, value in self._api_headers.items():
+            if request.url.host == self._api_host:
+                request.headers[name] = value
+            else:
+                request.headers.pop(name, None)
 
     async def aclose(self) -> None:
         await self._client.aclose()

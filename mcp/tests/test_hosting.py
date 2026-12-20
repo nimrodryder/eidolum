@@ -56,7 +56,7 @@ async def test_site_key_is_sent_only_when_the_host_sets_it(monkeypatch):
     plain = EidolumClient(
         base_url="https://api.test",
         transport=httpx.MockTransport(api.handler),
-        extra_headers=hosting.site_key_headers(),
+        api_headers=hosting.site_key_headers(),
     )
     await plain.get("/api/homepage-stats")
     assert "x-eidolum-site-key" not in api.requests[-1].headers
@@ -66,7 +66,7 @@ async def test_site_key_is_sent_only_when_the_host_sets_it(monkeypatch):
     keyed = EidolumClient(
         base_url="https://api.test",
         transport=httpx.MockTransport(api.handler),
-        extra_headers=hosting.site_key_headers(),
+        api_headers=hosting.site_key_headers(),
     )
     await keyed.get("/api/homepage-stats")
     sent = api.requests[-1].headers
@@ -82,9 +82,31 @@ async def test_hosted_shared_client_carries_the_key(monkeypatch):
     monkeypatch.setenv("EIDOLUM_SITE_KEY", "k")
     http_app._clients.clear()
     client = http_app._shared_client()
-    assert client._client.headers.get("x-eidolum-site-key") == "k"
+    assert client._api_headers == {"X-Eidolum-Site-Key": "k"}
+    assert client._api_host == "api.eidolum.com"
     await client.aclose()
     http_app._clients.clear()
+
+
+async def test_site_key_never_follows_a_redirect_to_another_host():
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "api.test":
+            return httpx.Response(302, headers={"location": "https://elsewhere.test/x"})
+        return httpx.Response(200, json={"ok": True})
+
+    client = EidolumClient(
+        base_url="https://api.test",
+        transport=httpx.MockTransport(handler),
+        api_headers={"X-Eidolum-Site-Key": "s3cret"},
+    )
+    assert await client.get("/api/homepage-stats") == {"ok": True}
+    assert [r.url.host for r in seen] == ["api.test", "elsewhere.test"]
+    assert seen[0].headers["x-eidolum-site-key"] == "s3cret"
+    assert "x-eidolum-site-key" not in seen[1].headers
+    await client.aclose()
 
 
 def test_local_server_never_reads_the_key():
@@ -190,6 +212,7 @@ async def test_hosted_app_service_ceiling_says_busy():
 
 async def test_healthz_names_version_and_public_address(monkeypatch):
     monkeypatch.delenv("EIDOLUM_MCP_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("EIDOLUM_SITE_KEY", raising=False)
     app, shared = await _app()
     async with app.router.lifespan_context(app), httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://mcp.test"
@@ -197,7 +220,8 @@ async def test_healthz_names_version_and_public_address(monkeypatch):
         body = (await http.get("/healthz")).json()
     from eidolum_mcp import __version__
 
-    assert body == {"ok": True, "version": __version__, "address": "https://mcp.eidolum.com/mcp"}
+    assert body == {"ok": True, "version": __version__, "address": "https://mcp.eidolum.com/mcp",
+                    "site_key": False}
     await shared.aclose()
 
 
