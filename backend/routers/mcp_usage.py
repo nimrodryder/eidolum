@@ -4,6 +4,7 @@ POST /api/mcp/usage        {"tool": ..., "mode": "hosted"|"local", "client": ...
                             "outcome", "input_kind", "cards", "version", "test",
                             "case": {public arguments, only when the call went wrong}}
 GET  /api/admin/mcp-usage  per-day counts (admin only, via AdminAuthMiddleware)
+GET  /api/admin/mcp-items  most-asked catalogue items, 3+ asks only (admin only)
 GET  /api/admin/plugin-failures         kept failure cases (for the nightly replay)
 POST /api/admin/plugin-failures/replay  the replay's results
 POST /api/mcp/demand       one gap a plug-in answer hit (services/plugin_demand.py)
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from rate_limit import limiter
-from services import mcp_usage
+from services import mcp_items, mcp_usage
 
 router = APIRouter()
 
@@ -39,7 +40,11 @@ class UsagePing(BaseModel):
     # Public arguments of a call that went wrong (services/plugin_failures.py
     # keeps only symbols, numeric ids, fixed sectors, periods and switches).
     case: Optional[dict] = None
-    # Part I4 (2026-12-20): a portfolio check as numbers only (closed lists).
+    # Part I (2026-12-20). What the answer was about: one item of ours
+    # (services/mcp_items.py checks it), counted apart from everything above.
+    item_kind: Optional[str] = Field(default=None, max_length=16)
+    item: Optional[str] = Field(default=None, max_length=64)
+    # A portfolio check as numbers only (closed lists).
     pf_size: Optional[str] = Field(default=None, max_length=8)
     pf_answered: Optional[str] = Field(default=None, max_length=8)
 
@@ -58,6 +63,9 @@ def mcp_usage_ping(request: Request, ping: UsagePing, db: Session = Depends(get_
             db.rollback()
         except Exception:
             pass
+    if (ping.item_kind and ping.item and not ping.test and ping.mode in mcp_usage.MODES
+            and ping.tool in mcp_usage.TOOLS and ping.tool not in mcp_items.NO_ITEM_TOOLS):
+        mcp_items.record(db, ping.item_kind, ping.item)  # never raises
     if (ping.case is not None and not ping.test and ping.mode in mcp_usage.MODES
             and ping.outcome in mcp_usage.OUTCOMES):
         from services import plugin_failures
@@ -75,6 +83,15 @@ def mcp_usage_admin(days: int = Query(30, ge=1, le=366), db: Session = Depends(g
         "failing_tools_yesterday": mcp_usage.failing_tools(db),
         "note": "Counts of tool calls only. No IPs, question text or arguments are stored.",
     }
+
+
+@router.get("/admin/mcp-items")
+def mcp_items_admin(days: int = Query(7, ge=1, le=90), db: Session = Depends(get_db)):
+    """What plug-in answers were about most (stocks, forecaster ids, boards,
+    candidate ids). Only items with 3+ asks in the window are shown."""
+    return {"days": days, "minimum": mcp_items.SHOW_MIN, "top": mcp_items.top(db, days=days),
+            "note": "Catalogue items only, one counter per item per day. No time, app, "
+                    "outcome, IP or typed text is stored next to them. Kept 90 days."}
 
 
 @router.get("/admin/plugin-failures")

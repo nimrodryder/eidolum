@@ -24,6 +24,9 @@ plug-in's version. Extra buckets in the same day's JSON:
                          (Eidolum's own checks), kept apart from people's
   "p|page|<event>"       the plug-in's first page (PAGE_EVENTS)
   "pf|size|<n>", "pf|answered|<share>"  portfolio checks as numbers only
+
+Which catalogue item an answer was about is counted elsewhere
+(services/mcp_items.py), in a row of its own with nothing else beside it.
 """
 from __future__ import annotations
 
