@@ -7,7 +7,7 @@ export const revalidate = 86400;
 
 // Shown with the /agents page (switch agentsPage).
 const agentLines = `- MCP server address: ${MCP_URL} (read-only, no account).
-- [Eidolum for AI agents](${SITE}/agents): every plug-in answer carries as_of (when it was built) and data_through (per source, the date of the newest call); every call it lists carries seal (sealed / corrected / not sealed yet), sealed_on and sealed_before_check_day.
+- [Eidolum for AI agents](${SITE}/agents): every plug-in answer carries as_of (when it was built) and data_through (per source, the date of the newest call); every call it lists carries seal, one phrase such as "sealed 2026-12-13, before its check day", "corrected after sealing on 2026-12-09" or "not sealed yet".
 - A seal shows the stored call has not changed since the seal. It does not show that the call was right, or that its date was right.
 - Check one call: ${SITE}/record/check/{id}.
 `;

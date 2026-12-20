@@ -20,7 +20,8 @@ export const metadata: Metadata = {
 const LINK = "font-semibold text-ink underline decoration-1 underline-offset-4 hover:decoration-2";
 
 // One real answer from the plug-in's check-one-call tool, read on Dec 20, 2026
-// (live sweep, run 50588931879), shortened to the fields this page explains.
+// (live sweep, run 50588931879), shortened to the fields this page explains,
+// with the seal in the one-phrase form every listed call carries.
 const SAMPLE: [string, string][] = [
   ["as_of", "2026-12-20T06:05:05Z"],
   ["data_through", "Wall St 2026-12-18, YouTube 2026-12-17, X 2026-12-17"],
@@ -30,9 +31,7 @@ const SAMPLE: [string, string][] = [
   ["call_date", "2026-08-17"],
   ["check_date", "2026-11-15"],
   ["result", "right"],
-  ["seal", "sealed"],
-  ["sealed_on", "2026-12-13"],
-  ["sealed_before_check_day", "false"],
+  ["seal", "sealed 2026-12-13, after its check day"],
   ["seal_check_url", "www.eidolum.com/record/check/781045"],
 ];
 
@@ -81,7 +80,7 @@ export default function AgentsPage() {
       <Section
         title="What every answer carries"
         id="every-answer"
-        sub="A real answer to “Was call 781045 changed after it was made?”, read Dec 20, 2026, shortened."
+        sub="A real answer to “Has call 781045 changed since it was sealed?”, read Dec 20, 2026, shortened."
       >
         <dl className="mt-2 border-t border-line">
           {SAMPLE.map(([k, v]) => (
@@ -101,13 +100,13 @@ export default function AgentsPage() {
             has. Months when we collected few calls are named as gaps, not shown as quiet months.
           </Row>
           <Row term="A seal on each call">
-            Each call an answer lists says whether it is sealed, corrected since its seal, or not sealed yet, the day it
-            was sealed, and whether the seal came before the day the call was checked. A seal made after the check day
-            says so.
+            Each call an answer lists carries its seal as one finished phrase: sealed on a date, before or after the day
+            the call was checked; corrected after sealing; or not sealed yet. A seal made after the check day says so.
           </Row>
           <Row term="A link to check it">
             Answers about one call link to that call&rsquo;s check page, where anyone can download the sealed group and its
-            public timestamp proof and check them with any OpenTimestamps tool.
+            public timestamp proof. Hash the list the way the file explains: the result must equal the seal, and the
+            call&rsquo;s fingerprint must be in it. The free OpenTimestamps tool shows the seal existed by that date.
           </Row>
           <Row term="The count behind every percentage">
             Accuracy always comes with the number of checked calls, the Right, Close and Wrong counts, and how the stocks
@@ -127,7 +126,8 @@ export default function AgentsPage() {
           </p>
           <p>
             A seal shows that the stored call has not changed since the seal. It does not show that the call was right,
-            or that its date was right.
+            or that its date was right, and for a call made before Dec 9, 2026 it says nothing about the time before
+            that day.
           </p>
           {isOn("sealedRecord") && (
             <p>
