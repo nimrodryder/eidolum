@@ -70,7 +70,8 @@ SECTIONS: list[tuple[str, str]] = [
         "was missing: a stock symbol with no calls, a quoted call newer than anything Eidolum "
         "has (the forecaster's Eidolum id, the stock symbol, up or down), or the Eidolum id of "
         "a forecaster someone asked about. Never a name you typed, your question or anything "
-        "about you. Every note is deleted after 90 days.",
+        "about you. A portfolio check and a watchlist send no such note at all. Each note "
+        "keeps only the day it was sent, not the time, and is deleted after 90 days.",
     ),
     (
         "Asking Eidolum to add something",

@@ -327,8 +327,6 @@ WATCHLIST_MAX = 10
 # well inside the API's per-address limit (60 stock pages a minute), which
 # the hosted connector shares with everyone using it.
 PORTFOLIO_PARALLEL = 4
-# At most this many 'no calls on this stock' notes per portfolio check.
-PORTFOLIO_MAX_GAPS = 10
 
 
 @dataclass
@@ -1357,13 +1355,9 @@ def build_server(
         if all(h["coverage"] == "could_not_load" for h in holdings):
             raise ToolError(holdings[0].get("coverage_note") or "Eidolum could not be reached.")
         out = shape.portfolio(list(holdings), left_out, summary, today())
-        missing_syms = [h["ticker"] for h in holdings if h["coverage"] == "not_in_eidolum"]
-        if missing_syms:
-            sent = await asyncio.gather(
-                *(_note_gap(ctx, kind="ticker", value=t) for t in missing_syms[:PORTFOLIO_MAX_GAPS])
-            )
-            if any(sent):
-                out["gap_counted"] = shape.GAP_COUNTED_TICKER
+        # No gap notes from a portfolio (red team IR1): the symbols of one
+        # check together are a piece of one person's holdings. The usage
+        # ping's pf_answered word already says some were missing.
         return _safe(out)
 
     @mcp.tool(
