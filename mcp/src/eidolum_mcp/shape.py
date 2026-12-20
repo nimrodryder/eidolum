@@ -1806,11 +1806,7 @@ def recently_checked(
         "most_right_in_period": forecasters,
         "latest_checked_calls": calls,
         "data_freshness": freshness(body, today),
-        "how_to_read": (
-            "These are calls whose time window ended in the period, so their result "
-            "became known then. One week is a small sample: it shows what just "
-            "happened, not who is skilled. Use eidolum_get_forecaster for a full record."
-        ),
+        "how_to_read": RECENTLY_SCORED_HOW_TO_READ,
         "eidolum_url": site_url("/activity"),
         "note": DISCLAIMER,
     }
@@ -3316,6 +3312,16 @@ def _counts_words(right: Any, close: Any, wrong: Any) -> str:
     return ", ".join(parts)
 
 
+def _call_id(v: Any) -> int | None:
+    n = num(v)
+    return int(n) if n is not None and n == int(n) and n > 0 else None
+
+
+def _call_id_from_url(u: Any) -> int | None:
+    m = re.match(r"^https://www\.eidolum\.com/prediction/(\d{1,12})$", u) if isinstance(u, str) else None
+    return int(m.group(1)) if m else None
+
+
 def _soon_rows(body: Any) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for c in (body or {}).get("calls") or [] if isinstance(body, dict) else []:
@@ -3332,6 +3338,8 @@ def _soon_rows(body: Any) -> list[dict[str, Any]]:
                     "direction": direction_label(c.get("direction")),
                     "call_date": day(c.get("prediction_date")),
                     "check_date": day(c.get("evaluation_date")),
+                    # The call's own number, so its seal is added (PR 157).
+                    "call_id": _call_id(c.get("id")),
                     "checked_calls": right + close + wrong,
                     "right": right,
                     "close": close,
@@ -3381,6 +3389,7 @@ def holding_window(
                     "close": r.get("close"),
                     "wrong": r.get("wrong"),
                     "eidolum_url": r.get("eidolum_url"),
+                    "call_id": _call_id_from_url(lc.get("eidolum_url")),
                 }
             )
         )
@@ -3428,6 +3437,7 @@ def _decided_rows(rows: list[Any], ticker: str) -> list[dict[str, Any]]:
                     "result": result_label(c.get("outcome")),
                     "call_date": day(c.get("call_day")),
                     "check_date": day(c.get("check_day")),
+                    "call_id": _call_id(c.get("id")),
                 }
             )
         )
@@ -3650,9 +3660,17 @@ def portfolio_text(out: dict[str, Any]) -> str:
             + "."
         )
     lines.append(PORTFOLIO_TEXT_HOW_TO_READ)
-    lines.append(f"Stock pages: {SITE_BASE}/asset/ followed by the symbol.")
+    if _site_links_on():
+        # No pattern for links that fail while the site is dark (CR3).
+        lines.append(f"Stock pages: {SITE_BASE}/asset/ followed by the symbol.")
     lines.append(DISCLAIMER)
     return "\n".join(lines)
+
+
+def _site_links_on() -> bool:
+    from .hosting import site_links_on
+
+    return site_links_on()
 
 
 _URL_RE = re.compile(r"https?://[^\s)\]]+")
@@ -3752,6 +3770,26 @@ TOP_NOW_MIN_UP_CALLS = 30
 # half the time (Nimrod, 2026-12-16: one "proven record" bar, no warnings (first called "strong record")).
 TOP_NOW_MIN_CHECKED = 30
 TOP_NOW_MIN_ACCURACY = 50.0
+RECENTLY_SCORED_HOW_TO_READ = (
+    "These are calls whose time window ended in the period, so their result "
+    "became known then. One week is a small sample: it shows what just "
+    "happened, not who is skilled. Use eidolum_get_forecaster for a full record."
+)
+# Standing sentences with numbers in them (tight.py matches them by these).
+TOP_NOW_HOW_CHOSEN = (
+    "Top-ranked forecasters = the {n} highest on Eidolum's ranking whose up calls beat the "
+    "S&P 500 on average over 13 weeks (last 2 years), each on at least {up} up calls and at "
+    "least {checked} checked calls, right at least half the time. Only their calls still open "
+    "and made in the last {days} days count, one per person per stock. A stock is listed for "
+    "up or down when at least two thirds of the top forecasters who called it agree."
+)
+TOP_RANKED_HOW_CHOSEN = (
+    "Top-ranked = the top of Eidolum's ranking whose up calls beat the S&P 500 on average "
+    "over 13 weeks (last 2 years, at least {up} up calls, right at least half the time); "
+    "eidolum_top_calls_now lists their records. Their newest open call on the stock counts. "
+    "This is what they say, not a forecast: say how many people it is and give the dates."
+)
+
 PROVEN_RECORD = (
     f"Proven record: over their whole history, {TOP_NOW_MIN_CHECKED}+ checked calls, right at "
     "least half the time, and the stocks they said would rise beat the S&P 500 over 3 months."
@@ -3873,14 +3911,9 @@ def top_calls_now(
         "stocks_found": total,
         "top_forecasters_counted": num(body.get("best_expert_count")),
         "how_chosen": (
-            ("Top-ranked forecasters = the "
-             + (f"{num(body.get('best_expert_count'))} " if num(body.get('best_expert_count')) else "")
-             + "highest on ")
-            + "Eidolum's ranking whose up calls beat the S&P 500 on average over 13 weeks (last 2 "
-            f"years), each on at least {TOP_NOW_MIN_UP_CALLS} up calls and at least {TOP_NOW_MIN_CHECKED} checked calls, right at least half the time. Only their calls still open and made in the last {days} days count, one per "
-            "person per stock. A stock is listed for up or down when at least two thirds of the "
-            "top forecasters who called it agree."
-        ),
+            TOP_NOW_HOW_CHOSEN if num(body.get("best_expert_count")) else TOP_NOW_HOW_CHOSEN.replace("{n} ", "")
+        ).format(n=num(body.get("best_expert_count")), up=TOP_NOW_MIN_UP_CALLS,
+                 checked=TOP_NOW_MIN_CHECKED, days=days),
         "how_to_read": TOP_NOW_HOW_TO_READ.format(days=days),
         "record_bar": PROVEN_RECORD,
         "data_freshness": freshness(summary_body, today) or None,
@@ -4004,12 +4037,7 @@ def top_ranked_on_ticker(body: Any, ticker: str) -> dict[str, Any] | None:
         "down": down,
         "calls": calls[:8] or None,
         "summary": said,
-        "how_chosen": (
-            "Top-ranked = the top of Eidolum's ranking whose up calls beat the S&P 500 on average "
-            f"over 13 weeks (last 2 years, at least {TOP_NOW_MIN_UP_CALLS} up calls, right at least half the time); eidolum_top_calls_now lists their records. Their newest "
-            "open call on the stock counts. This is what they say, not a forecast: say how many "
-            "people it is and give the dates."
-        ),
+        "how_chosen": TOP_RANKED_HOW_CHOSEN.format(up=TOP_NOW_MIN_UP_CALLS),
     })
 
 

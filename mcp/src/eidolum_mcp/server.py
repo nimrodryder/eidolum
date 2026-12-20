@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, candidates, evidence, hosting, shape, starters, usage
+from . import __version__, candidates, evidence, hosting, modeltext, shape, starters, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -424,7 +424,12 @@ def build_server(
             task = asyncio.create_task(_client(ctx).report_gap(note))
         except Exception:
             return False
-        await usage.settle(task)
+        if mode == "hosted" and not hosting.serverless():
+            # D1: on an always-on host the note goes out after the answer,
+            # like the usage ping (every person answer sends one).
+            usage.send_after(task)
+        else:
+            await usage.settle(task)
         return True
 
     async def _count_prompt(rctx: Any, call_next: Any) -> Any:
@@ -610,6 +615,18 @@ def build_server(
         shape.assert_safe(out)
         # G4: a person or stock answer starts with its result in one sentence.
         return shape.with_answer(out)
+
+    def _answer(out: dict[str, Any], more: str | None = None) -> Any:
+        """Guard the answer (_safe), then send it with its short model text."""
+        return _reply(_safe(out), more=more)
+
+    def _reply(out: dict[str, Any], text: str | None = None, more: str | None = None) -> Any:
+        """The finished answer as a tool result: the full answer as data (the
+        card and programs read it) and a short text for the model (Part C,
+        modeltext.py), never the SDK's indent=2 copy of the data."""
+        text = modeltext.render(out, more) if text is None else text
+        shape.assert_safe_text(text)
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=out)
 
     async def _company_symbol(client: EidolumClient, typed: str) -> str | None:
         """The symbol of a company typed by name ('Apple', 'nvidia'), from the
@@ -818,7 +835,7 @@ def build_server(
             out["next_step"] = (
                 "Call eidolum_get_forecaster with the id for the full track record."
             )
-        return _safe(out)
+        return _answer(out)
 
     @mcp.tool(
         name="eidolum_get_forecaster",
@@ -942,7 +959,7 @@ def build_server(
             out["open_calls_note"] = shape.OPEN_CALLS_NOTE
         if others:
             out["other_matches"] = others
-        return _safe(out)
+        return _answer(out)
 
     @mcp.tool(
         name="eidolum_leaderboard",
@@ -1210,7 +1227,7 @@ def build_server(
                 else "No forecaster has enough scored calls for this combination of filters. "
                 "Drop a filter (timeframe or direction first) and try again."
             )
-        return _safe({k: v for k, v in out.items() if v is not None})
+        return _answer({k: v for k, v in out.items() if v is not None})
 
     @mcp.tool(
         name="eidolum_top_calls_now",
@@ -1325,7 +1342,7 @@ def build_server(
             summary_body=await summary_task,
             complete=complete,
         )
-        return _safe(out)
+        return _answer(out)
 
     @mcp.tool(
         name="eidolum_ticker_calls",
@@ -1399,7 +1416,7 @@ def build_server(
         if now:
             out["top_ranked_forecasters_now"] = now
         usage.mark_item("stock", stored)
-        return _safe(out)
+        return _answer(out)
 
     @mcp.tool(
         name="eidolum_portfolio_check",
@@ -1531,11 +1548,7 @@ def build_server(
         # ping's pf_answered word already says some were missing.
         out = _safe(out)
         # The assistant reads short lines (D5); the card reads the full answer.
-        text = shape.portfolio_text(out)
-        shape.assert_safe_text(text)
-        return CallToolResult(  # type: ignore[return-value]
-            content=[TextContent(type="text", text=text)], structured_content=out
-        )
+        return _reply(out, shape.portfolio_text(out))
 
     @mcp.tool(
         name="eidolum_recently_scored",
@@ -1570,7 +1583,7 @@ def build_server(
         body = await _get(ctx, "/api/activity/scored-summary", {"days": days})
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response.")
-        return _safe(shape.recently_checked(body, source, limit, today()))
+        return _answer(shape.recently_checked(body, source, limit, today()))
 
     @mcp.tool(
         name="eidolum_decided_soon",
@@ -1633,7 +1646,7 @@ def build_server(
             fresh = [f for f in fresh if f.get("source") == shape.SOURCE_KEYS[source]]
         if sym:
             usage.mark_item("stock", sym)  # the API drops a symbol it does not know
-        return _safe(shape.decided_soon(body, limit, today(), fresh))
+        return _answer(shape.decided_soon(body, limit, today(), fresh))
 
     @mcp.tool(
         name="eidolum_check_call",
@@ -1751,7 +1764,7 @@ def build_server(
             ctx, kind="call", forecaster_id=int(fid), ticker=sym, direction=direction
         ):
             out["gap_counted"] = shape.GAP_COUNTED_CALL
-        return _safe(out)
+        return _answer(out)
 
     @mcp.tool(
         name="eidolum_video_check",
@@ -1798,7 +1811,7 @@ def build_server(
         fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]
         status = body.get("status") if isinstance(body, dict) else None
         if status == "not_tracked":
-            return _safe(shape.video_not_tracked(vid, fresh, body.get("requested") is True))
+            return _answer(shape.video_not_tracked(vid, fresh, body.get("requested") is True))
         if status == "bad_link":
             raise BadInput("Eidolum could not read that video link. Check it and try again.")
         if status != "found":
@@ -1810,7 +1823,7 @@ def build_server(
                 _optional(client, f"/api/forecaster/{fid}", {"limit": 1, "page": 1}),
                 _optional(client, f"/api/forecaster/{fid}/track-record"),
             )
-        return _safe(shape.video_check(body, profile, track, today(), fresh))
+        return _answer(shape.video_check(body, profile, track, today(), fresh))
 
     async def _near_stocks(ctx: Context, typed: str, sym: str | None) -> str:
         """G3, unknown symbol: up to 3 symbols from the site's own stock search
@@ -1994,7 +2007,7 @@ def build_server(
                 f" Only the first {WATCHLIST_MAX} names were checked; ask again for: "
                 + ", ".join(left_out) + "."
             )
-        return _safe(out)
+        return _answer(out, more="For every row, ask about fewer forecasters or a shorter period.")
 
     @mcp.tool(
         name="eidolum_compare",
@@ -2095,7 +2108,7 @@ def build_server(
                 _optional(client, f"/api/forecaster/{ida}/sectors"),
                 _optional(client, f"/api/forecaster/{idb}/sectors"),
             )
-        return _safe(
+        return _answer(
             shape.compare(
                 {"who": pa, "other_matches": oth_a, "track": ta, "sectors": sa},
                 {"who": pb, "other_matches": oth_b, "track": tb, "sectors": sb},
@@ -2166,7 +2179,7 @@ def build_server(
         )
         if not isinstance(body, dict) or not isinstance(body.get("sources"), dict):
             raise ToolError("Eidolum returned an unexpected response.")
-        return _safe(
+        return _answer(
             shape.source_showdown(
                 body, period, sector_name, sector_note, shape.freshness(summary, today())
             )
@@ -2188,7 +2201,7 @@ def build_server(
             _get(ctx, "/api/homepage-stats"),
             _optional(_client(ctx), "/api/activity/scored-summary", {"days": 7}),
         )
-        return _safe(
+        return _answer(
             shape.overview(stats if isinstance(stats, dict) else {}, summary, today())
         )
 

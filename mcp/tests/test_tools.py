@@ -1719,7 +1719,10 @@ async def test_tool_answers_are_the_same_with_or_without_the_scorecard():
     # both text (for the assistant) and structured data (for the card).
     r = await call(FakeAPI(), "eidolum_get_forecaster", {"forecaster": "1106"})
     assert r.structured_content["forecaster"]["id"] == 1106
-    assert json.loads(r.content[0].text) == r.structured_content
+    # Part C: the text is written from the same answer (modeltext.py).
+    from eidolum_mcp import modeltext
+
+    assert r.content[0].text == modeltext.render(r.structured_content)
 
 
 async def test_summary_flags_partial_two_year_count():

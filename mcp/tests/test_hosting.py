@@ -285,6 +285,36 @@ async def test_serverless_host_still_waits_briefly_for_the_ping(monkeypatch):
     assert 0.5 <= took < 1.0, took
 
 
+async def test_always_on_host_does_not_hold_a_person_answer_for_its_gap_note(monkeypatch):
+    """D1 (found while measuring, 2026-12-20): every eidolum_get_forecaster
+    answer also sends a gap note ("interest in this forecaster"), and it was
+    awaited (up to PING_WAIT_SECONDS) on every host. On an always-on host it
+    now goes out after the answer, like the usage ping."""
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(usage, "PING_WAIT_SECONDS", 0.6)
+    transport = SlowPingTransport(delay=1.0)
+    shared = EidolumClient(base_url="https://api.test", transport=transport)
+    app = create_app(client_factory=lambda: shared, report_usage=True)
+    async with app.router.lifespan_context(app), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://mcp.test"
+    ) as http:
+        started = time.monotonic()
+        r = await http.post(
+            "/mcp",
+            json=_body("tools/call", 1, {"name": "eidolum_get_forecaster", "arguments": {"forecaster": "1106"}}),
+            headers=HEADERS,
+        )
+        took = time.monotonic() - started
+        assert r.status_code == 200 and not r.json()["result"].get("isError")
+        assert took < 0.5, took
+        for _ in range(40):
+            if transport.pings >= 2:
+                break
+            await asyncio.sleep(0.05)
+        assert transport.pings == 2  # the gap note and the usage ping, both after
+    await shared.aclose()
+
+
 # ── start command ───────────────────────────────────────────────────────────
 
 
