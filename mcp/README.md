@@ -303,8 +303,8 @@ search, whenever a question is about whether an analyst, bank or influencer is a
 
 Eidolum seals its calls in groups: each group of calls is fingerprinted and the
 fingerprint gets a public [OpenTimestamps](https://opentimestamps.org) timestamp, so a
-later change to a stored call would show. A new call waits until its group is sealed. Sealing began on Dec 9, 2026; a call made
-before then was sealed on that day, not when it was made.
+later change to a stored call would show. A new call waits until its group is sealed. Sealing began on Dec 9, 2026: a call made
+before then was sealed on that day or later, not when it was made.
 
 - **Each listed call** carries `seal`, one finished phrase: `sealed 2026-12-13, before its
   check day`, `sealed 2026-12-09, after its check day`, `sealed 2026-12-13` (check day
@@ -325,7 +325,7 @@ before then was sealed on that day, not when it was made.
   (`seal_status`, `sealed_on`, `sealed_before_check_day`).
 - **What a seal shows**: that the stored call has not changed since the seal. It does not
   show that the call was right, or that its date was right, and for a call made before
-  Dec 9, 2026 it says nothing about the time before that day.
+  Dec 9, 2026 it says nothing about the time before its seal.
 - **Method**: the overview's `method` block, and the same text as the resource
   `eidolum://method`, say how calls are picked, checked and sealed, the measured error
   rate of the filter that decides what counts as a call (and what was not measured), and

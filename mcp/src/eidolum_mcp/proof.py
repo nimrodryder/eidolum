@@ -11,8 +11,8 @@ structured fields (seal_status, sealed_on, sealed_before_check_day).
 
 The seal shows that the stored call did not change after it was sealed. It
 does not show that the call was right, or that its date is right. Sealing
-began on Dec 9, 2026: a call made before then was sealed on that day, not
-when it was made. Wording follows the brand rules: "sealed" and
+began on Dec 9, 2026: a call made before then was sealed on that day or
+later, not when it was made. Wording follows the brand rules: "sealed" and
 "corrected", never "locked" or "tamper-proof".
 
 Pure functions only; server.py does the requests.
@@ -33,8 +33,8 @@ LABELS_MAX_IDS = 200
 
 SEAL_NOTE = (
     "Eidolum seals every call with a public timestamp so a later change would show. "
-    "Sealing began on Dec 9, 2026: a call made before then was sealed on that day, not "
-    "when it was made."
+    "Sealing began on Dec 9, 2026: a call made before then was sealed on that day or "
+    "later, not when it was made."
 )
 RECORD_URL = site_url("/record")
 
@@ -337,8 +337,8 @@ def method(freshness: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     through = data_through(freshness) or {}
     limits = [
         {"since": SEAL_START.isoformat(),
-         "limit": "Sealing began on Dec 9, 2026. A call made before then was sealed on that day, "
-                  "not when it was made."},
+         "limit": "Sealing began on Dec 9, 2026: a call made before then was sealed on that day "
+                  "or later, not when it was made."},
         {"since": None,
          "limit": "Each source is updated only through the date in data_through"
                   + (" (" + ", ".join(f"{k} {v}" for k, v in through.items()) + ")" if through else "")

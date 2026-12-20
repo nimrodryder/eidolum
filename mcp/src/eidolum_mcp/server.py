@@ -1937,7 +1937,7 @@ def build_server(
         and how to check the seal yourself. A seal shows the stored call has
         not changed since the seal; it does not show the call was right, or
         that its date is right, and for a call made before Dec 9, 2026 it says
-        nothing about the time before that day.
+        nothing about the time before its seal.
         """
         if call_id is None and not (call_url or "").strip():
             raise BadInput(
