@@ -133,6 +133,7 @@ button.link { font: inherit; font-size: 14px; font-weight: 600; color: var(--acc
 button.name { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 12px 0; margin: -12px 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink2); text-underline-offset: 3px; }
 button.ask { font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; justify-self: start; text-align: left; text-decoration: underline; text-decoration-color: var(--ink2); text-underline-offset: 3px; }
 .asks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.req { margin-top: 10px; }
 button.ask:hover { text-decoration-color: var(--ink); }
 button.ask[aria-disabled="true"] { color: var(--ink2); cursor: default; }
 button.ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1263,7 +1264,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         var rq = el("button", "link", "Ask Eidolum to add it");
         rq.type = "button";
         rq.addEventListener("click", function () { open(d.request_url); });
-        var rw = el("div", "asks"); rw.appendChild(rq); card.appendChild(rw);
+        var rw = el("div", "req"); rw.appendChild(rq); card.appendChild(rw);
       }
       card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
       return;

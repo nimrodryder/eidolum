@@ -284,6 +284,8 @@ async def test_video_miss_carries_the_request_link_and_the_card_allows_only_that
     assert out["request_url"] == hosting.request_base() + "#video=dQw4w9WgXcQ"
     shape.assert_safe(out)
     assert 'var REQUEST = "https://mcp.eidolum.com/request#";' in CARD_HTML
+    # Its own row: rows of class "asks" are removed when ask chips are off.
+    assert 'var rw = el("div", "req");' in CARD_HTML
     assert hosting.request_base() == "https://mcp.eidolum.com/request"
     with pytest.raises(shape.UnsafeOutput):
         shape.assert_safe({"x": "https://mcp.eidolum.com/mcp"})
