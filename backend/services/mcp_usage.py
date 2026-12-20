@@ -53,6 +53,11 @@ TOOLS = frozenset({
 MODES = frozenset({"hosted", "local"})
 TEST_MODE = "test"
 UNKNOWN_TOOL = "unknown_tool"
+# The plug-in's own first page ("try it here", 2026-12-20): what a visitor
+# did, as one closed-list word. Counted on their own line ("p|page|<event>"),
+# never as a tool call. "page" includes bots, so it is an upper bound.
+PAGE_TOOL = "page"
+PAGE_EVENTS = ("page", "try_example", "try_own", "add_claude", "copy_question")
 OUTCOMES = ("ok", "empty", "not_found", "bad_input", "slow", "failed")
 INPUT_KINDS = ("company_name", "etf", "hebrew", "theme_word", "bad_date")
 CARDS = ("yes", "no", "unknown")
@@ -114,6 +119,9 @@ def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None
         return []
     if tool == UNKNOWN_TOOL:
         return ["x|unknown_tool|-"]
+    if tool == PAGE_TOOL:
+        # The event word travels in ``outcome``; nothing else is kept.
+        return [f"p|page|{outcome}"] if (mode == "hosted" and outcome in PAGE_EVENTS) else []
     if tool not in TOOLS:
         return []
     fam = client_family(client)
@@ -185,6 +193,7 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
         cards: dict[str, dict[str, int]] = {}
         versions: dict[str, dict[str, int]] = {}
         unknown_tool = test_calls = 0
+        page: dict[str, int] = {}
         for bucket, n in counts.items():
             parts = bucket.split("|")
             if len(parts) != 3:
@@ -198,6 +207,8 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
                 test_calls += n
             elif a == "x":
                 unknown_tool += n
+            elif a == "p":
+                page[c] = page.get(c, 0) + n
             else:
                 table = {"o": outcomes, "k": input_kinds, "c": cards, "v": versions}.get(a)
                 if table is not None:
@@ -215,6 +226,7 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
             "versions": versions,
             "unknown_tool": unknown_tool,
             "test_calls": test_calls,
+            "page": page,
         })
     out.sort(key=lambda r: r["day"], reverse=True)
     return out

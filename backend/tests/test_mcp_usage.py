@@ -111,6 +111,16 @@ class _Base:
         self.assertIn("1 בדיקות שלנו", line)
         self.assertIn("1 קריאות לכלים שלא קיימים", line)
 
+    def test_page_events_count_apart_from_tool_calls(self):
+        for e in ("page", "page", "try_own", "add_claude"):
+            u.record(self.db, "page", "hosted", "Mozilla/5.0 something", DAY, outcome=e)
+        u.record(self.db, "page", "hosted", None, DAY, outcome="NVDA,TSLA")   # not an event word
+        u.record(self.db, "page", "local", None, DAY, outcome="page")         # page is hosted only
+        self.assertEqual(self.stored(), {"p|page|page": 2, "p|page|try_own": 1, "p|page|add_claude": 1})
+        (row,) = u.daily_counts(self.db, days=1, today=DAY)
+        self.assertEqual(row["total"], 0)
+        self.assertEqual(row["page"], {"page": 2, "try_own": 1, "add_claude": 1})
+
     def test_failing_tool_turns_the_check_red(self):
         for _ in range(8):
             u.record(self.db, "eidolum_leaderboard", "hosted", None, DAY, outcome="ok")
