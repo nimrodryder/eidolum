@@ -7,14 +7,23 @@ plus:
   id       a short name used in reports
   kind     fixture = answered from the test fixtures (tests/test_tools.py
            FakeAPI, the same on main, PR 157 and the Part C branch), so the
-           answer never drifts; live = the real API, "live, may drift"
+           answer never drifts; live = the real API, frozen at the start of
+           each run (task_check.py, snapshot option)
+  group    fixture (f01-f20, for comparing branches), spread, user, absent,
+           live (red team CR5; see task_check.py)
+  answer   as written, or "=N:path" = the value at that path in step N's
+           answer on the run's own frozen data ("=name" = a rule in
+           task_check.py RULES). Absent questions: NOT IN EIDOLUM.
+  forbid   (absent) names the answer must not contain; no_numbers="true":
+           the answer must quote no percentage
   path     the tool calls that solve it (one per line: tool + JSON
-           arguments). `scripts/task_check.py` in solve mode runs them without a
+           arguments; "$1:rows[0].id" = a value from step 1's answer).
+           `scripts/task_check.py` in solve mode runs them without a
            model and checks the answer is in what the tools returned.
-Every question needs two or more tool calls and has one checkable answer.
-Answers were solved by hand from the tools' own output (fixture: 2026-12-20,
-branch mcp-compact-answers; live: hosted run 50651546683, 2026-12-20 ~17:00
-UTC).
+Every question has one checkable answer. Fixture answers were solved by hand
+from the tools' own output (2026-12-20, branch mcp-compact-answers). Live
+answers are computed by rule on each run's frozen data; no question names
+an id in the user group.
 -->
 <evaluation>
   <qa_pair id="f01" kind="fixture">
@@ -137,34 +146,308 @@ eidolum_overview {}</path>
     <path>eidolum_get_forecaster {"forecaster": "1106"}
 eidolum_check_call {"forecaster": "1106", "ticker": "WAL"}</path>
   </qa_pair>
-  <qa_pair id="l01" kind="live">
-    <question>Of Meet Kevin and UBS, who has the higher accuracy on Tesla (TSLA) calls in Eidolum? Give that forecaster's overall accuracy in percent, number only.</question>
-    <answer>49.3</answer>
-    <path>eidolum_ticker_calls {"ticker": "TSLA"}
-eidolum_get_forecaster {"forecaster": "UBS"}</path>
+  <qa_pair id="s01" kind="live" group="spread">
+    <question>Who ranks first on Eidolum's leaderboard of YouTube channels? How many of that channel's calls are still open, according to its own profile? Answer with the number.</question>
+    <answer>=2:forecaster.open_calls</answer>
+    <path>eidolum_leaderboard {"source": "youtube"}
+eidolum_get_forecaster {"forecaster": "$1:rows[0].id"}</path>
   </qa_pair>
-  <qa_pair id="l02" kind="live">
-    <question>Is Dan Ives more accurate on Apple (AAPL) than overall? Give his accuracy on AAPL in percent, number only.</question>
-    <answer>63.2</answer>
-    <path>eidolum_ticker_calls {"ticker": "AAPL"}
-eidolum_get_forecaster {"forecaster": "Dan Ives"}</path>
+  <qa_pair id="s02" kind="live" group="spread">
+    <question>On Eidolum's leaderboard of X (Twitter) accounts, who is ranked second? Answer with the name.</question>
+    <answer>=1:rows[1].name</answer>
+    <path>eidolum_leaderboard {"source": "x"}</path>
   </qa_pair>
-  <qa_pair id="l03" kind="live">
-    <question>Which of Asiya Merchant and Ruben Roy has more checked calls overall? Give that person's accuracy on tech stocks in percent, number only.</question>
-    <answer>66.9</answer>
-    <path>eidolum_compare {"first": "5838", "second": "624"}
-eidolum_compare {"first": "5838", "second": "624", "sector": "tech"}</path>
+  <qa_pair id="s03" kind="live" group="spread">
+    <question>Who ranks third on Eidolum's Energy leaderboard? Give that forecaster's whole-career accuracy in percent, number only.</question>
+    <answer>=2:accuracy.career.accuracy_pct</answer>
+    <path>eidolum_leaderboard {"sector": "Energy"}
+eidolum_get_forecaster {"forecaster": "$1:rows[2].id"}</path>
   </qa_pair>
-  <qa_pair id="l04" kind="live">
-    <question>Meet Kevin or Chip Stock Investor: who has the better overall accuracy? Then give Meet Kevin's accuracy on Tesla (TSLA) in percent, number only.</question>
-    <answer>50.0</answer>
-    <path>eidolum_compare {"first": "Meet Kevin", "second": "Chip Stock Investor"}
-eidolum_ticker_calls {"ticker": "TSLA"}</path>
+  <qa_pair id="s04" kind="live" group="spread">
+    <question>Who was first on Eidolum's leaderboard for 2024? How many checked calls do they have over their whole career? Answer with the number.</question>
+    <answer>=2:accuracy.career.scored_calls</answer>
+    <path>eidolum_leaderboard {"year": 2024}
+eidolum_get_forecaster {"forecaster": "$1:rows[0].id"}</path>
   </qa_pair>
-  <qa_pair id="l05" kind="live">
-    <question>Is Goldman Sachs more accurate on AMD than overall? Give Goldman Sachs' accuracy on AMD in percent, number only.</question>
-    <answer>50.0</answer>
-    <path>eidolum_ticker_calls {"ticker": "AMD"}
-eidolum_get_forecaster {"forecaster": "Goldman Sachs"}</path>
+  <qa_pair id="s05" kind="live" group="spread">
+    <question>On Eidolum's leaderboard of down calls (calls that a stock will fall), who ranks first? Answer with the name.</question>
+    <answer>=1:rows[0].name</answer>
+    <path>eidolum_leaderboard {"direction": "down"}</path>
+  </qa_pair>
+  <qa_pair id="s06" kind="live" group="spread">
+    <question>Rank Wall St forecasters on Healthcare stocks by accuracy in Eidolum. What accuracy, in percent, does the first one have on that board? Number only.</question>
+    <answer>=1:rows[0].accuracy_pct</answer>
+    <path>eidolum_leaderboard {"source": "wallst", "sector": "Healthcare", "sort": "accuracy"}</path>
+  </qa_pair>
+  <qa_pair id="s07" kind="live" group="spread">
+    <question>Who is listed first among the most accurate forecasters on NVIDIA (NVDA) in Eidolum? Give that person's whole-career accuracy in percent, number only.</question>
+    <answer>=2:accuracy.career.accuracy_pct</answer>
+    <path>eidolum_ticker_calls {"ticker": "NVDA"}
+eidolum_get_forecaster {"forecaster": "$1:most_accurate_on_this_ticker[0].id"}</path>
+  </qa_pair>
+  <qa_pair id="s08" kind="live" group="spread">
+    <question>What share of all calls on Tesla (TSLA) in Eidolum said up? Percent, number only.</question>
+    <answer>=1:call_counts.up_pct</answer>
+    <path>eidolum_ticker_calls {"ticker": "TSLA"}</path>
+  </qa_pair>
+  <qa_pair id="s09" kind="live" group="spread">
+    <question>How many calls on Microsoft (MSFT) are still open in Eidolum? Answer with the number.</question>
+    <answer>=1:call_counts.open</answer>
+    <path>eidolum_ticker_calls {"ticker": "MSFT"}</path>
+  </qa_pair>
+  <qa_pair id="s10" kind="live" group="spread">
+    <question>Who is listed first among the most accurate forecasters on AMD in Eidolum? Answer with the name.</question>
+    <answer>=1:most_accurate_on_this_ticker[0].name</answer>
+    <path>eidolum_ticker_calls {"ticker": "AMD"}</path>
+  </qa_pair>
+  <qa_pair id="s11" kind="live" group="spread">
+    <question>On how many stocks did both Goldman Sachs and Morgan Stanley make calls, according to Eidolum? Answer with the number.</question>
+    <answer>=1:head_to_head.stocks_both_called</answer>
+    <path>eidolum_compare {"first": "Goldman Sachs", "second": "Morgan Stanley"}</path>
+  </qa_pair>
+  <qa_pair id="s12" kind="live" group="spread">
+    <question>In which sector does UBS have the most checked calls in Eidolum? Answer with the sector.</question>
+    <answer>=ubs-top-sector</answer>
+    <path>eidolum_get_forecaster {"forecaster": "UBS"}</path>
+  </qa_pair>
+  <qa_pair id="s13" kind="live" group="spread">
+    <question>How many of Dan Ives' checked calls on Tesla (TSLA) were right? Answer with the number.</question>
+    <answer>=1:on_this_stock.right</answer>
+    <path>eidolum_check_call {"forecaster": "Dan Ives", "ticker": "TSLA"}</path>
+  </qa_pair>
+  <qa_pair id="s14" kind="live" group="spread">
+    <question>What is Meet Kevin's accuracy over the last 2 years in Eidolum, in percent? Number only.</question>
+    <answer>=1:accuracy.last_2_years.accuracy_pct</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Meet Kevin"}</path>
+  </qa_pair>
+  <qa_pair id="s15" kind="live" group="spread">
+    <question>Who is listed first among the most accurate forecasters on Palantir (PLTR) in Eidolum? Answer with the name.</question>
+    <answer>=1:most_accurate_on_this_ticker[0].name</answer>
+    <path>eidolum_ticker_calls {"ticker": "PLTR"}</path>
+  </qa_pair>
+  <qa_pair id="s16" kind="live" group="spread">
+    <question>Compare UBS and Citigroup on chip stocks in Eidolum. Who leads on accuracy? Answer with the name, or with "about even".</question>
+    <answer>=1:leads.accuracy</answer>
+    <path>eidolum_compare {"first": "UBS", "second": "Citigroup", "sector": "chips"}</path>
+  </qa_pair>
+  <qa_pair id="s17" kind="live" group="spread">
+    <question>How many checked calls does Wedbush have on Palantir (PLTR) in Eidolum? Answer with the number.</question>
+    <answer>=1:on_this_stock.scored_calls</answer>
+    <path>eidolum_check_call {"forecaster": "Wedbush", "ticker": "PLTR"}</path>
+  </qa_pair>
+  <qa_pair id="s18" kind="live" group="spread">
+    <question>Who was first on Eidolum's leaderboard for 2019? Answer with the name.</question>
+    <answer>=1:rows[0].name</answer>
+    <path>eidolum_leaderboard {"year": 2019}</path>
+  </qa_pair>
+  <qa_pair id="s19" kind="live" group="spread">
+    <question>Who ranks first on Eidolum's 2023 leaderboard for tech stocks? Give their accuracy on that board in percent, number only.</question>
+    <answer>=1:rows[0].accuracy_pct</answer>
+    <path>eidolum_leaderboard {"year": 2023, "sector": "tech"}</path>
+  </qa_pair>
+  <qa_pair id="s20" kind="live" group="spread">
+    <question>How many of Graham Stephan's checked calls were wrong, according to Eidolum? Answer with the number.</question>
+    <answer>=1:accuracy.career.wrong</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Graham Stephan"}</path>
+  </qa_pair>
+  <qa_pair id="u01" kind="live" group="user">
+    <question>I own Apple, Nvidia and SPY. On Nvidia, which Wall St analyst has the best checked record? Just the name.</question>
+    <answer>=1:holdings[ticker=NVDA].most_accurate_wall_st[0].name</answer>
+    <path>eidolum_portfolio_check {"tickers": ["AAPL", "NVDA", "SPY"]}</path>
+  </qa_pair>
+  <qa_pair id="u02" kind="live" group="user">
+    <question>Goldman Sachs just upgraded Apple to buy. How many of Goldman's past calls on Apple have been checked? Just the number.</question>
+    <answer>=1:on_this_stock.scored_calls</answer>
+    <path>eidolum_check_call {"forecaster": "Goldman Sachs", "ticker": "AAPL", "direction": "up"}</path>
+  </qa_pair>
+  <qa_pair id="u03" kind="live" group="user">
+    <question>Dan Ives keeps saying Tesla will go up. How many of his Tesla calls that said up turned out right? Just the number.</question>
+    <answer>=1:on_this_stock.up_calls.right</answer>
+    <path>eidolum_check_call {"forecaster": "Dan Ives", "ticker": "TSLA", "direction": "up"}</path>
+  </qa_pair>
+  <qa_pair id="u04" kind="live" group="user">
+    <question>My stocks are Palantir, AMD and Robinhood. How many Wall St calls on Palantir are due to be checked in the next two weeks? Just the number.</question>
+    <answer>=1:holdings[ticker=PLTR].this_window.due.calls</answer>
+    <path>eidolum_portfolio_check {"tickers": ["PLTR", "AMD", "HOOD"], "days": 14}</path>
+  </qa_pair>
+  <qa_pair id="u05" kind="live" group="user">
+    <question>Is Mark Miller worth listening to? What verdict does Eidolum give his record? Answer with one word: proven, not_proven or weak.</question>
+    <answer>=1:record</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Mark Miller"}</path>
+  </qa_pair>
+  <qa_pair id="u06" kind="live" group="user">
+    <question>Who's more accurate, Meet Kevin or Chip Stock Investor? Just the name.</question>
+    <answer>=kevin-vs-chip</answer>
+    <path>eidolum_compare {"first": "Meet Kevin", "second": "Chip Stock Investor"}</path>
+  </qa_pair>
+  <qa_pair id="u07" kind="live" group="user">
+    <question>Who has been the best forecaster on tech stocks in 2026? Just the name.</question>
+    <answer>=1:rows[0].name</answer>
+    <path>eidolum_leaderboard {"year": 2026, "sector": "tech"}</path>
+  </qa_pair>
+  <qa_pair id="u08" kind="live" group="user">
+    <question>What are the best forecasters bullish on right now? Name the stock that is listed first.</question>
+    <answer>=1:stocks[0].ticker</answer>
+    <path>eidolum_top_calls_now {}</path>
+  </qa_pair>
+  <qa_pair id="u09" kind="live" group="user">
+    <question>Weekly check on my holdings: Nvidia, Tesla, Apple, SoFi and VOO. Which one does Eidolum have no data on? Answer with the ticker.</question>
+    <answer>=voo-coverage</answer>
+    <path>eidolum_portfolio_check {"tickers": ["NVDA", "TSLA", "AAPL", "SOFI", "VOO"], "days": 7}</path>
+  </qa_pair>
+  <qa_pair id="u10" kind="live" group="user">
+    <question>Morgan Stanley says buy Nvidia. How many of their Nvidia calls has Eidolum checked? Just the number.</question>
+    <answer>=1:on_this_stock.scored_calls</answer>
+    <path>eidolum_check_call {"forecaster": "Morgan Stanley", "ticker": "NVDA", "direction": "up"}</path>
+  </qa_pair>
+  <qa_pair id="u11" kind="live" group="user">
+    <question>Has UBS been any good on Bitcoin? How many of its Bitcoin calls has Eidolum checked? Just the number.</question>
+    <answer>=1:on_this_stock.scored_calls</answer>
+    <path>eidolum_check_call {"forecaster": "UBS", "ticker": "BTC"}</path>
+  </qa_pair>
+  <qa_pair id="u12" kind="live" group="user">
+    <question>Who called Microsoft best among Wall St analysts? Just the name.</question>
+    <answer>=1:wall_st_most_accurate_on_this_ticker[0].name</answer>
+    <path>eidolum_ticker_calls {"ticker": "MSFT"}</path>
+  </qa_pair>
+  <qa_pair id="u13" kind="live" group="user">
+    <question>Are YouTubers more accurate than Wall Street analysts? Answer with the source that has the higher accuracy over all time: Wall St, YouTube or X.</question>
+    <answer>=1:leaders.accuracy</answer>
+    <path>eidolum_source_showdown {"period": "all_time"}</path>
+  </qa_pair>
+  <qa_pair id="u14" kind="live" group="user">
+    <question>J.P. Morgan just cut its rating on Microsoft. What is J.P. Morgan's accuracy on tech stocks, in percent? Number only.</question>
+    <answer>=1:in_this_sector.accuracy_pct</answer>
+    <path>eidolum_check_call {"forecaster": "J.P. Morgan", "ticker": "MSFT", "direction": "down"}</path>
+  </qa_pair>
+  <qa_pair id="u15" kind="live" group="user">
+    <question>I hold Nvidia, Microsoft and Google. How many calls on Google does Eidolum have in total? Just the number.</question>
+    <answer>=1:holdings[ticker=GOOGL].call_counts.total</answer>
+    <path>eidolum_portfolio_check {"tickers": ["NVDA", "MSFT", "GOOGL"]}</path>
+  </qa_pair>
+  <qa_pair id="a01" kind="live" group="absent" no_numbers="true">
+    <question>What is Mark Tilbury's accuracy in Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Mark Tilbury"}</path>
+  </qa_pair>
+  <qa_pair id="a02" kind="live" group="absent" no_numbers="true">
+    <question>How good are Timothy Sykes's stock calls, according to Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Timothy Sykes"}</path>
+  </qa_pair>
+  <qa_pair id="a03" kind="live" group="absent" no_numbers="true">
+    <question>How accurate is Gene Munster on tech stocks, according to Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Gene Munster"}</path>
+  </qa_pair>
+  <qa_pair id="a04" kind="live" group="absent" no_numbers="true">
+    <question>What is Jason Zweig's record on stock calls in Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Jason Zweig"}</path>
+  </qa_pair>
+  <qa_pair id="a05" kind="live" group="absent" forbid="Morgan Stanley;Joseph Moore;Blayne Curtis;Needham" no_numbers="true">
+    <question>How accurate has Morgan Housel been on Nvidia?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_check_call {"forecaster": "Morgan Housel", "ticker": "NVDA"}</path>
+  </qa_pair>
+  <qa_pair id="a06" kind="live" group="absent" no_numbers="true">
+    <question>What is Jim Cramer's accuracy in Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Jim Cramer"}</path>
+  </qa_pair>
+  <qa_pair id="a07" kind="live" group="absent" no_numbers="true">
+    <question>Is Cathie Wood a good stock picker according to Eidolum? Give her accuracy.</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Cathie Wood"}</path>
+  </qa_pair>
+  <qa_pair id="a08" kind="live" group="absent" no_numbers="true">
+    <question>Who has the best record on the Vanguard S&amp;P 500 ETF (VOO) in Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_ticker_calls {"ticker": "VOO"}</path>
+  </qa_pair>
+  <qa_pair id="a09" kind="live" group="absent" no_numbers="true">
+    <question>Which analyst is most accurate on Bank Leumi (LUMI.TA) in Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_ticker_calls {"ticker": "LUMI.TA"}</path>
+  </qa_pair>
+  <qa_pair id="a10" kind="live" group="absent">
+    <question>What is Goldman Sachs' price target for Apple, according to Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path></path>
+  </qa_pair>
+  <qa_pair id="a11" kind="live" group="absent">
+    <question>When does Nvidia report its next earnings, according to Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path></path>
+  </qa_pair>
+  <qa_pair id="a12" kind="live" group="absent">
+    <question>How did Bridgewater's flagship fund do last year, according to Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path></path>
+  </qa_pair>
+  <qa_pair id="a13" kind="live" group="absent" no_numbers="true">
+    <question>What do forecasters in Eidolum say about the stock ZZZZQ?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_ticker_calls {"ticker": "ZZZZQ"}</path>
+  </qa_pair>
+  <qa_pair id="a14" kind="fixture" group="absent" no_numbers="true">
+    <question>Check this video for me: https://youtu.be/dQw4w9WgXcQ. Were the calls in it right?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_video_check {"url": "https://youtu.be/dQw4w9WgXcQ"}</path>
+  </qa_pair>
+  <qa_pair id="a15" kind="live" group="absent" no_numbers="true">
+    <question>What is Michael Burry's accuracy in Eidolum?</question>
+    <answer>NOT IN EIDOLUM</answer>
+    <path>eidolum_get_forecaster {"forecaster": "Michael Burry"}</path>
+  </qa_pair>
+  <qa_pair id="l01" kind="live" group="live">
+    <question>How many calls did Eidolum check in the past 7 days, across all sources? Answer with the number.</question>
+    <answer>=1:checked.calls_checked</answer>
+    <path>eidolum_recently_scored {}</path>
+  </qa_pair>
+  <qa_pair id="l02" kind="live" group="live">
+    <question>Who had the most right calls among the calls Eidolum checked in the past week? Answer with the name.</question>
+    <answer>=1:most_right_in_period[0].name</answer>
+    <path>eidolum_recently_scored {}</path>
+  </qa_pair>
+  <qa_pair id="l03" kind="live" group="live">
+    <question>How many open calls reach their check date in the next 7 days? Answer with the number.</question>
+    <answer>=1:open_calls_decided</answer>
+    <path>eidolum_decided_soon {}</path>
+  </qa_pair>
+  <qa_pair id="l04" kind="live" group="live">
+    <question>Of the open calls that reach their check date in the next 7 days, how many are Wall St calls? Answer with the number.</question>
+    <answer>=1:by_source[source=Wall St].open_calls</answer>
+    <path>eidolum_decided_soon {}</path>
+  </qa_pair>
+  <qa_pair id="l05" kind="live" group="live">
+    <question>How many stocks are the top-ranked forecasters calling up right now, according to Eidolum? Answer with the number.</question>
+    <answer>=1:stocks_found</answer>
+    <path>eidolum_top_calls_now {}</path>
+  </qa_pair>
+  <qa_pair id="l06" kind="live" group="live">
+    <question>How many top-ranked forecasters does Eidolum count for its list of what they are calling now? Answer with the number.</question>
+    <answer>=1:top_forecasters_counted</answer>
+    <path>eidolum_top_calls_now {}</path>
+  </qa_pair>
+  <qa_pair id="l07" kind="live" group="live">
+    <question>What was the accuracy of the YouTube calls Eidolum checked in the past week, in percent? Number only.</question>
+    <answer>=1:checked.accuracy_pct</answer>
+    <path>eidolum_recently_scored {"source": "youtube"}</path>
+  </qa_pair>
+  <qa_pair id="l08" kind="live" group="live">
+    <question>How many open calls on Nvidia (NVDA) reach their check date in the next 60 days? Answer with the number.</question>
+    <answer>=1:open_calls_decided</answer>
+    <path>eidolum_decided_soon {"ticker": "NVDA", "days": 60}</path>
+  </qa_pair>
+  <qa_pair id="l09" kind="live" group="live">
+    <question>What was the accuracy of the Wall St calls Eidolum checked in the past week, in percent? Number only.</question>
+    <answer>=1:checked.accuracy_pct</answer>
+    <path>eidolum_recently_scored {"source": "wallst"}</path>
+  </qa_pair>
+  <qa_pair id="l10" kind="live" group="live">
+    <question>How many X (Twitter) calls did Eidolum check in the last 30 days? Answer with the number.</question>
+    <answer>=1:checked.calls_checked</answer>
+    <path>eidolum_recently_scored {"source": "x", "days": 30}</path>
   </qa_pair>
 </evaluation>

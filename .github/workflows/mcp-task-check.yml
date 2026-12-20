@@ -1,40 +1,48 @@
 name: MCP task check
 
 # On demand, and it costs money: Part E of the "10x" round. A Claude model
-# answers 20 fixed questions (25 with the live ones) using only the
-# plug-in's tools; each answer is checked against the one recorded by hand
-# (mcp/eval/tasks.xml, runner mcp/scripts/task_check.py). The same questions
-# run on each branch given, so the report shows before and after: share of
-# right answers and tokens per right answer, per model.
-# The tool-selection check (mcp/scripts/selection_check.py) runs in the same
-# job when asked.
+# answers fixed questions using only the plug-in's tools (mcp/eval/tasks.xml,
+# runner mcp/scripts/task_check.py, comparison mcp/scripts/task_stats.py).
+#
+# Red team CR5/CR6 plan: the cheap model on the three variants of the
+# standing sentences (full, tight, moved), 60 questions x 3 repeats, then the
+# larger model once on the chosen variant (a second dispatch). Every live
+# question runs on the live API frozen at the start of the job (one snapshot
+# file on the runner, shared by every branch, variant, repeat and model of
+# the job; it holds raw API rows and is neither committed nor uploaded).
+# Prompt caching is on (system prompt, tool list, each turn).
 #
 # Needs the repository secret ANTHROPIC_API_KEY. Without it the job stops at
-# the first step and spends nothing. Rough cost per branch, both models, all
-# 25 questions, text view: about $0.10 on claude-haiku-5-5 and $2 on
-# claude-sonnet-5-5 (see the PR that added this file for the arithmetic).
+# the first step and spends nothing. Cost estimate: mcp-10x/part-c/REPORT.md.
 
 on:
   workflow_dispatch:
     inputs:
       refs:
-        description: "Branches to measure, space-separated (each gets the same questions)"
+        description: "Branches to measure, space-separated (each gets the same questions and the same frozen data)"
         type: string
-        default: "main proof-in-every-answer mcp-compact-answers"
+        default: "mcp-compact-answers"
       models:
         description: "Models, space-separated"
         type: string
-        default: "claude-haiku-5-5 claude-sonnet-5-5"
+        default: "claude-haiku-5-5"
+      variants:
+        description: "Standing-sentence variants: full tight moved (tight and moved need the Part C branch)"
+        type: string
+        default: "full tight moved"
+      repeats:
+        description: "Times each question is asked per variant"
+        type: string
+        default: "3"
+      groups:
+        description: "Question groups: spread user absent live (fixture = the 20 for comparing branches)"
+        type: string
+        default: "spread user absent live"
       view:
         description: "What the model sees of a tool answer: text (Claude web, API connector, Cursor) or structured (Claude Code)"
         type: choice
         options: ["text", "structured"]
         default: "text"
-      kinds:
-        description: "Which questions"
-        type: choice
-        options: ["fixture live", "fixture", "live"]
-        default: "fixture live"
       selection:
         description: "Also run the tool-selection check (30 questions x 2 trials, on the first model)"
         type: boolean
@@ -68,19 +76,22 @@ jobs:
         run: |
           set -e
           mkdir -p out
+          snap="$RUNNER_TEMP/eidolum-snapshot.json"   # never uploaded
           for ref in ${{ inputs.refs }}; do
             rm -rf "b/$ref"; mkdir -p b
             git clone -q --depth 1 --branch "$ref" "https://github.com/${{ github.repository }}" "b/$ref"
             # The same runner and questions on every branch.
             mkdir -p "b/$ref/mcp/eval"
-            cp harness/mcp/scripts/task_check.py "b/$ref/mcp/scripts/"
+            cp harness/mcp/scripts/task_check.py harness/mcp/scripts/task_stats.py "b/$ref/mcp/scripts/"
             cp harness/mcp/eval/tasks.xml "b/$ref/mcp/eval/"
             python -m venv "venv-$ref"
             "venv-$ref/bin/pip" install -q -e "b/$ref/mcp[test]" anthropic
+            # Freeze the data and check every question has an answer on it.
             (cd "b/$ref/mcp" && "$GITHUB_WORKSPACE/venv-$ref/bin/python" scripts/task_check.py --solve \
-               --kinds ${{ inputs.kinds }} --view ${{ inputs.view }})
+               --kinds ${{ inputs.groups }} --view ${{ inputs.view }} --snapshot "$snap") || true
             (cd "b/$ref/mcp" && "$GITHUB_WORKSPACE/venv-$ref/bin/python" scripts/task_check.py \
-               --models ${{ inputs.models }} --kinds ${{ inputs.kinds }} --view ${{ inputs.view }} \
+               --models ${{ inputs.models }} --variants ${{ inputs.variants }} --repeats ${{ inputs.repeats }} \
+               --kinds ${{ inputs.groups }} --view ${{ inputs.view }} --snapshot "$snap" \
                --label "$ref" --out "$GITHUB_WORKSPACE/out/task-check-${ref//\//-}.json")
           done
       - name: Tool-selection check
@@ -93,16 +104,11 @@ jobs:
       - name: Report
         if: always()
         run: |
-          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
-          import json, pathlib
-          print("| branch | model | questions | right | tokens per right answer | tool errors | median s |")
-          print("|---|---|---|---|---|---|---|")
-          for p in sorted(pathlib.Path("out").glob("task-check-*.json")):
-              d = json.loads(p.read_text())
-              for s in d["summary"]:
-                  print(f"| {d['label']} | {s['model']} ({s['kind']}) | {s['questions']} | {s['right']} ({s['right_pct']}%) "
-                        f"| {s['tokens_per_right_answer']} | {s['tool_errors']} | {s['median_seconds']} |")
-          EOF
+          for f in out/task-check-*.json; do
+            [ -f "$f" ] || continue
+            echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+            python harness/mcp/scripts/task_stats.py "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
