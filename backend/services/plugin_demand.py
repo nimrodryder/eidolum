@@ -9,7 +9,11 @@ comes from Eidolum's own sources and checks, never from what someone typed.
 Kinds of gap:
   name        a forecaster name / handle that matched nobody (typed text,
               normalised and screened: no e-mail, link or phone number,
-              at most 6 words / 60 characters)
+              at most 6 words / 60 characters). Kept ONLY when it comes
+              from the plug-in's request page (via="request"), where a
+              person typed it and pressed Send themselves. Plug-in answers
+              never send a name; older plug-in versions still in use did,
+              and those notes are dropped here (red team IR3).
   ticker      a stock symbol with no calls in Eidolum, kept only when it is a
               listed symbol Eidolum already knows (company_profiles, the
               listed-company list; ticker_sectors; the coin list). Anything
@@ -162,13 +166,15 @@ def purge(db, kind: str | None = None, now=None) -> int:
 
 
 def record(db, kind: str, value=None, forecaster_id=None, ticker=None,
-           direction=None, now=None) -> bool:
+           direction=None, now=None, via=None) -> bool:
     """Count one ask for a gap. False when nothing was written (bad input,
     or the list is full). Never raises: a note must never break an answer."""
     key = entry_key(kind, value, forecaster_id, ticker, direction)
     if key is None:
         return False
     if kind == "ticker" and not listed(db, key.rsplit(":", 1)[1]):
+        return False
+    if kind == "name" and via != "request":
         return False
     day = _day(_now(now))
     try:

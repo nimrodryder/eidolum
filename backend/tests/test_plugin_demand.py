@@ -100,10 +100,10 @@ class _Base:
         return json.loads(v) if v else None
 
     def test_asks_and_distinct_days(self):
-        self.assertTrue(pd.record(self.db, "name", "Meet Kevin", now=T1))
-        self.assertTrue(pd.record(self.db, "name", "@meetkevin", now=T1b))  # other spelling
-        self.assertTrue(pd.record(self.db, "name", "meet kevin", now=T1b))
-        self.assertTrue(pd.record(self.db, "name", "Meet  Kevin", now=T2))
+        self.assertTrue(pd.record(self.db, "name", "Meet Kevin", via="request", now=T1))
+        self.assertTrue(pd.record(self.db, "name", "@meetkevin", via="request", now=T1b))  # other spelling
+        self.assertTrue(pd.record(self.db, "name", "meet kevin", via="request", now=T1b))
+        self.assertTrue(pd.record(self.db, "name", "Meet  Kevin", via="request", now=T2))
         got = self.stored("plugin_demand:name:meet kevin")
         self.assertEqual((got["asks"], got["days"]), (3, 2))
         # The day only, never the time (red team IR1): notes sent by one
@@ -165,7 +165,7 @@ class _Base:
             pd.record(self.db, "ticker", "BBB", now=T1)
             self.assertFalse(pd.record(self.db, "ticker", "CCC", now=T1))
             self.assertTrue(pd.record(self.db, "ticker", "AAA", now=T1))  # known ones still count
-            self.assertTrue(pd.record(self.db, "name", "other kind", now=T1))  # per-kind cap
+            self.assertTrue(pd.record(self.db, "name", "other kind", via="request", now=T1))  # per-kind cap
             # Once old entries expire, room frees up.
             self.assertTrue(pd.record(self.db, "ticker", "CCC",
                                       now=T1 + timedelta(days=pd.KEEP_DAYS + 1)))
@@ -177,8 +177,8 @@ class _Base:
     def test_summary_line(self):
         self.assertIsNone(pd.summary_line(self.db, now=T2))
         for _ in range(3):
-            pd.record(self.db, "name", "Meet Kevin", now=T2)
-        pd.record(self.db, "name", "Someone Else", now=T2)
+            pd.record(self.db, "name", "Meet Kevin", via="request", now=T2)
+        pd.record(self.db, "name", "Someone Else", via="request", now=T2)
         pd.record(self.db, "call", forecaster_id=1, ticker="NVDA", now=T2)
         line = pd.summary_line(self.db, now=T2)
         self.assertIn("2 שמות", line)
@@ -187,6 +187,13 @@ class _Base:
         self.assertNotIn("מניות", line)
         # Older than a week: not in the weekly line.
         self.assertIsNone(pd.summary_line(self.db, now=T2 + timedelta(days=8)))
+
+    def test_name_kept_only_from_the_request_page(self):
+        # Red team IR3: plug-in answers never send a name, but older versions
+        # in use did. Only the request page's own notes are kept.
+        self.assertFalse(pd.record(self.db, "name", "Someone Typed", now=T1))
+        self.assertIsNone(self.stored("plugin_demand:name:someone typed"))
+        self.assertTrue(pd.record(self.db, "name", "Someone Typed", via="request", now=T1))
 
     def test_ticker_kept_only_when_listed(self):
         # A string that only looks like a symbol (initials, a surname, a
@@ -245,13 +252,21 @@ class TestRouter(unittest.TestCase):
         app.include_router(r.router, prefix="/api")
         app.dependency_overrides[get_db] = _db
         cl = TestClient(app)
-        ok = cl.post("/api/mcp/demand", json={"kind": "name", "value": "Meet Kevin"})
+        ok = cl.post("/api/mcp/demand", json={"kind": "name", "value": "Meet Kevin",
+                                                       "via": "request"})
         self.assertEqual(ok.status_code, 204)
         cl.post("/api/mcp/demand", json={"kind": "call", "forecaster_id": 3,
                                          "ticker": "NVDA", "direction": "up"})
         # Screened out quietly (no error, nothing stored).
         self.assertEqual(cl.post("/api/mcp/demand",
-                                 json={"kind": "name", "value": "a@b.co"}).status_code, 204)
+                                 json={"kind": "name", "value": "a@b.co",
+                                       "via": "request"}).status_code, 204)
+        # A name from a plug-in answer (old versions still send them): dropped.
+        self.assertEqual(cl.post("/api/mcp/demand",
+                                 json={"kind": "name", "value": "Typed Person"}).status_code, 204)
+        # Only the request page's marker is accepted.
+        self.assertEqual(cl.post("/api/mcp/demand", json={"kind": "name", "value": "x y",
+                                                          "via": "chat"}).status_code, 422)
         # Unknown kinds are a validation error.
         self.assertEqual(cl.post("/api/mcp/demand",
                                  json={"kind": "question", "value": "x"}).status_code, 422)

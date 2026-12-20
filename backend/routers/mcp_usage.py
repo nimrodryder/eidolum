@@ -144,6 +144,9 @@ class GapNote(BaseModel):
     forecaster_id: Optional[int] = Field(default=None, ge=1)
     ticker: Optional[str] = Field(default=None, max_length=15)
     direction: Optional[Literal["up", "down"]] = None
+    # "request": sent by the plug-in's request page after the person pressed
+    # Send. A name is kept only with it (services/plugin_demand.py).
+    via: Optional[Literal["request"]] = None
 
 
 @router.post("/mcp/demand", status_code=204)
@@ -153,7 +156,7 @@ def mcp_gap_note(request: Request, note: GapNote, db: Session = Depends(get_db))
     itself is kept (services/plugin_demand.py), never the question."""
     from services import plugin_demand
     plugin_demand.record(db, note.kind, note.value, note.forecaster_id,
-                         note.ticker, note.direction)
+                         note.ticker, note.direction, via=note.via)
     return None
 
 
