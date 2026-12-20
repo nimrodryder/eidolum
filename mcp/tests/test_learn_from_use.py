@@ -40,6 +40,36 @@ def _posts(api: FakeAPI) -> list[httpx.Request]:
 # ── I1: one item of ours per answered call ──────────────────────────────────
 
 
+async def test_answered_calls_name_one_item_of_ours():
+    api = _api()
+    data(await call(api, "eidolum_ticker_calls", {"ticker": "aapl"}, report_usage=True))
+    data(await call(api, "eidolum_get_forecaster", {"forecaster": "1106"}, report_usage=True))
+    data(await call(api, "eidolum_leaderboard", {}, report_usage=True))
+    data(await call(api, "eidolum_leaderboard", {"source": "wallst", "sector": "tech", "year": 2025},
+                    report_usage=True))
+    data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "WAL"},
+                    report_usage=True))
+    items = [(p.get("item_kind"), p.get("item")) for p in _pings(api)]
+    assert items == [
+        ("stock", "AAPL"),
+        ("forecaster", "1106"),
+        ("board", "all/all/all"),
+        ("board", "wallst/Technology/2025"),
+        ("forecaster", "1106"),
+    ]
+
+
+async def test_no_item_for_custom_periods_errors_or_tools_about_the_person():
+    api = _api()
+    data(await call(api, "eidolum_leaderboard", {"date_from": "2025-01-01", "date_to": "2025-06-30"},
+                    report_usage=True))
+    await call(api, "eidolum_ticker_calls", {"ticker": "zzzzq"}, report_usage=True)  # not found
+    data(await call(api, "eidolum_overview", report_usage=True))
+    data(await call(api, "eidolum_source_showdown", {"sector": "tech"}, report_usage=True))
+    for p in _pings(api):
+        assert "item" not in p and "item_kind" not in p, p
+
+
 async def test_portfolio_and_watchlist_send_no_item_and_portfolio_only_numbers():
     api = portfolio_api(**{USAGE: (204, None), DEMAND: (204, None)})
     data(await call(api, "eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY"]},
@@ -67,6 +97,24 @@ def test_portfolio_number_words():
     assert usage.pf_answered(1, 3) == "some"
     assert usage.pf_answered(0, 3) == "none"
     assert usage.pf_answered(0, 0) is None
+
+
+def test_mark_item_keeps_only_our_values():
+    note, token = usage.start_note()
+    try:
+        usage.mark_item("question", "who is best")  # not a kind
+        usage.mark_item("stock", True)  # not a value
+        usage.mark_item("stock", "X" * 65)  # too long
+        assert note.item is None
+        usage.mark_item("stock", "NVDA")
+        usage.mark_item("stock", "AAPL")  # first wins
+        assert (note.item_kind, note.item) == ("stock", "NVDA")
+        assert usage.item_fields(note, "eidolum_ticker_calls", "ok") == {"item_kind": "stock", "item": "NVDA"}
+        assert usage.item_fields(note, "eidolum_ticker_calls", "failed") == {}
+        assert usage.item_fields(note, "eidolum_portfolio_check", "ok") == {}
+        assert usage.item_fields(note, "eidolum_watchlist", "ok") == {}
+    finally:
+        usage.end_note(token)
 
 
 # ── I2 + I6: made-up names never leave, candidates only as our id ──────────
@@ -106,7 +154,6 @@ async def test_thirty_made_up_names_leave_only_in_the_lookup_itself(tool):
 
 
 async def test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_only():
-    # (Counting by id comes with I1; without it nothing about the name is sent.)
     api = _api(**{"/api/analysts": (200, [])})
     out = data(await call(api, "eidolum_search_forecasters", {"query": "@lyn alden"}, report_usage=True))
     assert out["matches"] == []
@@ -114,7 +161,8 @@ async def test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_onl
     assert out["request_url"] == hosting.request_base() + "#c=c36"
     shape.assert_safe(out)
     (ping,) = _pings(api)
-    assert "lyn" not in json.dumps(ping).lower() and "item" not in ping
+    assert (ping["item_kind"], ping["item"]) == ("candidate", "c36")
+    assert "lyn" not in json.dumps(ping).lower()
 
     # The same through a profile lookup, as an error answer.
     api = _api(**{"/api/analysts": (200, [])})
@@ -124,7 +172,7 @@ async def test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_onl
     assert "Investing Simplified - Professor G is not tracked yet" in text
     assert hosting.request_base() + "#c=c7" in text
     (ping,) = _pings(api)
-    assert "item" not in ping
+    assert (ping["item_kind"], ping["item"]) == ("candidate", "c7")
 
 
 async def test_an_unknown_name_gets_only_the_request_link():

@@ -17,8 +17,15 @@ first: a stock symbol with no calls, a quoted call (forecaster id + symbol
 forecaster someone asked about. Never a typed name, never the question,
 never anything about the user. The backend deletes entries after 90 days.
 
-A portfolio check's ping (same switch) also carries two numbers, each from
-a closed list: how many holdings (1, 2-5, 6-10, 11+) and the share of them with a
+What an answer was about (same ping, same switch): one item of Eidolum's
+own, never what was typed. A symbol that resolved to a stock in Eidolum, the
+id of a tracked forecaster, a leaderboard filter from the closed lists
+("source/sector/year"), or the id of a name on Eidolum's own list of
+well-known channels it does not track yet (candidates.py). Sent only for a
+call that was answered (or matched such a candidate), never for a portfolio
+check or a watchlist: a set of holdings or of followed names is about the
+person. A portfolio check sends two numbers instead, each from a closed
+list: how many holdings (1, 2-5, 6-10, 11+) and the share of them with a
 solid answer (all, most, some, none). Never the symbols.
 
 Turn all of it off with the environment variable EIDOLUM_MCP_USAGE=off.
@@ -125,6 +132,10 @@ def is_test_request(ctx: Any) -> bool:
 # Kinds of input that a tool could not use as typed (or had to translate),
 # from a closed list. Counted even when the tool then answered.
 INPUT_KINDS = ("company_name", "etf", "hebrew", "theme_word", "bad_date")
+# What an answer was about (I1): one item of ours per call, first wins.
+ITEM_KINDS = ("stock", "forecaster", "board", "candidate")
+NO_ITEM_TOOLS = frozenset({"eidolum_portfolio_check", "eidolum_watchlist"})
+ITEM_MAX = 64
 # A portfolio check as numbers only (I4).
 PORTFOLIO_TOOL = "eidolum_portfolio_check"
 PF_SIZES = ("1", "2-5", "6-10", "11+")
@@ -153,6 +164,8 @@ class CallNote:
     not_found: bool = False
     input_kind: str | None = None
     error: str | None = None  # "failed" | "bad_input" | "not_found" | "unknown_tool"
+    item_kind: str | None = None
+    item: str | None = None
     pf_size: str | None = None
     pf_answered: str | None = None
 
@@ -193,6 +206,35 @@ def mark_input(kind: str) -> None:
     note = _note.get()
     if note is not None and kind in INPUT_KINDS and note.input_kind is None:
         note.input_kind = kind
+
+
+def mark_item(kind: str, value: Any) -> None:
+    """Note which item of ours the answer was built for (first wins). The
+    value must already be Eidolum's own: a resolved symbol, a numeric id, a
+    closed-list board key or a candidate id; never the raw input."""
+    note = _note.get()
+    if (
+        note is None
+        or note.item is not None
+        or kind not in ITEM_KINDS
+        or not isinstance(value, (str, int))
+        or isinstance(value, bool)
+    ):
+        return
+    text = str(value).strip()
+    if text and len(text) <= ITEM_MAX:
+        note.item_kind, note.item = kind, text
+
+
+def item_fields(note: CallNote, tool: str, outcome: str) -> dict[str, str]:
+    """The ping's item fields: only for an answered call (a candidate counts
+    on a miss, since that is when it is found), never for the two tools
+    that are about the person's own list."""
+    if tool in NO_ITEM_TOOLS or not note.item or note.item_kind not in ITEM_KINDS:
+        return {}
+    if note.item_kind != "candidate" and outcome not in ("ok", "slow"):
+        return {}
+    return {"item_kind": note.item_kind, "item": note.item}
 
 
 def pf_size(n: int) -> str | None:

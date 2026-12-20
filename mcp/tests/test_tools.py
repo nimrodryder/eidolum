@@ -190,9 +190,12 @@ async def test_usage_ping_is_one_small_post_per_tool_call():
     assert [p["mode"] for p in pings] == ["hosted", "local"]
     # Only these fields from closed lists: never the arguments or the question
     # (a call that went fine carries no case).
-    assert all(set(p) == {"tool", "mode", "client", "outcome", "cards", "version"} for p in pings)
+    base = {"tool", "mode", "client", "outcome", "cards", "version"}
+    # Part I1: the profile's answer also names which forecaster (our id).
+    assert set(pings[0]) == base | {"item_kind", "item"}
+    assert (pings[0]["item_kind"], pings[0]["item"]) == ("forecaster", "1106")
+    assert set(pings[1]) == base
     assert [p["outcome"] for p in pings] == ["ok", "ok"]
-    assert "1106" not in json.dumps(pings)
     # All data reads are still GET.
     assert all(
         r.method == "GET"

@@ -464,9 +464,12 @@ def build_server(
                 if known and outcome != "ok":
                     case = usage.public_case((rctx.params or {}).get("arguments"))
                     extra["case"] = case
-                if known and name == usage.PORTFOLIO_TOOL and not is_error:
-                    # I4 (usage.py): two numbers, never the symbols.
-                    extra["pf_size"], extra["pf_answered"] = note.pf_size, note.pf_answered
+                if known:
+                    # I1 and I4 (usage.py): one item of ours, or for a
+                    # portfolio check two numbers; never what was typed.
+                    extra.update(usage.item_fields(note, name, outcome))
+                    if name == usage.PORTFOLIO_TOOL and not is_error:
+                        extra["pf_size"], extra["pf_answered"] = note.pf_size, note.pf_answered
                 task = None
                 with contextlib.suppress(Exception):
                     task = asyncio.create_task(
@@ -538,6 +541,7 @@ def build_server(
         out: dict[str, str] = {}
         cand = candidates.match(typed)
         if cand is not None:
+            usage.mark_item("candidate", cand.id)
             out["not_tracked_yet"] = candidates.not_tracked_note(cand)
             link = hosting.request_url("c", cand.id)
         else:
@@ -777,6 +781,7 @@ def build_server(
             )
 
         fid = int(profile["id"])
+        usage.mark_item("forecaster", fid)
         # Count interest in this forecaster (their history is filled first).
         await _note_gap(ctx, kind="forecaster", forecaster_id=fid)
         now = today()
@@ -949,6 +954,10 @@ def build_server(
             # the API steps down to 20 then 10 only when the board would be
             # too thin, and says so on each row (Nimrod, 2026-12-15: "bar 30").
             params["min_predictions"] = shape.BOARD_MIN_UP_CALLS
+        if not (date_from or date_to):
+            # I1: the board as a key from the closed lists; a custom period is
+            # not counted (it is not on a list).
+            usage.mark_item("board", f"{source}/{sector_name or 'all'}/{year or 'all'}")
         rows = await _get(ctx, "/api/leaderboard", params)
         if isinstance(rows, dict):  # e.g. an info object instead of a list
             rows = rows.get("leaderboard") or rows.get("results") or []
@@ -1264,6 +1273,7 @@ def build_server(
         )
         if now:
             out["top_ranked_forecasters_now"] = now
+        usage.mark_item("stock", stored)
         return _safe(out)
 
     @mcp.tool(
@@ -1437,6 +1447,8 @@ def build_server(
         fresh = shape.freshness(summary, today())
         if source:
             fresh = [f for f in fresh if f.get("source") == shape.SOURCE_KEYS[source]]
+        if sym:
+            usage.mark_item("stock", sym)  # the API drops a symbol it does not know
         return _safe(shape.decided_soon(body, limit, today(), fresh))
 
     @mcp.tool(
@@ -1492,6 +1504,7 @@ def build_server(
                 + _miss_text(_name_miss(key))
             )
         fid, _, other_matches = resolved
+        usage.mark_item("forecaster", int(fid))
 
         client = _client(ctx)
         try:
