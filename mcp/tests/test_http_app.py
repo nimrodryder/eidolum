@@ -74,7 +74,7 @@ async def test_hosted_app_end_to_end():
             assert card["result"]["contents"][0]["mimeType"] == "text/html;profile=mcp-app"
 
         landing = await http.get("/")
-        assert "https://mcp.test/mcp" in landing.text
+        assert "https://mcp.eidolum.com/mcp" in landing.text  # the public address (HR3)
         assert (await http.get("/healthz")).json()["ok"] is True
 
     # On an always-on host the usage ping goes out after the answer.

@@ -104,7 +104,7 @@ async def test_own_check_is_the_tools_answer_cached_and_counted_without_the_symb
 
 async def test_bad_input_limit_and_fund_note():
     api = _api()
-    app, shared = _app(api, per_minute=4)
+    app, shared = _app(api, per_minute=5)
     async with app.router.lifespan_context(app), httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://mcp.test"
     ) as http:
@@ -112,8 +112,12 @@ async def test_bad_input_limit_and_fund_note():
         assert bad.status_code == 422
         assert bad.json()["error"] == try_page.BAD_INPUT
         assert not [q for q in api.requests if q.method == "GET"]  # nothing sent on
-        fund = await http.post("/try", data={"tickers": "SPY"})
+        fund = await http.post("/try", json={"tickers": "SPY"})
         assert fund.json()["note"] == try_page.FUND_NOTE
+        # A browser without script posts the form: it gets a page, not JSON (HR7).
+        plain = await http.post("/try", data={"tickers": "NVDA"}, headers={"accept": "text/html"})
+        assert plain.status_code == 200 and "JavaScript" in plain.text
+        assert plain.headers["content-type"].startswith("text/html")
         unknown = await http.post("/try", json={"tickers": "ZZZQ"})
         holding = unknown.json()["result"]["structuredContent"]["holdings"][0]
         assert holding["coverage"] == "not_in_eidolum" and holding["coverage_note"]
@@ -181,7 +185,11 @@ async def test_page_loads_nothing_from_other_hosts_and_card_is_the_apps_card(mon
         # No inline script that runs (the JSON data block never runs).
         for tag in re.findall(r"<script[^>]*>", text):
             assert 'src="/try.js"' in tag or 'type="application/json"' in tag, tag
-        assert "https://mcp.test/mcp" in text
+        # The public address to copy, not the host name the visitor came in by (HR3).
+        assert "https://mcp.eidolum.com/mcp" in text and "mcp.test" not in text
+        # Link rule of the card: the site itself or a page under it (HR4).
+        js = (await http.get("/try.js")).text
+        assert 'u === SITE || u.indexOf(SITE + "/") === 0' in js
         for q in STARTERS:
             assert q.replace("'", "&#x27;") in text or q in text
         low = text.lower()
@@ -212,6 +220,11 @@ def test_privacy_names_the_first_page_and_its_five_events():
     for e in try_page.EVENTS:
         assert e in text, e
     assert set(try_page.BROWSER_EVENTS) < set(try_page.EVENTS)
+
+
+def test_page_ceiling_is_half_the_site_key_budget():
+    # 20 site-key buckets x 60 stock pages a minute = 1,200; at most half of it.
+    assert try_page.DEFAULT_TRY_CEILING * try_page.MAX_SYMBOLS <= 1200 // 2
 
 
 def test_examples_are_from_the_solid_set():

@@ -230,11 +230,12 @@ def create_app(
 
     @server.custom_route("/", methods=["GET"], include_in_schema=False)
     async def landing(request: Request) -> Response:
-        host = request.headers.get("host", "mcp.eidolum.com")
         if not page_counts.refuse(_address(request)):
             await try_page.count_event(factory, "page", counting)
+        # The one public address (HR3), so a visitor who came in through the
+        # host's own name still copies mcp.eidolum.com.
         body = try_page.page_html(
-            host, tries.example(0), links_on=hosting.site_links_on(), chatgpt=try_page.chatgpt_on()
+            hosting.public_mcp_url(), tries.example(0), links_on=hosting.site_links_on(), chatgpt=try_page.chatgpt_on()
         )
         return HTMLResponse(body, headers={
             "Content-Security-Policy": try_page.PAGE_CSP,
@@ -275,6 +276,7 @@ def create_app(
         if stop:
             return stop
         raw = None
+        form_post = not request.headers.get("content-type", "").startswith("application/json")
         with contextlib.suppress(Exception):
             body = await request.body()
             if len(body) <= 2000:
@@ -296,6 +298,9 @@ def create_app(
             logging.getLogger(__name__).warning("First-page check failed")
             return JSONResponse({"error": try_page.FAILED}, status_code=502, headers=no_index)
         await try_page.count_event(factory, "try_own", counting)
+        if form_post and "application/json" not in request.headers.get("accept", ""):
+            # A browser without script posted the form: a page, not JSON (HR7).
+            return HTMLResponse(try_page.NO_SCRIPT_HTML, headers=no_index)
         return JSONResponse(payload, headers=no_index)
 
     @server.custom_route("/try/example", methods=["GET"], include_in_schema=False)

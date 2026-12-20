@@ -6,7 +6,7 @@ the visitor's own stocks with one short input, then shows the shortest road
 to adding the plug-in to Claude.
 
 One code path, one renderer:
-- GET /try runs the plug-in's own eidolum_portfolio_check tool through an
+- POST /try runs the plug-in's own eidolum_portfolio_check tool through an
   in-process MCP client, so the answer obeys exactly the tool's rules.
 - The page draws it with the same card as the AI apps show (card.py, served
   at /card): the page plays the host side of MCP Apps for that card.
@@ -23,7 +23,7 @@ Counting: five closed-list events through the anonymous usage ping (tool
 
 Environment:
   EIDOLUM_TRY_RATE_PER_MINUTE  checks one address may run per minute (20)
-  EIDOLUM_TRY_RATE_CEILING     checks the whole page takes per minute (300)
+  EIDOLUM_TRY_RATE_CEILING     checks the whole page takes per minute (60)
   EIDOLUM_TRY_WARM             refresh the examples hourly (on; tests: off)
   EIDOLUM_CHATGPT_ON           show the ChatGPT block (off until accepted)
 """
@@ -60,7 +60,12 @@ EXAMPLE_REFRESH_SECONDS = 3600
 ANSWER_CACHE_SIZE = 500
 
 DEFAULT_TRY_RATE = 20
-DEFAULT_TRY_CEILING = 300
+# The page's share of the API: the site key spreads reads over 20 path
+# buckets of 60 stock pages a minute each (backend/rate_limit.py,
+# routers/assets.py), about 1,200 a minute, shared with the site and the
+# plug-in's own calls. 60 checks of at most 10 symbols = 600 reads, half of
+# that budget at worst; stock pages are cached 5 minutes, so less in practice.
+DEFAULT_TRY_CEILING = 60
 # Page views counted per address / for the service per minute. Past these the
 # page is still served; it is just not counted (a bot cannot flood the API).
 PAGE_COUNT_PER_ADDRESS = 10
@@ -78,6 +83,14 @@ NO_SYMBOLS = "Type one or more stock symbols, like NVDA AAPL."
 FUND_NOTE = (
     "Index funds have no forecasters of their own, so there is nothing to check here. "
     "Try the single stocks inside them, like NVDA or AAPL."
+)
+NO_SCRIPT_HTML = (
+    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    "<title>Eidolum</title><body style=\"font-family:system-ui,sans-serif;max-width:640px;"
+    "margin:40px auto;padding:0 16px;line-height:1.55\"><p>This page draws the answer with "
+    "JavaScript, which is off in this browser. Turn it on and try again, or add Eidolum to "
+    "Claude and ask there.</p><p><a href=\"/\">Back</a></p></body></html>"
 )
 TOO_MANY_CHECKS = "Too many checks from your address. Try again in {s} seconds."
 BUSY = "The page is busy. Try again in {s} seconds."
@@ -274,14 +287,13 @@ CARD_CSP = (
 
 
 def page_html(
-    host: str,
+    mcp_url: str,
     example: dict[str, Any] | None,
     *,
     links_on: bool,
     chatgpt: bool,
 ) -> str:
     e = html.escape
-    mcp_url = f"https://{host}/mcp"
     chips = ""
     answer = ""
     data = ""
@@ -332,7 +344,7 @@ def page_html(
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eidolum: see who has been right about your stocks</title>
-<meta name="description" content="Free, no sign-up. Type your stocks and see which Wall St analysts and finance YouTubers have been right about them, with checked track records.">
+<meta name="description" content="Free, no sign-up. Type your stocks and see which Wall St analysts have been right about them, with checked track records.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="{FAVICON}">
 <link rel="stylesheet" href="/try-fonts.css">
@@ -342,7 +354,7 @@ def page_html(
 <header class="top">{_logo_svg()}</header>
 <main>
 <h1>See who has been right about your stocks.</h1>
-<p class="sub">Free, no sign-up. Checked track records of Wall St analysts and finance YouTubers, on single US stocks.</p>
+<p class="sub">Free, no sign-up. For each of your single US stocks: the Wall St analysts with the best checked record on it, and what they said last.</p>
 <form id="box" action="/try" method="post" role="search" novalidate>
 <label for="tickers">Your stocks</label>
 <div class="field"><input id="tickers" name="tickers" type="text" inputmode="text" placeholder="e.g. NVDA TSLA AAPL" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="msg"><button id="go" type="submit" class="btn">Check</button></div>
@@ -352,13 +364,13 @@ def page_html(
 {answer}
 <section id="add" aria-labelledby="add-h">
 <h2 id="add-h">Add it to Claude</h2>
-<p>Then ask Claude about any stock or forecaster, in your own words.</p>
+<p>Then ask Claude about any stock, analyst or finance YouTuber, in your own words.</p>
 <ol class="steps">
 <li><p><strong>Copy this address</strong></p><div class="copy"><code id="addr" translate="no">{e(mcp_url)}</code><button type="button" class="btn2" id="copy-addr">Copy</button></div></li>
 <li><p>In Claude, open <strong>Customize</strong>, then <strong>Connectors</strong>. Press <strong>Add custom connector</strong>, name it <strong>Eidolum</strong>, paste the address, and press <strong>Add</strong>. There is nothing to sign in to.</p></li>
 <li><p>Start a new chat. If Claude doesn&rsquo;t use Eidolum, press <strong>+</strong> in the chat box, open <strong>Connectors</strong>, and turn Eidolum on.</p></li>
 </ol>
-<p class="muted small">Add it once on the web or the desktop app, and it also works in the Claude app on your phone. On Claude&rsquo;s free plan you can add one custom connector. This can be it.</p>
+<p class="muted small">Add it on the web or in the desktop app; it is then also there in the Claude app on your phone. On Claude&rsquo;s free plan you can add one custom connector. This can be it.</p>
 {chatgpt_block}
 </section>
 <section id="ask" aria-labelledby="ask-h">
@@ -442,7 +454,7 @@ TRY_JS = r"""
   var go = document.getElementById("go");
   var msg = document.getElementById("msg");
   var linksOn = document.body.getAttribute("data-links") === "on";
-  var SITE = "https://www.eidolum.com/";
+  var SITE = "https://www.eidolum.com";
   var dark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   var ready = false, waiting = null, busy = false;
   var SYMBOL = /^\$?[A-Za-z0-9][A-Za-z0-9.\-\/]{0,14}$/;
@@ -475,7 +487,8 @@ TRY_JS = r"""
       if (typeof h === "number" && h > 0 && h < 20000) frame.style.height = Math.ceil(h) + 2 + "px";
     } else if (m.method === "ui/open-link") {
       var u = m.params && m.params.url;
-      if (linksOn && typeof u === "string" && u.indexOf(SITE) === 0) window.open(u, "_blank", "noopener");
+      // The card's own rule: the site itself or a page under it, nothing else.
+      if (linksOn && typeof u === "string" && (u === SITE || u.indexOf(SITE + "/") === 0)) window.open(u, "_blank", "noopener");
       if (m.id !== undefined) send({ id: m.id, result: {} });
     } else if (m.method && m.id !== undefined) {
       send({ id: m.id, error: { code: -32601, message: "Not available on this page." } });

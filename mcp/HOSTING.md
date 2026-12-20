@@ -101,7 +101,7 @@ After step 16 (the "flip" pull request, which needs your OK to merge):
 | `HOST` | `0.0.0.0` | `::` to also listen on Railway's private network. |
 | `EIDOLUM_SITE_LINKS` | off | `on` once www.eidolum.com answers again: the first page and the privacy page then link the site and its terms. |
 | `EIDOLUM_TRY_RATE_PER_MINUTE` | 20 | Checks one address may run from the first page per minute (`/try`, examples and button counts share it). |
-| `EIDOLUM_TRY_RATE_CEILING` | 300 | Checks the first page takes per minute for everyone. One check reads one API stock page per symbol (at most 10) plus a 7-day summary every 5 minutes; answers are kept 5 minutes per symbol set. |
+| `EIDOLUM_TRY_RATE_CEILING` | 60 | Checks the first page takes per minute for everyone. One check reads one API stock page per symbol (at most 10) plus a 7-day summary every 5 minutes; answers are kept 5 minutes per symbol set. The site key gives about 1,200 stock pages a minute (20 buckets of 60), shared with the plug-in's own calls and the site; 60 checks of 10 symbols use at most half. |
 | `EIDOLUM_TRY_WARM` | on | Refreshes the first page's three examples every hour (9 stock pages). `off` = the page shows the box alone. |
 | `EIDOLUM_CHATGPT_ON` | off | Shows the ChatGPT block on the first page. Turn on only once ChatGPT's directory has accepted the app. |
 
