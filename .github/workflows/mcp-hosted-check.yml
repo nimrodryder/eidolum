@@ -112,7 +112,7 @@ jobs:
                   print(code, full)
                   if code != 200:
                       bad.append(f"{code} {full}")
-              r = h.get(base + "/try", params={"tickers": "NVDA,AAPL,MSFT"})
+              r = h.post(base + "/try", json={"tickers": "NVDA AAPL MSFT"})
               print("/try:", r.status_code, r.headers.get("x-robots-tag"))
               if r.status_code != 200:
                   bad.append(f"/try answered {r.status_code}")
