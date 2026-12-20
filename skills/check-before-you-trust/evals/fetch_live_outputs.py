@@ -37,6 +37,8 @@ CALLS: list[tuple[str, dict]] = [
     ("eidolum_ticker_calls", {"ticker": "PLTR"}),
     ("eidolum_ticker_calls", {"ticker": "NVDA"}),
     ("eidolum_ticker_calls", {"ticker": "TSLA"}),
+    ("eidolum_verify_call", {"call_id": 781045}),
+    ("eidolum_verify_call", {"call_url": "https://www.eidolum.com/prediction/781045"}),
 ]
 
 

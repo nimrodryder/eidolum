@@ -27,7 +27,7 @@ where a checked record can be found.
 
 ### Tests
 
-`check-before-you-trust/evals/` holds 8 test cases (one folder each, the
+`check-before-you-trust/evals/` holds 9 test cases (one folder each, the
 layout `claude plugin eval` reads) and `fetch_live_outputs.py`, which pulls
 the real plug-in answers the tests replay (read-only, usage pings off).
 `evals/` is left out of the uploaded zip.
