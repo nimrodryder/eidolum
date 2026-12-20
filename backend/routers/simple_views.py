@@ -111,7 +111,8 @@ def _checked(row: dict):
 
 
 def _latest_open_calls(db: Session, fids: list, ticker: str | None = None) -> list:
-    """Latest open bullish/bearish call per (expert, ticker)."""
+    """Latest open bullish/bearish call per (expert, ticker):
+    (forecaster_id, ticker, direction, target_price, prediction_date, id)."""
     if not fids:
         return []
     ticker_sql = "AND p.ticker = :ticker" if ticker else ""
@@ -122,7 +123,7 @@ def _latest_open_calls(db: Session, fids: list, ticker: str | None = None) -> li
         return db.execute(sql_text(f"""
             SELECT DISTINCT ON (p.forecaster_id, p.ticker)
                    p.forecaster_id, p.ticker, p.direction, p.target_price,
-                   p.prediction_date
+                   p.prediction_date, p.id
             FROM predictions p
             WHERE p.forecaster_id = ANY(:fids)
               AND p.outcome = 'pending'
@@ -188,7 +189,7 @@ def build_top_picks(db: Session) -> dict:
     experts = best_experts(db)
     calls = _latest_open_calls(db, list(experts))
     by_ticker: dict = {}
-    for fid, ticker, direction, target, _date in calls:
+    for fid, ticker, direction, target, _date, *_ in calls:
         t = by_ticker.setdefault(ticker, {"bullish": [], "bearish": []})
         t[direction].append((fid, target))
 
@@ -235,8 +236,9 @@ def build_ticker_verdict(db: Session, ticker: str) -> dict:
     verdict = _verdict(up, down)
     majority = "bullish" if verdict == "up" else "bearish" if verdict == "down" else None
     rows = []
-    for fid, _t, direction, target, date in calls:
+    for fid, _t, direction, target, date, *rest in calls:
         rows.append({
+            "id": rest[0] if rest else None,
             "expert": _expert_brief(experts[fid]),
             "direction": "up" if direction == "bullish" else "down",
             "target_price": float(target) if target else None,
@@ -309,7 +311,7 @@ def build_stocks(db: Session) -> dict:
     experts = best_experts(db)
     calls = _latest_open_calls(db, list(experts))
     by_ticker: dict = {}
-    for fid, ticker, direction, target, _date in calls:
+    for fid, ticker, direction, target, _date, *_ in calls:
         t = by_ticker.setdefault(ticker, {"bullish": [], "bearish": []})
         t[direction].append((fid, target))
 
@@ -395,12 +397,13 @@ def build_best_experts_now(db: Session) -> dict:
     experts = best_experts(db)
     calls = _latest_open_calls(db, list(experts))
     by_ticker: dict = {}
-    for fid, ticker, direction, _target, date in calls:
+    for fid, ticker, direction, _target, date, *rest in calls:
         if fid not in experts:
             continue
         s = by_ticker.setdefault(ticker, {"up": 0, "down": 0, "calls": []})
         s["up" if direction == "bullish" else "down"] += 1
         s["calls"].append({
+            "id": rest[0] if rest else None,
             "expert_id": fid,
             "direction": "up" if direction == "bullish" else "down",
             "date": date.isoformat() if date else None,

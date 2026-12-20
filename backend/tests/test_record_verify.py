@@ -166,6 +166,23 @@ class TestSealDates(unittest.TestCase):
         db.execute.side_effect = [none, exists]
         self.assertEqual(check_call(db, 790000)["status"], "not_yet")
 
+    def test_labels_say_when_the_seal_table_cannot_be_read(self):
+        from routers.record_lock import labels_answer
+        out = labels_answer(MagicMock(), {"available": False}, "1,2,3")
+        self.assertIs(out["available"], False)
+        self.assertEqual(out["labels"], {})
+        s = {"available": True, "from_id": 1, "locked_through_id": 10,
+             "_changed": {2}, "_deleted": set(), "verified_at": "2026-12-20T07:00:00Z"}
+        import routers.record_lock as rl
+        orig = rl.seals_for
+        rl.seals_for = lambda db, s, ids: {}
+        try:
+            out = labels_answer(MagicMock(), s, "1,2,99")
+        finally:
+            rl.seals_for = orig
+        self.assertIs(out["available"], True)
+        self.assertEqual(out["labels"], {"1": "locked", "2": "corrected"})
+
 
 if __name__ == "__main__":
     unittest.main()
