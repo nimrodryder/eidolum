@@ -157,7 +157,12 @@ async def test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_onl
     api = _api(**{"/api/analysts": (200, [])})
     out = data(await call(api, "eidolum_search_forecasters", {"query": "@lyn alden"}, report_usage=True))
     assert out["matches"] == []
-    assert out["not_tracked_yet"] == "Lyn Alden is not tracked yet; it is on Eidolum's list of accounts to add."
+    # Red team IR4: the platform is named, and nothing is promised.
+    assert out["not_tracked_yet"] == (
+        "Lyn Alden (X) is not in Eidolum yet. Eidolum counts how often well-known names "
+        "are asked for, to decide what to add."
+    )
+    assert "list of" not in out["not_tracked_yet"]
     assert out["request_url"] == hosting.request_base() + "#c=c36"
     shape.assert_safe(out)
     (ping,) = _pings(api)
@@ -166,10 +171,11 @@ async def test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_onl
 
     # The same through a profile lookup, as an error answer.
     api = _api(**{"/api/analysts": (200, [])})
-    res = await call(api, "eidolum_get_forecaster", {"forecaster": "Professor G"}, report_usage=True)
+    res = await call(api, "eidolum_get_forecaster", {"forecaster": "Investing Simplified"},
+                     report_usage=True)
     assert res.is_error
     text = res.content[0].text
-    assert "Investing Simplified - Professor G is not tracked yet" in text
+    assert "Investing Simplified - Professor G (YouTube) is not in Eidolum yet" in text
     assert hosting.request_base() + "#c=c7" in text
     (ping,) = _pings(api)
     assert (ping["item_kind"], ping["item"]) == ("candidate", "c7")
@@ -198,6 +204,9 @@ def test_candidate_matching_is_exact_after_normalising():
     assert candidates.match("  warrior   trading ").id == "c14"
     for no in ("Nate", "OBrien", "Lyn", "Nate O'Brien Jr", "", "@", "ab"):
         assert candidates.match(no) is None, no
+    # Red team IR4: names whose first meaning is not the channel are off.
+    for no in ("Professor G", "Steve Miller", "Stock Pro", "Trade Risk", "Stock Market Mentor"):
+        assert candidates.match(no) is None, no
 
 
 def test_candidate_list_is_ours_and_matches_the_api_copy():
@@ -209,7 +218,12 @@ def test_candidate_list_is_ours_and_matches_the_api_copy():
             key = candidates.normalise(a)
             assert seen.get(key, c.id) == c.id, f"alias {a!r} in two entries"
             seen[key] = c.id
-    assert len(candidates.CANDIDATES) == 61
+    assert len(candidates.CANDIDATES) == 57
+    # A retired id is never reused: no entry carries one, and every id is
+    # numbered, so a new entry takes the next number after the highest.
+    assert not candidates.ids() & candidates.RETIRED_IDS
+    numbers = sorted(int(i[1:]) for i in candidates.ids() | candidates.RETIRED_IDS)
+    assert numbers == list(range(1, len(numbers) + 1))
     api_copy = pathlib.Path(__file__).parents[2] / "backend" / "data" / "mcp_candidate_ids.json"
     if not api_copy.exists():
         pytest.skip("the API's copy lands with the backend draft PR")

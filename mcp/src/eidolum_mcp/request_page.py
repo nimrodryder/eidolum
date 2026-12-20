@@ -38,7 +38,10 @@ _LINK = re.compile(r"(https?://|www\.|\.com\b|\.io\b|\.net\b|\.org\b)", re.I)
 _PHONE = re.compile(r"\d[\d\s\-().]{6,}\d")
 _NAME_OK = re.compile(r"^[\w .&'\-@]+$", re.UNICODE)
 
-SENT_NAME = "Sent. Thank you: the most-asked names are added first. There is no date for it."
+SENT_NAME = (
+    "Sent. Thank you. Eidolum counts how often each name is asked for, to decide what to "
+    "add; nothing is promised and there is no date for it."
+)
 SENT_VIDEO = "Sent. The video is on Eidolum's list of requested videos. It is not checked right away."
 ALREADY_VIDEO = "Eidolum has already checked this video. Ask Claude about it, or paste the link there."
 BAD_NAME = (

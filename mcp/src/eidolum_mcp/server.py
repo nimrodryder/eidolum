@@ -533,7 +533,7 @@ def build_server(
 
     def _name_miss(typed: str) -> dict[str, str]:
         """For a name that matched no tracked forecaster (Part I2, I3): when it
-        is on Eidolum's own list of channels to add, say so (our display name,
+        is on Eidolum's own list of well-known names, say so (our display name,
         not what was typed); and the link to the page where the person can ask
         Eidolum to add it. Nothing is sent from here."""
         out: dict[str, str] = {}

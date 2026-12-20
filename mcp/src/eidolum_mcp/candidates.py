@@ -11,7 +11,10 @@ counted only as "not found", as before.
 
 The list is written by Eidolum from public rankings of finance creators
 (source and the day it was read on each entry). Public channels and public
-figures only. It is not a board and shows no record.
+figures only. It is not a board and shows no record. Some names on it make
+no stock calls; they are kept as a measure of what people ask about, so the
+answer never promises to add anyone. Ids are stable: a name taken off the
+list retires its id (RETIRED_IDS), which is never given to another name.
 """
 
 from __future__ import annotations
@@ -29,6 +32,12 @@ class Candidate(NamedTuple):
     source_read: str  # the day that list was read (YYYY-MM-DD)
 
 
+# Ids taken off the list. An id is never reused, so a count kept under it
+# always means the same name. Red team IR4 (2026-12-20): these names are not
+# clearly the channel first ("Steve Miller" is first a musician and a White
+# House aide; the others are common phrases).
+RETIRED_IDS: frozenset[str] = frozenset({"c21", "c27", "c29", "c30"})
+
 CANDIDATES: tuple[Candidate, ...] = (
     Candidate('c1', 'Mark Tilbury', ('Mark Tilbury',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
     Candidate('c2', 'Erika Kullberg', ('Erika Kullberg',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
@@ -36,7 +45,7 @@ CANDIDATES: tuple[Candidate, ...] = (
     Candidate('c4', 'Humphrey Yang', ('Humphrey Yang',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
     Candidate('c5', "Nate O'Brien", ("Nate O'Brien",), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
     Candidate('c6', 'Casper Capital', ('Casper Capital',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
-    Candidate('c7', 'Investing Simplified - Professor G', ('Investing Simplified - Professor G', 'Investing Simplified', 'Professor G'), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
+    Candidate('c7', 'Investing Simplified - Professor G', ('Investing Simplified - Professor G', 'Investing Simplified'), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
     Candidate('c8', 'Savvy Finance', ('Savvy Finance',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
     Candidate('c9', 'The Finance Storyteller', ('The Finance Storyteller',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
     Candidate('c10', 'Nick Invests', ('Nick Invests',), 'youtube', 'vloggingpro.com, "best finance YouTubers 2026"', '2026-12-20'),
@@ -50,16 +59,12 @@ CANDIDATES: tuple[Candidate, ...] = (
     Candidate('c18', 'Rakesh Bansal', ('Rakesh Bansal',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c19', 'Trading Chanakya', ('Trading Chanakya',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c20', 'Timothy Sykes', ('Timothy Sykes',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
-    Candidate('c21', 'Stock Pro', ('Stock Pro',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c22', 'Akash Prasad', ('Akash Prasad',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c23', 'Pankaj Jain', ('Pankaj Jain',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c24', 'Sasha the Options Coach', ('Sasha the Options Coach',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c25', 'Brian Shannon', ('Brian Shannon',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c26', 'Balraj Trading Tech', ('Balraj Trading Tech',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
-    Candidate('c27', 'Steve Miller', ('Steve Miller',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c28', 'D K SINHA', ('D K SINHA',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
-    Candidate('c29', 'Stock Market Mentor', ('Stock Market Mentor',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
-    Candidate('c30', 'Trade Risk', ('Trade Risk',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c31', 'Charting Wealth', ('Charting Wealth',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c32', 'Denis Stelmak', ('Denis Stelmak',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
     Candidate('c33', 'Anne-Marie Baiynd', ('Anne-Marie Baiynd',), 'youtube', 'videos.feedspot.com, "stock market YouTube channels"', '2026-12-20'),
@@ -122,6 +127,15 @@ def ids() -> frozenset[str]:
     return frozenset(c.id for c in CANDIDATES)
 
 
+PLATFORM_LABEL = {"youtube": "YouTube", "x": "X"}
+
+
 def not_tracked_note(c: Candidate) -> str:
-    what = "account" if c.platform == "x" else "channel"
-    return f"{c.name} is not tracked yet; it is on Eidolum's list of {what}s to add."
+    """Says only what is true: Eidolum has no record for this name and counts
+    how often such names are asked for. No promise to add it (the person may
+    mean someone else by that name, and some on the list make no stock
+    calls), and the platform is always named."""
+    return (
+        f"{c.name} ({PLATFORM_LABEL[c.platform]}) is not in Eidolum yet. Eidolum counts how "
+        "often well-known names are asked for, to decide what to add."
+    )
