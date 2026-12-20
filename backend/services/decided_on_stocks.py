@@ -63,12 +63,19 @@ def _iso_day(value) -> Optional[str]:
     return value.isoformat()
 
 
+SOURCES = ("wallst", "youtube", "x")
+
+
 def decided_on_stocks(db, tickers: list[str], days: int = DEFAULT_DAYS,
-                      today: Optional[dt.date] = None) -> dict:
+                      today: Optional[dt.date] = None,
+                      source: Optional[str] = None) -> dict:
     """Per-stock counts and the newest decided calls for ``tickers``.
 
     Window: check day from ``today - days + 1`` through ``today`` (UTC dates).
     Every asked ticker gets a counts row, zeros included, in the asked order.
+    ``source`` (wallst / youtube / x) keeps one source only, counts and rows
+    alike: the plug-in asks for Wall St only while YouTube and X call dates
+    are still the day Eidolum read them (PR 151).
     """
     today = today or dt.datetime.utcnow().date()
     start = today - dt.timedelta(days=days - 1)
@@ -81,8 +88,11 @@ def decided_on_stocks(db, tickers: list[str], days: int = DEFAULT_DAYS,
           AND p.evaluation_date >= :start
           AND p.evaluation_date < :end_excl
           {stock_record_filter_sql("p")}
+          {f"AND {SOURCE_CASE} = :src" if source in SOURCES else ""}
     """
     params = {"tickers": list(tickers), "start": start, "end_excl": end_excl}
+    if source in SOURCES:
+        params["src"] = source
 
     counts = {t: {"ticker": t, "decided": 0, "right": 0, "close": 0, "wrong": 0}
               for t in tickers}
@@ -121,6 +131,7 @@ def decided_on_stocks(db, tickers: list[str], days: int = DEFAULT_DAYS,
 
     return {
         "days": days,
+        "source": source if source in SOURCES else None,
         "window": {"from": start.isoformat(), "to": today.isoformat()},
         "per_ticker_rows_max": PER_TICKER,
         "tickers": [counts[t] for t in tickers],

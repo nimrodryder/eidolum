@@ -76,6 +76,9 @@ class TestSqlOnPostgres(unittest.TestCase):
             add(1, "NVDA", 1, is_reported_speech=True)   # reported speech: out
             add(1, "AAPL", 3, outcome="incorrect")
             add(1, "TSLA", 1)                            # not asked for
+            add(1, "PLTR", 2)                            # Wall St
+            add(2, "PLTR", 1, source_type="youtube", verified_by=None,
+                source_timestamp_seconds=30)             # YouTube with a video time
             for i in range(12):                          # capped at 10 rows, counts all 12
                 add(1, "AMD", 1, outcome="hit" if i % 2 else "miss")
         self.db = sessionmaker(bind=self.engine)()
@@ -124,6 +127,20 @@ class TestSqlOnPostgres(unittest.TestCase):
         """)).scalar()
         self.assertEqual(self.ask(["NVDA"])["tickers"][0]["decided"], n)
 
+    def test_one_source_only(self):
+        """The plug-in asks for Wall St only until YouTube / X call dates are
+        fixed (PR 151): counts and rows both keep that source only."""
+        both = self.ask(["PLTR"])
+        self.assertEqual(both["tickers"][0]["decided"], 2)
+        self.assertIsNone(both["source"])
+        wall = dos.decided_on_stocks(self.db, ["PLTR"], days=7, today=self.TODAY, source="wallst")
+        self.assertEqual(wall["source"], "wallst")
+        self.assertEqual(wall["tickers"][0]["decided"], 1)
+        self.assertEqual({c["source"] for c in wall["calls"]}, {"wallst"})
+        tube = dos.decided_on_stocks(self.db, ["PLTR"], days=7, today=self.TODAY, source="youtube")
+        self.assertEqual(tube["tickers"][0]["decided"], 1)
+        self.assertEqual({c["source"] for c in tube["calls"]}, {"youtube"})
+
     def test_longer_window(self):
         out = self.ask(["NVDA"], days=30)
         self.assertEqual(out["tickers"][0]["decided"], 5)
@@ -137,7 +154,7 @@ class TestRoute(unittest.TestCase):
         req = Request({"type": "http", "method": "GET", "path": "/api/activity/decided",
                        "headers": [], "query_string": b"", "client": ("1.2.3.4", 1)})
         with self.assertRaises(HTTPException) as e:
-            ah.decided.__wrapped__(req, tickers="AAPL,DROP TABLE", days=7, db=None)
+            ah.decided.__wrapped__(req, tickers="AAPL,DROP TABLE", days=7, source=None, db=None)
         self.assertEqual(e.exception.status_code, 422)
 
 

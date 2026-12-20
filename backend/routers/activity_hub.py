@@ -154,6 +154,8 @@ def recently_scored(request: Request, db: Session = Depends(get_db)):
 def decided(request: Request,
             tickers: str = Query(..., max_length=400, description="Comma list of up to 25 symbols"),
             days: int = Query(7, ge=1, le=60, description="Check days from today back this many days"),
+            source: Optional[str] = Query(None, pattern="^(wallst|youtube|x)$",
+                                          description="One source only"),
             db: Session = Depends(get_db)):
     """Calls on these stocks whose check day fell in the last ``days`` days:
     per-stock counts (decided, right, close, wrong) and up to 10 slim rows
@@ -163,7 +165,7 @@ def decided(request: Request,
         wanted = parse_tickers(tickers)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    return decided_on_stocks(db, wanted, days=days)
+    return decided_on_stocks(db, wanted, days=days, source=source)
 
 
 # ── GET /api/activity/scored-summary ────────────────────────────────────────
