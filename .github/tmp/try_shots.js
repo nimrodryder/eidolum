@@ -18,9 +18,14 @@ const STATES = [
   fs.mkdirSync('out', { recursive: true });
   const b = await chromium.launch();
   const report = [];
+  // Pass 1: the page as served (CSP on): errors, requests, layout, pictures.
+  // Pass 2: same states with CSP bypassed, only to inject axe-core (an
+  // injected script is inline, which the page's own CSP rightly blocks).
+  for (const axePass of [false, true]) {
   for (const theme of ['light', 'dark']) {
     for (const [name, base, action] of STATES) {
-      const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: theme });
+      if (axePass && name.startsWith('7-')) continue;  // the 429 state would use up server B's minute again
+      const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: theme, bypassCSP: axePass });
       const p = await ctx.newPage();
       const errs = [], foreign = [];
       p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
@@ -51,17 +56,24 @@ const STATES = [
           small: [...document.querySelectorAll('button, a, input')].filter(e => { const q = e.getBoundingClientRect(); return q.width > 0 && q.height > 0 && (q.height < 44 || q.width < 44) && getComputedStyle(e).display !== 'none'; }).map(e => e.outerHTML.slice(0, 70)),
         };
       });
-      await p.addScriptTag({ content: AXE }).catch(() => {});
-      let axe = null;
-      try { axe = await p.evaluate(async () => (await axe.run(document)).violations.map(v => v.id + ':' + v.nodes.length)); } catch (e) { axe = ['axe blocked: ' + String(e).slice(0, 80)]; }
+      if (axePass) {
+        await p.addScriptTag({ content: AXE });
+        const axe = await p.evaluate(async () => (await axe.run(document)).violations.map(v => v.id + ':' + v.nodes.length + ':' + v.nodes.map(n => n.target.join(' ')).slice(0, 3).join('|')));
+        const row = report.find(r => r.name === name && r.theme === theme);
+        if (row) row.axe = axe;
+        console.log('AXE', name, theme, JSON.stringify(axe));
+        await ctx.close();
+        continue;
+      }
       await p.evaluate(() => window.scrollTo(0, 0));
       await p.screenshot({ path: `out/${name}-${theme}-first.png` });
       await p.screenshot({ path: `out/${name}-${theme}-full.png`, fullPage: true });
-      const row = { name, theme, cardMs, errs, foreign, axe, ...info };
+      const row = { name, theme, cardMs, errs, foreign, axe: null, ...info };
       report.push(row);
       console.log(JSON.stringify(row));
       await ctx.close();
     }
+  }
   }
   fs.writeFileSync('out/report.json', JSON.stringify(report, null, 1));
   await b.close();
