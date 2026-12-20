@@ -120,8 +120,10 @@ The API (FastAPI, root `backend/`) could forward `POST /mcp` to this service.
 This plug-in version asks the API not to save unknown videos (`save=0`), and
 its privacy text says a plug-in video check saves nothing. That is only true
 once backend PR 168 is live on the API. So: merge and deploy PR 168 **before**
-this plug-in version is hosted or published. The hosted check's step "An
-unknown video is not saved" fails until then.
+this plug-in version is hosted or published. Then run the hosted check with
+`video_save_check` on: its step "An unknown video is not saved" must pass.
+Do not turn that input on before PR 168 is live: against the old API the
+lookup itself saves the check's made-up video id on the requested list.
 
 ## Check after any change
 

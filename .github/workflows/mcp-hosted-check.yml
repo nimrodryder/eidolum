@@ -25,6 +25,10 @@ on:
         description: "Print every answer in the log (to draw the cards from it)"
         type: boolean
         default: false
+      video_save_check:
+        description: "Also check that an unknown video is not saved (run only once backend PR 168 is live: before that, the lookup adds one made-up id to the requested-videos list)"
+        type: boolean
+        default: false
       header_check:
         description: "Also check that the host replaces a caller-sent X-Real-IP (about 310 cheap pings; expects a 429)"
         type: boolean
@@ -84,10 +88,11 @@ jobs:
           exit $code
       # The plug-in's video lookup must only read (readOnlyHint): with the
       # API's save switch live (backend PR 168), an unknown video's answer
-      # never says "requested". One fixed made-up id, so a run against an
-      # API without the switch adds at most this one row to the list.
+      # never says "requested". Opt-in: against an API without the switch the
+      # lookup saves its one fixed made-up id on the requested-videos list
+      # (it did once, 2026-12-20, run 50624828164: id BR7chk0000A).
       - name: An unknown video is not saved
-        if: ${{ always() }}
+        if: ${{ always() && inputs.video_save_check }}
         run: |
           python - <<'PY'
           import asyncio, os, sys
