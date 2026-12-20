@@ -60,7 +60,7 @@ def test_a_coin_is_named_as_the_coin():
 
 
 def test_all_hold_stock_does_not_read_zero_percent_up():
-    line = shape._holding_line({"ticker": "ESLT.TA", "coverage": "no_ranked_forecasters",
+    line = shape._holding_text({"ticker": "ESLT.TA", "coverage": "no_ranked_forecasters",
                                 "coverage_note": "Nobody can be shown.",
                                 "call_counts": {"total": 6, "up_pct": 0, "neutral_pct": 100}})
     assert line == "ESLT.TA: Nobody can be shown. All 6 calls on it said hold."

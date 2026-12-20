@@ -15,6 +15,7 @@ API passes through untouched. The rules:
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import date, timedelta
 from typing import Any
@@ -548,6 +549,111 @@ def _name_rank(key: str, r: dict[str, Any]) -> int:
         return 0
     text = name + " " + _plain_name(str(r.get("firm") or ""))
     return 1 if re.search(r"(?<![a-z0-9])" + re.escape(k), text) else 2
+
+
+def _words(raw: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", _plain_name(raw))
+
+
+def has_all_words(key: str, r: dict[str, Any]) -> bool:
+    """G3: is this row the name that was asked for? Every typed word must
+    start a word of the name or firm ('Dan Ives' -> 'Daniel Ives', 'UBS' ->
+    'UBS Group AG'), or the whole name must be the handle ('meetkevin').
+    'Morgan Housel' is not 'Morgan Stanley'; 'Mark Tilbury' is not 'Mark Lear'."""
+    typed = _words(key)
+    if not typed:
+        return False
+    have = _words(str(r.get("name") or "")) + _words(str(r.get("firm") or ""))
+    if all(any(h.startswith(w) for h in have) for w in typed):
+        return True
+    handle = "".join(_words(str(r.get("handle") or "")))
+    return bool(handle) and handle == "".join(typed)
+
+
+NO_EXACT_MATCH_NOTE = (
+    "No exact match: no tracked forecaster has every word of that name. The names listed "
+    "are near names, not the person asked about; do not give their record as the answer."
+)
+
+
+NO_ONE = "No one by that name in Eidolum."
+NO_ONE_NEXT = "Try the full name or the firm's name (eidolum_search_forecasters)."
+
+
+def _edits(a: str, b: str, cap: int = 3) -> int:
+    """Letters to change, add or drop to turn ``a`` into ``b`` (stops at cap)."""
+    if abs(len(a) - len(b)) >= cap:
+        return cap
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        if min(cur) >= cap:
+            return cap
+        prev = cur
+    return min(prev[-1], cap)
+
+
+def is_near(key: str, r: dict[str, Any]) -> bool:
+    """A near name (red team GR6): it has the LAST word typed ('Ives' for
+    'Dan Ives'), or the whole name is within 2 letters of what was typed
+    ('Mark Minervini' for 'Mark Minervinni'). A shared first word is not
+    near: 'Mark Tilbury' is not 'Mark Lear', 'Morgan Housel' is not 'Morgan
+    Stanley'."""
+    typed = _words(key)
+    if not typed:
+        return False
+    have = (
+        _words(str(r.get("name") or ""))
+        + _words(str(r.get("firm") or ""))
+        + _words(str(r.get("handle") or ""))
+    )
+    last = typed[-1]
+    if len(last) >= 3 and last in have:
+        return True
+    whole = "".join(typed)
+    for other in (r.get("name"), r.get("handle")):
+        w = "".join(_words(str(other or "")))
+        if w and _edits(whole, w) <= 2:
+            return True
+    return False
+
+
+def near_names(key: str, rows: list[dict[str, Any]], limit: int = 3) -> list[dict[str, Any]]:
+    """Up to ``limit`` tracked names near what was typed (is_near), as names
+    only: no record and no id (ids come only from search)."""
+    out: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for r in rows:
+        if not isinstance(r, dict) or is_filing_entity(r) or not isinstance(r.get("id"), int):
+            continue
+        if r["id"] in seen or not is_near(key, r):
+            continue
+        seen.add(r["id"])
+        out.append(_drop_none({
+            "name": _text(r.get("name")),
+            "firm": _text(r.get("firm")),
+            "source": source_label(r.get("platform")),
+        }))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def near_names_text(key: str, near: list[dict[str, Any]], known: bool = False) -> str:
+    """The miss sentence: near names (names only), or that nobody has that
+    name. ``known``: the name is on Eidolum's own list, so we know who was
+    meant and do not suggest another spelling."""
+    if not near:
+        return f" {NO_ONE}" + ("" if known else f" {NO_ONE_NEXT}")
+    names = "; ".join(
+        f"{n.get('name')}" + (f" ({n['source']})" if n.get("source") else "") for n in near
+    )
+    return (
+        f" No exact match for '{' '.join(key.split())}'. Near names, not the same person: "
+        f"{names}. Ask the user before using any of them."
+    )
 
 
 def by_name_match(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3118,41 +3224,6 @@ def portfolio_holding(
     )
 
 
-def _holding_line(h: dict[str, Any]) -> str:
-    t, cov = h.get("ticker"), h.get("coverage")
-    if cov in ("not_in_eidolum", "not_a_symbol", "could_not_load"):
-        return f"{t}: {h.get('coverage_note')}"
-    wall = h.get("most_accurate_wall_st") or []
-    if wall:
-        top = wall[0]
-        recent = not (top.get("latest_call_on_this_ticker") or {}).get("over_a_year_ago", False)
-        line = f"{t}: best Wall St record on it" + (
-            " among analysts who called it in the last year" if recent and h.get("wall_st_order") else ""
-        ) + f" is {_record_words(top)}"
-        line += _said(top.get("latest_call_on_this_ticker"), t)
-        if cov == "thin":
-            line += " (not proven yet)"
-        old_best = h.get("best_wall_st_record_overall")
-        if old_best:
-            line += f". Best record of all: {_record_words(old_best)}" + _said(
-                old_best.get("latest_call_on_this_ticker"), t
-            )
-    else:
-        line = f"{t}: {h.get('coverage_note')}"
-        oth = h.get("most_accurate_other_sources") or []
-        if oth:
-            line += f" Best other record: {_record_words(oth[0])} ({oth[0].get('source')})"
-            line += _said(oth[0].get("latest_call_on_this_ticker"), t)
-    cc = h.get("call_counts") or {}
-    line = line.rstrip(". ")
-    if num(cc.get("total")) and num(cc.get("neutral_pct")) == 100:
-        # Every call a hold: "0.0% said up" would read as if nobody had a view.
-        line += f". All {int(cc['total'])} calls on it said hold"
-    elif num(cc.get("up_pct")) is not None and num(cc.get("total")):
-        line += f". {cc['up_pct']}% of the {int(cc['total'])} calls on it said up"
-    return line + "."
-
-
 def portfolio(
     holdings: list[dict[str, Any]],
     not_checked: list[str],
@@ -3178,12 +3249,6 @@ def portfolio(
     if counts.get("could_not_load"):
         parts.append(f"{counts['could_not_load']} could not be loaded this time")
     head = parts[0] + ": " + "; ".join(parts[1:]) + "." if len(parts) > 1 else parts[0] + "."
-    lines = [_holding_line(h) for h in holdings]
-    if not_checked:
-        lines.append(
-            f"Only the first {PORTFOLIO_MAX} holdings were checked; ask again for: "
-            + ", ".join(not_checked) + "."
-        )
     fresh = freshness(summary_body, today)
     return _drop_none(
         {
@@ -3198,7 +3263,9 @@ def portfolio(
                     "could_not_load": counts.get("could_not_load"),
                 }
             ),
-            "summary": " ".join([head, *lines]),
+            # The counts only (D5): each holding's own line is in the text
+            # the assistant reads (portfolio_text), not repeated here.
+            "summary": head,
             "holdings": holdings,
             "not_checked": not_checked or None,
             "data_freshness": fresh or None,
@@ -3206,6 +3273,395 @@ def portfolio(
             "note": DISCLAIMER,
         }
     )
+
+
+# ── portfolio check with a window: what happened on each holding lately (G1) ──
+# "My weekly check": the same holdings, plus what changed in the last 7, 14 or
+# 30 days. Eidolum keeps no list: the symbols come in with every call.
+
+PORTFOLIO_WINDOWS = (7, 14, 30)
+# When nothing is due inside the window, look this far ahead for the next date.
+DUE_LOOKAHEAD_DAYS = 60
+WINDOW_ROWS = 3  # named calls per holding in each part of the window
+TEXT_NAMES = 2  # of those, named in the one-line summary
+# Holdings Eidolum has calls on; the others get no window.
+WINDOW_COVERAGE = ("solid", "thin", "no_wall_st", "no_ranked_forecasters")
+
+
+def window_all_sources() -> bool:
+    """The one switch for YouTube and X in the weekly window (red team GR1).
+
+    Off (the default): the window counts and names Wall St calls only, because
+    a YouTube or X call's date is still the day Eidolum read it, not the day
+    it was said (PR 151). Turn on with EIDOLUM_WINDOW_ALL_SOURCES=1 once PR
+    151's date fix is live."""
+    return os.environ.get("EIDOLUM_WINDOW_ALL_SOURCES") == "1"
+
+
+def window_source_param() -> dict[str, str]:
+    """The source filter for the window's server reads."""
+    return {} if window_all_sources() else {"source": "wallst"}
+
+
+def _name_firm(name: Any, firm: Any) -> str:
+    who = _text(name) or "?"
+    return f"{who} ({_text(firm)})" if _text(firm) else who
+
+
+def _counts_words(right: Any, close: Any, wrong: Any) -> str:
+    parts = [f"{int(num(right) or 0)} right"]
+    if num(close):
+        parts.append(f"{int(num(close))} close")
+    parts.append(f"{int(num(wrong) or 0)} wrong")
+    return ", ".join(parts)
+
+
+def _soon_rows(body: Any) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for c in (body or {}).get("calls") or [] if isinstance(body, dict) else []:
+        if not isinstance(c, dict) or not day(c.get("evaluation_date")):
+            continue
+        rec = c.get("record") if isinstance(c.get("record"), dict) else {}
+        right, close, wrong = (int(num(rec.get(k)) or 0) for k in ("right", "close", "wrong"))
+        rows.append(
+            _drop_none(
+                {
+                    "name": _text(c.get("forecaster_name")),
+                    "firm": _text(c.get("firm")),
+                    "source": SOURCE_KEYS.get(c.get("source") or ""),
+                    "direction": direction_label(c.get("direction")),
+                    "call_date": day(c.get("prediction_date")),
+                    "check_date": day(c.get("evaluation_date")),
+                    "checked_calls": right + close + wrong,
+                    "right": right,
+                    "close": close,
+                    "wrong": wrong,
+                }
+            )
+        )
+    return rows
+
+
+def holding_window(
+    ranked: list[dict[str, Any]],
+    soon: Any,
+    soon_next: Any,
+    days: int,
+    today: date,
+) -> dict[str, Any]:
+    """New calls by ranked forecasters and calls due, for one holding.
+
+    ``ranked`` is the stock page's ranking (ticker_calls rows, each with its
+    newest call on the stock); ``soon`` is GET /api/activity/decided-soon for
+    this stock and window, ``soon_next`` the same for DUE_LOOKAHEAD_DAYS when
+    nothing is due inside the window. Calls decided are added later, from one
+    request for every holding (portfolio_window_totals)."""
+    start = today - timedelta(days=days - 1)
+    new_calls = []
+    wall_only = not window_all_sources()
+    for r in ranked:
+        if wall_only and r.get("source") != "Wall St":
+            continue
+        lc = r.get("latest_call_on_this_ticker") or {}
+        d = ev._parse_day(lc.get("call_date"))
+        if not d or d < start or d > today:
+            continue
+        new_calls.append(
+            _drop_none(
+                {
+                    "name": r.get("name"),
+                    "firm": r.get("firm"),
+                    "source": r.get("source"),
+                    "direction": lc.get("direction"),
+                    "call_date": lc.get("call_date"),
+                    "check_date": lc.get("check_date") if lc.get("is_open") else None,
+                    "result": None if lc.get("is_open") else lc.get("result"),
+                    "checked_calls_on_this_ticker": r.get("scored_calls_on_this_ticker"),
+                    "right": r.get("right"),
+                    "close": r.get("close"),
+                    "wrong": r.get("wrong"),
+                    "eidolum_url": r.get("eidolum_url"),
+                }
+            )
+        )
+    new_calls.sort(key=lambda c: c.get("call_date") or "", reverse=True)
+
+    out: dict[str, Any] = {"new_calls_by_ranked": new_calls}
+    if not isinstance(soon, dict):
+        out["due_note"] = "Calls due could not be loaded this time."
+        return out
+    due_total = int(num(soon.get("open_calls_decided")) or 0)
+    due_rows = _soon_rows(soon)
+    out["due"] = _drop_none(
+        {
+            "calls": due_total,
+            "to": _text(soon.get("to")),
+            # The first date is exact only when every due call is listed.
+            "first_check_date": min(r["check_date"] for r in due_rows)
+            if due_rows and due_total <= len(due_rows) else None,
+            "listed": due_rows[:WINDOW_ROWS] or None,
+        }
+    )
+    if due_total == 0 and isinstance(soon_next, dict):
+        later = int(num(soon_next.get("open_calls_decided")) or 0)
+        later_rows = _soon_rows(soon_next)
+        if later and later_rows and later <= len(later_rows):
+            out["next_check_date"] = min(r["check_date"] for r in later_rows)
+        elif later:
+            out["due_in_next_60_days"] = later
+        else:
+            out["nothing_due_in_next_60_days"] = True
+    return out
+
+
+def _decided_rows(rows: list[Any], ticker: str) -> list[dict[str, Any]]:
+    out = []
+    for c in rows:
+        if not isinstance(c, dict) or c.get("ticker") != ticker:
+            continue
+        out.append(
+            _drop_none(
+                {
+                    "name": _text(c.get("forecaster_name")),
+                    "source": SOURCE_KEYS.get(c.get("source") or ""),
+                    "direction": direction_label(c.get("direction")),
+                    "result": result_label(c.get("outcome")),
+                    "call_date": day(c.get("call_day")),
+                    "check_date": day(c.get("check_day")),
+                }
+            )
+        )
+    return out
+
+
+def _window_line(t: str, w: dict[str, Any], days: int, decided_known: bool) -> str:
+    """One true sentence about the window on one holding. Never padded.
+    While the window is Wall St only (GR1), it says so."""
+    wall = "" if window_all_sources() else "Wall St "
+    who = "forecaster" if window_all_sources() else "analyst"
+    bits: list[str] = []
+    dec = w.get("decided")
+    if dec and dec.get("calls"):
+        n = int(dec["calls"])
+        bits.append(
+            f"{n} {wall}{ev._plural(n, 'calls')} decided ({_counts_words(dec.get('right'), dec.get('close'), dec.get('wrong'))})"
+        )
+    new = sorted(w.get("new_calls_by_ranked") or [], key=lambda c: c.get("source") != "Wall St")
+    if new:
+        named = "; ".join(
+            f"{_name_firm(c.get('name'), c.get('firm'))}"
+            + (f" [{c['source']}]" if c.get("source") and c.get("source") != "Wall St" else "")
+            + f" said {c.get('direction') or 'something'} on {c.get('call_date')}"
+            for c in new[:TEXT_NAMES]
+        )
+        more = f" and {len(new) - TEXT_NAMES} more" if len(new) > TEXT_NAMES else ""
+        bits.append(f"new {wall}calls by ranked {who}s: {named}{more}")
+    due = w.get("due") or {}
+    if due.get("calls"):
+        n = int(due["calls"])
+        first = f", the first on {due['first_check_date']}" if due.get("first_check_date") else ""
+        bits.append(f"{n} open {wall}{ev._plural(n, 'calls')} due by {due.get('to')}{first}")
+    if bits:
+        return f"Last {days} days on {t}: " + "; ".join(bits) + "."
+    # A quiet window: say so once, with the next date when there is one.
+    quiet = (
+        f"Nothing new on {t} in the last {days} days: no {wall}calls decided, no new {wall}call "
+        f"by a ranked {who}, no {wall}call due"
+        if decided_known
+        else f"No new {wall}call on {t} by a ranked {who} in the last {days} days, and no "
+        f"{wall}call due"
+    )
+    quiet += f" in the next {days} days"
+    if w.get("next_check_date"):
+        quiet += f". Next call due: {w['next_check_date']}"
+    elif w.get("due_in_next_60_days"):
+        quiet += f". {w['due_in_next_60_days']} open {wall}calls are due within {DUE_LOOKAHEAD_DAYS} days"
+    elif w.get("nothing_due_in_next_60_days"):
+        quiet += f", nor in the next {DUE_LOOKAHEAD_DAYS}"
+    return quiet + "."
+
+
+def add_window(
+    out: dict[str, Any], decided: Any, days: int, today: date
+) -> dict[str, Any]:
+    """Fold GET /api/activity/decided (one request, every holding) into each
+    holding's window and add the top line. ``decided`` is None when the
+    server does not offer that read yet; the answer then says so once."""
+    start = today - timedelta(days=days - 1)
+    per = {}
+    rows: list[Any] = []
+    if isinstance(decided, dict):
+        per = {
+            r.get("ticker"): r for r in decided.get("tickers") or [] if isinstance(r, dict)
+        }
+        rows = decided.get("calls") or []
+    known = isinstance(decided, dict)
+    tot = {"calls": 0, "right": 0, "close": 0, "wrong": 0}
+    new_total = due_total = with_new = 0
+    for h in out.get("holdings") or []:
+        w = h.get("this_window")
+        if not isinstance(w, dict):
+            continue
+        t = h["ticker"]
+        if known:
+            c = per.get(t) or {}
+            n = int(num(c.get("decided")) or 0)
+            w["decided"] = _drop_none(
+                {
+                    "calls": n,
+                    "right": int(num(c.get("right")) or 0),
+                    "close": int(num(c.get("close")) or 0),
+                    "wrong": int(num(c.get("wrong")) or 0),
+                    "newest": _decided_rows(rows, t)[:WINDOW_ROWS] or None,
+                }
+            )
+            for k in tot:
+                tot[k] += int(w["decided"].get(k) or 0)
+        new = len(w.get("new_calls_by_ranked") or [])
+        new_total += new
+        with_new += 1 if new else 0
+        due_total += int((w.get("due") or {}).get("calls") or 0)
+        w["line"] = _window_line(t, w, days, known)
+    n_h = sum(1 for h in out.get("holdings") or [] if isinstance(h.get("this_window"), dict))
+    wall = "" if window_all_sources() else "Wall St "
+    who = "forecasters" if window_all_sources() else "analysts"
+    parts = []
+    if known:
+        parts.append(
+            f"{tot['calls']} {wall}{ev._plural(tot['calls'], 'calls')} decided"
+            + (f" ({_counts_words(tot['right'], tot['close'], tot['wrong'])})" if tot["calls"] else "")
+        )
+    parts.append(
+        f"{new_total} new {wall}{ev._plural(new_total, 'calls')} by ranked {who}"
+        + (f" on {with_new} {ev._plural(with_new, 'holdings')}" if new_total else "")
+    )
+    parts.append(f"{due_total} open {wall}{ev._plural(due_total, 'calls')} due in the next {days} days")
+    line = f"Last {days} days ({start.isoformat()} to {today.isoformat()}), {n_h} {ev._plural(n_h, 'holdings')} with data: " + "; ".join(parts) + "."
+    out["window"] = _drop_none(
+        {
+            "days": days,
+            "from": start.isoformat(),
+            "to": today.isoformat(),
+            # GR1: which calls the window counts ("Wall St" until PR 151).
+            "sources": "all" if window_all_sources() else "Wall St",
+            "calls_decided": tot["calls"] if known else None,
+            "right": tot["right"] if known else None,
+            "close": tot["close"] if known else None,
+            "wrong": tot["wrong"] if known else None,
+            "new_calls_by_ranked": new_total,
+            "holdings_with_new_calls": with_new,
+            "open_calls_due": due_total,
+            "line": line,
+        }
+    )
+    return out
+
+
+# ── the portfolio answer as short text for the assistant (D5) ────────────────
+# The card reads the structured answer; the assistant reads this. 26 KB of
+# JSON for 8 holdings became a few lines per holding (6 KB for 10 at most).
+
+PORTFOLIO_TEXT_HOW_TO_READ = (
+    "How to read: the name on each holding is the best Wall St record on that stock among "
+    "analysts who called it in the last 12 months (else the best of all), with how their "
+    "calls on it ended. Not a forecast or a rating: in Eidolum's own test a good record on "
+    "a stock did not make the next call more likely right. No buy / sell / hold, no score "
+    "for the portfolio. Name holdings with no data and give dates."
+)
+
+
+def _holding_text(h: dict[str, Any]) -> str:
+    t, cov = h.get("ticker"), h.get("coverage")
+    if cov in ("not_in_eidolum", "not_a_symbol", "could_not_load"):
+        return f"{t}: {h.get('coverage_note')}"
+    head = t + (f" ({h['company']})" if h.get("company") else "")
+    wall = h.get("most_accurate_wall_st") or []
+    if wall:
+        top = wall[0]
+        lc = top.get("latest_call_on_this_ticker") or {}
+        # Who is named is said once, in the how-to-read line.
+        line = f"{head}: {_record_words(top)}" + _said_short(lc)
+        if cov == "thin":
+            line += " (few checked calls: not proven yet)"
+        old = h.get("best_wall_st_record_overall")
+        if old:
+            olc = old.get("latest_call_on_this_ticker") or {}
+            line += f"; best record of all: {_record_words(old)}" + (
+                f", last call on it {olc['call_date']}" if olc.get("call_date") else ""
+            )
+    else:
+        line = f"{head}: {h.get('coverage_note')}"
+        oth = h.get("most_accurate_other_sources") or []
+        if oth:
+            line = line.rstrip(". ") + f". Best other record: {_record_words(oth[0])} ({oth[0].get('source')})"
+    cc = h.get("call_counts") or {}
+    line = line.rstrip(". ")
+    if num(cc.get("total")) and num(cc.get("neutral_pct")) == 100:
+        line += f". All {int(cc['total'])} calls on it said hold"
+    elif num(cc.get("up_pct")) is not None and num(cc.get("total")):
+        line += f". {int(cc['total'])} calls on it, {cc['up_pct']}% up"
+    return line + "."
+
+
+def _said_short(lc: dict[str, Any]) -> str:
+    if not lc.get("call_date"):
+        return ""
+    what = lc.get("direction") or "a call"
+    if lc.get("over_a_year_ago"):
+        return f"; no call on it since {lc['call_date']} (then {what})"
+    if lc.get("is_open"):
+        return f"; newest call: {what} on {lc['call_date']}, open" + (
+            f" until {lc['check_date']}" if lc.get("check_date") else ""
+        )
+    return f"; newest call: {what} on {lc['call_date']}" + (
+        f", turned out {lc['result']}" if lc.get("result") else ""
+    )
+
+
+def portfolio_text(out: dict[str, Any]) -> str:
+    """Model-facing text of a portfolio answer: the top line, one or two lines
+    per holding, the data dates, how to read it. No per-row links."""
+    lines = []
+    head = (out.get("summary") or "").strip()
+    if out.get("window"):
+        lines.append(out["window"]["line"])
+    if head:
+        lines.append(head)
+    for h in out.get("holdings") or []:
+        lines.append(_holding_text(h))
+        w = h.get("this_window")
+        if isinstance(w, dict) and w.get("line"):
+            lines.append("  " + w["line"])
+    if out.get("not_checked"):
+        lines.append(
+            f"Only the first {PORTFOLIO_MAX} holdings were checked; ask again for: "
+            + ", ".join(out["not_checked"]) + "."
+        )
+    fresh = [f for f in out.get("data_freshness") or [] if f.get("updated_through")]
+    if fresh:
+        lines.append(
+            "Updated through: "
+            + "; ".join(
+                f"{f.get('source')} {f['updated_through']}"
+                + (f" (few calls collected {', '.join(f['thin_coverage_months'])})"
+                   if f.get("thin_coverage_months") else "")
+                for f in fresh
+            )
+            + "."
+        )
+    lines.append(PORTFOLIO_TEXT_HOW_TO_READ)
+    lines.append(f"Stock pages: {SITE_BASE}/asset/ followed by the symbol.")
+    lines.append(DISCLAIMER)
+    return "\n".join(lines)
+
+
+_URL_RE = re.compile(r"https?://[^\s)\]]+")
+
+
+def assert_safe_text(text: str) -> None:
+    """The same link rule as assert_safe, for every link inside a text."""
+    for u in _URL_RE.findall(text):
+        assert_safe(u.rstrip(".,;"))
 
 
 # ── what the top-ranked forecasters are calling now ──────────────────────────
@@ -3818,6 +4274,25 @@ def _clear_prefix(q: str) -> bool:
     return len(words) >= 2 or (len(q) >= 5 and q not in _GENERIC_FIRST_WORDS)
 
 
+def near_stocks(rows: Any, sym: str | None, limit: int = 3) -> list[str]:
+    """'SYMBOL (Company)' for up to ``limit`` rows of the stock search, the
+    asked symbol left out (G3)."""
+    out: list[str] = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        t = r.get("ticker")
+        if not isinstance(t, str) or not re.fullmatch(r"[A-Z0-9.\-]{1,12}", t.upper()) or t.upper() == (sym or ""):
+            continue
+        name = _text(r.get("name"))
+        item = t.upper() + (f" ({name[:60]})" if name and name.upper() != t.upper() else "")
+        if item not in out:
+            out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def pick_company(raw: str, rows: list[dict[str, Any]]) -> str | None:
     """The symbol of the company a typed name clearly means, from the site's
     stock search, or None when no row clearly fits. A row fits when its name
@@ -3840,3 +4315,118 @@ def pick_company(raw: str, rows: list[dict[str, Any]]) -> str | None:
         return None
     fits.sort()
     return fits[0][2]
+
+
+# ── G4: the answer in the first line ─────────────────────────────────────────
+# Every person and stock answer starts with "answer": one plain sentence with
+# its counts. Any % says that close counts half; a small sample says so; no
+# advice. The card shows it as the first line under its title.
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
+HALF = " (a close call counts half)"
+
+
+def _sentences(text: Any) -> list[str]:
+    return [x.strip() for x in _SENTENCE.split(text or "") if x.strip()] if isinstance(text, str) else []
+
+
+_PAREN = re.compile(r"\(([^()]*)\)")
+
+
+def _pct_note(text: str) -> str:
+    """``text`` as one sentence; when it has a %, say once, next to the
+    numbers, that a close call counts half."""
+    text = text.rstrip(".")
+    if "%" not in text or "counts half" in text:
+        return text + "."
+    at = text.index("%")
+    for m in _PAREN.finditer(text):
+        inner = m.group(1)
+        if ("close" in inner and m.start() > at) or (m.start() < at < m.end()):
+            return text[: m.end() - 1] + "; a close call counts half" + text[m.end() - 1 :] + "."
+    return text + HALF + "."
+
+
+def first_line(out: dict[str, Any]) -> str | None:
+    """The one-sentence result of a person or stock answer, or None for the
+    other answers (boards, overview, what was checked lately)."""
+    if not isinstance(out, dict):
+        return None
+    s = _sentences(out.get("summary"))
+    if isinstance(out.get("holdings"), list) and out.get("portfolio"):  # portfolio check
+        w = out.get("window") or {}
+        return w.get("line") or out.get("summary")
+    if out.get("stock") and out.get("forecaster"):  # check_call
+        if not s:
+            return None
+        line = s[0]
+        small = next((x for x in s[1:3] if "too few" in x or "not proven" in x), None)
+        return _pct_note(line + (" " + small if small else ""))
+    if isinstance(out.get("forecaster"), dict) and isinstance(out.get("accuracy"), dict):  # profile
+        car = (out["accuracy"] or {}).get("career") or {}
+        n = num(car.get("scored_calls"))
+        name = out["forecaster"].get("name") or "This forecaster"
+        if not n:
+            return f"{name} has no checked calls yet in Eidolum, so there is no record to judge."
+        verdict = {"proven": "a proven record", "not_proven": "not proven yet",
+                   "weak": "a weak record"}.get(out.get("record") or "")
+        line = (
+            f"{name}: {car.get('accuracy_pct')}% accuracy on {int(n):,} checked calls "
+            f"({int(num(car.get('right')) or 0):,} right, {int(num(car.get('close')) or 0):,} close, "
+            f"{int(num(car.get('wrong')) or 0):,} wrong)"
+        )
+        if verdict:
+            line += f"; {verdict}" + (f": {out['record_why']}" if out.get("record_why") else "")
+        return _pct_note(line)
+    if out.get("ticker") and isinstance(out.get("call_counts"), dict):  # ticker_calls
+        cc = out["call_counts"]
+        t = out["ticker"]
+        line = f"{t}: {int(num(cc.get('total')) or 0):,} calls in Eidolum"
+        if num(cc.get("up_pct")) is not None:
+            line += f", {cc['up_pct']}% said up"
+        best = (out.get("most_accurate_on_this_ticker") or [])
+        wall = [r for r in best if r.get("source") == "Wall St"]
+        top = (wall or best or [None])[0]
+        if top:
+            n = num(top.get("scored_calls_on_this_ticker"))
+            right = num(top.get("right"))
+            line += f"; best record on it: {_record_words(top)}"
+            if n is not None and n < MIN_TICKER_CALLS:
+                line += " (few checked calls: not proven yet)"
+        else:
+            line += "; nobody has enough checked calls on it to rank"
+        return line + "."
+    if isinstance(out.get("compared"), list):  # compare
+        acc = next((x for x in s if x.startswith("Accuracy:")), None)
+        lead = next((x for x in s if x.startswith("Lead:")), None)
+        if not acc:
+            return s[0] if s else None
+        return _pct_note(acc + (" " + lead if lead else ""))
+    if "open_calls_decided" in out or (out.get("video") and "found" in out):
+        return s[0] if s else None  # decided soon, video check
+    if isinstance(out.get("forecasters"), list) and out.get("period"):  # watchlist
+        return s[0] if s else None
+    if "matches" in out and "query" in out:  # search
+        m = out.get("matches") or []
+        q = out.get("query")
+        if not m:
+            return f"No tracked forecaster matches '{q}'."
+        if out.get("no_exact_match"):
+            return f"No exact match for '{q}': {len(m)} near {ev._plural(len(m), 'names')}, not the same person."
+        top = m[0]
+        n = int(num(top.get("scored_calls")) or 0)
+        return (
+            f"{len(m)} {'match' if len(m) == 1 else 'matches'} for '{q}'; first: {top.get('name')}"
+            + (f" ({top['source']})" if top.get("source") else "")
+            + (f", {n:,} checked calls" if n else ", no checked calls yet") + "."
+        )
+    return None
+
+
+def with_answer(out: dict[str, Any]) -> dict[str, Any]:
+    """``out`` with "answer" as its first field, when it is a person or stock
+    answer (G4)."""
+    if not isinstance(out, dict) or "answer" in out:
+        return out
+    line = first_line(out)
+    return {"answer": line, **out} if line else out

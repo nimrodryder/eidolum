@@ -21,10 +21,10 @@ from mcp.server.apps import Apps
 from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import Icon, ToolAnnotations
+from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, candidates, evidence, hosting, shape, usage
+from . import __version__, candidates, evidence, hosting, shape, starters, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -427,9 +427,40 @@ def build_server(
         await usage.settle(task)
         return True
 
+    async def _count_prompt(rctx: Any, call_next: Any) -> Any:
+        """G6: one ping when one of the four prompts is opened, with the
+        prompt's own name only (never what the person filled in)."""
+        result = await call_next(rctx)
+        name = (rctx.params or {}).get("name")
+        if not ping or name not in starters.PROMPT_NAMES:
+            return result
+        try:
+            client: EidolumClient = rctx.lifespan_context.client
+        except AttributeError:
+            return result
+        task = None
+        with contextlib.suppress(Exception):
+            task = asyncio.create_task(
+                client.report_usage(
+                    usage.PROMPT_TOOL,
+                    mode,
+                    usage.client_name(rctx),
+                    prompt=name,
+                    version=__version__,
+                    test=usage.is_test_request(rctx) or None,
+                )
+            )
+        if mode == "hosted" and not hosting.serverless():
+            usage.send_after(task)
+        else:
+            await usage.settle(task)
+        return result
+
     async def _count_tool_calls(rctx: Any, call_next: Any) -> Any:
         """Send the anonymous usage ping when each tool call ends (usage.py):
         which tool, how it went, and nothing about who asked."""
+        if rctx.method == "prompts/get":
+            return await _count_prompt(rctx, call_next)
         name = (rctx.params or {}).get("name") if rctx.method == "tools/call" else None
         if not ping or not isinstance(name, str):
             return await call_next(rctx)
@@ -469,6 +500,7 @@ def build_server(
                     extra.update(usage.item_fields(note, name, outcome))
                     if name == usage.PORTFOLIO_TOOL and not is_error:
                         extra["pf_size"], extra["pf_answered"] = note.pf_size, note.pf_answered
+                        extra["pf_window"] = note.pf_window
                 task = None
                 with contextlib.suppress(Exception):
                     task = asyncio.create_task(
@@ -563,6 +595,10 @@ def build_server(
             return False
         return True
 
+    def _near_text(key: str, near: list[dict[str, Any]]) -> str:
+        """near_names_text, knowing whether the name is on Eidolum's own list."""
+        return shape.near_names_text(key, near, known=candidates.match(key.strip()) is not None)
+
     def _miss_text(extra: dict[str, str]) -> str:
         """The same, as sentences for an error answer."""
         parts = [extra.get("not_tracked_yet")]
@@ -572,7 +608,8 @@ def build_server(
 
     def _safe(out: dict[str, Any]) -> dict[str, Any]:
         shape.assert_safe(out)
-        return out
+        # G4: a person or stock answer starts with its result in one sentence.
+        return shape.with_answer(out)
 
     async def _company_symbol(client: EidolumClient, typed: str) -> str | None:
         """The symbol of a company typed by name ('Apple', 'nvidia'), from the
@@ -645,6 +682,54 @@ def build_server(
             return BadInput("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
         return None
 
+    # ── prompts (G2): four ready-made questions an app can offer ─────────────
+    # The words live in starters.py, beside the first page's starter questions.
+
+    @mcp.prompt(
+        name="check_my_stocks",
+        title=starters.PROMPT_TITLES["check_my_stocks"],
+        description=starters.PROMPT_DESCRIPTIONS["check_my_stocks"],
+    )
+    def check_my_stocks_prompt(
+        stocks: Annotated[str, Field(description="Your stock symbols, e.g. NVDA, AAPL, VOO")],
+    ) -> str:
+        return starters.check_my_stocks(stocks)
+
+    @mcp.prompt(
+        name="my_weekly_check",
+        title=starters.PROMPT_TITLES["my_weekly_check"],
+        description=starters.PROMPT_DESCRIPTIONS["my_weekly_check"],
+    )
+    def my_weekly_check_prompt(
+        stocks: Annotated[str, Field(description="Your stock symbols, e.g. NVDA, AAPL, VOO")],
+        people: Annotated[
+            str | None,
+            Field(description="Optional: forecasters you follow, e.g. Dan Ives, Morgan Stanley"),
+        ] = None,
+    ) -> str:
+        return starters.my_weekly_check(stocks, people)
+
+    @mcp.prompt(
+        name="check_a_tip",
+        title=starters.PROMPT_TITLES["check_a_tip"],
+        description=starters.PROMPT_DESCRIPTIONS["check_a_tip"],
+    )
+    def check_a_tip_prompt(
+        who: Annotated[str, Field(description="Who made the call: an analyst, a bank or a YouTuber")],
+        stock: Annotated[str, Field(description="The stock, e.g. TSLA")],
+    ) -> str:
+        return starters.check_a_tip(who, stock)
+
+    @mcp.prompt(
+        name="check_a_video",
+        title=starters.PROMPT_TITLES["check_a_video"],
+        description=starters.PROMPT_DESCRIPTIONS["check_a_video"],
+    )
+    def check_a_video_prompt(
+        link: Annotated[str, Field(description="The YouTube link")],
+    ) -> str:
+        return starters.check_a_video(link)
+
     # ── tools ────────────────────────────────────────────────────────────────
 
     @mcp.tool(
@@ -688,18 +773,46 @@ def build_server(
         exact = any(
             candidates.normalise(m.get("name") or "") == candidates.normalise(query) for m in matches
         )
-        if not matches or (not exact and candidates.match(query) is not None):
+        # The first word alone ('morgan' for 'Morgan Housel') widens the list
+        # but never makes a row the same name.
+        strict = [q.lower() for q in shape.name_queries(query)]
+        same_name = any(
+            shape.has_all_words(query, r) or (used.lower() in strict and shape.has_all_words(used, r))
+            for r in found[:limit]
+        )
+        if matches and not same_name:
+            # G3: 'Mark Tilbury' finds 'Mark Lear'. Only rows that are near
+            # (GR6: the last word typed, or within 2 letters) stay, as near
+            # names; none when the name is on Eidolum's own list (we know who
+            # was meant).
+            near_rows = (
+                []
+                if candidates.match(query) is not None
+                else [m for m, r in zip(matches, found[:limit]) if shape.is_near(query, r)]
+            )
+            matches = near_rows
+            out["matches"] = matches
+            out.pop("searched_as", None)
+            if matches:
+                out["no_exact_match"] = True
+                out["near_names_note"] = shape.NO_EXACT_MATCH_NOTE
+        if not matches or not same_name or (not exact and candidates.match(query) is not None):
             # Nobody tracked by that name (any rows are other names that
             # contain it), or a well-known name Eidolum does not track yet.
             out.update(_name_miss(query.strip()))
         if not matches:
             out["hint"] = (
-                "No match. Try a shorter part of the name, or the firm's name."
+                f"{shape.NO_ONE} Try the full name, or the firm's name."
                 + (
                     " A number is an id: pass it to eidolum_get_forecaster."
                     if query.strip().isdigit()
                     else ""
                 )
+            )
+        elif not same_name:
+            out["next_step"] = (
+                "Tell the user Eidolum has no exact match, name these as near names, and ask "
+                "which, if any, they meant before giving anyone's record."
             )
         else:
             out["next_step"] = (
@@ -773,9 +886,11 @@ def build_server(
                     raise BadInput(
                         "Pass a numeric id, a profile slug like 'mark-miller' or a full name."
                     ) from None
-                found = await _resolve(ctx, key)
+                found, near = await _resolve_or_near(ctx, key)
                 if found is None:
-                    raise NoMatch(f"{missing}{_miss_text(_name_miss(key))}") from None
+                    raise NoMatch(
+                        f"{missing}{_near_text(key, near)}{_miss_text(_name_miss(key))}"
+                    ) from None
                 fid_found, _, others = found
                 try:
                     profile = await _client(ctx).get(f"/api/forecaster/{fid_found}", page_params)
@@ -1263,7 +1378,9 @@ def build_server(
             if err is not None:
                 raise NoMatch(f"{err} {shape.GAP_COUNTED_TICKER}" if counted else str(err))
             raise NoMatch(
-                f"Eidolum has no calls on '{sym}'. Pass the ticker symbol, not the company "
+                f"Eidolum has no calls on '{sym}'."
+                + await _near_stocks(ctx, ticker, sym)
+                + " Pass the ticker symbol, not the company "
                 "name (e.g. 'AAPL' for Apple); crypto uses the plain coin symbol ('BTC', "
                 "'ETH'). To find a person or firm instead, use eidolum_search_forecasters."
                 + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
@@ -1302,6 +1419,17 @@ def build_server(
             ),
         ],
         ctx: Context,
+        days: Annotated[
+            int | None,
+            Field(
+                description="Also say what happened on each holding lately: calls decided, new "
+                "calls by forecasters ranked on the stock, and calls due, over this many days: "
+                "7, 14 or 30. 7 for a weekly check. Leave empty for the records only.",
+                # Shown to the model as a closed list; checked below so a wrong
+                # value gets a sentence, not a validation dump.
+                json_schema_extra={"enum": [7, 14, 30, None]},
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """A whole portfolio at once: for each holding, who has the best checked record on it and what they said last.
 
@@ -1315,9 +1443,19 @@ def build_server(
         newest call each of them made on it (direction, date, open or its
         result), the up / down split of all calls on it, and a plain note when
         Eidolum has no data (index funds and non-US listings are often missing).
-        It reports who said what and how earlier calls ended; it does not rate
-        the portfolio or say what to buy or sell.
+        With days (7, 14 or 30) it also says what happened on each holding
+        in that time: calls decided (right / close / wrong), new calls by
+        forecasters with a ranked record on the stock, and open calls due,
+        with one line of totals; use days=7 for "my weekly check". Eidolum
+        keeps no list: pass the holdings every time. It reports who said what
+        and how earlier calls ended; it does not rate the portfolio or say
+        what to buy or sell.
         """
+        if days is not None and days not in shape.PORTFOLIO_WINDOWS:
+            raise BadInput(
+                f"days can be 7, 14 or 30 (7 for a weekly check), not {days}. "
+                "Leave it empty for the records only."
+            )
         seen: list[tuple[str, str]] = []
         for raw in tickers:
             if not raw.strip():
@@ -1332,6 +1470,22 @@ def build_server(
         client = _client(ctx)
         gate = asyncio.Semaphore(PORTFOLIO_PARALLEL)
 
+        async def window_reads(sym: str) -> tuple[Any, Any]:
+            """Calls due on one stock in the window, and when none are, in the
+            next 60 days (for "next call due")."""
+            only = shape.window_source_param()  # Wall St only until PR 151 (GR1)
+            soon = await _optional(
+                client, "/api/activity/decided-soon", {"days": days, "ticker": sym, **only}
+            )
+            if not isinstance(soon, dict) or shape.num(soon.get("open_calls_decided")):
+                return soon, None
+            later = await _optional(
+                client,
+                "/api/activity/decided-soon",
+                {"days": shape.DUE_LOOKAHEAD_DAYS, "ticker": sym, **only},
+            )
+            return soon, later
+
         async def one(key: str, raw: str) -> dict[str, Any]:
             async with gate:
                 try:
@@ -1339,11 +1493,18 @@ def build_server(
                     sym, body, read_as = await _stock_page(ctx, raw)
                 except EidolumAPIError as e:
                     return shape.portfolio_holding(key, _symbol(raw), None, error=str(e))
-            if sym is None:
-                return shape.portfolio_holding(key, None, None)
-            if body is None and sym in shape.INDEX_FUNDS:
-                usage.mark_input("etf")
-            return shape.portfolio_holding(sym if read_as else key, sym, body, today=today())
+                if sym is None:
+                    return shape.portfolio_holding(key, None, None)
+                if body is None and sym in shape.INDEX_FUNDS:
+                    usage.mark_input("etf")
+                h = shape.portfolio_holding(sym if read_as else key, sym, body, today=today())
+                if days and h["coverage"] in shape.WINDOW_COVERAGE:
+                    soon, later = await window_reads(h["ticker"])
+                    ranked = shape.ticker_calls(body, 25, include_open=False).get(
+                        "most_accurate_on_this_ticker"
+                    ) or []
+                    h["this_window"] = shape.holding_window(ranked, soon, later, days, today())
+                return h
 
         holdings, summary = await asyncio.gather(
             asyncio.gather(*(one(k, s) for k, s in picked)),
@@ -1352,10 +1513,29 @@ def build_server(
         if all(h["coverage"] == "could_not_load" for h in holdings):
             raise ToolError(holdings[0].get("coverage_note") or "Eidolum could not be reached.")
         out = shape.portfolio(list(holdings), left_out, summary, today())
+        if days:
+            with_data = [h["ticker"] for h in holdings if "this_window" in h]
+            decided = None
+            if with_data:
+                # One read for every holding. Until the server offers it
+                # (draft PR 165) the window leaves decided calls out and says
+                # nothing about them (GR2).
+                decided = await _optional(
+                    client,
+                    "/api/activity/decided",
+                    {"tickers": ",".join(with_data), "days": days, **shape.window_source_param()},
+                )
+            shape.add_window(out, decided, days, today())
         # No gap notes from a portfolio (red team IR1): the symbols of one
         # check together are a piece of one person's holdings. The usage
         # ping's pf_answered word already says some were missing.
-        return _safe(out)
+        out = _safe(out)
+        # The assistant reads short lines (D5); the card reads the full answer.
+        text = shape.portfolio_text(out)
+        shape.assert_safe_text(text)
+        return CallToolResult(  # type: ignore[return-value]
+            content=[TextContent(type="text", text=text)], structured_content=out
+        )
 
     @mcp.tool(
         name="eidolum_recently_scored",
@@ -1498,11 +1678,12 @@ def build_server(
         if sym is None:
             raise _not_a_stock(ticker, None) or BadInput("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
         key = forecaster.strip()
-        resolved = await _resolve(ctx, key)
+        resolved, near = await _resolve_or_near(ctx, key)
         if resolved is None:
             raise NoMatch(
-                f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
-                "name or the firm's name (eidolum_search_forecasters)."
+                f"Eidolum has no forecaster matching '{key}'."
+                + _near_text(key, near)
+                + await _tracked_on(ctx, sym)
                 + _miss_text(_name_miss(key))
             )
         fid, _, other_matches = resolved
@@ -1554,6 +1735,7 @@ def build_server(
                 raise NoMatch(f"{err} {shape.GAP_COUNTED_TICKER}" if counted else str(err))
             raise NoMatch(
                 f"Eidolum has no calls on '{sym}'. Check the symbol."
+                + await _near_stocks(ctx, ticker, sym)
                 + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
             )
         out = shape.check_call(
@@ -1602,8 +1784,9 @@ def build_server(
         vid = shape.youtube_video_id(url)
         if vid is None:
             raise BadInput(
-                "That is not a YouTube video link. Pass a link such as "
-                "https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                # The shape without a scheme: answers carry no outside links.
+                "That is not a YouTube video link. Pass a link of the form "
+                "youtube.com/watch?v=... or youtu.be/..."
             )
         client = _client(ctx)
         body, summary = await asyncio.gather(
@@ -1629,17 +1812,81 @@ def build_server(
             )
         return _safe(shape.video_check(body, profile, track, today(), fresh))
 
+    async def _near_stocks(ctx: Context, typed: str, sym: str | None) -> str:
+        """G3, unknown symbol: up to 3 symbols from the site's own stock search
+        whose symbol starts with, or whose name contains, what was typed.
+        Named as other symbols, never as the one asked for."""
+        try:
+            rows = await _client(ctx).get("/api/tickers/search", {"q": " ".join(typed.split())[:40]})
+        except EidolumAPIError:
+            return ""
+        near = shape.near_stocks(rows, sym)
+        if not near:
+            return ""
+        return " Other symbols with a similar symbol or name: " + "; ".join(near) + "."
+
+    async def _tracked_on(ctx: Context, sym: str | None) -> str:
+        """G3, person + stock: when the person is not found, who Eidolum does
+        track on that stock (the best records on it, names only)."""
+        if not sym:
+            return ""
+        try:
+            body, _used = await _consensus(_client(ctx), sym)
+        except EidolumAPIError:
+            return ""
+        if not isinstance(body, dict):
+            return ""
+        ranked = shape.ticker_calls(body, 25, include_open=False).get(
+            "most_accurate_on_this_ticker"
+        ) or []
+        # GR8: Wall St names only until YouTube / X call dates are fixed (PR
+        # 151, the same switch as the weekly window); then each is labelled.
+        every = shape.window_all_sources()
+        names = [
+            shape._name_firm(f.get("name"), f.get("firm"))
+            + (f" ({f['source']})" if every and f.get("source") else "")
+            for f in ranked
+            if isinstance(f, dict) and f.get("name") and (every or f.get("source") == "Wall St")
+        ][:3]
+        if not names:
+            return ""
+        who = "the best checked records" if every else "the best Wall St records"
+        return (
+            f" On {sym}, {who} belong to: {'; '.join(names)} "
+            f"(eidolum_ticker_calls has their records)."
+        )
+
     async def _resolve(
         ctx: Context, key: str
     ) -> tuple[int, dict[str, Any] | None, list[dict[str, Any]]] | None:
         """Name or id -> (id, search row or None, other matches). None if no match."""
+        found, _near = await _resolve_or_near(ctx, key)
+        return found
+
+    async def _resolve_or_near(
+        ctx: Context, key: str
+    ) -> tuple[tuple[int, dict[str, Any] | None, list[dict[str, Any]]] | None, list[dict[str, Any]]]:
+        """_resolve, plus up to 3 near names when nobody has that name (G3).
+        A row that lacks a typed word is a different person ('Mark Tilbury'
+        found 'Mark Lear'): it is never the answer, only a near name."""
         key = key.strip()
         if key.isdigit():
-            return int(key), None, []
+            return (int(key), None, []), []
+        typed = key
         rows, key = await _find(ctx, key, 5)
-        matches = [r for r in rows if isinstance(r.get("id"), int)]
+        matches = [
+            r for r in rows
+            if isinstance(r.get("id"), int)
+            and (shape.has_all_words(typed, r) or shape.has_all_words(key, r))
+        ]
         if not matches:
-            return None
+            # A well-known name on Eidolum's own list: we know who was meant,
+            # so no near names at all (GR6).
+            if candidates.match(typed) is not None:
+                return None, []
+            if not rows:  # a second, looser look only to name near names
+                rows, _ = await _find(ctx, typed, 10, loose=True)
+            return None, shape.near_names(typed, rows)
         chosen = _pick_match(key, matches)
         # Insider-filing records are left out of "did you mean" too, as in
         # search, unless the name is exactly what was typed.
@@ -1652,7 +1899,7 @@ def build_server(
             {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
             for m in close
         ][:4]
-        return chosen["id"], chosen, others
+        return (chosen["id"], chosen, others), []
 
     @mcp.tool(
         name="eidolum_watchlist",
@@ -1696,9 +1943,13 @@ def build_server(
         keys, left_out = keys[:WATCHLIST_MAX], keys[WATCHLIST_MAX:]
         client = _client(ctx)
 
+        nears: dict[str, list[dict[str, Any]]] = {}
+
         async def one(key: str) -> dict[str, Any] | None:
-            found = await _resolve(ctx, key)
+            found, near = await _resolve_or_near(ctx, key)
             if found is None:
+                if near:
+                    nears[key] = near
                 return None
             fid, row, others = found
             act_task = asyncio.create_task(
@@ -1728,10 +1979,15 @@ def build_server(
         not_found = [k for k, r in zip(keys, results) if r is None]
         if not entries:
             raise NoMatch(
-                "None of these names match a forecaster in Eidolum. Try shorter names or the "
-                "firm's name (eidolum_search_forecasters)."
+                "None of these names match a forecaster in Eidolum."
+                + ("".join(_near_text(k, nears[k]) for k in not_found if k in nears)
+                   or f" {shape.NO_ONE}")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
+        if nears:
+            # G3: a name with no exact match names its near names, as names only.
+            out["near_names"] = {k: v for k, v in nears.items()}
+            out["summary"] += "".join(_near_text(k, v) for k, v in nears.items())
         if left_out:
             out["not_checked"] = left_out
             out["summary"] += (
@@ -1794,12 +2050,14 @@ def build_server(
                 )
             sector_note = shape.sector_scope_note(sector, sector_name)
 
-        found = await asyncio.gather(_resolve(ctx, first), _resolve(ctx, second))
-        for key, f in zip((first, second), found):
+        both = await asyncio.gather(_resolve_or_near(ctx, first), _resolve_or_near(ctx, second))
+        found = [f for f, _ in both]
+        for key, (f, near) in zip((first, second), both):
             if f is None:
                 raise NoMatch(
-                    f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
-                    "the name or the firm's name (eidolum_search_forecasters)."
+                    f"Eidolum has no forecaster matching '{key.strip()}'."
+                    + _near_text(key, near)
+                    + _miss_text(_name_miss(key.strip()))
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
         if ida == idb:

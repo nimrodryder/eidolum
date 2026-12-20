@@ -1670,7 +1670,8 @@ def test_search_card_shows_only_when_the_search_is_the_answer():
     # "The asked name" is what was typed or the spelling that found the matches
     # ('J.P. Morgan' found as 'jp morgan' is the same name as 'JP Morgan').
     assert "var asked = [plain(d.query), plain(d.searched_as)].filter(Boolean);" in CARD_HTML
-    assert ("if (m.length < 2 || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;"
+    # A single near name (no exact match) still gets its card (GR7).
+    assert ("if ((m.length < 2 && d.no_exact_match !== true) || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;"
             in CARD_HTML)
     assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
     # A record on few calls is flagged on the card too.
@@ -1890,9 +1891,14 @@ async def test_a_person_is_never_swapped_for_someone_with_the_same_first_name():
     other = {"id": 8188, "name": "Daniel Ives", "platform": "institutional", "scored_predictions": 300}
     api = _name_api({"daniel": [other]}, seen)
     res = await call(api, "eidolum_check_call", {"forecaster": "Daniel Smithson", "ticker": "WAL"})
-    assert res.is_error and "daniel" not in [q.lower() for q in seen]
+    # Never the answer (G3): the first word may widen the look only to name
+    # near names, and they are named as other people.
+    assert res.is_error
+    text = res.content[0].text
+    # GR6: a shared first word is not near, so no near names either.
+    assert "No one by that name in Eidolum." in text and "Daniel Ives" not in text
     out = data(await call(api, "eidolum_search_forecasters", {"query": "Daniel Smithson"}))
-    assert [m["id"] for m in out["matches"]] == [8188] and out["searched_as"] == "daniel"
+    assert out["matches"] == [] and "searched_as" not in out
 
 
 def test_checked_lately_lists_who_was_right_most_first():

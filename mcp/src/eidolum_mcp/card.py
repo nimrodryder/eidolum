@@ -91,6 +91,7 @@ h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 800; overflow-wr
 .row .val b.up { color: var(--up); } .row .val b.down { color: var(--down); }
 .split { color: var(--ink2); font-size: 13px; }
 .who-line { color: var(--ink); font-size: 13px; font-weight: 600; margin-top: 6px; }
+.new-call { color: var(--ink2); font-size: 13px; padding-left: 12px; }
 /* The one verdict a card gives: the record passed the bar. A word with its colour, never colour alone. */
 .badge.nope { color: var(--ink2); font-weight: 600; }
 .badge.weak { color: var(--bad); }
@@ -320,7 +321,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       val.appendChild(el("b", "", pct(block.accuracy_pct)));
       val.appendChild(document.createTextNode(" "));
       // A capped count is a floor, not the period's total: show it as "500+".
-      val.appendChild(el("small", "", cols && !block.coverage_note ? "right" : "on " + (block.coverage_note ? fmt(n) + "+ calls" : calls(n, "calls"))));
+      // "accuracy", not "right": 72.5% beside "27 right of 40" read as a sum that
+      // did not add up (close counts half). Red team carry-over, 2026-12-20.
+      val.appendChild(el("small", "", cols && !block.coverage_note ? "accuracy" : "on " + (block.coverage_note ? fmt(n) + "+ calls" : calls(n, "calls"))));
     } else {
       val.appendChild(el("small", "", note || "no checked calls"));
     }
@@ -549,7 +552,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (career.scored_calls >= 10) {
       var hero = el("div", "hero");
       hero.appendChild(el("b", "", pct(career.accuracy_pct)));
-      hero.appendChild(el("span", "", "right over their whole career"));
+      hero.appendChild(el("span", "", "accuracy over their whole career"));
       card.appendChild(hero);
     }
     var rows = el("div", "rows");
@@ -767,7 +770,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var now = d.top_ranked_forecasters_now, nowLine = null;
     if (now && isNum(now.up) && isNum(now.down))
       nowLine = now.up + now.down
-        ? "Of the forecasters whose calls to rise beat the S&P 500 most, " + now.up + " have an open call that " + t + " will rise and " + now.down + " that it will fall. One forecaster is one opinion."
+        ? "Of the forecasters whose calls to rise beat the S&P 500 most, " + now.up + (now.up === 1 ? " has" : " have") + " an open call that " + t + " will rise and " + now.down + " that it will fall. One forecaster is one opinion."
         : "None of the forecasters who beat the S&P 500 most has an open call on " + t + " right now.";
     if (nowLine) card.appendChild(el("div", "partial", nowLine));
     if (best.length) card.appendChild(el("div", "partial", "Listed: analysts with " + min + "+ checked calls on " + t + (d.most_accurate_order ? ", those who called it in the past year first" : "") + "." + (d.most_accurate_list_note ? " " + d.most_accurate_list_note : "")));
@@ -1048,7 +1051,38 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // Same idea of "the same name" as the plug-in: no dots or commas, any case.
     function plain(t) { return String(t || "").replace(/[.,]/g, "").replace(/&/g, " ").toLowerCase().split(/\s+/).filter(Boolean).join(" "); }
     var asked = [plain(d.query), plain(d.searched_as)].filter(Boolean);
-    if (m.length < 2 || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;
+    function askToAdd() {
+      // GR7: a name Eidolum does not track gets its note and the request button.
+      if (typeof d.not_tracked_yet === "string" && d.not_tracked_yet)
+        card.appendChild(el("div", "partial", d.not_tracked_yet));
+      if (requestOk(d.request_url)) {
+        var rq = el("button", "link", "Ask Eidolum to add it");
+        rq.type = "button";
+        rq.addEventListener("click", function () { open(d.request_url); });
+        var rw = el("div", "req"); rw.appendChild(rq); card.appendChild(rw);
+      }
+    }
+    if (!m.length && (d.not_tracked_yet || requestOk(d.request_url))) {
+      card.appendChild(header("No one by that name in Eidolum", "\u201C" + String(d.query).trim() + "\u201D"));
+      askToAdd();
+      card.appendChild(footer(null, null, d));
+      return;
+    }
+    if ((m.length < 2 && d.no_exact_match !== true) || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;
+    if (d.no_exact_match === true) {
+      // G3: near names only, never a record that could pass for the person asked about.
+      card.appendChild(header("No exact match for “" + String(d.query).trim() + "”",
+        "Near names, not the same person"));
+      var nr = el("div", "rows");
+      m.slice(0, SEARCH_ROWS).forEach(function (x) {
+        nr.appendChild(el("div", "split", x.name + ([x.source, x.firm].filter(Boolean).length ? " (" + [x.source, x.firm].filter(Boolean).join(", ") + ")" : "")));
+      });
+      card.appendChild(nr);
+      card.appendChild(el("div", "fine", "Ask about one of them by name only if that is who you meant."));
+      askToAdd();
+      card.appendChild(footer(null, null, d));
+      return;
+    }
     card.appendChild(header("Forecasters matching “" + String(d.query).trim() + "”",
       m.length + " found" + (d.searched_as ? ", searched as “" + String(d.searched_as) + "”" : "")));
     var rows = el("div", "rows");
@@ -1121,12 +1155,49 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (lc.is_open) return what + ", still open";
     return what + (lc.result ? ", " + cap(lc.result) : "");
   }
+  // The weekly check (G1): what happened on each holding in the window.
+  // Each entry is [line, class]. Names on the card stay Wall St (D2: no
+  // YouTube / X records before the YouTube date fix); up to two new calls
+  // are named, one line each (GR3), with the same fields the best-record row
+  // already shows.
+  function windowWords(w, days, wall) {
+    var bits = [], dec = w.decided, due = w.due || {}, kind = wall ? "Wall St calls" : "calls";
+    if (dec && dec.calls > 0)
+      bits.push([calls(dec.calls, kind) + " decided: " + fmt(dec.right) + " right" + (dec.close ? ", " + fmt(dec.close) + " close" : "") + ", " + fmt(dec.wrong) + " wrong", "split"]);
+    var nw = Array.isArray(w.new_calls_by_ranked) ? w.new_calls_by_ranked : [];
+    if (nw.length) {
+      bits.push([calls(nw.length, "new " + kind) + " by ranked " + (wall ? "analysts" : "forecasters"), "split"]);
+      var named = nw.filter(function (c) { return c && c.source === "Wall St" && c.name; });
+      named.slice(0, 2).forEach(function (c) {
+        bits.push([c.name + (c.firm ? ", " + c.firm : "") + ": said " + (DIR[c.direction] || "something") + "\u00A0" + c.call_date, "new-call"]);
+      });
+      if (nw.length > Math.min(2, named.length) && named.length) bits.push(["More in the answer", "new-call"]);
+    }
+    if (due.calls > 0) bits.push([calls(due.calls, "open " + kind) + " due" + (due.first_check_date ? ", the first on\u00A0" + due.first_check_date : " by\u00A0" + due.to), "split"]);
+    if (bits.length) return bits;
+    var q = "nothing new" + (wall ? " from Wall St" : "");
+    if (w.next_check_date) q += ". Next call due:\u00A0" + w.next_check_date;
+    else if (w.nothing_due_in_next_60_days) q += ". Nothing due in the next 60 days";
+    return [[q, "split"]];
+  }
   function renderPortfolio(d) {
     var all = d.holdings.filter(function (h) { return h && h.ticker; });
-    var p = d.portfolio || {};
-    card.appendChild(header("Your holdings on Eidolum",
-      all.length + (all.length === 1 ? " holding" : " holdings") + ": who called them and how it went"));
-    card.appendChild(el("div", "lede", "Under each stock: the Wall St forecaster most right on it."));
+    var p = d.portfolio || {}, win = d.window && isNum(d.window.days) ? d.window : null;
+    card.appendChild(header("Your holdings on Eidolum", win
+      ? "Last " + win.days + " days on " + calls(all.length, "holdings") + ", then who called them best"
+      : all.length + (all.length === 1 ? " holding" : " holdings") + ": who called them and how it went"));
+    if (win) {
+      var wl = el("div", "lines");
+      var tot = [];
+      var wallOnly = win.sources === "Wall St", kind = wallOnly ? "Wall St calls" : "calls";
+      if (isNum(win.calls_decided)) tot.push(calls(win.calls_decided, kind) + " decided" + (win.calls_decided ? " (" + fmt(win.right) + " right, " + fmt(win.close) + " close, " + fmt(win.wrong) + " wrong)" : ""));
+      tot.push(calls(win.new_calls_by_ranked, "new " + kind) + " by ranked " + (wallOnly ? "analysts" : "forecasters"));
+      tot.push(calls(win.open_calls_due, "open " + kind) + " due in the next " + win.days + " days");
+      wl.appendChild(el("div", "who-line", "Last " + win.days + " days, " + win.from + " to " + win.to));
+      tot.forEach(function (t) { wl.appendChild(el("div", "split", t)); });
+      card.appendChild(wl);
+    }
+    card.appendChild(el("div", "lede", "Under each stock: the best Wall St record among analysts who called it in the past year."));
     var rows = el("div", "rows"), missing = [], few = false, pchips = [];
     var drawn = all.slice(0, PORTFOLIO_ROWS).filter(function (h) {
       if (h.coverage === "not_in_eidolum" || h.coverage === "not_a_symbol") { missing.push(String(h.ticker)); return false; }
@@ -1148,6 +1219,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       top.appendChild(tickerNode(t));
       pchips.push(askChip("Who is calling " + t + " now?"));
       r.appendChild(top);
+      var tw = win && h.this_window;
+      if (tw) windowWords(tw, win.days, win.sources === "Wall St").forEach(function (b, i) {
+        r.appendChild(el("div", i ? b[1] : "who-line", (i ? "" : "Last " + win.days + " days: ") + b[0]));
+      });
       if (said) r.appendChild(el("div", "split", said));
       if (cov === "could_not_load") {
         r.appendChild(el("div", "split", "Could not be loaded this time. Ask again in a minute."));
@@ -1164,6 +1239,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         r.appendChild(who);
         var nc = newestCall(b.latest_call_on_this_ticker);
         if (nc) r.appendChild(el("div", "split", nc));
+        if (cov === "thin" || (isNum(n) && n < 10)) r.appendChild(el("div", "split", "Few checked calls on it" + (isNum(n) ? " (" + fmt(n) + ")" : "") + ", so this record says little yet."));
         if (isNum(n) && n < 10) few = true;
       }
       return r;
@@ -1238,7 +1314,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], ["Checked on", (c.check_date || "soon") + (left ? " (" + left + ")" : "")]]);
       if (rec.scored_calls) {
         var rl = el("div", "split", "Their record: ");
-        rl.appendChild(document.createTextNode(isNum(rec.accuracy_pct) && rec.scored_calls >= 10 ? pct(rec.accuracy_pct) + " right on " + calls(rec.scored_calls, "checked calls") : fmt(rec.right) + " of " + fmt(rec.scored_calls) + " right"));
+        rl.appendChild(document.createTextNode(isNum(rec.accuracy_pct) && rec.scored_calls >= 10 ? pct(rec.accuracy_pct) + " accuracy on " + calls(rec.scored_calls, "checked calls") : fmt(rec.right) + " of " + fmt(rec.scored_calls) + " right"));
         if (sampleFlag(rec.scored_calls)) rl.appendChild(document.createTextNode(", " + sampleFlag(rec.scored_calls)));
         e.appendChild(rl);
       } else e.appendChild(el("div", "split", "No checked calls yet."));
@@ -1428,6 +1504,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       else if (d.period && Array.isArray(d.forecasters)) renderWatch(d);
       else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);
       else if (isNum(d.forecasters_tracked) && isNum(d.calls_tracked)) renderOverview(d);
+      // G4: the answer's own one-line result, first under the title. The
+      // portfolio card has its own top lines and search its own title.
+      var h0 = card.firstChild;
+      if (typeof d.answer === "string" && d.answer && h0 && h0.querySelector && h0.querySelector("h1") && !card.querySelector(".lede")
+          && !(Array.isArray(d.holdings) && d.portfolio) && !Array.isArray(d.matches))
+        card.insertBefore(el("div", "lede", d.answer), h0.nextSibling);
     } catch (e) {
       // A card that cannot be drawn says so in one line; the answer in the chat is unaffected.
       while (card.firstChild) card.removeChild(card.firstChild);
@@ -1453,22 +1535,63 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     return null;
   }
 
-  // A tool error: one plain line instead of an empty frame. The reply says what went wrong.
+  // A tool error: a title and the error's own sentences, one row each, never
+  // cut mid-sentence (GR7). The reply says what went wrong.
+  var ERROR_ROWS = 6;
   function showError(p) {
     while (card.firstChild) card.removeChild(card.firstChild);
     card.setAttribute("aria-label", "Eidolum");
     card.appendChild(logo());
     var why = p && p.content && p.content[0] && typeof p.content[0].text === "string" ? p.content[0].text.replace(/^Error executing tool \w+:\s*/, "") : "";
+    // The request page link goes on a button, not in the text.
+    var link = (why.match(/https:\/\/mcp\.eidolum\.com\/request#\S+/) || [])[0];
+    if (link) link = link.replace(/[.,;)]+$/, "");
+    why = why.replace(/[^.!?]*The user can ask Eidolum to add it here[^:]*:\s*\S+/g, "");
     // The error text is written for the model: keep tool and field names
     // (eidolum_search_forecasters, date_from) off the card.
     why = why.replace(/\bdate_from\b/g, "the start date").replace(/\bdate_to\b/g, "the end date")
       .replace(/\s*\([^)]*\b[a-z]+_[a-z_]+\b[^)]*\)/g, "");
-    why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x); }).join("").trim();
-    if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
-    if (why.length > 240) why = why.slice(0, 240).replace(/\s+\S*$/, "") + "\u2026";
-    card.appendChild(el("div", "partial", why || "Eidolum could not answer this one. The reply says why."));
-    var tip = errorTip(why);
+    // Near names may come with an id and a note for the assistant: neither is for the card.
+    why = why.replace(/, id \d+/g, "");
+    var parts = (why.match(/[^.!?]+(?:[.!?]+|$)/g) || []).map(function (x) { return x.trim(); }).filter(function (x) {
+      return x && !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x) && !/^https?:/.test(x)
+        && !/^The user can ask/.test(x);
+    });
+    // A miss gets a plain title (red team carry-over: the unknown-symbol card had none).
+    // A near-name miss names what was typed in its title; the sentences that
+    // only say "not found" again are dropped.
+    var nm = why.match(/No exact match for '([^']+)'\./);
+    var notFound = /^(No forecaster '|Eidolum has no forecaster matching|None of these names match)/;
+    var head = nm ? "No exact match for \u201C" + nm[1] + "\u201D"
+      : /No one by that name in Eidolum/.test(why) ? "No one by that name in Eidolum"
+      : /has no calls on|not a ticker symbol|Pass a plain symbol/.test(why) ? "Not a stock Eidolum has"
+      : /no forecaster|No forecaster|None of these names/.test(why) ? "Not found in Eidolum" : null;
+    if (nm || /No one by that name/.test(why))
+      parts = parts.filter(function (x) { return !notFound.test(x) && !/^No exact match for/.test(x) && !/^No one by that name/.test(x); });
+    if (head) { card.appendChild(el("h1", "", head)); card.setAttribute("aria-label", "Eidolum: " + head); }
+    var box = el("div", "lines");
+    var shown = 0;
+    parts.forEach(function (x) {
+      if (shown >= ERROR_ROWS) return;
+      var near = /^Near names, not the same person:\s*(.*?)\.?$/.exec(x);
+      if (near) {
+        box.appendChild(el("div", "who-line", "Near names, not the same person"));
+        near[1].split(/;\s*/).forEach(function (n) { if (n) box.appendChild(el("div", "new-call", n)); });
+      } else {
+        box.appendChild(el("div", shown ? "split" : "partial", x));
+      }
+      shown++;
+    });
+    if (!shown) box.appendChild(el("div", "partial", "Eidolum could not answer this one. The reply says why."));
+    card.appendChild(box);
+    var tip = errorTip(parts.join(" "));
     if (tip) card.appendChild(el("div", "split", tip));
+    if (link && requestOk(link)) {
+      var rq = el("button", "link", "Ask Eidolum to add it");
+      rq.type = "button";
+      rq.addEventListener("click", function () { open(link); });
+      var rw = el("div", "req"); rw.appendChild(rq); card.appendChild(rw);
+    }
     reportSize();
   }
   // While the tool runs: one quiet line, replaced by the card.
