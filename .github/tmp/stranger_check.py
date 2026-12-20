@@ -57,3 +57,29 @@ for cmd in (["ots", "info", "p.ots"], ["ots", "upgrade", "p.ots"], ["ots", "info
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     out = (r.stdout + r.stderr).strip()
     say(" ".join(cmd[:2]), {"rc": r.returncode, "out": out[-1500:]})
+
+# recompute the fingerprint from the public fields, as the group file explains
+def norm(v):
+    return "" if v is None else str(v)
+t = c.get("target_price")
+parts = [str(cid), norm(c.get("forecaster_id")), (c.get("ticker") or "").upper().strip(), norm(c.get("direction")),
+         repr(round(float(t), 6)) if t is not None else "", norm(c.get("prediction_date")), norm(c.get("window_days")),
+         (c.get("source_url") or "").strip()]
+say("call_id", cid)
+say("fingerprint_recomputed_matches", hashlib.sha256("|".join(parts).encode()).hexdigest() == fp)
+
+# without a Bitcoin node: what the client says, and the block from a public explorer
+r = subprocess.run(["ots", "--no-bitcoin", "verify", "-d", grp["seal"], "p.ots"], capture_output=True, text=True, timeout=300)
+say("ots --no-bitcoin verify", {"rc": r.returncode, "out": (r.stdout + r.stderr).strip()[-800:]})
+import re
+info = subprocess.run(["ots", "info", "p.ots"], capture_output=True, text=True).stdout
+m = re.search(r"BitcoinBlockHeaderAttestation\((\d+)\)", info); root = re.search(r"merkle root ([0-9a-f]{64})", info)
+if m:
+    h = int(m.group(1))
+    try:
+        bh = get(f"https://mempool.space/api/block-height/{h}", raw=True).decode().strip()
+        blk = get(f"https://mempool.space/api/block/{bh}")
+        say("block", {"height": h, "time_utc": __import__("datetime").datetime.utcfromtimestamp(blk["timestamp"]).isoformat(),
+                      "explorer_merkle_root_matches": blk["merkle_root"] == (root.group(1) if root else None)})
+    except Exception as e:
+        say("block_error", repr(e))
