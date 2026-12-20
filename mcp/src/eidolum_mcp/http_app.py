@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__, hosting, usage
+from . import __version__, hosting, privacy, usage
 from .client import EidolumClient
 from .entra_auth import (
     EntraConfig,
@@ -193,9 +193,7 @@ padding:2px 6px;border-radius:4px}</style></head><body>
 &rarr; paste the URL. No account, key or install needed.</p>
 <p>Setup for other apps and what the tools return:
 <a href="https://github.com/nimrodryder/eidolum/tree/main/mcp">github.com/nimrodryder/eidolum/tree/main/mcp</a></p>
-<p>What the connector sends to Eidolum (an anonymous usage ping, no question text):
-<a href="https://www.eidolum.com/privacy#ai-plugin">privacy policy</a> &middot;
-<a href="https://www.eidolum.com/terms">terms</a></p>
+<p><a href="/privacy">Privacy: exactly what the connector sends to Eidolum</a>{terms}</p>
 <p style="color:#888;font-size:13px">Version {version}. Not investment advice.</p>
 </body></html>"""
 
@@ -226,7 +224,16 @@ def create_app(
     @server.custom_route("/", methods=["GET"], include_in_schema=False)
     async def landing(request: Request) -> Response:
         host = request.headers.get("host", "mcp.eidolum.com")
-        return HTMLResponse(LANDING.replace("{host}", host).replace("{version}", __version__))
+        terms = (' &middot; <a href="https://www.eidolum.com/terms">Terms</a>'
+                 if hosting.site_links_on() else "")
+        return HTMLResponse(
+            LANDING.replace("{host}", host).replace("{version}", __version__).replace("{terms}", terms)
+        )
+
+    @server.custom_route("/privacy", methods=["GET"], include_in_schema=False)
+    async def privacy_page(request: Request) -> Response:
+        host = request.headers.get("host") or "mcp.eidolum.com"
+        return HTMLResponse(privacy.privacy_html(f"https://{host}/mcp", __version__))
 
     @server.custom_route(
         "/.well-known/openai-apps-challenge", methods=["GET"], include_in_schema=False

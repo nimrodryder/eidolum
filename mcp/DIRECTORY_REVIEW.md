@@ -17,7 +17,7 @@ and where this plug-in stands. Sources read on 2026-12-20:
 | B3 hints | `readOnlyHint` true, `destructiveHint` false, `idempotentHint` true, `openWorldHint` **false** on every tool. Reason: the tools read Eidolum's own record only; no tool fetches YouTube, X or any other site, and OpenAI 6.3 allows false for "a bounded private account, workspace, or catalog ... even if externally hosted". | same |
 | B4 spec 2026-07-28 | `server/discover` answers; `tools/list` order is fixed (14 names pinned); discover and every list result carry `ttlMs` 3,600,000 (one hour) and `cacheScope` public; reading a resource carries 300,000 (five minutes), because the legacy card address has no version. | `test_tool_order_is_fixed`, `test_discover_and_lists_carry_cache_hints` |
 | B5 ChatGPT | `GET /.well-known/openai-apps-challenge` returns the env variable `OPENAI_APPS_CHALLENGE` as text/plain; unset or empty = 404. | `test_openai_challenge_route` |
-| B6 docs | Landing page at the MCP host now links the privacy policy (section 9 of /privacy) and the terms. | `test_landing_links_privacy_and_terms` |
+| B6 docs | The plug-in serves its own privacy text at `/privacy` (one source: `src/eidolum_mcp/privacy.py`, matching what the code sends; a draft until Nimrod approves the wording). The landing page links it. The terms link shows only with `EIDOLUM_SITE_LINKS=on`, because www.eidolum.com answers 402 while Vercel is paused. | `test_landing_links_own_privacy_page_and_terms_only_when_site_is_on` |
 
 ## B6: public "how to use it" page
 
@@ -25,17 +25,16 @@ and where this plug-in stands. Sources read on 2026-12-20:
   tool returns) and the landing page at the MCP host (`/`).
 - Not public yet: `/claude` on the new site (`web/app/claude/page.tsx`); the
   new site is not switched over.
-- **Gap while Vercel is paused:** www.eidolum.com answers 402, so the privacy
-  policy and terms links are dead until Vercel is back. The directory needs a
-  working privacy link. Option if Vercel stays paused: serve the plug-in's
-  privacy section from the MCP host itself (small change, not built).
+- Privacy: served by the plug-in itself at `/privacy`, so it works while
+  www.eidolum.com answers 402. The directory submission should give
+  `https://mcp.eidolum.com/privacy` as the privacy link.
 
 ## B2: lines at risk, with a fix
 
-Not applied here on purpose: AM3 says no rewording of tool descriptions or
-instructions before the tool-selection run (Part E), so a change in wording
-can be measured. Each fix below is ready to apply after that run, or now if
-Nimrod prefers passing review over the measurement.
+Items 2 and 5 are applied (compliance, not tuning; strategy thread BR5).
+Items 3, 4, 6 and 7 wait for the tool-selection run (AM3), so a change in
+wording can be measured. Items 1 and 9 are a decision for Nimrod (BR1, BR2);
+their fix is a separate commit that can be dropped.
 
 ### High
 
@@ -52,7 +51,7 @@ Nimrod prefers passing review over the measurement.
 
 ### Medium
 
-2. INSTRUCTIONS: "Web articles report opinions; these tools return checked
+2. **Applied.** INSTRUCTIONS: "Web articles report opinions; these tools return checked
    outcomes." Reads as steering Claude away from web search (2.E "must not
    attempt to interfere with Claude calling tools from other software").
    *Fix:* delete the sentence. The next one ("Eidolum has no live prices ...;
@@ -64,7 +63,7 @@ Nimrod prefers passing review over the measurement.
 4. INSTRUCTIONS: "Link the eidolum_url so the reader can check." Can read as
    driving traffic. *Fix:* "When you cite a record, link its eidolum_url: it
    lists the calls behind the number."
-5. `eidolum_ticker_calls` trigger "X price prediction": Eidolum has no price
+5. **Applied.** `eidolum_ticker_calls` trigger "X price prediction": Eidolum has no price
    targets (2.B "must not ... promise undelivered features"). *Fix:* replace
    with "where is X headed"; the line "No prices or price targets" stays.
 6. `eidolum_top_calls_now`: "Use this for every way of asking what to buy,

@@ -132,3 +132,13 @@ def serverless() -> bool:
     """True on a host that may freeze the process once the answer is sent
     (Vercel sets VERCEL=1). There, work after the answer is not reliable."""
     return bool((os.environ.get("VERCEL") or "").strip())
+
+
+def site_links_on() -> bool:
+    """Links to www.eidolum.com on the plug-in's own pages (EIDOLUM_SITE_LINKS).
+
+    Off by default while the site answers 402 (Vercel paused, 2026-12-20): no
+    link on these pages may lead to an error page. Turn on with
+    EIDOLUM_SITE_LINKS=on once the site is back.
+    """
+    return os.environ.get("EIDOLUM_SITE_LINKS", "off").strip().lower() in {"on", "1", "true", "yes"}

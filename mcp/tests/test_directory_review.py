@@ -90,13 +90,27 @@ async def test_openai_domain_challenge_comes_from_the_environment(monkeypatch):
     await shared.aclose()
 
 
-def test_landing_links_privacy_and_terms():
-    """Directory review: a clear privacy policy link (Anthropic 3.A, OpenAI)."""
+def test_landing_links_own_privacy_page_and_terms_only_when_site_is_on(monkeypatch):
+    """Directory review: a working privacy link (Anthropic 3.A, OpenAI). The
+    privacy text is served by the plug-in itself; the terms link sits behind
+    the site-links switch because www.eidolum.com may answer 402."""
     from starlette.testclient import TestClient
 
     from eidolum_mcp.http_app import create_app
 
+    monkeypatch.delenv("EIDOLUM_SITE_LINKS", raising=False)
     with TestClient(create_app(report_usage=False)) as client:
         body = client.get("/").text
-    assert "https://www.eidolum.com/privacy#ai-plugin" in body
-    assert "https://www.eidolum.com/terms" in body
+        assert 'href="/privacy"' in body
+        assert "eidolum.com/terms" not in body
+        page = client.get("/privacy")
+        assert page.status_code == 200
+        text = page.text
+    assert "https://testserver/mcp" in text
+    for must in ("tool's name", "never sent", "Requested videos", "Gaps in an answer",
+                 "EIDOLUM_MCP_USAGE=off", "in memory only"):
+        assert must in text, must
+    assert "<script" not in text and "http://" not in text.replace("http://www.w3.org", "")
+    monkeypatch.setenv("EIDOLUM_SITE_LINKS", "on")
+    with TestClient(create_app(report_usage=False)) as client:
+        assert "https://www.eidolum.com/terms" in client.get("/").text

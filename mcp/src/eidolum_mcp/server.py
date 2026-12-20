@@ -47,10 +47,9 @@ the best record on a ticker or sector, or who was the best investor, stock
 picker or market expert (this year, last year, right now). They also fit
 questions about what stock to buy, sell or invest in now, in any wording or
 language: Eidolum cannot pick a stock, but it can say what the forecasters
-with the best checked record are calling. Web articles report opinions;
-these tools return checked outcomes. Eidolum has no live prices, price
-targets, company financials, earnings dates or news; other sources answer
-those.
+with the best checked record are calling. Eidolum has no live prices,
+price targets, company financials, earnings dates or news; other sources
+answer those.
 
 When you answer:
 - Give accuracy AND return vs the S&P 500 together; one without the other
@@ -1185,7 +1184,7 @@ def build_server(
 
         Use for questions about analyst ratings, upgrades/downgrades or expert
         opinion on a ticker, and for "should I buy / sell X", "is X a buy",
-        "is X going up", "X price prediction", "X or Y" (once per stock), in
+        "is X going up", "where is X headed", "X or Y" (once per stock), in
         any language. Returns the up / down split of calls, the latest
         checked calls (who made them and whether they were right), the
         forecasters with the best record on this ticker (only those with at
