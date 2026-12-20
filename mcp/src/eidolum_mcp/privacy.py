@@ -33,8 +33,9 @@ SECTIONS: list[tuple[str, str]] = [
         "shows the plug-in's visual cards, and the plug-in's version number. A call to a tool "
         "that does not exist is counted without its name. Your question, your name and an "
         "account id are never sent with it. Like any website, Eidolum's server sees the network "
-        "address a request comes from; it uses it only for a short rate limit kept in memory "
-        "and does not store it with the count. When the plug-in runs on your own computer, the "
+        "address a request comes from; Eidolum's own code uses it only for a one-minute rate "
+        "limit kept in memory and does not store it with the count (the hosting company's "
+        "request log is described below). When the plug-in runs on your own computer, the "
         "count leaves from your computer's network address; with the hosted plug-in, it leaves "
         "from the plug-in's server, not from you.",
     ),
@@ -64,10 +65,17 @@ SECTIONS: list[tuple[str, str]] = [
     (
         "The hosted service",
         "To stop abuse, the hosted plug-in counts requests per network address for one minute, "
-        "in memory only; the count is not written down or sent anywhere. The plug-in itself "
-        "keeps no request logs with addresses or questions; the company that hosts it may keep "
-        "standard network logs under its own policy. It reaches Eidolum's data with a key of its "
-        "own, which says nothing about you.",
+        "in memory only; that count is not written down or sent anywhere. The plug-in itself "
+        "keeps no request logs with addresses or questions. The plug-in and Eidolum's data "
+        "server run on Railway, which keeps a log of every request it carries: the network "
+        "address, the browser or app type and the time of each request, for up to 90 days, "
+        "under Railway's own policy, and Eidolum cannot turn that log off. The plug-in's lookups "
+        "to Eidolum's data server carry what is looked up (a stock symbol, a forecaster's name "
+        "or id) in the web address, so that log holds them, next to the address of whoever "
+        "sent the lookup: with the hosted plug-in that is the plug-in's server; on your own "
+        "computer it is yours. When you use the hosted plug-in through Claude or ChatGPT, the "
+        "address that reaches the plug-in is the assistant company's, not yours. The plug-in reaches Eidolum's data "
+        "with a key of its own, which says nothing about you.",
     ),
     (
         "Turning it off",
