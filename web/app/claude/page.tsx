@@ -126,6 +126,14 @@ export default function ClaudePage() {
             <span translate="no" className="break-all">
               {MCP_URL}
             </span>
+            {isOn("agentsPage") && (
+              <>
+                {" "}
+                <a href="/agents" className={LINK}>
+                  Building an AI agent?
+                </a>
+              </>
+            )}
           </li>
           <li>
             Claude sends Eidolum only what it looks up, such as a name or a stock symbol, not your chat.{" "}

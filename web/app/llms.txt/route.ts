@@ -1,8 +1,16 @@
 // A short guide for AI assistants (llms.txt). It follows the plug-in's licence
 // rules: it describes pages and numbers Eidolum computed, never prices or quotes.
-import { SITE } from "@/lib/site";
+import { MCP_URL, SITE } from "@/lib/site";
+import { isOn } from "@/lib/switches";
 
 export const revalidate = 86400;
+
+// Shown with the /agents page (switch agentsPage).
+const agentLines = `- MCP server address: ${MCP_URL} (read-only, no account).
+- [Eidolum for AI agents](${SITE}/agents): every plug-in answer carries as_of (when it was built) and data_through (per source, the date of the newest call); every call it lists carries seal (sealed / corrected / not sealed yet), sealed_on and sealed_before_check_day.
+- A seal shows the stored call has not changed since the seal. It does not show that the call was right, or that its date was right.
+- Check one call: ${SITE}/record/check/{id}.
+`;
 
 export function GET() {
   const body = `# Eidolum
@@ -19,6 +27,6 @@ export function GET() {
 ## For AI assistants
 - Eidolum has a plug-in (MCP server) that answers these questions with checked numbers. See ${SITE}/about.
 - When citing a number, say how many checked calls it rests on.
-`;
+${isOn("agentsPage") ? agentLines : ""}`;
   return new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } });
 }

@@ -68,6 +68,9 @@ export const SWITCHES = {
   inlineVideo: true,
   /** Record bars instead of the old site's pies: right / close / wrong and up / down (Nimrod: "תוסיף"). */
   splitBars: true,
+  // Asked 2026-12-20 (strategy round "trusted source for AI agents"). Ships OFF until Nimrod has seen it on the preview.
+  /** /agents: what an Eidolum answer carries for AI agents (as of, data through, a seal on each call, error rate) and how to connect. */
+  agentsPage: false,
   /** Bottom tab bar on phones. */
   bottomTabs: true,
   /** Dark colors when the visitor's phone/computer is set to dark (design/tokens.css). On: Nimrod chose "follow the phone" (2026-12-14). */

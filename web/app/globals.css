@@ -74,6 +74,12 @@ figcaption {
   grid-template-columns: 3rem minmax(0, 1fr) repeat(4, 4.5rem) 14rem;
 }
 
+/* A term and what it means, side by side (the /agents page): the term gets
+   the verdict column's width, the text the rest. */
+@utility term-cols {
+  grid-template-columns: var(--spacing-verdict) minmax(0, 1fr);
+}
+
 /* Notes under a figure (Stat) are <dd>, not <p>: same rule, no lone last word. */
 dd {
   text-wrap: pretty;

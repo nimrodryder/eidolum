@@ -67,6 +67,13 @@ export async function SiteFooter() {
             Use Eidolum inside Claude
           </a>
         </p>
+        {isOn("agentsPage") && (
+          <p className="mt-3 text-small text-ink">
+            <a href="/agents" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
+              Eidolum for AI agents
+            </a>
+          </p>
+        )}
         <p className="mt-2 text-small text-muted">
           Built by{" "}
           <a href="https://nimrodryder.com" className="inline-flex min-h-tap items-center text-ink underline underline-offset-4 hover:decoration-2">
