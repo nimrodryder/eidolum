@@ -73,7 +73,9 @@ async def forward(client: EidolumClient, kind: str, value: str) -> str:
         if status == "bad_link":
             raise RequestInputError(BAD_VIDEO)
         return SENT_VIDEO
-    await client.report_gap({"kind": "name", "value": value})
+    # via="request": the backend keeps a name ONLY with this marker, so names
+    # that older plug-in versions still send from conversations are dropped.
+    await client.report_gap({"kind": "name", "value": value, "via": "request"})
     return SENT_NAME
 
 

@@ -246,7 +246,7 @@ async def test_request_page_sends_nothing_on_load_and_only_the_body_on_press(mon
         r = await http.post("/request", json={"kind": "name", "value": "  Zorblat   Finance "})
         assert r.status_code == 200 and r.json()["message"] == request_page.SENT_NAME
         (note,) = [json.loads(q.content) for q in api.requests if q.url.path == DEMAND]
-        assert note == {"kind": "name", "value": "Zorblat Finance"}
+        assert note == {"kind": "name", "value": "Zorblat Finance", "via": "request"}
 
         r = await http.post("/request", json={"kind": "video", "value": "https://youtu.be/dQw4w9WgXcQ"})
         assert r.status_code == 200 and r.json()["message"] == request_page.SENT_VIDEO
