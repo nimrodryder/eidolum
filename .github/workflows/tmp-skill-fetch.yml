@@ -1,4 +1,4 @@
-name: tmp skill fetch (delete after)
+name: tmp skill fetch (delete after) - IR round
 on:
   push:
     branches: [tmp-skill-fetch]
