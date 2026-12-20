@@ -3,7 +3,7 @@ Activity hub endpoints — powers the unified Activity page.
 Four feeds: recent predictions, recently scored, expiring, and friend activity.
 """
 import datetime
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sql_text
@@ -144,6 +144,28 @@ def recently_scored(request: Request, db: Session = Depends(get_db)):
         }
         for r in rows
     ]
+
+
+# ── GET /api/activity/decided ───────────────────────────────────────────────
+
+
+@router.get("/activity/decided")
+@limiter.limit("60/minute")
+def decided(request: Request,
+            tickers: str = Query(..., max_length=400, description="Comma list of up to 25 symbols"),
+            days: int = Query(7, ge=1, le=60, description="Check days from today back this many days"),
+            source: Optional[str] = Query(None, pattern="^(wallst|youtube|x)$",
+                                          description="One source only"),
+            db: Session = Depends(get_db)):
+    """Calls on these stocks whose check day fell in the last ``days`` days:
+    per-stock counts (decided, right, close, wrong) and up to 10 slim rows
+    per stock. No prices, quotes or links (see services/decided_on_stocks)."""
+    from services.decided_on_stocks import decided_on_stocks, parse_tickers
+    try:
+        wanted = parse_tickers(tickers)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return decided_on_stocks(db, wanted, days=days, source=source)
 
 
 # ── GET /api/activity/scored-summary ────────────────────────────────────────
