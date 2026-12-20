@@ -31,8 +31,12 @@ SECTIONS: list[tuple[str, str]] = [
         "failed), the kind of input it could not use as typed (a company name instead of a "
         "symbol, an index fund, Hebrew, a theme word, a date in another format), whether the app "
         "shows the plug-in's visual cards, and the plug-in's version number. A call to a tool "
-        "that does not exist is counted without its name. Your question, your name, an account "
-        "id and your IP address are never sent with it.",
+        "that does not exist is counted without its name. Your question, your name and an "
+        "account id are never sent with it. Like any website, Eidolum's server sees the network "
+        "address a request comes from; it uses it only for a short rate limit kept in memory "
+        "and does not store it with the count. When the plug-in runs on your own computer, the "
+        "count leaves from your computer's network address; with the hosted plug-in, it leaves "
+        "from the plug-in's server, not from you.",
     ),
     (
         "Calls that went wrong",
@@ -53,8 +57,8 @@ SECTIONS: list[tuple[str, str]] = [
         "Gaps in an answer",
         "When an answer comes up short, the plug-in sends one more anonymous note saying what "
         "was missing: a forecaster name that matched nobody, a stock symbol with no calls, a "
-        "quoted call newer than anything Eidolum has (who made it, which stock, up or down), or "
-        "the id of a forecaster someone asked about. Never your question or anything about you. "
+        "quoted call newer than anything Eidolum has (the forecaster's Eidolum id, the stock "
+        "symbol, up or down), or the Eidolum id of a forecaster someone asked about. Never your question or anything about you. "
         "Names that look like an e-mail address, a link or a phone number are not kept, and "
         "every note is deleted after 90 days.",
     ),
