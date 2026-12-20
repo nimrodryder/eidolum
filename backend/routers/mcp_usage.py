@@ -39,6 +39,9 @@ class UsagePing(BaseModel):
     # Public arguments of a call that went wrong (services/plugin_failures.py
     # keeps only symbols, numeric ids, fixed sectors, periods and switches).
     case: Optional[dict] = None
+    # Part I4 (2026-12-20): a portfolio check as numbers only (closed lists).
+    pf_size: Optional[str] = Field(default=None, max_length=8)
+    pf_answered: Optional[str] = Field(default=None, max_length=8)
 
 
 @router.post("/mcp/usage", status_code=204)
@@ -47,7 +50,8 @@ def mcp_usage_ping(request: Request, ping: UsagePing, db: Session = Depends(get_
     try:
         mcp_usage.record(db, ping.tool, ping.mode, ping.client, outcome=ping.outcome,
                          input_kind=ping.input_kind, cards=ping.cards,
-                         version=ping.version, test=bool(ping.test))
+                         version=ping.version, test=bool(ping.test),
+                         pf_size=ping.pf_size, pf_answered=ping.pf_answered)
     except Exception as e:  # counting must never break anything
         print(f"[mcp_usage] record failed: {e}", flush=True)
         try:
