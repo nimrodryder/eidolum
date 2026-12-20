@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Part E: does a model get the right answer through Eidolum's tools?
+
+Format of the mcp-builder skill's evaluation.md (qa_pair, question, answer),
+plus:
+  id       a short name used in reports
+  kind     fixture = answered from the test fixtures (tests/test_tools.py
+           FakeAPI, the same on main, PR 157 and the Part C branch), so the
+           answer never drifts; live = the real API, "live, may drift"
+  path     the tool calls that solve it (one per line: tool + JSON
+           arguments). `scripts/task_check.py` in solve mode runs them without a
+           model and checks the answer is in what the tools returned.
+Every question needs two or more tool calls and has one checkable answer.
+Answers were solved by hand from the tools' own output (fixture: 2026-12-20,
+branch mcp-compact-answers; live: hosted run 50651546683, 2026-12-20 ~17:00
+UTC).
+-->
+<evaluation>
+  <qa_pair id="f01" kind="fixture">
+    <question>Who ranks first on Eidolum's default leaderboard? On the stock WAL, how many of that person's checked calls were right? Answer with the number.</question>
+    <answer>8</answer>
+    <path>eidolum_leaderboard {}
+eidolum_check_call {"forecaster": "1106", "ticker": "WAL"}</path>
+  </qa_pair>
+  <qa_pair id="f02" kind="fixture">
+    <question>Take the two forecasters ranked first and second on Eidolum's default leaderboard. On the stocks both of them called, who has the better accuracy? Answer with the name.</question>
+    <answer>Nathan Race</answer>
+    <path>eidolum_leaderboard {}
+eidolum_compare {"first": "1106", "second": "8188"}</path>
+  </qa_pair>
+  <qa_pair id="f03" kind="fixture">
+    <question>For the forecaster ranked first on Eidolum's default leaderboard, what is the ticker of their most recent call that already has a result?</question>
+    <answer>BUSE</answer>
+    <path>eidolum_leaderboard {}
+eidolum_get_forecaster {"forecaster": "1106"}</path>
+  </qa_pair>
+  <qa_pair id="f04" kind="fixture">
+    <question>Find the forecaster with the most right calls among calls checked in the past week. What is that person's whole-career accuracy, in percent, as shown on their own profile? Answer with the number only.</question>
+    <answer>81.4</answer>
+    <path>eidolum_recently_scored {}
+eidolum_get_forecaster {"forecaster": "1106"}</path>
+  </qa_pair>
+  <qa_pair id="f05" kind="fixture">
+    <question>Some top-ranked forecasters have an open call on Apple (AAPL). Which one of them also appears in Eidolum's list of stocks the top-ranked forecasters are calling up now? Answer with the name.</question>
+    <answer>Dana Whitfield</answer>
+    <path>eidolum_ticker_calls {"ticker": "AAPL"}
+eidolum_top_calls_now {}</path>
+  </qa_pair>
+  <qa_pair id="f06" kind="fixture">
+    <question>Compare Nathan Race (id 1106) and Michael Nemeroff (id 8188). Whoever leads on return against the S&amp;P 500: how many of their up calls were measured against the S&amp;P 500 over their whole career? Answer with the number.</question>
+    <answer>76</answer>
+    <path>eidolum_compare {"first": "1106", "second": "8188"}
+eidolum_get_forecaster {"forecaster": "1106"}</path>
+  </qa_pair>
+  <qa_pair id="f07" kind="fixture">
+    <question>The Wall St forecaster with the most right calls among the calls checked in the past week: what is their accuracy on the stock WAL, in percent? Answer with the number only.</question>
+    <answer>70.8</answer>
+    <path>eidolum_recently_scored {}
+eidolum_check_call {"forecaster": "1106", "ticker": "WAL"}</path>
+  </qa_pair>
+  <qa_pair id="f08" kind="fixture">
+    <question>Among the calls checked in the past week, one ended as "close". What share of all of Eidolum's calls on that same stock said "up", in percent? Answer with the number only.</question>
+    <answer>59.6</answer>
+    <path>eidolum_recently_scored {}
+eidolum_ticker_calls {"ticker": "AAPL"}</path>
+  </qa_pair>
+  <qa_pair id="f09" kind="fixture">
+    <question>What share of all the calls Eidolum has scored were checked in the past week? Give the percent rounded to 2 decimals, number only.</question>
+    <answer>0.09</answer>
+    <path>eidolum_overview {}
+eidolum_recently_scored {}</path>
+  </qa_pair>
+  <qa_pair id="f10" kind="fixture">
+    <question>By how many percentage points is the accuracy of the forecaster ranked first on Eidolum's default leaderboard above Eidolum's average accuracy across all forecasters? Number only, one decimal.</question>
+    <answer>32.9</answer>
+    <path>eidolum_leaderboard {}
+eidolum_overview {}</path>
+  </qa_pair>
+  <qa_pair id="f11" kind="fixture">
+    <question>Look up who ranks first on Eidolum's default leaderboard. In the past week, one of that person's calls turned out wrong. On which stock? Answer with the ticker.</question>
+    <answer>AMD</answer>
+    <path>eidolum_leaderboard {}
+eidolum_watchlist {"forecasters": ["1106"]}</path>
+  </qa_pair>
+  <qa_pair id="f12" kind="fixture">
+    <question>The forecaster ranked first on Eidolum's default leaderboard made one new call in the past week. On which stock? Answer with the ticker.</question>
+    <answer>TSLA</answer>
+    <path>eidolum_leaderboard {}
+eidolum_watchlist {"forecasters": ["1106"]}</path>
+  </qa_pair>
+  <qa_pair id="f13" kind="fixture">
+    <question>On what date did the forecaster ranked first on Eidolum's default leaderboard make their first call that Eidolum has? Answer as YYYY-MM-DD.</question>
+    <answer>2016-10-06</answer>
+    <path>eidolum_leaderboard {}
+eidolum_get_forecaster {"forecaster": "1106"}</path>
+  </qa_pair>
+  <qa_pair id="f14" kind="fixture">
+    <question>The Wall St forecaster with the most right calls among the calls checked in the past week covers only one sector in Eidolum. Which sector?</question>
+    <answer>Financial Services</answer>
+    <path>eidolum_recently_scored {}
+eidolum_get_forecaster {"forecaster": "1106"}</path>
+  </qa_pair>
+  <qa_pair id="f15" kind="fixture">
+    <question>On the stocks both of them called, what is the accuracy of the forecaster ranked second on Eidolum's default leaderboard against the one ranked first, in percent? Number only.</question>
+    <answer>46.0</answer>
+    <path>eidolum_leaderboard {}
+eidolum_compare {"first": "1106", "second": "8188"}</path>
+  </qa_pair>
+  <qa_pair id="f16" kind="fixture">
+    <question>Which has more top-ranked forecasters with an open call on it right now: Apple (AAPL), or the stock ranked first on Eidolum's list of stocks the top-ranked forecasters are calling up now? Answer with the ticker.</question>
+    <answer>NVDA</answer>
+    <path>eidolum_ticker_calls {"ticker": "AAPL"}
+eidolum_top_calls_now {}</path>
+  </qa_pair>
+  <qa_pair id="f17" kind="fixture">
+    <question>Is Nathan Race's (id 1106) accuracy on WAL higher or lower than his accuracy against Michael Nemeroff (id 8188) on the stocks they both called? Answer "higher" or "lower".</question>
+    <answer>higher</answer>
+    <path>eidolum_check_call {"forecaster": "1106", "ticker": "WAL"}
+eidolum_compare {"first": "1106", "second": "8188"}</path>
+  </qa_pair>
+  <qa_pair id="f18" kind="fixture">
+    <question>Among the calls checked in the past week, one call that turned out right is on a stock that is also on Eidolum's list of stocks the top-ranked forecasters are calling up now. Which stock? Answer with the ticker.</question>
+    <answer>NVDA</answer>
+    <path>eidolum_recently_scored {}
+eidolum_top_calls_now {}</path>
+  </qa_pair>
+  <qa_pair id="f19" kind="fixture">
+    <question>What share of all the calls Eidolum tracks are calls on Apple (AAPL)? Give the percent rounded to 2 decimals, number only.</question>
+    <answer>0.29</answer>
+    <path>eidolum_ticker_calls {"ticker": "AAPL"}
+eidolum_overview {}</path>
+  </qa_pair>
+  <qa_pair id="f20" kind="fixture">
+    <question>What share of Nathan Race's (id 1106) checked calls are calls on WAL? Give the percent rounded to 1 decimal, number only.</question>
+    <answer>23.5</answer>
+    <path>eidolum_get_forecaster {"forecaster": "1106"}
+eidolum_check_call {"forecaster": "1106", "ticker": "WAL"}</path>
+  </qa_pair>
+  <qa_pair id="l01" kind="live">
+    <question>Of Meet Kevin and UBS, who has the higher accuracy on Tesla (TSLA) calls in Eidolum? Give that forecaster's overall accuracy in percent, number only.</question>
+    <answer>49.3</answer>
+    <path>eidolum_ticker_calls {"ticker": "TSLA"}
+eidolum_get_forecaster {"forecaster": "UBS"}</path>
+  </qa_pair>
+  <qa_pair id="l02" kind="live">
+    <question>Is Dan Ives more accurate on Apple (AAPL) than overall? Give his accuracy on AAPL in percent, number only.</question>
+    <answer>63.2</answer>
+    <path>eidolum_ticker_calls {"ticker": "AAPL"}
+eidolum_get_forecaster {"forecaster": "Dan Ives"}</path>
+  </qa_pair>
+  <qa_pair id="l03" kind="live">
+    <question>Which of Asiya Merchant and Ruben Roy has more checked calls overall? Give that person's accuracy on tech stocks in percent, number only.</question>
+    <answer>66.9</answer>
+    <path>eidolum_compare {"first": "5838", "second": "624"}
+eidolum_compare {"first": "5838", "second": "624", "sector": "tech"}</path>
+  </qa_pair>
+  <qa_pair id="l04" kind="live">
+    <question>Meet Kevin or Chip Stock Investor: who has the better overall accuracy? Then give Meet Kevin's accuracy on Tesla (TSLA) in percent, number only.</question>
+    <answer>50.0</answer>
+    <path>eidolum_compare {"first": "Meet Kevin", "second": "Chip Stock Investor"}
+eidolum_ticker_calls {"ticker": "TSLA"}</path>
+  </qa_pair>
+  <qa_pair id="l05" kind="live">
+    <question>Is Goldman Sachs more accurate on AMD than overall? Give Goldman Sachs' accuracy on AMD in percent, number only.</question>
+    <answer>50.0</answer>
+    <path>eidolum_ticker_calls {"ticker": "AMD"}
+eidolum_get_forecaster {"forecaster": "Goldman Sachs"}</path>
+  </qa_pair>
+</evaluation>
