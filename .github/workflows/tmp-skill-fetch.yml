@@ -5,10 +5,10 @@ on:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- mcp && grep -m1 version mcp/pyproject.toml
-      - run: cd mcp && pip install -e . && EIDOLUM_MCP_USAGE=off python ../.github/tmp/demo.py
+      - run: cd mcp && pip install -e . && EIDOLUM_MCP_USAGE=off python ../.github/tmp/hitrate.py
