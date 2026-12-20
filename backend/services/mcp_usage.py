@@ -23,7 +23,9 @@ plug-in's version. Extra buckets in the same day's JSON:
   "test|<tool>|<client>" calls through the hosted app's internal test address
                          (Eidolum's own checks), kept apart from people's
   "p|page|<event>"       the plug-in's first page (PAGE_EVENTS)
-  "pf|size|<n>", "pf|answered|<share>"  portfolio checks as numbers only
+  "pf|size|<n>", "pf|answered|<share>", "pf|window|<days>"  portfolio checks
+                         as closed-list words only
+  "pr|<mode>|<prompt>"   one of the four ready-made prompts was opened
 
 Which catalogue item an answer was about is counted elsewhere
 (services/mcp_items.py), in a row of its own with nothing else beside it.
@@ -71,6 +73,12 @@ CARDS = ("yes", "no", "unknown")
 PORTFOLIO_TOOL = "eidolum_portfolio_check"
 PF_SIZES = ("1", "2-5", "6-10", "11+")
 PF_ANSWERED = ("all", "most", "some", "none")
+# G6 (2026-12-20): the window a portfolio check was asked for, and which of
+# the plug-in's four ready-made prompts an app opened (the prompt's own name;
+# nothing filled in). Counted as "pf|window|<w>" and "pr|<mode>|<name>".
+PF_WINDOWS = ("none", "7", "14", "30")
+PROMPT_TOOL = "prompt"
+PROMPTS = ("check_my_stocks", "my_weekly_check", "check_a_tip", "check_a_video")
 _VERSION = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}$")
 # Health email: a tool is red when more than this share of its calls failed
 # yesterday, on at least FAIL_MIN_CALLS calls.
@@ -123,7 +131,8 @@ def _load(value: str | None) -> dict[str, int]:
 def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None,
             input_kind: str | None = None, cards: str | None = None,
             version: str | None = None, test: bool = False,
-            pf_size: str | None = None, pf_answered: str | None = None) -> list[str]:
+            pf_size: str | None = None, pf_answered: str | None = None,
+            pf_window: str | None = None, prompt: str | None = None) -> list[str]:
     """The counters one ping adds to; [] when the ping is not valid (nothing
     is written then). Every part comes from a closed list."""
     if mode not in MODES:
@@ -133,6 +142,10 @@ def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None
     if tool == PAGE_TOOL:
         # The event word travels in ``outcome``; nothing else is kept.
         return [f"p|page|{outcome}"] if (mode == "hosted" and outcome in PAGE_EVENTS) else []
+    if tool == PROMPT_TOOL:
+        if prompt not in PROMPTS:
+            return []
+        return [f"{TEST_MODE}|{PROMPT_TOOL}|{prompt}"] if test else [f"pr|{mode}|{prompt}"]
     if tool not in TOOLS:
         return []
     fam = client_family(client)
@@ -152,6 +165,8 @@ def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None
             out.append(f"pf|size|{pf_size}")
         if pf_answered in PF_ANSWERED:
             out.append(f"pf|answered|{pf_answered}")
+        if pf_window in PF_WINDOWS:
+            out.append(f"pf|window|{pf_window}")
     return out
 
 
@@ -210,7 +225,8 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
         versions: dict[str, dict[str, int]] = {}
         unknown_tool = test_calls = 0
         page: dict[str, int] = {}
-        portfolio: dict[str, dict[str, int]] = {"size": {}, "answered": {}}
+        portfolio: dict[str, dict[str, int]] = {"size": {}, "answered": {}, "window": {}}
+        prompts: dict[str, int] = {}
         for bucket, n in counts.items():
             parts = bucket.split("|")
             if len(parts) != 3:
@@ -226,6 +242,8 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
                 unknown_tool += n
             elif a == "p":
                 page[c] = page.get(c, 0) + n
+            elif a == "pr":
+                prompts[c] = prompts.get(c, 0) + n
             elif a == "pf" and b in portfolio:
                 portfolio[b][c] = portfolio[b].get(c, 0) + n
             else:
@@ -247,6 +265,7 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
             "test_calls": test_calls,
             "page": page,
             "portfolio": portfolio,
+            "prompts": prompts,
         })
     out.sort(key=lambda r: r["day"], reverse=True)
     return out

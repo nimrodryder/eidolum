@@ -26,6 +26,21 @@ class PortfolioNumbersTest(unittest.TestCase):
                                    pf_size="1"), ["test|eidolum_portfolio_check|claude"])
 
 
+    def test_window_and_prompt_words_from_closed_lists_only(self):
+        b = u.buckets("eidolum_portfolio_check", "local", "cursor", outcome="ok", pf_window="7")
+        self.assertIn("pf|window|7", b)
+        self.assertEqual([x for x in u.buckets("eidolum_portfolio_check", "local", "cursor",
+                                               pf_window="NVDA") if x.startswith("pf")], [])
+        self.assertEqual(u.buckets("prompt", "hosted", "claude", prompt="my_weekly_check"),
+                         ["pr|hosted|my_weekly_check"])
+        self.assertEqual(u.buckets("prompt", "hosted", "claude", prompt="buy NVDA now"), [])
+        self.assertEqual(u.buckets("prompt", "nowhere", "claude", prompt="check_a_tip"), [])
+        self.assertEqual(u.buckets("prompt", "hosted", "claude", prompt="check_a_tip", test=True),
+                         ["test|prompt|check_a_tip"])
+        # A prompt is not a tool call: it never adds to the tool counts.
+        self.assertFalse(any(x.startswith("hosted|") for x in
+                             u.buckets("prompt", "hosted", "claude", prompt="check_a_tip")))
+
 
 if __name__ == "__main__":
     unittest.main()
