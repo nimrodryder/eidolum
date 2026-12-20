@@ -9,9 +9,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: cd mcp && pip install -e . && python ../skills/check-before-you-trust/evals/fetch_live_outputs.py
-      - name: stranger self-check (R7)
-        if: always()
-        run: |
-          pip install opentimestamps-client
-          mkdir -p /tmp/r7 && cd /tmp/r7 && python -I $GITHUB_WORKSPACE/.github/tmp/stranger_check.py 147
+      - run: cd mcp && pip install -e . && python ../.github/tmp/snapshot.py
