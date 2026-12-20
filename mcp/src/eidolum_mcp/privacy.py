@@ -67,7 +67,8 @@ SECTIONS: list[tuple[str, str]] = [
     (
         "Gaps in an answer",
         "When an answer comes up short, the plug-in sends one more anonymous note saying what "
-        "was missing: a stock symbol with no calls, a quoted call newer than anything Eidolum "
+        "was missing: a stock symbol with no calls (kept only when it is on Eidolum's list of "
+        "listed companies and coins; anything else is dropped), a quoted call newer than anything Eidolum "
         "has (the forecaster's Eidolum id, the stock symbol, up or down), or the Eidolum id of "
         "a forecaster someone asked about. Never a name you typed, your question or anything "
         "about you. A portfolio check and a watchlist send no such note at all. Each note "

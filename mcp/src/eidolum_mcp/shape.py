@@ -3592,8 +3592,8 @@ GAP_COUNTED_NAME = (
     "(nothing about the user is sent), and the most-asked names are added first."
 )
 GAP_COUNTED_TICKER = (
-    "Eidolum has no calls on this yet. The symbol was counted anonymously "
-    "(nothing about the user is sent), and the most-asked are collected first."
+    "Eidolum has no calls on this yet. Listed symbols that are asked for are counted "
+    "anonymously (nothing about the user is sent), and the most-asked are collected first."
 )
 GAP_COUNTED_CALL = (
     "If this call is new, Eidolum does not have it yet: its latest call from this "
