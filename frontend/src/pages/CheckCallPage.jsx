@@ -124,7 +124,11 @@ export default function CheckCallPage() {
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />Timestamp proof</a>
                   </li>
                   <li>Hash the list the way the file explains: the result must equal the seal, and this call's fingerprint must be in it.</li>
-                  <li>Open the timestamp with the free OpenTimestamps tool: it shows the seal existed by that date.</li>
+                  <li>
+                    Update the timestamp with the free OpenTimestamps tool (<code className="font-mono">ots upgrade</code>), then open it.
+                    It names a Bitcoin block, and that block on any block explorer must show the same value
+                    (<code className="font-mono">ots --no-bitcoin verify</code> prints both). That shows the seal existed by the block's time.
+                  </li>
                 </ol>
                 {c.fingerprint && (
                   <p className="text-xs text-muted mt-2 break-all">This call's fingerprint: <code className="font-mono">{c.fingerprint}</code></p>
