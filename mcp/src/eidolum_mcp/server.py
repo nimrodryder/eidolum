@@ -604,7 +604,8 @@ def build_server(
 
     def _safe(out: dict[str, Any]) -> dict[str, Any]:
         shape.assert_safe(out)
-        return out
+        # G4: a person or stock answer starts with its result in one sentence.
+        return shape.with_answer(out)
 
     async def _company_symbol(client: EidolumClient, typed: str) -> str | None:
         """The symbol of a company typed by name ('Apple', 'nvidia'), from the
@@ -1503,7 +1504,7 @@ def build_server(
         # No gap notes from a portfolio (red team IR1): the symbols of one
         # check together are a piece of one person's holdings. The usage
         # ping's pf_answered word already says some were missing.
-        _safe(out)
+        out = _safe(out)
         # The assistant reads short lines (D5); the card reads the full answer.
         text = shape.portfolio_text(out)
         shape.assert_safe_text(text)

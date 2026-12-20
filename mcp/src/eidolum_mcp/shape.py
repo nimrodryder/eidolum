@@ -4251,3 +4251,118 @@ def pick_company(raw: str, rows: list[dict[str, Any]]) -> str | None:
         return None
     fits.sort()
     return fits[0][2]
+
+
+# ── G4: the answer in the first line ─────────────────────────────────────────
+# Every person and stock answer starts with "answer": one plain sentence with
+# its counts. Any % says that close counts half; a small sample says so; no
+# advice. The card shows it as the first line under its title.
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
+HALF = " (a close call counts half)"
+
+
+def _sentences(text: Any) -> list[str]:
+    return [x.strip() for x in _SENTENCE.split(text or "") if x.strip()] if isinstance(text, str) else []
+
+
+_PAREN = re.compile(r"\(([^()]*)\)")
+
+
+def _pct_note(text: str) -> str:
+    """``text`` as one sentence; when it has a %, say once, next to the
+    numbers, that a close call counts half."""
+    text = text.rstrip(".")
+    if "%" not in text or "counts half" in text:
+        return text + "."
+    at = text.index("%")
+    for m in _PAREN.finditer(text):
+        inner = m.group(1)
+        if ("close" in inner and m.start() > at) or (m.start() < at < m.end()):
+            return text[: m.end() - 1] + "; a close call counts half" + text[m.end() - 1 :] + "."
+    return text + HALF + "."
+
+
+def first_line(out: dict[str, Any]) -> str | None:
+    """The one-sentence result of a person or stock answer, or None for the
+    other answers (boards, overview, what was checked lately)."""
+    if not isinstance(out, dict):
+        return None
+    s = _sentences(out.get("summary"))
+    if isinstance(out.get("holdings"), list) and out.get("portfolio"):  # portfolio check
+        w = out.get("window") or {}
+        return w.get("line") or out.get("summary")
+    if out.get("stock") and out.get("forecaster"):  # check_call
+        if not s:
+            return None
+        line = s[0]
+        small = next((x for x in s[1:3] if "too few" in x or "not proven" in x), None)
+        return _pct_note(line + (" " + small if small else ""))
+    if isinstance(out.get("forecaster"), dict) and isinstance(out.get("accuracy"), dict):  # profile
+        car = (out["accuracy"] or {}).get("career") or {}
+        n = num(car.get("scored_calls"))
+        name = out["forecaster"].get("name") or "This forecaster"
+        if not n:
+            return f"{name} has no checked calls yet in Eidolum, so there is no record to judge."
+        verdict = {"proven": "a proven record", "not_proven": "not proven yet",
+                   "weak": "a weak record"}.get(out.get("record") or "")
+        line = (
+            f"{name}: {car.get('accuracy_pct')}% accuracy on {int(n):,} checked calls "
+            f"({int(num(car.get('right')) or 0):,} right, {int(num(car.get('close')) or 0):,} close, "
+            f"{int(num(car.get('wrong')) or 0):,} wrong)"
+        )
+        if verdict:
+            line += f"; {verdict}" + (f": {out['record_why']}" if out.get("record_why") else "")
+        return _pct_note(line)
+    if out.get("ticker") and isinstance(out.get("call_counts"), dict):  # ticker_calls
+        cc = out["call_counts"]
+        t = out["ticker"]
+        line = f"{t}: {int(num(cc.get('total')) or 0):,} calls in Eidolum"
+        if num(cc.get("up_pct")) is not None:
+            line += f", {cc['up_pct']}% said up"
+        best = (out.get("most_accurate_on_this_ticker") or [])
+        wall = [r for r in best if r.get("source") == "Wall St"]
+        top = (wall or best or [None])[0]
+        if top:
+            n = num(top.get("scored_calls_on_this_ticker"))
+            right = num(top.get("right"))
+            line += f"; best record on it: {_record_words(top)}"
+            if n is not None and n < MIN_TICKER_CALLS:
+                line += " (few checked calls: not proven yet)"
+        else:
+            line += "; nobody has enough checked calls on it to rank"
+        return line + "."
+    if isinstance(out.get("compared"), list):  # compare
+        acc = next((x for x in s if x.startswith("Accuracy:")), None)
+        lead = next((x for x in s if x.startswith("Lead:")), None)
+        if not acc:
+            return s[0] if s else None
+        return _pct_note(acc + (" " + lead if lead else ""))
+    if "open_calls_decided" in out or (out.get("video") and "found" in out):
+        return s[0] if s else None  # decided soon, video check
+    if isinstance(out.get("forecasters"), list) and out.get("period"):  # watchlist
+        return s[0] if s else None
+    if "matches" in out and "query" in out:  # search
+        m = out.get("matches") or []
+        q = out.get("query")
+        if not m:
+            return f"No tracked forecaster matches '{q}'."
+        if out.get("no_exact_match"):
+            return f"No exact match for '{q}': {len(m)} near {ev._plural(len(m), 'names')}, not the same person."
+        top = m[0]
+        n = int(num(top.get("scored_calls")) or 0)
+        return (
+            f"{len(m)} {'match' if len(m) == 1 else 'matches'} for '{q}'; first: {top.get('name')}"
+            + (f" ({top['source']})" if top.get("source") else "")
+            + (f", {n:,} checked calls" if n else ", no checked calls yet") + "."
+        )
+    return None
+
+
+def with_answer(out: dict[str, Any]) -> dict[str, Any]:
+    """``out`` with "answer" as its first field, when it is a person or stock
+    answer (G4)."""
+    if not isinstance(out, dict) or "answer" in out:
+        return out
+    line = first_line(out)
+    return {"answer": line, **out} if line else out

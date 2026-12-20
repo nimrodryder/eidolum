@@ -320,7 +320,9 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       val.appendChild(el("b", "", pct(block.accuracy_pct)));
       val.appendChild(document.createTextNode(" "));
       // A capped count is a floor, not the period's total: show it as "500+".
-      val.appendChild(el("small", "", cols && !block.coverage_note ? "right" : "on " + (block.coverage_note ? fmt(n) + "+ calls" : calls(n, "calls"))));
+      // "accuracy", not "right": 72.5% beside "27 right of 40" read as a sum that
+      // did not add up (close counts half). Red team carry-over, 2026-12-20.
+      val.appendChild(el("small", "", cols && !block.coverage_note ? "accuracy" : "on " + (block.coverage_note ? fmt(n) + "+ calls" : calls(n, "calls"))));
     } else {
       val.appendChild(el("small", "", note || "no checked calls"));
     }
@@ -549,7 +551,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (career.scored_calls >= 10) {
       var hero = el("div", "hero");
       hero.appendChild(el("b", "", pct(career.accuracy_pct)));
-      hero.appendChild(el("span", "", "right over their whole career"));
+      hero.appendChild(el("span", "", "accuracy over their whole career"));
       card.appendChild(hero);
     }
     var rows = el("div", "rows");
@@ -1289,7 +1291,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], ["Checked on", (c.check_date || "soon") + (left ? " (" + left + ")" : "")]]);
       if (rec.scored_calls) {
         var rl = el("div", "split", "Their record: ");
-        rl.appendChild(document.createTextNode(isNum(rec.accuracy_pct) && rec.scored_calls >= 10 ? pct(rec.accuracy_pct) + " right on " + calls(rec.scored_calls, "checked calls") : fmt(rec.right) + " of " + fmt(rec.scored_calls) + " right"));
+        rl.appendChild(document.createTextNode(isNum(rec.accuracy_pct) && rec.scored_calls >= 10 ? pct(rec.accuracy_pct) + " accuracy on " + calls(rec.scored_calls, "checked calls") : fmt(rec.right) + " of " + fmt(rec.scored_calls) + " right"));
         if (sampleFlag(rec.scored_calls)) rl.appendChild(document.createTextNode(", " + sampleFlag(rec.scored_calls)));
         e.appendChild(rl);
       } else e.appendChild(el("div", "split", "No checked calls yet."));
@@ -1479,6 +1481,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       else if (d.period && Array.isArray(d.forecasters)) renderWatch(d);
       else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);
       else if (isNum(d.forecasters_tracked) && isNum(d.calls_tracked)) renderOverview(d);
+      // G4: the answer's own one-line result, first under the title. The
+      // portfolio card has its own top lines and search its own title.
+      var h0 = card.firstChild;
+      if (typeof d.answer === "string" && d.answer && h0 && h0.querySelector && h0.querySelector("h1") && !card.querySelector(".lede")
+          && !(Array.isArray(d.holdings) && d.portfolio) && !Array.isArray(d.matches))
+        card.insertBefore(el("div", "lede", d.answer), h0.nextSibling);
     } catch (e) {
       // A card that cannot be drawn says so in one line; the answer in the chat is unaffected.
       while (card.firstChild) card.removeChild(card.firstChild);
@@ -1514,8 +1522,15 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // (eidolum_search_forecasters, date_from) off the card.
     why = why.replace(/\bdate_from\b/g, "the start date").replace(/\bdate_to\b/g, "the end date")
       .replace(/\s*\([^)]*\b[a-z]+_[a-z_]+\b[^)]*\)/g, "");
-    why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x); }).join("").trim();
+    // Near names come with an id and a note for the assistant: neither is for the card.
+    why = why.replace(/, id \d+/g, "");
+    why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x); }).join("").trim();
     if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
+    // A miss gets a plain title (red team carry-over: the unknown-symbol card had none).
+    var head = /No exact match/.test(why) ? "No exact match"
+      : /has no calls on|not a ticker symbol|Pass a plain symbol/.test(why) ? "Not a stock Eidolum has"
+      : /no forecaster|No forecaster|None of these names/.test(why) ? "Not found in Eidolum" : null;
+    if (head) { card.appendChild(el("h1", "", head)); card.setAttribute("aria-label", "Eidolum: " + head); }
     if (why.length > 240) why = why.slice(0, 240).replace(/\s+\S*$/, "") + "\u2026";
     card.appendChild(el("div", "partial", why || "Eidolum could not answer this one. The reply says why."));
     var tip = errorTip(why);
