@@ -1,41 +1,28 @@
-name: tmp skill fetch (delete after) - IR round
+name: tmp skill fetch (delete after) - CR5 solve
 on:
   push:
     branches: [tmp-skill-fetch]
 permissions:
-  contents: write
+  contents: read
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    env:
+      EIDOLUM_MCP_USAGE: "off"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v4
-        with: { node-version: "22" }
-      - run: git fetch --depth=1 origin mcp-learn-from-use && git checkout FETCH_HEAD -- mcp && git log -1 --format=%h FETCH_HEAD && grep -m1 version mcp/pyproject.toml
-      - run: cd mcp && pip install -e .
-      - name: Serve the branch three ways (usage pings off)
+      - run: git fetch --depth=1 origin mcp-compact-answers && git checkout FETCH_HEAD -- mcp && git log -1 --format=%h FETCH_HEAD
+      - run: cd mcp && pip install -q -e ".[test]"
+      - name: Solve the 60 questions on frozen live data (no model)
         run: |
           cd mcp
-          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=200 EIDOLUM_TRY_RATE_CEILING=0 PORT=8801 nohup python app.py > a.log 2>&1 &
-          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=2 PORT=8802 nohup python app.py > b.log 2>&1 &
-          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_WARM=off PORT=8803 nohup python app.py > c.log 2>&1 &
-          for port in 8801 8802; do
-            for i in $(seq 1 120); do [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:$port/try/example?n=2)" = 200 ] && break; sleep 0.5; done
-            echo "$port examples: $(curl -s -o /dev/null -w '%{http_code}' localhost:$port/try/example?n=0)"
-          done
-      - run: python .github/tmp/try_timing.py
-        continue-on-error: true
-      - name: Pictures
-        run: |
-          mkdir shots && cd shots && npm init -y >/dev/null && npm i playwright@1 axe-core@4 >/dev/null && npx playwright install --with-deps chromium >/dev/null
-          NODE_PATH=$PWD/node_modules node ../.github/tmp/try_shots.js
-          NODE_PATH=$PWD/node_modules node ../.github/tmp/request_shots.js
-      - name: Push the pictures to branch tmp-try-shots (artifact downloads are blocked from the build sandbox)
-        run: |
-          cat shots/out/report.json
-          mkdir /tmp/pub && cp shots/out/* /tmp/pub/ && cd /tmp/pub && git init -q -b tmp-try-shots && git add . \
-            && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Part H + I3 pictures" \
-            && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp-try-shots
+          python scripts/task_check.py --solve --kinds spread user absent live --snapshot "$RUNNER_TEMP/s.json" || true
+          python scripts/task_check.py --solve --kinds spread user absent live --snapshot "$RUNNER_TEMP/s.json" --view structured | tail -1 || true
+          python - <<'PY'
+          import json, os
+          d = json.load(open(os.environ["RUNNER_TEMP"] + "/s.json"))
+          print("snapshot day", d["today"], "reads", len(d["reads"]), "non-200", sum(1 for v in d["reads"].values() if v[0] != 200))
+          PY
