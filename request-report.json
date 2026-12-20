@@ -1,0 +1,244 @@
+[
+ {
+  "name": "r1-load-empty",
+  "theme": "light",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r2-load-candidate",
+  "theme": "light",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "Lyn Alden",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r3-load-video",
+  "theme": "light",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "dQw4w9WgXcQ",
+  "label": "The video's link",
+  "kind": "video",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r4-load-typed-name",
+  "theme": "light",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "Zorblat Finance",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r5-press-with-empty-box",
+  "theme": "light",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "Type the name.",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r6-server-refuses-email",
+  "theme": "light",
+  "loadPosts": 0,
+  "posts": [
+   {
+    "url": "http://127.0.0.1:8801/request",
+    "body": "{\"kind\":\"name\",\"value\":\"me@example.com\"}"
+   }
+  ],
+  "errs": [
+   "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "me@example.com",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "Type the name of a channel or account only (up to 6 words), without links, e-mail addresses or phone numbers.",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r1-load-empty",
+  "theme": "dark",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r2-load-candidate",
+  "theme": "dark",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "Lyn Alden",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r3-load-video",
+  "theme": "dark",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "dQw4w9WgXcQ",
+  "label": "The video's link",
+  "kind": "video",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r4-load-typed-name",
+  "theme": "dark",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "Zorblat Finance",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r5-press-with-empty-box",
+  "theme": "dark",
+  "loadPosts": 0,
+  "posts": [],
+  "errs": [],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "Type the name.",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ },
+ {
+  "name": "r6-server-refuses-email",
+  "theme": "dark",
+  "loadPosts": 0,
+  "posts": [
+   {
+    "url": "http://127.0.0.1:8801/request",
+    "body": "{\"kind\":\"name\",\"value\":\"me@example.com\"}"
+   }
+  ],
+  "errs": [
+   "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ],
+  "foreign": [],
+  "axe": [],
+  "sideways": false,
+  "value": "me@example.com",
+  "label": "Its name",
+  "kind": "name",
+  "msg": "Type the name of a channel or account only (up to 6 words), without links, e-mail addresses or phone numbers.",
+  "small": [],
+  "radioRows": [
+   44,
+   44
+  ]
+ }
+]
