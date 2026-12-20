@@ -5,8 +5,9 @@ on:
 jobs:
   fetch:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: cd mcp && pip install -e . && python ../.github/tmp/snapshot.py
+      - run: cd mcp && pip install -e . && python ../.github/tmp/instrument.py
