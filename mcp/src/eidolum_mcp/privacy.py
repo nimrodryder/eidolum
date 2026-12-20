@@ -1,0 +1,109 @@
+"""The plug-in's privacy text, served at /privacy on the plug-in's own host.
+
+One source: the landing page links here, and the words must match what the
+code sends (usage.py, client.py, hosting.py). Change this file in the same
+pull request as any change to what the plug-in sends. The wording is
+Nimrod's statement; a draft until he approves it.
+
+Kept in step with section 9 of www.eidolum.com/privacy, which says the same
+for the site.
+"""
+
+from __future__ import annotations
+
+import html
+
+CONTACT = "nimrodryder@gmail.com"  # the same address the site's privacy page gives
+
+# (heading, paragraph). Plain text; escaped when drawn.
+SECTIONS: list[tuple[str, str]] = [
+    (
+        "What this is",
+        "Eidolum's plug-in lets AI assistants such as Claude look up forecasters' public track "
+        "records. It only reads Eidolum's own data. It works the same whether you add it by its "
+        "address ({url}) or run it on your own computer. It needs no account and no sign-in.",
+    ),
+    (
+        "What it sends to Eidolum for each tool call",
+        "One anonymous count: the tool's name, whether it ran hosted or locally, the AI app's "
+        "family (for example \"claude\" or \"cursor\"; anything else becomes \"other\"), and, each "
+        "from a fixed list: how the call went (worked, empty, not found, unusable input, slow or "
+        "failed), the kind of input it could not use as typed (a company name instead of a "
+        "symbol, an index fund, Hebrew, a theme word, a date in another format), whether the app "
+        "shows the plug-in's visual cards, and the plug-in's version number. A call to a tool "
+        "that does not exist is counted without its name. Your question, your name and an "
+        "account id are never sent with it. Like any website, Eidolum's server sees the network "
+        "address a request comes from; Eidolum's own code uses it only for a one-minute rate "
+        "limit kept in memory and does not store it with the count (the hosting company's "
+        "request log is described below). When the plug-in runs on your own computer, the "
+        "count leaves from your computer's network address; with the hosted plug-in, it leaves "
+        "from the plug-in's server, not from you.",
+    ),
+    (
+        "Calls that went wrong",
+        "When a call fails, comes back empty or does not find what was asked, the count also "
+        "carries that call's public inputs only: a stock symbol, a forecaster's numeric id, a "
+        "sector from a fixed list, a year or dates, and switches such as the source or up / down. "
+        "Typed names, Hebrew or any other free text are never sent. Eidolum keeps each such case "
+        "for 90 days after it was last seen and asks it again every night with an automated "
+        "test. These cases never change anyone's record or ranking.",
+    ),
+    (
+        "Requested videos",
+        "Checking a YouTube video through the plug-in only reads: nothing is saved. (Eidolum's "
+        "own video check page on the website can save a video's public id on a list of "
+        "requested videos; nothing about you is saved with it.)",
+    ),
+    (
+        "Gaps in an answer",
+        "When an answer comes up short, the plug-in sends one more anonymous note saying what "
+        "was missing: a stock symbol with no calls, a quoted call newer than anything Eidolum "
+        "has (the forecaster's Eidolum id, the stock symbol, up or down), or the Eidolum id of "
+        "a forecaster someone asked about. Never a name you typed, your question or anything "
+        "about you. Every note is deleted after 90 days.",
+    ),
+    (
+        "The hosted service",
+        "To stop abuse, the hosted plug-in counts requests per network address for one minute, "
+        "in memory only; that count is not written down or sent anywhere. The plug-in itself "
+        "keeps no request logs with addresses or questions. The plug-in and Eidolum's data "
+        "server run on Railway, which keeps a log of every request it carries: the network "
+        "address, the browser or app type and the time of each request, for up to 90 days, "
+        "under Railway's own policy, and Eidolum cannot turn that log off. The plug-in's lookups "
+        "to Eidolum's data server carry what is looked up (a stock symbol, a forecaster's name "
+        "or id) in the web address, so that log holds them, next to the address of whoever "
+        "sent the lookup: with the hosted plug-in that is the plug-in's server; on your own "
+        "computer it is yours. When you use the hosted plug-in through Claude or ChatGPT, the "
+        "address that reaches the plug-in is the assistant company's, not yours. The plug-in reaches Eidolum's data "
+        "with a key of its own, which says nothing about you.",
+    ),
+    (
+        "Turning it off",
+        "If you run the plug-in on your own computer, set EIDOLUM_MCP_USAGE=off and it sends "
+        "no counts or notes at all.",
+    ),
+    (
+        "Contact",
+        "Questions or requests about this: {contact}.",
+    ),
+]
+
+
+def privacy_html(url: str, version: str) -> str:
+    """The privacy page, self-contained (no outside requests)."""
+    body = []
+    for head, text in SECTIONS:
+        para = html.escape(text.format(url=url, contact=CONTACT), quote=False)
+        body.append(f"<h2>{html.escape(head, quote=False)}</h2>\n<p>{para}</p>")
+    return (
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        "<title>Eidolum plug-in: privacy</title>\n"
+        "<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;"
+        "padding:0 16px;line-height:1.55;color:#1a1a1a;background:#fff}"
+        "@media (prefers-color-scheme: dark){body{color:#e8e6e1;background:#0d0f13}a{color:#D4A843}}"
+        "h2{font-size:1.05rem;margin-top:1.6em}</style></head><body>\n"
+        "<h1>Eidolum plug-in: privacy</h1>\n"
+        + "\n".join(body)
+        + f"\n<p><a href=\"/\">Back</a> &middot; Version {html.escape(version)}.</p>\n</body></html>"
+    )

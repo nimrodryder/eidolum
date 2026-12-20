@@ -197,7 +197,11 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   }
   // "right" -> "Right": a result word is capitalised (brand).
   function cap(w) { w = String(w || ""); return w.charAt(0).toUpperCase() + w.slice(1); }
-  function linkOk(url) { return typeof url === "string" && (url === SITE || url.indexOf(SITE + "/") === 0); }
+  // A host that says hostCapabilities.openLinks === false (the plug-in's own
+  // first page while the site is down) gets no link buttons at all, so no
+  // button on the card leads nowhere. Hosts that leave it out keep links.
+  var linksOn = true;
+  function linkOk(url) { return linksOn && typeof url === "string" && (url === SITE || url.indexOf(SITE + "/") === 0); }
   function open(url) { post({ id: nextId++, method: "ui/open-link", params: { url: url } }); }
   // A ticker asks the natural next question in the chat; the user sees it sent as theirs.
   var asking = {};
@@ -1488,6 +1492,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       return;
     }
     if (m.id === 1 && m.result) {
+      if (m.result.hostCapabilities && m.result.hostCapabilities.openLinks === false) linksOn = false;
       applyContext(m.result.hostContext);
       ready = true;
       post({ method: "ui/notifications/initialized" });

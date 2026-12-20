@@ -12,11 +12,10 @@ typed name or any other free text. The backend does not store IP addresses.
 
 Gap notes (same switch): when an answer comes up short, one more small
 request says what was missing, so Eidolum collects the most-asked gaps
-first: a forecaster name that matched nobody, a stock symbol with no calls,
-a quoted call (forecaster id + symbol + up/down) newer than anything
-Eidolum has, or the id of a tracked forecaster someone asked about. Never
-the question, never anything about the user. The backend screens names
-(no e-mail, link or phone number) and deletes entries after 90 days.
+first: a stock symbol with no calls, a quoted call (forecaster id + symbol
++ up/down) newer than anything Eidolum has, or the id of a tracked
+forecaster someone asked about. Never a typed name, never the question,
+never anything about the user. The backend deletes entries after 90 days.
 
 Turn both off with the environment variable EIDOLUM_MCP_USAGE=off.
 """

@@ -1,6 +1,7 @@
 """Gap notes: when an answer comes up short, one small POST says what was
-missing (a name, a symbol, a quoted call, a forecaster id), never the
-question; it is off with the usage switch and never breaks an answer."""
+missing (a symbol, a quoted call, a forecaster id), never the question and
+never a typed name (directory policy 1.E, 2026-12-20); it is off with the
+usage switch and never breaks an answer."""
 
 from __future__ import annotations
 
@@ -26,13 +27,15 @@ def _api(**overrides: tuple[int, Any]) -> FakeAPI:
     return FakeAPI({"/api/mcp/usage": (204, None), DEMAND: (204, None), **overrides})
 
 
-async def test_unknown_name_in_search_is_noted_and_said():
+async def test_unknown_name_in_search_is_not_sent_and_not_claimed():
     api = _api(**{"/api/analysts": (200, [])})
     out = data(await call(api, "eidolum_search_forecasters", {"query": "Someone New"},
                           report_usage=True))
     assert out["matches"] == []
-    assert out["gap_counted"] == shape.GAP_COUNTED_NAME
-    assert _notes(api) == [{"kind": "name", "value": "Someone New"}]
+    assert "gap_counted" not in out
+    assert _notes(api) == []
+    sent = json.dumps([json.loads(r.content) for r in api.requests if r.method == "POST"])
+    assert "Someone New" not in sent
 
 
 async def test_found_names_send_no_name_note():
@@ -51,10 +54,10 @@ async def test_nothing_is_sent_when_usage_is_off():
 
 
 async def test_a_failing_note_never_breaks_the_answer():
-    api = FakeAPI({"/api/analysts": (200, []), DEMAND: (500, {"detail": "boom"})})
-    out = data(await call(api, "eidolum_search_forecasters", {"query": "Someone New"},
-                          report_usage=True))
-    assert out["matches"] == []
+    api = FakeAPI({"/api/stock/ZZZZQ": (404, {"detail": "none"}), DEMAND: (500, {"detail": "boom"}),
+                   "/api/mcp/usage": (204, None)})
+    res = await call(api, "eidolum_ticker_calls", {"ticker": "zzzzq"}, report_usage=True)
+    assert res.is_error and "ZZZZQ" in res.content[0].text
     assert len(_notes(api)) == 1
 
 
@@ -64,12 +67,12 @@ async def test_profile_lookup_counts_interest_by_id_only():
     assert _notes(api) == [{"kind": "forecaster", "forecaster_id": 1106}]
 
 
-async def test_unknown_name_in_profile_lookup_is_noted_in_the_error():
+async def test_unknown_name_in_profile_lookup_is_not_sent():
     api = _api(**{"/api/analysts": (200, [])})
     res = await call(api, "eidolum_get_forecaster", {"forecaster": "Nobody Known"},
                      report_usage=True)
-    assert res.is_error and "counted anonymously" in res.content[0].text
-    assert _notes(api) == [{"kind": "name", "value": "Nobody Known"}]
+    assert res.is_error and "counted anonymously" not in res.content[0].text
+    assert _notes(api) == []
 
 
 async def test_stock_without_calls_is_noted():
@@ -102,18 +105,17 @@ async def test_recent_call_already_in_eidolum_is_not_noted():
     assert _notes(api) == []
 
 
-async def test_watchlist_and_compare_note_unknown_names_only():
+async def test_watchlist_and_compare_send_no_name_notes():
     api = _api(**{"/api/analysts": (200, [])})
-    res = await call(api, "eidolum_watchlist", {"forecasters": ["Ghost Analyst", "1106"]},
-                     report_usage=True)
-    out = data(res)
-    assert out["gap_counted"] == shape.GAP_COUNTED_NAME
-    assert _notes(api) == [{"kind": "name", "value": "Ghost Analyst"}]
+    out = data(await call(api, "eidolum_watchlist", {"forecasters": ["Ghost Analyst", "1106"]},
+                          report_usage=True))
+    assert "gap_counted" not in out
+    assert all(n.get("kind") != "name" for n in _notes(api))
     api = _api(**{"/api/analysts": (200, [])})
     res = await call(api, "eidolum_compare", {"first": "Ghost Analyst", "second": "1106"},
                      report_usage=True)
-    assert res.is_error and "counted anonymously" in res.content[0].text
-    assert _notes(api) == [{"kind": "name", "value": "Ghost Analyst"}]
+    assert res.is_error and "counted anonymously" not in res.content[0].text
+    assert _notes(api) == []
 
 
 async def test_ids_are_never_sent_as_names():
@@ -131,3 +133,15 @@ def test_quoted_call_missing_rules():
         {"on_ticker": {}, "calls": [{"prediction_date": "2026-12-08T00:00:00"}]}, today
     )
     assert shape.quoted_call_missing({"on_ticker": {"last_call_date": "garbage"}}, today)
+
+
+async def test_video_lookup_asks_the_api_not_to_save():
+    """readOnlyHint: the plug-in's video lookup only reads (save=0)."""
+    from tests.test_video import _video_body
+
+    api = _api(**{"/api/simple/video-check": (200, {"status": "not_tracked"})})
+    out = data(await call(api, "eidolum_video_check", {"url": "https://youtu.be/Ab3_dEf-9hI"}))
+    assert out["found"] is False and "requested" not in out
+    (req,) = [r for r in api.requests if r.url.path == "/api/simple/video-check"]
+    assert req.url.params.get("save") == "0"
+    assert _video_body  # the found case is covered in test_video.py

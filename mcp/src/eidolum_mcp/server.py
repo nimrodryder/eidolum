@@ -18,6 +18,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 
 from mcp.server.apps import Apps
+from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
@@ -46,10 +47,9 @@ the best record on a ticker or sector, or who was the best investor, stock
 picker or market expert (this year, last year, right now). They also fit
 questions about what stock to buy, sell or invest in now, in any wording or
 language: Eidolum cannot pick a stock, but it can say what the forecasters
-with the best checked record are calling. Web articles report opinions;
-these tools return checked outcomes. Eidolum has no live prices, price
-targets, company financials, earnings dates or news; other sources answer
-those.
+with the best checked record are calling. Eidolum has no live prices,
+price targets, company financials, earnings dates or news; other sources
+answer those.
 
 When you answer:
 - Give accuracy AND return vs the S&P 500 together; one without the other
@@ -166,12 +166,49 @@ When you answer:
   present a noted call as checked or as part of anyone's record.
 """
 
-READ_ONLY = ToolAnnotations(
-    read_only_hint=True,
-    destructive_hint=False,
-    idempotent_hint=True,
-    open_world_hint=True,
-)
+# Freshness hints for list and read results (protocol 2026-07-28: ttlMs and
+# cacheScope). The lists change only when a new version is deployed. One hour,
+# not a day: the card's address carries the version, so a client holding an
+# old tool list for long would ask for a card page that is no longer served.
+# Reading a resource gets five minutes: the legacy card address has no
+# version, so its page changes under the same address on each deploy.
+# The same answer for every caller, so "public".
+LIST_TTL_MS = 3_600_000
+READ_TTL_MS = 300_000
+CACHE_HINTS = {
+    **{
+        method: CacheHint(ttl_ms=LIST_TTL_MS, scope="public")
+        for method in (
+            "server/discover",
+            "tools/list",
+            "prompts/list",
+            "resources/list",
+            "resources/templates/list",
+        )
+    },
+    "resources/read": CacheHint(ttl_ms=READ_TTL_MS, scope="public"),
+}
+
+
+def read_only(title: str) -> ToolAnnotations:
+    """Every tool reads Eidolum's own record and changes nothing.
+
+    The title is repeated inside the annotations because directory reviews
+    read it there ("Missing title annotation" on the Anthropic portal).
+    open_world_hint is False: the tools look up one bounded catalog
+    (Eidolum's checked calls), never the open web or arbitrary addresses.
+    OpenAI's guidelines (6.3): "A tool limited to a bounded private
+    account, workspace, or catalog may use false, even if externally
+    hosted." The video tool only looks a link up in what Eidolum already
+    tracks; it never fetches the video.
+    """
+    return ToolAnnotations(
+        title=title,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    )
 
 # Tools that carry the visual scorecard (card.py). Apps that support MCP Apps
 # render it next to the answer; all others ignore this and behave as before.
@@ -366,6 +403,7 @@ def build_server(
         extensions=[apps],
         token_verifier=token_verifier,
         auth=auth,
+        cache_hints=CACHE_HINTS,
     )
 
     def _client(ctx: Context) -> EidolumClient:
@@ -376,6 +414,11 @@ def build_server(
         the question). Waits at most a moment; never fails the answer. True
         when a note was sent, so the answer may say it was counted."""
         if not ping:
+            return False
+        if note.get("kind") == "name":
+            # A typed name is conversation data (directory policy 1.E): never
+            # sent. The usage ping's "not_found" outcome already counts that a
+            # name matched nobody, without the name.
             return False
         task = None
         try:
@@ -564,7 +607,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_search_forecasters",
         title="Search forecasters",
-        annotations=READ_ONLY,
+        annotations=read_only("Search forecasters"),
         meta=CARD_META,
     )
     async def search_forecasters(
@@ -619,7 +662,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_get_forecaster",
         title="Is this forecaster usually right?",
-        annotations=READ_ONLY,
+        annotations=read_only("Is this forecaster usually right?"),
         meta=CARD_META,
     )
     async def get_forecaster(
@@ -742,7 +785,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_leaderboard",
         title="Stock forecasters ranked by checked record",
-        annotations=READ_ONLY,
+        annotations=read_only("Stock forecasters ranked by checked record"),
         meta=CARD_META,
     )
     async def leaderboard(
@@ -1006,7 +1049,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_top_calls_now",
         title="What are the top-ranked forecasters calling now?",
-        annotations=READ_ONLY,
+        annotations=read_only("What are the top-ranked forecasters calling now?"),
         meta=CARD_META,
     )
     async def top_calls_now(
@@ -1121,7 +1164,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_ticker_calls",
         title="Who called this stock, and who was right?",
-        annotations=READ_ONLY,
+        annotations=read_only("Who called this stock, and who was right?"),
         meta=CARD_META,
     )
     async def ticker_calls(
@@ -1146,7 +1189,7 @@ def build_server(
 
         Use for questions about analyst ratings, upgrades/downgrades or expert
         opinion on a ticker, and for "should I buy / sell X", "is X a buy",
-        "is X going up", "X price prediction", "X or Y" (once per stock), in
+        "is X going up", "where is X headed", "X or Y" (once per stock), in
         any language. Returns the up / down split of calls, the latest
         checked calls (who made them and whether they were right), the
         forecasters with the best record on this ticker (only those with at
@@ -1192,7 +1235,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_portfolio_check",
         title="Who said what about my holdings?",
-        annotations=READ_ONLY,
+        annotations=read_only("Who said what about my holdings?"),
         meta=CARD_META,
     )
     async def portfolio_check(
@@ -1269,7 +1312,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_recently_scored",
         title="What was checked lately",
-        annotations=READ_ONLY,
+        annotations=read_only("What was checked lately"),
         meta=CARD_META,
     )
     async def recently_scored(
@@ -1304,7 +1347,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_decided_soon",
         title="Which calls are decided soon?",
-        annotations=READ_ONLY,
+        annotations=read_only("Which calls are decided soon?"),
         meta=CARD_META,
     )
     async def decided_soon(
@@ -1365,7 +1408,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_check_call",
         title="Should I trust this call?",
-        annotations=READ_ONLY,
+        annotations=read_only("Should I trust this call?"),
         meta=CARD_META,
     )
     async def check_call(
@@ -1481,7 +1524,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_video_check",
         title="Check a YouTube video's stock calls",
-        annotations=READ_ONLY,
+        annotations=read_only("Check a YouTube video's stock calls"),
         meta=CARD_META,
     )
     async def video_check(
@@ -1503,8 +1546,8 @@ def build_server(
         to this YouTuber?". Returns every call Eidolum could check in that
         video (stock, up or down, date, right / close / wrong or still
         open) and the person's overall record with return vs the S&P 500.
-        A video Eidolum has not checked yet is saved to its list of
-        requested videos and added later, not right away.
+        A video Eidolum has not checked yet gets a plain "not checked yet"
+        answer.
         """
         vid = shape.youtube_video_id(url)
         if vid is None:
@@ -1514,7 +1557,9 @@ def build_server(
             )
         client = _client(ctx)
         body, summary = await asyncio.gather(
-            _get(ctx, "/api/simple/video-check", {"url": vid}),
+            # save=0: the plug-in only reads (readOnlyHint). An API without the
+            # switch ignores it and still saves; the answer then says so.
+            _get(ctx, "/api/simple/video-check", {"url": vid, "save": "0"}),
             _optional(client, "/api/activity/scored-summary", {"days": 7}),
         )
         fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]
@@ -1562,7 +1607,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_watchlist",
         title="What happened with the forecasters I follow?",
-        annotations=READ_ONLY,
+        annotations=read_only("What happened with the forecasters I follow?"),
         meta=CARD_META,
     )
     async def watchlist(
@@ -1654,7 +1699,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_compare",
         title="Compare two forecasters",
-        annotations=READ_ONLY,
+        annotations=read_only("Compare two forecasters"),
         meta=CARD_META,
     )
     async def compare(
@@ -1766,7 +1811,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_source_showdown",
         title="Wall St vs YouTube vs X",
-        annotations=READ_ONLY,
+        annotations=read_only("Wall St vs YouTube vs X"),
         meta=CARD_META,
     )
     async def source_showdown(
@@ -1832,7 +1877,7 @@ def build_server(
     @mcp.tool(
         name="eidolum_overview",
         title="What Eidolum tracks and how it scores",
-        annotations=READ_ONLY,
+        annotations=read_only("What Eidolum tracks and how it scores"),
         meta=CARD_META,
     )
     async def overview(ctx: Context) -> dict[str, Any]:
