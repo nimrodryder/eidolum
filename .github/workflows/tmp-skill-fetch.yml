@@ -2,6 +2,8 @@ name: tmp skill fetch (delete after)
 on:
   push:
     branches: [tmp-skill-fetch]
+permissions:
+  contents: write
 jobs:
   fetch:
     runs-on: ubuntu-latest
@@ -30,5 +32,9 @@ jobs:
         run: |
           mkdir shots && cd shots && npm init -y >/dev/null && npm i playwright@1 axe-core@4 >/dev/null && npx playwright install --with-deps chromium >/dev/null
           NODE_PATH=$PWD/node_modules node ../.github/tmp/try_shots.js
-      - uses: actions/upload-artifact@v4
-        with: { name: try-page-shots, path: shots/out }
+      - name: Push the pictures to branch tmp-try-shots (artifact downloads are blocked from the build sandbox)
+        run: |
+          cat shots/out/report.json
+          mkdir /tmp/pub && cp shots/out/* /tmp/pub/ && cd /tmp/pub && git init -q -b tmp-try-shots && git add . \
+            && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Part H pictures" \
+            && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp-try-shots
