@@ -20,6 +20,9 @@ T1b = datetime(2026, 12, 15, 18, 0)
 T2 = datetime(2026, 12, 16, 10, 0)
 
 
+
+LISTED = ("ABCD", "ZZZZ", "EFGH", "OLD", "NEW", "AAA", "BBB", "CCC", "BAD", "NVDA")
+
 class TestScreening(unittest.TestCase):
     def test_names_are_normalised(self):
         self.assertEqual(pd.clean_name("  @MeetKevin "), "meetkevin")
@@ -81,6 +84,11 @@ class _Base:
             c.execute(text("DROP TABLE IF EXISTS config"))
             c.execute(text("CREATE TABLE config (key VARCHAR PRIMARY KEY, value VARCHAR)"))
             c.execute(text("INSERT INTO config VALUES ('duels_enabled', 'true')"))
+            # The listed-company list (IR2): only these symbols are kept.
+            c.execute(text("DROP TABLE IF EXISTS company_profiles"))
+            c.execute(text("CREATE TABLE company_profiles (ticker VARCHAR PRIMARY KEY)"))
+            for t in LISTED:
+                c.execute(text("INSERT INTO company_profiles VALUES (:t)"), {"t": t})
         self.db = sessionmaker(bind=self.engine)()
 
     def tearDown(self):
@@ -179,6 +187,19 @@ class _Base:
         self.assertNotIn("מניות", line)
         # Older than a week: not in the weekly line.
         self.assertIsNone(pd.summary_line(self.db, now=T2 + timedelta(days=8)))
+
+    def test_ticker_kept_only_when_listed(self):
+        # A string that only looks like a symbol (initials, a surname, a
+        # private company) is typed text: dropped (red team IR2).
+        self.assertFalse(pd.record(self.db, "ticker", "JSMITH", now=T1))
+        self.assertIsNone(self.stored("plugin_demand:ticker:JSMITH"))
+        self.assertTrue(pd.record(self.db, "ticker", "ABCD", now=T1))
+        self.assertTrue(pd.record(self.db, "ticker", "DOGE", now=T1))  # coin list
+        with self.engine.begin() as c:
+            c.execute(text("DROP TABLE company_profiles"))
+        # No list to check against: fail closed.
+        self.assertFalse(pd.record(self.db, "ticker", "EFGH", now=T1))
+        self.assertTrue(pd.record(self.db, "call", forecaster_id=1, ticker="ZZZZ", now=T1))
 
     def test_corrupt_row_is_reset_not_crash(self):
         self.db.execute(text("INSERT INTO config VALUES ('plugin_demand:ticker:BAD', 'not json')"))

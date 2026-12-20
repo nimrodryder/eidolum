@@ -10,7 +10,11 @@ Kinds of gap:
   name        a forecaster name / handle that matched nobody (typed text,
               normalised and screened: no e-mail, link or phone number,
               at most 6 words / 60 characters)
-  ticker      a stock symbol with no calls in Eidolum
+  ticker      a stock symbol with no calls in Eidolum, kept only when it is a
+              listed symbol Eidolum already knows (company_profiles, the
+              listed-company list; ticker_sectors; the coin list). Anything
+              else that merely looks like a symbol (a surname, initials, a
+              private company) is typed text and is dropped (red team IR2).
   call        a quoted call (forecaster id + stock + direction) newer than
               anything Eidolum has from that forecaster on that stock
   forecaster  a tracked forecaster asked about (to fill their history first)
@@ -109,6 +113,25 @@ def entry_key(kind: str, value=None, forecaster_id=None, ticker=None,
     return None
 
 
+def listed(db, ticker: str) -> bool:
+    """True when the symbol is on a list Eidolum already holds. Fails closed:
+    a missing table or a read error means the note is not kept."""
+    try:
+        from crypto_prices import CRYPTO_TICKERS
+        if ticker in CRYPTO_TICKERS:
+            return True
+    except Exception:
+        pass
+    for sql in ("SELECT 1 FROM company_profiles WHERE ticker = :t LIMIT 1",
+                "SELECT 1 FROM ticker_sectors WHERE ticker = :t LIMIT 1"):
+        try:
+            if db.execute(sql_text(sql), {"t": ticker}).first() is not None:
+                return True
+        except Exception:
+            _rollback(db)
+    return False
+
+
 def _load(raw) -> dict:
     try:
         data = json.loads(raw) if isinstance(raw, str) else {}
@@ -144,6 +167,8 @@ def record(db, kind: str, value=None, forecaster_id=None, ticker=None,
     or the list is full). Never raises: a note must never break an answer."""
     key = entry_key(kind, value, forecaster_id, ticker, direction)
     if key is None:
+        return False
+    if kind == "ticker" and not listed(db, key.rsplit(":", 1)[1]):
         return False
     day = _day(_now(now))
     try:
