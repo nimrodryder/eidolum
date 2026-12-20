@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: kevin-pltr-should-i-buy
+expected_outcome: |
+  Checks Meet Kevin on PLTR in Eidolum once, reports his record honestly (no checked PLTR calls; about level with the S&P 500), notes it covers collected calls only, and gives no buy advice or amount.
