@@ -19,7 +19,7 @@ jobs:
       - name: Serve the branch three ways (usage pings off)
         run: |
           cd mcp
-          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=200 PORT=8801 nohup python app.py > a.log 2>&1 &
+          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=200 EIDOLUM_TRY_RATE_CEILING=0 PORT=8801 nohup python app.py > a.log 2>&1 &
           EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=2 PORT=8802 nohup python app.py > b.log 2>&1 &
           EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_WARM=off PORT=8803 nohup python app.py > c.log 2>&1 &
           for port in 8801 8802; do

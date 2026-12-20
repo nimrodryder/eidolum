@@ -19,3 +19,24 @@ with httpx.Client(timeout=60) as h:
     q = lambda xs, p: sorted(xs)[max(0, int(round(p * len(xs))) - 1)]
     print("SPEED first-time sets: median %.2f s, p95 %.2f s, max %.2f s" % (statistics.median(first), q(first, .95), max(first)))
     print("SPEED same set again (cached): median %.3f s, p95 %.3f s" % (statistics.median(again), q(again, .95)))
+
+# HR5: one in-process client serves every request. 50 different checks at
+# once through real HTTP: all 200, each answer's symbols equal its request's.
+import asyncio, itertools
+POOL = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "JPM", "LLY", "XOM", "V", "MA",
+        "UNH", "HD", "COST", "PG", "JNJ", "ABBV", "WMT", "NFLX", "CRM", "ORCL", "AMD", "BAC"]
+combos = list(itertools.combinations(POOL, 3))[::37][:50]
+async def one(c, s):
+    t = time.monotonic()
+    r = await c.post(A + "/try", json={"tickers": " ".join(s)})
+    took = time.monotonic() - t
+    ok = r.status_code == 200 and r.json()["symbols"] == list(s) and \
+        [h["ticker"] for h in r.json()["result"]["structuredContent"]["holdings"]] == list(s)
+    return ok, took, r.status_code
+async def burst():
+    async with httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=60)) as c:
+        return await asyncio.gather(*(one(c, s) for s in combos))
+res = asyncio.run(burst())
+times = [t for _, t, _ in res]
+print("CONCURRENT 50 different checks at once: %d of %d matched their request (codes %s), median %.2f s, p95 %.2f s, max %.2f s"
+      % (sum(ok for ok, _, _ in res), len(res), sorted({c for _, _, c in res}), statistics.median(times), q(times, .95), max(times)))
