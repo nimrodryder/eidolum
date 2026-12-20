@@ -140,6 +140,11 @@ ITEM_MAX = 64
 PORTFOLIO_TOOL = "eidolum_portfolio_check"
 PF_SIZES = ("1", "2-5", "6-10", "11+")
 PF_ANSWERED = ("all", "most", "some", "none")
+# G6: the portfolio check's window as one word, and which of the four
+# prompts was opened (closed list, the prompt's own name; never its text or
+# what was filled in).
+PF_WINDOWS = ("none", "7", "14", "30")
+PROMPT_TOOL = "prompt"
 
 # Arguments a saved failure case may keep: public, closed-shape values only
 # (a symbol, a forecaster's numeric id, a sector from the fixed list, a
@@ -168,6 +173,7 @@ class CallNote:
     item: str | None = None
     pf_size: str | None = None
     pf_answered: str | None = None
+    pf_window: str | None = None
 
 
 _note: contextvars.ContextVar[CallNote | None] = contextvars.ContextVar(
@@ -288,6 +294,8 @@ def read_answer(note: CallNote, tool: str, out: Any) -> None:
         note.pf_answered = pf_answered(
             sum(1 for h in holdings if h.get("coverage") == "solid"), len(holdings)
         )
+        days = (out.get("window") or {}).get("days") if isinstance(out.get("window"), dict) else None
+        note.pf_window = str(days) if str(days) in PF_WINDOWS else "none"
 
 
 def outcome(note: CallNote, is_error: bool, seconds: float) -> str:

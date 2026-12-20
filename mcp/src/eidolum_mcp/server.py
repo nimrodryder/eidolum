@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, candidates, evidence, hosting, shape, usage
+from . import __version__, candidates, evidence, hosting, shape, starters, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -427,9 +427,40 @@ def build_server(
         await usage.settle(task)
         return True
 
+    async def _count_prompt(rctx: Any, call_next: Any) -> Any:
+        """G6: one ping when one of the four prompts is opened, with the
+        prompt's own name only (never what the person filled in)."""
+        result = await call_next(rctx)
+        name = (rctx.params or {}).get("name")
+        if not ping or name not in starters.PROMPT_NAMES:
+            return result
+        try:
+            client: EidolumClient = rctx.lifespan_context.client
+        except AttributeError:
+            return result
+        task = None
+        with contextlib.suppress(Exception):
+            task = asyncio.create_task(
+                client.report_usage(
+                    usage.PROMPT_TOOL,
+                    mode,
+                    usage.client_name(rctx),
+                    prompt=name,
+                    version=__version__,
+                    test=usage.is_test_request(rctx) or None,
+                )
+            )
+        if mode == "hosted" and not hosting.serverless():
+            usage.send_after(task)
+        else:
+            await usage.settle(task)
+        return result
+
     async def _count_tool_calls(rctx: Any, call_next: Any) -> Any:
         """Send the anonymous usage ping when each tool call ends (usage.py):
         which tool, how it went, and nothing about who asked."""
+        if rctx.method == "prompts/get":
+            return await _count_prompt(rctx, call_next)
         name = (rctx.params or {}).get("name") if rctx.method == "tools/call" else None
         if not ping or not isinstance(name, str):
             return await call_next(rctx)
@@ -469,6 +500,7 @@ def build_server(
                     extra.update(usage.item_fields(note, name, outcome))
                     if name == usage.PORTFOLIO_TOOL and not is_error:
                         extra["pf_size"], extra["pf_answered"] = note.pf_size, note.pf_answered
+                        extra["pf_window"] = note.pf_window
                 task = None
                 with contextlib.suppress(Exception):
                     task = asyncio.create_task(
@@ -644,6 +676,54 @@ def build_server(
         if sym is None:
             return BadInput("Pass a plain symbol such as 'AAPL', 'BRK.B' or 'BTC'.")
         return None
+
+    # ── prompts (G2): four ready-made questions an app can offer ─────────────
+    # The words live in starters.py, beside the first page's starter questions.
+
+    @mcp.prompt(
+        name="check_my_stocks",
+        title=starters.PROMPT_TITLES["check_my_stocks"],
+        description=starters.PROMPT_DESCRIPTIONS["check_my_stocks"],
+    )
+    def check_my_stocks_prompt(
+        stocks: Annotated[str, Field(description="Your stock symbols, e.g. NVDA, AAPL, VOO")],
+    ) -> str:
+        return starters.check_my_stocks(stocks)
+
+    @mcp.prompt(
+        name="my_weekly_check",
+        title=starters.PROMPT_TITLES["my_weekly_check"],
+        description=starters.PROMPT_DESCRIPTIONS["my_weekly_check"],
+    )
+    def my_weekly_check_prompt(
+        stocks: Annotated[str, Field(description="Your stock symbols, e.g. NVDA, AAPL, VOO")],
+        people: Annotated[
+            str | None,
+            Field(description="Optional: forecasters you follow, e.g. Dan Ives, Morgan Stanley"),
+        ] = None,
+    ) -> str:
+        return starters.my_weekly_check(stocks, people)
+
+    @mcp.prompt(
+        name="check_a_tip",
+        title=starters.PROMPT_TITLES["check_a_tip"],
+        description=starters.PROMPT_DESCRIPTIONS["check_a_tip"],
+    )
+    def check_a_tip_prompt(
+        who: Annotated[str, Field(description="Who made the call: an analyst, a bank or a YouTuber")],
+        stock: Annotated[str, Field(description="The stock, e.g. TSLA")],
+    ) -> str:
+        return starters.check_a_tip(who, stock)
+
+    @mcp.prompt(
+        name="check_a_video",
+        title=starters.PROMPT_TITLES["check_a_video"],
+        description=starters.PROMPT_DESCRIPTIONS["check_a_video"],
+    )
+    def check_a_video_prompt(
+        link: Annotated[str, Field(description="The YouTube link")],
+    ) -> str:
+        return starters.check_a_video(link)
 
     # ── tools ────────────────────────────────────────────────────────────────
 
