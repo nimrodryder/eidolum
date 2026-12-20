@@ -63,6 +63,20 @@ SECTIONS: list[tuple[str, str]] = [
         "about you. Every note is deleted after 90 days.",
     ),
     (
+        "The first page",
+        "The page at the plug-in's address lets you check stock symbols without adding the "
+        "plug-in. The symbols you type are used only to answer you: they are not logged, not "
+        "counted and not sent anywhere but the lookup itself. The box takes stock symbols only; "
+        "names, links and other text are refused before anything is sent. The page sets no "
+        "cookie, stores nothing in your browser, has no sign-up and loads nothing from other "
+        "websites. Its server sends Eidolum one anonymous count per event, each from a fixed "
+        "list of five words and nothing else: page (the page was opened; this includes "
+        "automated visitors), try_example (an example was tapped), try_own (your own symbols "
+        "were checked), add_claude (the address was copied) and copy_question (a starter "
+        "question was copied or opened in Claude). Your browser never talks to Eidolum's data "
+        "server directly.",
+    ),
+    (
         "The hosted service",
         "To stop abuse, the hosted plug-in counts requests per network address for one minute, "
         "in memory only; that count is not written down or sent anywhere. The plug-in itself "

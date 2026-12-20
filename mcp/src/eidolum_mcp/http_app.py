@@ -12,6 +12,7 @@ On the host:  python app.py   (reads $PORT)
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -24,7 +25,9 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__, hosting, privacy, usage
+from . import __version__, hosting, privacy, try_page, usage
+from .card import CARD_HTML
+from .card_fonts import FONT_CSS
 from .client import EidolumClient
 from .entra_auth import (
     EntraConfig,
@@ -174,28 +177,6 @@ class HostedGuard:
                 )
 
 
-LANDING = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eidolum MCP connector</title>
-<link rel="icon" type="image/svg+xml" href="https://www.eidolum.com/plugin-icon.svg">
-<link rel="icon" type="image/png" sizes="512x512" href="https://www.eidolum.com/plugin-icon-512.png">
-<link rel="apple-touch-icon" href="https://www.eidolum.com/plugin-icon-512.png">
-<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;
-line-height:1.55;color:#e8e6e1;background:#0d0f13}a{color:#D4A843}code{background:#1c1f26;
-padding:2px 6px;border-radius:4px}</style></head><body>
-<h1>Eidolum for AI assistants</h1>
-<p>Ask your AI assistant whether a stock forecaster is usually right. This is an
-<a href="https://modelcontextprotocol.io">MCP</a> server with read-only tools over
-<a href="https://www.eidolum.com">Eidolum</a>'s checked track records.</p>
-<p><b>Connector URL:</b> <code>https://{host}/mcp</code></p>
-<p><b>Claude</b> (web, desktop, mobile): Settings &rarr; Connectors &rarr; Add custom connector
-&rarr; paste the URL. No account, key or install needed.</p>
-<p>Setup for other apps and what the tools return:
-<a href="https://github.com/nimrodryder/eidolum/tree/main/mcp">github.com/nimrodryder/eidolum/tree/main/mcp</a></p>
-<p><a href="/privacy">Privacy: exactly what the connector sends to Eidolum</a>{terms}</p>
-<p style="color:#888;font-size:13px">Version {version}. Not investment advice.</p>
-</body></html>"""
 
 
 def create_app(
@@ -204,31 +185,151 @@ def create_app(
     entra: EntraConfig | None = None,
     resolve_key: KeyResolver | None = None,
     rate_limit: hosting.RateLimit | None = None,
+    try_limit: hosting.RateLimit | None = None,
+    try_warm: bool | None = None,
 ) -> Starlette:
     """Build the ASGI app. Tests pass a fake API client.
 
     ``entra`` (default: read from the environment, normally None) requires an
     Entra ID bearer token on /mcp; see entra_auth.py. ``rate_limit`` defaults
-    to hosting.RateLimit.from_env().
+    to hosting.RateLimit.from_env(); ``try_limit`` (the first page's own
+    checks) to try_page.try_limit(). ``try_warm`` refreshes the page's
+    examples in the background (default: EIDOLUM_TRY_WARM, on).
     """
     entra = entra if entra is not None else config_from_env()
+    factory = client_factory or _shared_client
+    counting = usage.enabled() if report_usage is None else report_usage
     server = build_server(
         token_verifier=EntraTokenVerifier(entra, resolve_key) if entra else None,
         auth=auth_settings(entra) if entra else None,
-        client_factory=client_factory or _shared_client,
+        client_factory=factory,
         mode="hosted",
         report_usage=report_usage,
         close_client=False,
     )
 
+    # ── the first page: "try it here" (try_page.py, Part H) ──────────────────
+    tries = try_page.TryService(factory)
+    checks = try_limit if try_limit is not None else try_page.try_limit()
+    page_counts = try_page.page_count_limit()
+    static = {"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    no_index = {"X-Robots-Tag": "noindex", "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff"}
+
+    def _address(request: Request) -> str | None:
+        return hosting.caller_address(request.scope.get("headers") or [])
+
+    def _refused(request: Request) -> Response | None:
+        refused = checks.refuse(_address(request))
+        if not refused:
+            return None
+        wait = checks.seconds_left()
+        text = (try_page.TOO_MANY_CHECKS if refused == "address" else try_page.BUSY).format(s=wait)
+        return JSONResponse({"error": text, "retry_after": wait}, status_code=429,
+                            headers={**no_index, "Retry-After": str(wait)})
+
     @server.custom_route("/", methods=["GET"], include_in_schema=False)
     async def landing(request: Request) -> Response:
-        host = request.headers.get("host", "mcp.eidolum.com")
-        terms = (' &middot; <a href="https://www.eidolum.com/terms">Terms</a>'
-                 if hosting.site_links_on() else "")
-        return HTMLResponse(
-            LANDING.replace("{host}", host).replace("{version}", __version__).replace("{terms}", terms)
+        if not page_counts.refuse(_address(request)):
+            await try_page.count_event(factory, "page", counting)
+        # The one public address (HR3), so a visitor who came in through the
+        # host's own name still copies mcp.eidolum.com.
+        body = try_page.page_html(
+            hosting.public_mcp_url(), tries.example(0), links_on=hosting.site_links_on(), chatgpt=try_page.chatgpt_on()
         )
+        return HTMLResponse(body, headers={
+            "Content-Security-Policy": try_page.PAGE_CSP,
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "no-cache",
+        })
+
+    @server.custom_route("/try.js", methods=["GET"], include_in_schema=False)
+    async def try_js(_request: Request) -> Response:
+        return Response(try_page.TRY_JS, media_type="text/javascript", headers=static)
+
+    @server.custom_route("/try.css", methods=["GET"], include_in_schema=False)
+    async def try_css(_request: Request) -> Response:
+        return Response(try_page.TRY_CSS, media_type="text/css", headers=static)
+
+    @server.custom_route("/try-fonts.css", methods=["GET"], include_in_schema=False)
+    async def try_fonts(_request: Request) -> Response:
+        return Response(FONT_CSS, media_type="text/css", headers=static)
+
+    @server.custom_route("/card", methods=["GET"], include_in_schema=False)
+    async def card_page(_request: Request) -> Response:
+        """The same card the AI apps draw, for the first page's frame."""
+        return HTMLResponse(CARD_HTML, headers={
+            **static, "Content-Security-Policy": try_page.CARD_CSP, "X-Robots-Tag": "noindex",
+        })
+
+    @server.custom_route("/try", methods=["POST"], include_in_schema=False)
+    async def try_check(request: Request) -> Response:
+        """The visitor's own symbols, through the plug-in's portfolio check.
+
+        POST with the symbols in the body, never in the web address: the
+        host's request log keeps every address line with the caller's network
+        address for 90 days (BR9). Takes JSON {"tickers": "NVDA AAPL"} (the
+        page) or a plain form post (no script). The symbols are not logged
+        and not counted; only "try_own" is."""
+        stop = _refused(request)
+        if stop:
+            return stop
+        raw = None
+        form_post = not request.headers.get("content-type", "").startswith("application/json")
+        with contextlib.suppress(Exception):
+            body = await request.body()
+            if len(body) <= 2000:
+                if request.headers.get("content-type", "").startswith("application/json"):
+                    value = json.loads(body).get("tickers")
+                else:
+                    from urllib.parse import parse_qs
+                    value = (parse_qs(body.decode("utf-8")).get("tickers") or [None])[0]
+                if isinstance(value, list):
+                    value = " ".join(str(v) for v in value)
+                raw = value if isinstance(value, str) else None
+        try:
+            symbols = try_page.parse_symbols(raw)
+        except try_page.TryInputError as e:
+            return JSONResponse({"error": str(e)}, status_code=422, headers=no_index)
+        try:
+            payload = await tries.check(symbols)
+        except Exception:
+            logging.getLogger(__name__).warning("First-page check failed")
+            return JSONResponse({"error": try_page.FAILED}, status_code=502, headers=no_index)
+        await try_page.count_event(factory, "try_own", counting)
+        if form_post and "application/json" not in request.headers.get("accept", ""):
+            # A browser without script posted the form: a page, not JSON (HR7).
+            return HTMLResponse(try_page.NO_SCRIPT_HTML, headers=no_index)
+        return JSONResponse(payload, headers=no_index)
+
+    @server.custom_route("/try/example", methods=["GET"], include_in_schema=False)
+    async def try_example(request: Request) -> Response:
+        stop = _refused(request)
+        if stop:
+            return stop
+        try:
+            n = int(request.query_params.get("n", "0"))
+        except ValueError:
+            n = -1
+        payload = tries.example(n)
+        if payload is None:
+            return Response(status_code=204, headers=no_index)
+        await try_page.count_event(factory, "try_example", counting)
+        return JSONResponse(payload, headers=no_index)
+
+    @server.custom_route("/try/event", methods=["POST"], include_in_schema=False)
+    async def try_event(request: Request) -> Response:
+        """A button on the page was used (closed list). Sent on by this host,
+        so the browser never talks to the API."""
+        stop = _refused(request)
+        if stop:
+            return stop
+        event = request.query_params.get("e", "")
+        if event not in try_page.BROWSER_EVENTS:
+            return JSONResponse({"error": "Unknown event."}, status_code=422, headers=no_index)
+        await try_page.count_event(factory, event, counting)
+        return Response(status_code=204, headers=no_index)
 
     @server.custom_route("/privacy", methods=["GET"], include_in_schema=False)
     async def privacy_page(request: Request) -> Response:
@@ -273,6 +374,18 @@ def create_app(
     # reach the inner app, so the guard wraps the ASGI callable and passes
     # every non-HTTP scope through untouched.
     inner.add_middleware(HostedGuard, limit=rate_limit)
+
+    # The first page's in-process client and example refresh live as long as
+    # the app does, inside the MCP session manager's lifespan.
+    outer_lifespan = inner.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: Starlette):
+        async with outer_lifespan(app) as state, tries.running(warm=try_warm):
+            yield state
+
+    inner.router.lifespan_context = lifespan
+    inner.state.try_service = tries
     return inner
 
 
