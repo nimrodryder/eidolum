@@ -86,6 +86,20 @@ MAX_TURNS = 12
 MAX_TOKENS = 4096
 GROUPS = ("fixture", "spread", "user", "absent", "live")
 VARIANTS = ("full", "tight", "moved")
+# Dollars per million tokens (input, output, cache read, cache write), from
+# the Claude API price list read 2026-12-20. Used only for the spend stop.
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
+}
+
+
+def cost(row: dict[str, Any]) -> float:
+    pi, po, pr, pw = PRICES.get(row["model"], (5.0, 25.0, 0.5, 6.25))  # unknown: priced high
+    return (row["input_tokens"] * pi + row["output_tokens"] * po
+            + row.get("cache_read_tokens", 0) * pr + row.get("cache_write_tokens", 0) * pw) / 1e6
+
+
 # The answer a model gives when Eidolum does not have what was asked.
 ABSENT = "NOT IN EIDOLUM"
 
@@ -633,6 +647,8 @@ async def main() -> int:
     ap.add_argument("--no-instructions", action="store_true",
                     help="leave the server instructions out of the system prompt")
     ap.add_argument("--label", default="", help="which checkout this is (main, 157, part-c)")
+    ap.add_argument("--max-usd", type=float, default=10.0,
+                    help="stop before the next question once the run's estimated spend passes this")
     ap.add_argument("--out", default="", help="JSON results; per-run rows also go to <out>.jsonl as they finish")
     args = ap.parse_args()
     tasks = load_tasks(kinds=set(args.kinds))
@@ -662,6 +678,8 @@ async def main() -> int:
     client = anthropic_sdk.Anthropic()
     rows = []
     log = open(args.out + ".jsonl", "a") if args.out else None
+    spent = 0.0
+    stopped = False
     for model in args.models:
         for variant in args.variants:
             # The server writes the tight sentences itself when switched on.
@@ -670,15 +688,22 @@ async def main() -> int:
             os.environ["EIDOLUM_STANDING_TEXT"] = "tight" if variant == "tight" else "full"
             for rep in range(1, args.repeats + 1):
                 for t in tasks:
+                    if spent > args.max_usd:
+                        stopped = True
+                        break
                     r = await run_one(client, model, t, args.view, not args.no_instructions,
                                       variant=variant, moved=moved, repeat=rep, gold=gold[t["id"]])
                     rows.append(r)
+                    spent += cost(r)
                     if log:
                         log.write(json.dumps(r) + "\n")
                         log.flush()
                     print(f"{model} {variant} r{rep} {t['id']}: {'right' if r['right'] else 'WRONG'} "
                           f"(gave {r['given']!r}, expected {r['expected']!r}; {len(r['tool_calls'])} calls, "
                           f"{r['input_tokens'] + r['output_tokens']:,} tokens, {r['cache_read_tokens']:,} cached)")
+    if stopped:
+        print(f"Stopped at the spend limit: about ${spent:.2f} (--max-usd {args.max_usd}).")
+    print(f"Estimated spend: ${spent:.2f}")
     summary = summarize(rows)
     for s_ in summary:
         print(json.dumps(s_))
@@ -686,6 +711,7 @@ async def main() -> int:
         pathlib.Path(args.out).write_text(json.dumps({
             "label": args.label, "view": args.view, "variants": args.variants, "repeats": args.repeats,
             "models": args.models, "snapshot_day": _SNAPSHOT.data["today"] if _SNAPSHOT else None,
+            "estimated_usd": round(spent, 2), "stopped_at_limit": stopped,
             "summary": summary, "rows": rows,
         }, indent=1))
     return 0

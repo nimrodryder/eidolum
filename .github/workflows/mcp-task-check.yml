@@ -38,6 +38,10 @@ on:
         description: "Question groups: spread user absent live (fixture = the 20 for comparing branches)"
         type: string
         default: "spread user absent live"
+      max_usd:
+        description: "Stop before the next question once the estimated spend passes this many dollars"
+        type: string
+        default: "10"
       view:
         description: "What the model sees of a tool answer: text (Claude web, API connector, Cursor) or structured (Claude Code)"
         type: choice
@@ -92,7 +96,7 @@ jobs:
             (cd "b/$ref/mcp" && "$GITHUB_WORKSPACE/venv-$ref/bin/python" scripts/task_check.py \
                --models ${{ inputs.models }} --variants ${{ inputs.variants }} --repeats ${{ inputs.repeats }} \
                --kinds ${{ inputs.groups }} --view ${{ inputs.view }} --snapshot "$snap" \
-               --label "$ref" --out "$GITHUB_WORKSPACE/out/task-check-${ref//\//-}.json")
+               --max-usd ${{ inputs.max_usd }} --label "$ref" --out "$GITHUB_WORKSPACE/out/task-check-${ref//\//-}.json")
           done
       - name: Tool-selection check
         if: ${{ inputs.selection }}

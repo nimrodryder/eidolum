@@ -204,3 +204,10 @@ def test_the_report_counts_runs_reruns_and_compares_per_question():
     out = ts.report(rows)
     assert "| full | 4 | 13 |" in out and "| 1 | 1 |" in out  # 1 without answer, 1 re-run
     assert "| full vs tight | 4 | 0 | 2 | 0.500 | 0.500 |" in out
+
+
+def test_spend_is_priced_from_the_tokens_with_cache_reads_cheap():
+    row = {"model": "claude-haiku-5-5", "input_tokens": 1_000_000, "output_tokens": 0,
+           "cache_read_tokens": 1_000_000, "cache_write_tokens": 0}
+    assert abs(tc.cost(row) - 0.11) < 1e-9
+    assert tc.cost({**row, "model": "unknown"}) > tc.cost({**row, "model": "claude-sonnet-5-5"})
