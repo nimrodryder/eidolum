@@ -9,6 +9,7 @@ from urllib.parse import parse_qs
 
 import httpx
 
+from quality.invariants import problems
 from eidolum_mcp import shape
 from tests.test_portfolio import _fund_body, _text, _thin_body, _with_latest
 from tests.test_tools import LEAK_MARKERS, FakeAPI, _nvda_body, assert_no_leaks, call, data
@@ -105,9 +106,11 @@ async def test_weekly_check_says_what_happened_on_each_holding():
 
     nv = by["NVDA"]["this_window"]
     assert nv["decided"]["calls"] == 5 and len(nv["decided"]["newest"]) == 2
-    assert nv["decided"]["newest"][0] == {
+    first = dict(nv["decided"]["newest"][0])
+    first.pop("seal", None)
+    assert first == {
         "name": "Dana Whitfield", "source": "Wall St", "direction": "up", "result": "right",
-        "call_date": "2026-09-09", "check_date": "2026-12-08"}
+        "call_date": "2026-09-09", "check_date": "2026-12-08", "call_id": 8101}
     assert [c["name"] for c in nv["new_calls_by_ranked"]] == ["Lena Fischer"]
     assert nv["new_calls_by_ranked"][0]["check_date"] == "2027-03-07"
     assert nv["due"]["calls"] == 2 and nv["due"]["first_check_date"] == "2026-12-11"
@@ -134,6 +137,19 @@ async def test_weekly_check_says_what_happened_on_each_holding():
     assert soon == [("NVDA", "7", "wallst"), ("SOFI", "60", "wallst"), ("SOFI", "7", "wallst"),
                     ("SPY", "60", "wallst"), ("SPY", "7", "wallst")]
     assert all(r.method == "GET" for r in api.requests)
+
+
+async def test_every_call_in_the_window_carries_its_seal():
+    """Live sweep 2026-12-20 (run 50651546683): window calls had no id, so
+    the proof step (PR 157) could not add their seal. Each row now names its
+    call (call_id) and gets the same seal phrase as every listed call."""
+    res = await call(_api(), "eidolum_portfolio_check",
+                     {"tickers": ["NVDA", "SOFI", "SPY"], "days": 7})
+    out = data(res)
+    assert problems(out, whole=True) == []
+    nv = next(h for h in out["holdings"] if h["ticker"] == "NVDA")["this_window"]
+    rows = nv["decided"]["newest"] + nv["new_calls_by_ranked"] + nv["due"]["listed"]
+    assert rows and all(r.get("call_id") and r.get("seal") for r in rows)
 
 
 async def test_weekly_check_before_the_server_offers_decided_calls():

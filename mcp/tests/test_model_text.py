@@ -123,3 +123,18 @@ def test_rows_inside_a_row_follow_it_indented():
         "  A",
         "  B",
     ]
+
+
+def test_an_answer_over_20_kb_is_cut_evenly_and_says_how_to_get_the_rest():
+    def row(i: int, j: int) -> dict:
+        return {"ticker": f"T{i}{j}", "company": f"Company number {j} of bank {i}, a long enough name",
+                "call_date": f"2026-12-{1 + j % 28:02d}"}
+
+    out = {"forecasters": [{"name": f"Bank {i}", "calls": [row(i, j) for j in range(40)]} for i in range(10)]}
+    full = modeltext.render(out, budget=10**9)
+    assert len(full.encode()) > modeltext.MAX_TEXT_BYTES
+    text = modeltext.render(out, "Ask about fewer forecasters.")
+    assert len(text.encode()) <= modeltext.MAX_TEXT_BYTES
+    cut = [line for line in text.split("\n") if "(first " in line]
+    assert len(cut) == 10 and all(" of 40 rows" in line for line in cut)
+    assert text.endswith("Ask about fewer forecasters.") and "Cut to fit: lists above show their first" in text

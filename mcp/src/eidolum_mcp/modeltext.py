@@ -119,7 +119,10 @@ def _links(cols: list[str], rows: list[dict[str, Any]]) -> tuple[list[str], list
     return out_cols, notes
 
 
-def _table(name: str, rows: list[dict[str, Any]], indent: str) -> list[str]:
+def _table(name: str, rows: list[dict[str, Any]], indent: str, cap: int | None = None) -> list[str]:
+    total = len(rows)
+    if cap is not None and total > cap:
+        rows = rows[:cap]
     flats: list[dict[str, Any]] = []
     subs: list[dict[str, Any]] = []
     cols: list[str] = []
@@ -155,6 +158,8 @@ def _table(name: str, rows: list[dict[str, Any]], indent: str) -> list[str]:
                 notes.setdefault(v, f"[{len(notes) + 1}]")
                 f[c] = notes[v]
     title = f"{indent}{name} ({len(rows)} row{'s' if len(rows) != 1 else ''}"
+    if total > len(rows):
+        title = f"{indent}{name} (first {len(rows)} of {total} rows"
     if head:
         title += "; every row: " + ", ".join(head)
     if link_notes:
@@ -167,7 +172,7 @@ def _table(name: str, rows: list[dict[str, Any]], indent: str) -> list[str]:
         if cols:
             lines.append(indent + SEP.join(_cell(f.get(c)) for c in cols))
         for k, v in lst.items():
-            lines.extend(_value(k, v, indent + "  "))
+            lines.extend(_value(k, v, indent + "  ", cap))
     return lines
 
 
@@ -185,7 +190,7 @@ def _periods(v: dict[str, Any]) -> dict[str, Any]:
     return subs if len(shared) >= 2 else {}
 
 
-def _value(key: str, v: Any, indent: str = "") -> list[str]:
+def _value(key: str, v: Any, indent: str = "", cap: int | None = None) -> list[str]:
     if isinstance(v, dict):
         periods = _periods(v)
         rest = {k: x for k, x in v.items() if k not in periods}
@@ -200,10 +205,10 @@ def _value(key: str, v: Any, indent: str = "") -> list[str]:
             lines.extend(_table(key, [{"of": k, **x} for k, x in periods.items()], indent))
         for k, x in rest.items():
             if isinstance(x, (dict, list)):
-                lines.extend(_value(f"{key}.{k}", x, indent))
+                lines.extend(_value(f"{key}.{k}", x, indent, cap))
         return lines
     if _is_rows(v):
-        return _table(key, v, indent)
+        return _table(key, v, indent, cap)
     if isinstance(v, list):
         if not v:
             return []
@@ -218,12 +223,41 @@ def _value(key: str, v: Any, indent: str = "") -> list[str]:
     return [f"{indent}{key}: {_scalar(v)}"]
 
 
-def render(out: dict[str, Any]) -> str:
-    """The model-facing text of one answer."""
+MAX_TEXT_BYTES = 20_000  # AM3: no answer gives the model more than this
+
+
+def _lines(out: dict[str, Any], cap: int | None) -> list[str]:
     lines: list[str] = []
     for k, v in out.items():
-        lines.extend(_value(k, v))
-    return "\n".join(lines)
+        lines.extend(_value(k, v, "", cap))
+    return lines
+
+
+def _longest_list(o: Any) -> int:
+    if isinstance(o, dict):
+        return max((_longest_list(v) for v in o.values()), default=0)
+    if isinstance(o, list):
+        return max([len(o)] + [_longest_list(v) for v in o])
+    return 0
+
+
+def render(out: dict[str, Any], more: str | None = None, budget: int = MAX_TEXT_BYTES) -> str:
+    """The model-facing text of one answer. Over ``budget`` bytes, every list
+    is cut to the same number of rows, the most that fits, each cut list says
+    "first N of M", and a last line says how to ask for the rest (``more``)."""
+    text = "\n".join(_lines(out, None))
+    if len(text.encode()) <= budget:
+        return text
+    for cap in range(_longest_list(out) - 1, 0, -1):
+        lines = _lines(out, cap)
+        lines.append(
+            f"Cut to fit: lists above show their first {cap} rows. "
+            + (more or "Ask a narrower question for the rest.")
+        )
+        text = "\n".join(lines)
+        if len(text.encode()) <= budget:
+            return text
+    return text
 
 
 def compact_json(out: dict[str, Any]) -> str:

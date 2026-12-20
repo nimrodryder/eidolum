@@ -643,14 +643,14 @@ def build_server(
         except Exception:
             return None
 
-    async def _finish(ctx: Context, out: dict[str, Any], **kw: Any) -> Any:
+    async def _finish(ctx: Context, out: dict[str, Any], more: str | None = None, **kw: Any) -> Any:
         """The finished answer as a tool result: the full answer as data (the
         card and programs read it) and a short text for the model (Part C,
         modeltext.py), never the SDK's indent=2 copy of the data."""
-        return _reply(await _finish_dict(ctx, out, **kw))
+        return _reply(await _finish_dict(ctx, out, **kw), more=more)
 
-    def _reply(out: dict[str, Any], text: str | None = None) -> Any:
-        text = modeltext.render(out) if text is None else text
+    def _reply(out: dict[str, Any], text: str | None = None, more: str | None = None) -> Any:
+        text = modeltext.render(out, more) if text is None else text
         shape.assert_safe_text(text)
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=out)
 
@@ -2076,7 +2076,7 @@ def build_server(
                 f" Only the first {WATCHLIST_MAX} names were checked; ask again for: "
                 + ", ".join(left_out) + "."
             )
-        return await _finish(ctx, out)
+        return await _finish(ctx, out, more="For every row, ask about fewer forecasters or a shorter period.")
 
     @mcp.tool(
         name="eidolum_compare",
