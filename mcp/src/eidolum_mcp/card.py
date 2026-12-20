@@ -1049,6 +1049,19 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     function plain(t) { return String(t || "").replace(/[.,]/g, "").replace(/&/g, " ").toLowerCase().split(/\s+/).filter(Boolean).join(" "); }
     var asked = [plain(d.query), plain(d.searched_as)].filter(Boolean);
     if (m.length < 2 || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;
+    if (d.no_exact_match === true) {
+      // G3: near names only, never a record that could pass for the person asked about.
+      card.appendChild(header("No exact match for “" + String(d.query).trim() + "”",
+        "Near names, not the same person"));
+      var nr = el("div", "rows");
+      m.slice(0, SEARCH_ROWS).forEach(function (x) {
+        nr.appendChild(el("div", "split", x.name + ([x.source, x.firm].filter(Boolean).length ? " (" + [x.source, x.firm].filter(Boolean).join(", ") + ")" : "")));
+      });
+      card.appendChild(nr);
+      card.appendChild(el("div", "fine", "Ask about one of them by name only if that is who you meant."));
+      card.appendChild(footer(null, null, d));
+      return;
+    }
     card.appendChild(header("Forecasters matching “" + String(d.query).trim() + "”",
       m.length + " found" + (d.searched_as ? ", searched as “" + String(d.searched_as) + "”" : "")));
     var rows = el("div", "rows");

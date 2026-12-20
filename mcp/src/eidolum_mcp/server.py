@@ -768,7 +768,19 @@ def build_server(
         exact = any(
             candidates.normalise(m.get("name") or "") == candidates.normalise(query) for m in matches
         )
-        if not matches or (not exact and candidates.match(query) is not None):
+        # The first word alone ('morgan' for 'Morgan Housel') widens the list
+        # but never makes a row the same name.
+        strict = [q.lower() for q in shape.name_queries(query)]
+        same_name = any(
+            shape.has_all_words(query, r) or (used.lower() in strict and shape.has_all_words(used, r))
+            for r in found[:limit]
+        )
+        if matches and not same_name:
+            # G3: 'Mark Tilbury' finds 'Mark Lear'. Say there is no exact
+            # match; the rows stay, as near names only.
+            out["no_exact_match"] = True
+            out["near_names_note"] = shape.NO_EXACT_MATCH_NOTE
+        if not matches or not same_name or (not exact and candidates.match(query) is not None):
             # Nobody tracked by that name (any rows are other names that
             # contain it), or a well-known name Eidolum does not track yet.
             out.update(_name_miss(query.strip()))
@@ -780,6 +792,11 @@ def build_server(
                     if query.strip().isdigit()
                     else ""
                 )
+            )
+        elif not same_name:
+            out["next_step"] = (
+                "Tell the user Eidolum has no exact match, name these as near names, and ask "
+                "which, if any, they meant before giving anyone's record."
             )
         else:
             out["next_step"] = (
@@ -853,9 +870,11 @@ def build_server(
                     raise BadInput(
                         "Pass a numeric id, a profile slug like 'mark-miller' or a full name."
                     ) from None
-                found = await _resolve(ctx, key)
+                found, near = await _resolve_or_near(ctx, key)
                 if found is None:
-                    raise NoMatch(f"{missing}{_miss_text(_name_miss(key))}") from None
+                    raise NoMatch(
+                        f"{missing}{shape.near_names_text(key, near)}{_miss_text(_name_miss(key))}"
+                    ) from None
                 fid_found, _, others = found
                 try:
                     profile = await _client(ctx).get(f"/api/forecaster/{fid_found}", page_params)
@@ -1343,7 +1362,9 @@ def build_server(
             if err is not None:
                 raise NoMatch(f"{err} {shape.GAP_COUNTED_TICKER}" if counted else str(err))
             raise NoMatch(
-                f"Eidolum has no calls on '{sym}'. Pass the ticker symbol, not the company "
+                f"Eidolum has no calls on '{sym}'."
+                + await _near_stocks(ctx, ticker, sym)
+                + " Pass the ticker symbol, not the company "
                 "name (e.g. 'AAPL' for Apple); crypto uses the plain coin symbol ('BTC', "
                 "'ETH'). To find a person or firm instead, use eidolum_search_forecasters."
                 + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
@@ -1631,11 +1652,13 @@ def build_server(
         if sym is None:
             raise _not_a_stock(ticker, None) or BadInput("Pass a plain symbol such as 'AAPL' or 'BRK.B'.")
         key = forecaster.strip()
-        resolved = await _resolve(ctx, key)
+        resolved, near = await _resolve_or_near(ctx, key)
         if resolved is None:
             raise NoMatch(
-                f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
-                "name or the firm's name (eidolum_search_forecasters)."
+                f"Eidolum has no forecaster matching '{key}'."
+                + (shape.near_names_text(key, near) or " Try a shorter part of the name or the "
+                   "firm's name (eidolum_search_forecasters).")
+                + await _tracked_on(ctx, sym)
                 + _miss_text(_name_miss(key))
             )
         fid, _, other_matches = resolved
@@ -1687,6 +1710,7 @@ def build_server(
                 raise NoMatch(f"{err} {shape.GAP_COUNTED_TICKER}" if counted else str(err))
             raise NoMatch(
                 f"Eidolum has no calls on '{sym}'. Check the symbol."
+                + await _near_stocks(ctx, ticker, sym)
                 + (f" {shape.GAP_COUNTED_TICKER}" if counted else "")
             )
         out = shape.check_call(
@@ -1762,17 +1786,69 @@ def build_server(
             )
         return _safe(shape.video_check(body, profile, track, today(), fresh))
 
+    async def _near_stocks(ctx: Context, typed: str, sym: str | None) -> str:
+        """G3, unknown symbol: up to 3 symbols from the site's own stock search
+        whose symbol starts with, or whose name contains, what was typed.
+        Named as other symbols, never as the one asked for."""
+        try:
+            rows = await _client(ctx).get("/api/tickers/search", {"q": " ".join(typed.split())[:40]})
+        except EidolumAPIError:
+            return ""
+        near = shape.near_stocks(rows, sym)
+        if not near:
+            return ""
+        return " Other symbols with a similar symbol or name: " + "; ".join(near) + "."
+
+    async def _tracked_on(ctx: Context, sym: str | None) -> str:
+        """G3, person + stock: when the person is not found, who Eidolum does
+        track on that stock (the best records on it, names only)."""
+        if not sym:
+            return ""
+        try:
+            body, _used = await _consensus(_client(ctx), sym)
+        except EidolumAPIError:
+            return ""
+        if not isinstance(body, dict):
+            return ""
+        names = [
+            shape._name_firm(f.get("name"), f.get("firm"))
+            for f in body.get("top_accurate_forecasters") or []
+            if isinstance(f, dict) and f.get("name")
+        ][:3]
+        if not names:
+            return ""
+        return (
+            f" On {sym}, the best checked records belong to: {'; '.join(names)} "
+            f"(eidolum_ticker_calls has their records)."
+        )
+
     async def _resolve(
         ctx: Context, key: str
     ) -> tuple[int, dict[str, Any] | None, list[dict[str, Any]]] | None:
         """Name or id -> (id, search row or None, other matches). None if no match."""
+        found, _near = await _resolve_or_near(ctx, key)
+        return found
+
+    async def _resolve_or_near(
+        ctx: Context, key: str
+    ) -> tuple[tuple[int, dict[str, Any] | None, list[dict[str, Any]]] | None, list[dict[str, Any]]]:
+        """_resolve, plus up to 3 near names when nobody has that name (G3).
+        A row that lacks a typed word is a different person ('Mark Tilbury'
+        found 'Mark Lear'): it is never the answer, only a near name."""
         key = key.strip()
         if key.isdigit():
-            return int(key), None, []
+            return (int(key), None, []), []
+        typed = key
         rows, key = await _find(ctx, key, 5)
-        matches = [r for r in rows if isinstance(r.get("id"), int)]
+        matches = [
+            r for r in rows
+            if isinstance(r.get("id"), int)
+            and (shape.has_all_words(typed, r) or shape.has_all_words(key, r))
+        ]
         if not matches:
-            return None
+            if not rows:  # a second, looser look only to name near names
+                rows, _ = await _find(ctx, typed, 10, loose=True)
+            return None, shape.near_names(typed, rows)
         chosen = _pick_match(key, matches)
         # Insider-filing records are left out of "did you mean" too, as in
         # search, unless the name is exactly what was typed.
@@ -1785,7 +1861,7 @@ def build_server(
             {k: v for k, v in shape.search_row(m).items() if k in ("id", "name", "source", "firm", "scored_calls")}
             for m in close
         ][:4]
-        return chosen["id"], chosen, others
+        return (chosen["id"], chosen, others), []
 
     @mcp.tool(
         name="eidolum_watchlist",
@@ -1829,9 +1905,13 @@ def build_server(
         keys, left_out = keys[:WATCHLIST_MAX], keys[WATCHLIST_MAX:]
         client = _client(ctx)
 
+        nears: dict[str, list[dict[str, Any]]] = {}
+
         async def one(key: str) -> dict[str, Any] | None:
-            found = await _resolve(ctx, key)
+            found, near = await _resolve_or_near(ctx, key)
             if found is None:
+                if near:
+                    nears[key] = near
                 return None
             fid, row, others = found
             act_task = asyncio.create_task(
@@ -1861,10 +1941,15 @@ def build_server(
         not_found = [k for k, r in zip(keys, results) if r is None]
         if not entries:
             raise NoMatch(
-                "None of these names match a forecaster in Eidolum. Try shorter names or the "
-                "firm's name (eidolum_search_forecasters)."
+                "None of these names match a forecaster in Eidolum."
+                + ("".join(shape.near_names_text(k, nears[k]) for k in not_found if k in nears)
+                   or " Try shorter names or the firm's name (eidolum_search_forecasters).")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
+        if nears:
+            # G3: a name with no exact match names its near names, as names only.
+            out["near_names"] = {k: v for k, v in nears.items()}
+            out["summary"] += "".join(shape.near_names_text(k, v) for k, v in nears.items())
         if left_out:
             out["not_checked"] = left_out
             out["summary"] += (
@@ -1927,12 +2012,15 @@ def build_server(
                 )
             sector_note = shape.sector_scope_note(sector, sector_name)
 
-        found = await asyncio.gather(_resolve(ctx, first), _resolve(ctx, second))
-        for key, f in zip((first, second), found):
+        both = await asyncio.gather(_resolve_or_near(ctx, first), _resolve_or_near(ctx, second))
+        found = [f for f, _ in both]
+        for key, (f, near) in zip((first, second), both):
             if f is None:
                 raise NoMatch(
-                    f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
-                    "the name or the firm's name (eidolum_search_forecasters)."
+                    f"Eidolum has no forecaster matching '{key.strip()}'."
+                    + (shape.near_names_text(key, near) or " Try a shorter part of the name or "
+                       "the firm's name (eidolum_search_forecasters).")
+                    + _miss_text(_name_miss(key.strip()))
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
         if ida == idb:

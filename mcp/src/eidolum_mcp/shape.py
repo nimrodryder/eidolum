@@ -550,6 +550,68 @@ def _name_rank(key: str, r: dict[str, Any]) -> int:
     return 1 if re.search(r"(?<![a-z0-9])" + re.escape(k), text) else 2
 
 
+def _words(raw: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", _plain_name(raw))
+
+
+def has_all_words(key: str, r: dict[str, Any]) -> bool:
+    """G3: is this row the name that was asked for? Every typed word must
+    start a word of the name or firm ('Dan Ives' -> 'Daniel Ives', 'UBS' ->
+    'UBS Group AG'), or the whole name must be the handle ('meetkevin').
+    'Morgan Housel' is not 'Morgan Stanley'; 'Mark Tilbury' is not 'Mark Lear'."""
+    typed = _words(key)
+    if not typed:
+        return False
+    have = _words(str(r.get("name") or "")) + _words(str(r.get("firm") or ""))
+    if all(any(h.startswith(w) for h in have) for w in typed):
+        return True
+    handle = "".join(_words(str(r.get("handle") or "")))
+    return bool(handle) and handle == "".join(typed)
+
+
+NO_EXACT_MATCH_NOTE = (
+    "No exact match: no tracked forecaster has every word of that name. The names listed "
+    "are near names, not the person asked about; do not give their record as the answer."
+)
+
+
+def near_names(key: str, rows: list[dict[str, Any]], limit: int = 3) -> list[dict[str, Any]]:
+    """Up to ``limit`` tracked names that share a word with what was typed,
+    as names only (no record): for "no exact match" answers."""
+    typed = [w for w in _words(key) if len(w) >= 3]
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        if not isinstance(r, dict) or is_filing_entity(r) or not isinstance(r.get("id"), int):
+            continue
+        have = _words(str(r.get("name") or "")) + _words(str(r.get("firm") or ""))
+        if not any(h.startswith(w) for w in typed for h in have):
+            continue
+        if any(o["id"] == r["id"] for o in out):
+            continue
+        out.append(_drop_none({
+            "id": r["id"],
+            "name": _text(r.get("name")),
+            "firm": _text(r.get("firm")),
+            "source": source_label(r.get("platform")),
+        }))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def near_names_text(key: str, near: list[dict[str, Any]]) -> str:
+    if not near:
+        return ""
+    names = "; ".join(
+        f"{n.get('name')}" + (f" ({n['source']})" if n.get("source") else "") + f", id {n['id']}"
+        for n in near
+    )
+    return (
+        f" No exact match for '{' '.join(key.split())}'. Near names, not the same person: "
+        f"{names}. Ask the user before using any of them."
+    )
+
+
 def by_name_match(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Search matches with the real name matches first. The API also matches
     inside words and handles ('ubs' finds 'Subsidiary' and a 'substack'
@@ -4146,6 +4208,25 @@ def _clear_prefix(q: str) -> bool:
     or one distinctive word of 5+ letters ('palantir', not 'bank')."""
     words = q.split()
     return len(words) >= 2 or (len(q) >= 5 and q not in _GENERIC_FIRST_WORDS)
+
+
+def near_stocks(rows: Any, sym: str | None, limit: int = 3) -> list[str]:
+    """'SYMBOL (Company)' for up to ``limit`` rows of the stock search, the
+    asked symbol left out (G3)."""
+    out: list[str] = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        t = r.get("ticker")
+        if not isinstance(t, str) or not re.fullmatch(r"[A-Z0-9.\-]{1,12}", t.upper()) or t.upper() == (sym or ""):
+            continue
+        name = _text(r.get("name"))
+        item = t.upper() + (f" ({name[:60]})" if name and name.upper() != t.upper() else "")
+        if item not in out:
+            out.append(item)
+        if len(out) >= limit:
+            break
+    return out
 
 
 def pick_company(raw: str, rows: list[dict[str, Any]]) -> str | None:

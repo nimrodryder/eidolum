@@ -160,6 +160,15 @@ FIXED: list[tuple[str, dict[str, Any], bool]] = [
     ("eidolum_portfolio_check", {"tickers": ["AAPL", "NVDA", "SPY"]}, True),
     ("eidolum_portfolio_check", {"tickers": ["LUMI.TA", "TEVA", "BTC"]}, True),
     ("eidolum_portfolio_check", {"tickers": ["ZZZZQ"]}, None),
+    # G3: a near name is never the answer, and a miss names what is close.
+    ("eidolum_get_forecaster", {"forecaster": "Mark Tilbury"}, False),
+    ("eidolum_get_forecaster", {"forecaster": "Timothy Sykes"}, False),
+    ("eidolum_search_forecasters", {"query": "Morgan Housel"}, True),
+    ("eidolum_check_call", {"forecaster": "Morgan Housel", "ticker": "NVDA"}, False),
+    ("eidolum_compare", {"first": "Dan Ives", "second": "Jason Zweig"}, False),
+    ("eidolum_watchlist", {"forecasters": ["UBS", "Ricky Gutierrez"]}, True),
+    ("eidolum_get_forecaster", {"forecaster": "Dan Ives"}, True),
+    ("eidolum_get_forecaster", {"forecaster": "Meet Kevin"}, True),
     # The weekly check (G1): every window, and ten holdings for the size rule.
     ("eidolum_portfolio_check", {"tickers": ["NVDA", "TSLA", "AAPL", "SOFI", "VOO"], "days": 7}, True),
     ("eidolum_portfolio_check", {"tickers": ["PLTR", "AMD", "HOOD"], "days": 14}, True),
