@@ -1554,7 +1554,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // Near names may come with an id and a note for the assistant: neither is for the card.
     why = why.replace(/, id \d+/g, "");
     var parts = (why.match(/[^.!?]+(?:[.!?]+|$)/g) || []).map(function (x) { return x.trim(); }).filter(function (x) {
-      return x && !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x) && !/^https?:/.test(x);
+      return x && !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x) && !/^https?:/.test(x)
+        && !/^The user can ask/.test(x);
     });
     // A miss gets a plain title (red team carry-over: the unknown-symbol card had none).
     // A near-name miss names what was typed in its title; the sentences that
