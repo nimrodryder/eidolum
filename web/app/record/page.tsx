@@ -105,7 +105,7 @@ export default async function RecordPage() {
               shows the call was on our record before that day.
             </p>
             <p className="mt-3 max-w-note text-body text-ink">
-              It does not show when calls made before {since} were first saved: they were all sealed on that day. For
+              It does not show when calls made before {since} were first saved: they were sealed on that day or later. For
               those, where a source link exists (the video, post or report), it carries the date.
             </p>
           </Section>

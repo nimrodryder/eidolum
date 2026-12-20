@@ -32,7 +32,7 @@ export function HowChecked({ open = false, lead }: { open?: boolean; lead?: Reac
         <dt className="mt-2 font-semibold">Sealed</dt>
         <dd className="text-muted">
           Each call is sealed with a public timestamp, so a later change to it would show. Sealing began on Dec 9,
-          2026: calls made before then were sealed that day, and the line under each call says when it was sealed. A call
+          2026: calls made before then were sealed on that day or later, and the line under each call says when it was sealed. A call
           we had to change says &ldquo;Corrected&rdquo; and links to what changed.{" "}
           {isOn("sealedRecord") ? (
             <Link href="/record" className="inline-block min-h-tap py-2.5 font-semibold text-ink underline underline-offset-4 hover:decoration-2">

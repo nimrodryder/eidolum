@@ -277,7 +277,7 @@ function SealedRecordBlock({ seal, youtube, xAccounts }: { seal: RecordStatus; y
       <dl className="lg:grid lg:grid-cols-2 lg:gap-x-16">
         <Item title={`Sealed since ${since}.`}>
           New calls are sealed in groups with a public timestamp, sometimes days after they come in, so a change after
-          sealing would show. Calls made before then were sealed that day, so the seal does not show when they were made.
+          sealing would show. Calls made before then were sealed on that day or later, so the seal does not show when they were made.
         </Item>
         <Item title="Corrections are public.">
           A corrected call says so.{" "}
