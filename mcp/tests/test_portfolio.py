@@ -10,6 +10,12 @@ from eidolum_mcp import shape
 from tests.test_tools import FakeAPI, _nvda_body, assert_no_leaks, call, data, fx
 
 
+def _text(result) -> str:
+    """What the assistant reads: short lines, not the card's JSON (D5)."""
+    assert not result.is_error, result.content
+    return result.content[0].text
+
+
 def _with_latest(body: dict) -> dict:
     """The API's newest call per ranked forecaster (backend ticker_latest_calls)."""
     latest = {
@@ -60,8 +66,9 @@ def _api(**extra) -> FakeAPI:
 
 async def test_portfolio_check_one_answer_per_holding():
     api = _api()
-    out = data(await call(api, "eidolum_portfolio_check",
-                          {"tickers": ["nvda", "$SOFI", "SPY", "LUMI.TA", "VOO", "NVDA"]}))
+    res = await call(api, "eidolum_portfolio_check",
+                     {"tickers": ["nvda", "$SOFI", "SPY", "LUMI.TA", "VOO", "NVDA"]})
+    out, text = data(res), _text(res)
     assert_no_leaks(out)
     by = {h["ticker"]: h for h in out["holdings"]}
     assert list(by) == ["NVDA", "SOFI", "SPY", "LUMI.TA", "VOO"]  # order kept, NVDA once
@@ -95,8 +102,11 @@ async def test_portfolio_check_one_answer_per_holding():
     assert "Tel Aviv" in by["LUMI.TA"]["coverage_note"]
     assert "index funds" in by["VOO"]["coverage_note"]
     assert "not in Eidolum (LUMI.TA, VOO)" in out["summary"]
-    assert "Dana Whitfield (Northbank), 27 of 40 checked calls right" in out["summary"]
-    assert "newest call on NVDA: up on 2026-05-06, still open (checked on 2027-05-06)" in out["summary"]
+    assert "Dana Whitfield (Northbank), 27 of 40 checked calls right" in text
+    assert "NVDA (NVIDIA Corporation): Dana Whitfield (Northbank), 27 of 40 checked calls right; " \
+           "newest call: up on 2026-05-06, open until 2027-05-06." in text
+    assert "not in Eidolum (LUMI.TA, VOO)" in text and "Tel Aviv" in text
+    assert "(few checked calls: not proven yet)" in text  # SOFI, thin (D4)
     assert out["data_freshness"][0]["source"] == "Wall St"
 
     # One stock page per symbol (two spellings for LUMI.TA, which is unknown).
@@ -106,9 +116,11 @@ async def test_portfolio_check_one_answer_per_holding():
 
 
 async def test_portfolio_check_never_grades_or_advises():
-    out = data(await call(_api(), "eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY"]}))
+    res = await call(_api(), "eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY"]})
+    out = data(res)
     # The words it says (not the instructions to the assistant, which name what not to do).
-    words = [out["summary"]] + [h.get("coverage_note") or "" for h in out["holdings"]]
+    said = [ln for ln in _text(res).splitlines() if not ln.startswith("How to read:")]
+    words = [out["summary"], *said] + [h.get("coverage_note") or "" for h in out["holdings"]]
     text = " ".join(words).lower()
     for word in (r"\bscore\b", r"\bgrade", "rating of your", "you should", "recommend", "will rise",
                  "will fall", r"\bbuy\b", r"\bsell\b", r"\bhold\b"):
@@ -121,10 +133,11 @@ async def test_portfolio_check_never_grades_or_advises():
 async def test_portfolio_check_caps_holdings_and_keeps_going_when_one_fails():
     api = _api(**{"/api/asset/AAPL/consensus": (429, {"detail": "slow down"})})
     many = ["NVDA", "AAPL"] + [f"T{i}" for i in range(20)]
-    out = data(await call(api, "eidolum_portfolio_check", {"tickers": many}))
+    res = await call(api, "eidolum_portfolio_check", {"tickers": many})
+    out = data(res)
     assert len(out["holdings"]) == shape.PORTFOLIO_MAX
     assert out["not_checked"] == [f"T{i}" for i in range(13, 20)]
-    assert "Only the first 15 holdings were checked" in out["summary"]
+    assert "Only the first 15 holdings were checked" in _text(res)
     aapl = next(h for h in out["holdings"] if h["ticker"] == "AAPL")
     assert aapl["coverage"] == "could_not_load" and "rate limit" in aapl["coverage_note"]
     assert out["holdings"][0]["coverage"] == "solid"
@@ -175,8 +188,9 @@ async def test_portfolio_check_says_when_the_newest_call_is_years_old():
         if f["id"] == 2:
             f["latest_call"].update(prediction_date="2019-07-18T00:00:00",
                                     evaluation_date="2019-10-16T00:00:00", outcome="hit")
-    out = data(await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
-                          "eidolum_portfolio_check", {"tickers": ["NVDA"]}))
+    res = await call(FakeAPI({"/api/asset/NVDA/consensus": (200, body)}),
+                     "eidolum_portfolio_check", {"tickers": ["NVDA"]})
+    out, text = data(res), _text(res)
     h = out["holdings"][0]
     # Whoever called it in the last year comes first; the best record of all is kept and named.
     assert [r["name"] for r in h["most_accurate_wall_st"]] == ["Omar Reyes", "Dana Whitfield", "Lena Fischer"]
@@ -185,9 +199,10 @@ async def test_portfolio_check_says_when_the_newest_call_is_years_old():
     assert omar["latest_call_on_this_ticker"]["over_a_year_ago"] is False
     assert h["best_wall_st_record_overall"]["name"] == "Dana Whitfield"
     assert h["wall_st_order"] == "called_it_in_the_last_year_first"
-    assert "among analysts who called it in the last year is Omar Reyes" in out["summary"]
-    assert "Best record of all: Dana Whitfield (Northbank), 27 of 40 checked calls right; " \
-           "no call on NVDA since 2019-07-18 (then up, turned out right)" in out["summary"]
+    assert "NVDA (NVIDIA Corporation): Omar Reyes" in text
+    assert "among analysts who called it in the last 12 months" in text
+    assert "best record of all: Dana Whitfield (Northbank), 27 of 40 checked calls right, " \
+           "last call on it 2019-07-18" in text
     assert "over_a_year_ago" in out["how_to_read"]
 
     from eidolum_mcp.card import CARD_HTML

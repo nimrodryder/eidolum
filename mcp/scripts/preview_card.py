@@ -37,6 +37,7 @@ from tests.test_watchlist_compare import act_call, profile  # noqa: E402
 from tests.test_video import _profile as _video_profile, _video_body  # noqa: E402
 from tests.test_decided_soon import _body as _soon_body  # noqa: E402
 from tests.test_source_showdown import _body as _showdown_body  # noqa: E402
+from tests.test_weekly_check import _api as _weekly_api  # noqa: E402
 
 HOST = """<!doctype html><meta charset="utf-8"><title>Eidolum scorecard preview</title>
 <style>body{margin:0;padding:16px;background:__BG__;font-family:system-ui,sans-serif}
@@ -149,6 +150,7 @@ async def results() -> list[dict]:
             ("eidolum_search_forecasters", {"query": "fischer"}),
             ("eidolum_overview", {}),
             ("eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY", "LUMI.TA", "VOO"]}),
+            ("eidolum_portfolio_check", {"tickers": ["NVDA", "SOFI", "SPY", "VOO"], "days": 7}),
             ("eidolum_video_check", {"url": "https://youtu.be/Ab3_dEf-9hI"}),
             ("eidolum_decided_soon", {}),
             ("eidolum_source_showdown", {}),
@@ -166,6 +168,8 @@ async def results() -> list[dict]:
                 api.routes["/api/asset/NVDA/consensus"] = (200, _with_latest(_nvda_body()))
                 api.routes["/api/asset/SOFI/consensus"] = (200, _thin_body("SOFI"))
                 api.routes["/api/asset/SPY/consensus"] = (200, _fund_body())
+                if args.get("days"):  # the weekly check (G1)
+                    api.routes.update(_weekly_api().routes)
             r = await c.call_tool(tool, args)
             out.append({"content": [{"type": "text", "text": json.dumps(r.structured_content)}],
                         "structuredContent": r.structured_content})

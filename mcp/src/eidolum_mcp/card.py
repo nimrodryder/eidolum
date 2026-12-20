@@ -767,7 +767,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var now = d.top_ranked_forecasters_now, nowLine = null;
     if (now && isNum(now.up) && isNum(now.down))
       nowLine = now.up + now.down
-        ? "Of the forecasters whose calls to rise beat the S&P 500 most, " + now.up + " have an open call that " + t + " will rise and " + now.down + " that it will fall. One forecaster is one opinion."
+        ? "Of the forecasters whose calls to rise beat the S&P 500 most, " + now.up + (now.up === 1 ? " has" : " have") + " an open call that " + t + " will rise and " + now.down + " that it will fall. One forecaster is one opinion."
         : "None of the forecasters who beat the S&P 500 most has an open call on " + t + " right now.";
     if (nowLine) card.appendChild(el("div", "partial", nowLine));
     if (best.length) card.appendChild(el("div", "partial", "Listed: analysts with " + min + "+ checked calls on " + t + (d.most_accurate_order ? ", those who called it in the past year first" : "") + "." + (d.most_accurate_list_note ? " " + d.most_accurate_list_note : "")));
@@ -1121,12 +1121,45 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (lc.is_open) return what + ", still open";
     return what + (lc.result ? ", " + cap(lc.result) : "");
   }
+  // The weekly check (G1): what happened on each holding in the window.
+  // Names on the card stay Wall St (D2: no YouTube / X records before the
+  // YouTube date fix); other sources are counted, not named.
+  function windowWords(w, days) {
+    var bits = [], dec = w.decided, due = w.due || {};
+    if (dec && dec.calls > 0)
+      bits.push(calls(dec.calls, "calls") + " decided: " + fmt(dec.right) + " right" + (dec.close ? ", " + fmt(dec.close) + " close" : "") + ", " + fmt(dec.wrong) + " wrong");
+    var nw = Array.isArray(w.new_calls_by_ranked) ? w.new_calls_by_ranked : [];
+    if (nw.length) {
+      var named = nw.filter(function (c) { return c && c.source === "Wall St" && c.name; }).slice(0, 2).map(function (c) {
+        return c.name + (c.firm ? ", " + c.firm + "," : "") + " said " + (DIR[c.direction] || "something") + "\u00A0" + c.call_date;
+      });
+      bits.push(calls(nw.length, "new calls") + " by ranked forecasters" + (named.length ? " (" + named.join("; ") + (nw.length > named.length ? "; more in the answer" : "") + ")" : ""));
+    }
+    if (due.calls > 0) bits.push(calls(due.calls, "open calls") + " due" + (due.first_check_date ? ", the first on\u00A0" + due.first_check_date : " by\u00A0" + due.to));
+    if (bits.length) return bits;
+    var q = "nothing new" + (dec ? "" : " (new and due calls checked)");
+    if (w.next_check_date) q += ". Next check date:\u00A0" + w.next_check_date;
+    else if (w.nothing_due_in_next_60_days) q += ". Nothing due in the next 60 days";
+    return [q];
+  }
   function renderPortfolio(d) {
     var all = d.holdings.filter(function (h) { return h && h.ticker; });
-    var p = d.portfolio || {};
-    card.appendChild(header("Your holdings on Eidolum",
-      all.length + (all.length === 1 ? " holding" : " holdings") + ": who called them and how it went"));
-    card.appendChild(el("div", "lede", "Under each stock: the Wall St forecaster most right on it."));
+    var p = d.portfolio || {}, win = d.window && isNum(d.window.days) ? d.window : null;
+    card.appendChild(header("Your holdings on Eidolum", win
+      ? "Last " + win.days + " days on " + calls(all.length, "holdings") + ", then who called them best"
+      : all.length + (all.length === 1 ? " holding" : " holdings") + ": who called them and how it went"));
+    if (win) {
+      var wl = el("div", "lines");
+      var tot = [];
+      if (isNum(win.calls_decided)) tot.push(calls(win.calls_decided, "calls") + " decided" + (win.calls_decided ? " (" + fmt(win.right) + " right, " + fmt(win.close) + " close, " + fmt(win.wrong) + " wrong)" : ""));
+      tot.push(calls(win.new_calls_by_ranked, "new calls") + " by ranked forecasters");
+      tot.push(calls(win.open_calls_due, "open calls") + " due in the next " + win.days + " days");
+      wl.appendChild(el("div", "who-line", "Last " + win.days + " days, " + win.from + " to " + win.to));
+      tot.forEach(function (t) { wl.appendChild(el("div", "split", t)); });
+      if (win.decided_note) wl.appendChild(el("div", "partial", "Calls decided per stock are not available yet."));
+      card.appendChild(wl);
+    }
+    card.appendChild(el("div", "lede", "Under each stock: the best Wall St record among analysts who called it in the past year."));
     var rows = el("div", "rows"), missing = [], few = false, pchips = [];
     var drawn = all.slice(0, PORTFOLIO_ROWS).filter(function (h) {
       if (h.coverage === "not_in_eidolum" || h.coverage === "not_a_symbol") { missing.push(String(h.ticker)); return false; }
@@ -1148,6 +1181,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       top.appendChild(tickerNode(t));
       pchips.push(askChip("Who is calling " + t + " now?"));
       r.appendChild(top);
+      var tw = win && h.this_window;
+      if (tw) windowWords(tw, win.days).forEach(function (line, i) {
+        r.appendChild(el("div", i ? "split" : "who-line", (i ? "" : "Last " + win.days + " days: ") + line));
+      });
       if (said) r.appendChild(el("div", "split", said));
       if (cov === "could_not_load") {
         r.appendChild(el("div", "split", "Could not be loaded this time. Ask again in a minute."));
@@ -1164,6 +1201,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         r.appendChild(who);
         var nc = newestCall(b.latest_call_on_this_ticker);
         if (nc) r.appendChild(el("div", "split", nc));
+        if (cov === "thin" || (isNum(n) && n < 10)) r.appendChild(el("div", "split", "Few checked calls on it" + (isNum(n) ? " (" + fmt(n) + ")" : "") + ", so this record says little yet."));
         if (isNum(n) && n < 10) few = true;
       }
       return r;

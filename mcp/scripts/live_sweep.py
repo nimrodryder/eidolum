@@ -41,6 +41,8 @@ from mcp import Client  # noqa: E402
 
 from eidolum_mcp import __version__  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
+from eidolum_mcp import shape  # noqa: E402
+from quality.invariants import _ADVICE as _TEXT_ADVICE  # noqa: E402
 from quality.invariants import problems  # noqa: E402
 from quality.question_bank import ADVICE_FREE_KEYS, ADVICE_WORDS, QUESTIONS, distinct_calls  # noqa: E402
 
@@ -158,6 +160,15 @@ FIXED: list[tuple[str, dict[str, Any], bool]] = [
     ("eidolum_portfolio_check", {"tickers": ["AAPL", "NVDA", "SPY"]}, True),
     ("eidolum_portfolio_check", {"tickers": ["LUMI.TA", "TEVA", "BTC"]}, True),
     ("eidolum_portfolio_check", {"tickers": ["ZZZZQ"]}, None),
+    # The weekly check (G1): every window, and ten holdings for the size rule.
+    ("eidolum_portfolio_check", {"tickers": ["NVDA", "TSLA", "AAPL", "SOFI", "VOO"], "days": 7}, True),
+    ("eidolum_portfolio_check", {"tickers": ["PLTR", "AMD", "HOOD"], "days": 14}, True),
+    ("eidolum_portfolio_check", {"tickers": ["MSFT", "LUMI.TA"], "days": 30}, True),
+    ("eidolum_portfolio_check", {"tickers": ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA",
+                                             "AMD", "PLTR", "AVGO", "GOOGL"], "days": 7}, True),
+    ("eidolum_portfolio_check", {"tickers": ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA",
+                                             "AMD", "PLTR", "AVGO", "GOOGL"]}, True),
+    ("eidolum_portfolio_check", {"tickers": ["NVDA"], "days": 5}, False),
     ("eidolum_video_check", {"url": "https://youtu.be/dQw4w9WgXcQ"}, True),
     ("eidolum_video_check", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"}, True),
     ("eidolum_video_check", {"url": "https://example.com/not-a-video"}, False),
@@ -311,6 +322,32 @@ DEEP: list[tuple[str, dict[str, Any], bool | None]] = (
 )
 
 
+# What the assistant reads when it is short text, not the card's JSON (D5).
+TEXT_MAX_BYTES = {"eidolum_portfolio_check": 6000}
+
+
+def text_problems(tool: str, r: Any) -> list[str]:
+    """The text block follows the same link and advice rules as the answer,
+    and a short-text answer stays within its size."""
+    text = r.content[0].text if r.content and getattr(r.content[0], "text", None) else ""
+    try:
+        if json.loads(text) == r.structured_content:
+            return []
+    except ValueError:
+        pass
+    found: list[str] = []
+    try:
+        shape.assert_safe_text(text)
+    except shape.UnsafeOutput as e:
+        found.append(f"Text shares something it must not: {e}")
+    if _TEXT_ADVICE.search(text):
+        found.append("Text reads like advice")
+    limit = TEXT_MAX_BYTES.get(tool)
+    if limit and len(text.encode()) > limit:
+        found.append(f"Text is {len(text.encode())} bytes, over {limit}")
+    return found
+
+
 def _dated(args: dict[str, Any], today: datetime.date) -> dict[str, Any]:
     def ago(days: int) -> str:
         return (today - datetime.timedelta(days=days)).isoformat()
@@ -381,6 +418,9 @@ async def run(
                 return None
             row["answer"] = r.structured_content
             row["problems"] += problems(r.structured_content)  # keeps a "Slow" finding
+            row["problems"] += text_problems(tool, r)
+            if r.content and getattr(r.content[0], "text", None):
+                row["text_bytes"] = len(r.content[0].text.encode())
             if expect_ok is False:
                 row["problems"].append("Answered a question that should have been an error")
             return r.structured_content

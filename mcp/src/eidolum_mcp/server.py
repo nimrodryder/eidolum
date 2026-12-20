@@ -21,7 +21,7 @@ from mcp.server.apps import Apps
 from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import Icon, ToolAnnotations
+from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
 from . import __version__, candidates, evidence, hosting, shape, usage
@@ -1302,6 +1302,14 @@ def build_server(
             ),
         ],
         ctx: Context,
+        days: Annotated[
+            Literal[7, 14, 30] | None,
+            Field(
+                description="Also say what happened on each holding lately: calls decided, new "
+                "calls by forecasters ranked on the stock, and calls due, over this many days. "
+                "7 for a weekly check. Leave empty for the records only."
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """A whole portfolio at once: for each holding, who has the best checked record on it and what they said last.
 
@@ -1315,8 +1323,13 @@ def build_server(
         newest call each of them made on it (direction, date, open or its
         result), the up / down split of all calls on it, and a plain note when
         Eidolum has no data (index funds and non-US listings are often missing).
-        It reports who said what and how earlier calls ended; it does not rate
-        the portfolio or say what to buy or sell.
+        With days (7, 14 or 30) it also says what happened on each holding
+        in that time: calls decided (right / close / wrong), new calls by
+        forecasters with a ranked record on the stock, and open calls due,
+        with one line of totals; use days=7 for "my weekly check". Eidolum
+        keeps no list: pass the holdings every time. It reports who said what
+        and how earlier calls ended; it does not rate the portfolio or say
+        what to buy or sell.
         """
         seen: list[tuple[str, str]] = []
         for raw in tickers:
@@ -1332,6 +1345,21 @@ def build_server(
         client = _client(ctx)
         gate = asyncio.Semaphore(PORTFOLIO_PARALLEL)
 
+        async def window_reads(sym: str) -> tuple[Any, Any]:
+            """Calls due on one stock in the window, and when none are, in the
+            next 60 days (for "next check date")."""
+            soon = await _optional(
+                client, "/api/activity/decided-soon", {"days": days, "ticker": sym}
+            )
+            if not isinstance(soon, dict) or shape.num(soon.get("open_calls_decided")):
+                return soon, None
+            later = await _optional(
+                client,
+                "/api/activity/decided-soon",
+                {"days": shape.DUE_LOOKAHEAD_DAYS, "ticker": sym},
+            )
+            return soon, later
+
         async def one(key: str, raw: str) -> dict[str, Any]:
             async with gate:
                 try:
@@ -1339,11 +1367,18 @@ def build_server(
                     sym, body, read_as = await _stock_page(ctx, raw)
                 except EidolumAPIError as e:
                     return shape.portfolio_holding(key, _symbol(raw), None, error=str(e))
-            if sym is None:
-                return shape.portfolio_holding(key, None, None)
-            if body is None and sym in shape.INDEX_FUNDS:
-                usage.mark_input("etf")
-            return shape.portfolio_holding(sym if read_as else key, sym, body, today=today())
+                if sym is None:
+                    return shape.portfolio_holding(key, None, None)
+                if body is None and sym in shape.INDEX_FUNDS:
+                    usage.mark_input("etf")
+                h = shape.portfolio_holding(sym if read_as else key, sym, body, today=today())
+                if days and h["coverage"] in shape.WINDOW_COVERAGE:
+                    soon, later = await window_reads(h["ticker"])
+                    ranked = shape.ticker_calls(body, 25, include_open=False).get(
+                        "most_accurate_on_this_ticker"
+                    ) or []
+                    h["this_window"] = shape.holding_window(ranked, soon, later, days, today())
+                return h
 
         holdings, summary = await asyncio.gather(
             asyncio.gather(*(one(k, s) for k, s in picked)),
@@ -1352,10 +1387,28 @@ def build_server(
         if all(h["coverage"] == "could_not_load" for h in holdings):
             raise ToolError(holdings[0].get("coverage_note") or "Eidolum could not be reached.")
         out = shape.portfolio(list(holdings), left_out, summary, today())
+        if days:
+            with_data = [h["ticker"] for h in holdings if "this_window" in h]
+            decided = None
+            if with_data:
+                # One read for every holding; until the server offers it
+                # (draft PR 165) the window says so and shows the rest.
+                decided = await _optional(
+                    client,
+                    "/api/activity/decided",
+                    {"tickers": ",".join(with_data), "days": days},
+                )
+            shape.add_window(out, decided, days, today())
         # No gap notes from a portfolio (red team IR1): the symbols of one
         # check together are a piece of one person's holdings. The usage
         # ping's pf_answered word already says some were missing.
-        return _safe(out)
+        _safe(out)
+        # The assistant reads short lines (D5); the card reads the full answer.
+        text = shape.portfolio_text(out)
+        shape.assert_safe_text(text)
+        return CallToolResult(  # type: ignore[return-value]
+            content=[TextContent(type="text", text=text)], structured_content=out
+        )
 
     @mcp.tool(
         name="eidolum_recently_scored",
