@@ -3,7 +3,8 @@ Activity hub endpoints — powers the unified Activity page.
 Four feeds: recent predictions, recently scored, expiring, and friend activity.
 """
 import datetime
-from fastapi import APIRouter, Depends, Query, Request
+import re
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sql_text
@@ -75,11 +76,7 @@ def recent_predictions(request: Request, db: Session = Depends(get_db)):
 # ── GET /api/activity/recently-scored ───────────────────────────────────────
 
 
-@router.get("/activity/recently-scored")
-@limiter.limit("60/minute")
-def recently_scored(request: Request, db: Session = Depends(get_db)):
-    """Recently evaluated predictions — scored within the last 30 days, with real return data."""
-    rows = db.execute(sql_text(f"""
+_RECENT_COLUMNS = """
         SELECT p.id, p.ticker, p.direction, p.target_price, p.entry_price,
                p.outcome, p.actual_return, p.evaluation_date, p.prediction_date,
                p.context, p.exact_quote,
@@ -94,56 +91,124 @@ def recently_scored(request: Request, db: Session = Depends(get_db)):
         WHERE p.outcome IN ('hit', 'near', 'miss', 'correct', 'incorrect')
           AND p.actual_return IS NOT NULL
           AND p.actual_return != 0
-          AND COALESCE(p.evaluated_at, p.evaluation_date) > NOW() - INTERVAL '30 days'
-          AND {_YT_VIS_P}{_HEDGED_P}
-        ORDER BY COALESCE(p.evaluated_at, p.evaluation_date) DESC NULLS LAST, p.id DESC
-        LIMIT 30
-    """)).fetchall()
+"""
+_SCORED_ORDER = "ORDER BY COALESCE(p.evaluated_at, p.evaluation_date) DESC NULLS LAST, p.id DESC"
 
-    # Fallback: if nothing scored recently with real returns, show top scored predictions
-    if not rows:
-        rows = db.execute(sql_text(f"""
-            SELECT p.id, p.ticker, p.direction, p.target_price, p.entry_price,
-                   p.outcome, p.actual_return, p.evaluation_date, p.prediction_date,
-                   p.context, p.exact_quote,
-                   f.id AS fid, f.name AS fname, f.accuracy_score,
-                   ts.company_name, p.evaluated_at,
-                   p.source_type, p.verified_by,
-                   p.source_verbatim_quote,
-                   p.evaluation_deferred, p.evaluation_deferred_reason
-            FROM predictions p
-            JOIN forecasters f ON f.id = p.forecaster_id
-            LEFT JOIN ticker_sectors ts ON ts.ticker = p.ticker
-            WHERE p.outcome IN ('hit', 'near', 'miss', 'correct', 'incorrect')
-              AND p.actual_return IS NOT NULL
-              AND p.actual_return != 0
+# Filtered asks ("what was decided on my stocks this week"): at most this many
+# rows per stock, and this many in all.
+RECENT_PER_TICKER = 10
+RECENT_FILTERED_LIMIT = 250
+RECENT_MAX_TICKERS = 25
+_TICKER_RE = re.compile(r"^[A-Z0-9.\-]{1,15}$")
+
+
+def parse_tickers(raw: Optional[str]) -> Optional[list]:
+    """'nvda, AAPL,,brk.b' -> ['NVDA', 'AAPL', 'BRK.B'] (order kept, no repeats).
+    Raises ValueError on a bad symbol or more than RECENT_MAX_TICKERS."""
+    if raw is None or not raw.strip():
+        return None
+    out: list = []
+    for part in raw.split(","):
+        sym = part.strip().upper()
+        if not sym:
+            continue
+        if not _TICKER_RE.match(sym):
+            raise ValueError(f"Not a ticker symbol: {part.strip()[:20]!r}")
+        if sym not in out:
+            out.append(sym)
+    if len(out) > RECENT_MAX_TICKERS:
+        raise ValueError(f"At most {RECENT_MAX_TICKERS} tickers")
+    return out or None
+
+
+def build_recently_scored(db, tickers: Optional[list] = None, days: Optional[int] = None) -> list:
+    """Recently evaluated calls with real return data, newest decided first.
+
+    With no filter: the last 30 days, 30 rows, and the old fallback when
+    none (unchanged). With ``tickers`` and/or ``days``: only those stocks and
+    that window (30 days when only tickers are given), up to
+    RECENT_PER_TICKER rows per stock, and no fallback: an empty list means
+    nothing on those stocks was decided in the window."""
+    if not tickers and days is None:
+        rows = db.execute(sql_text(f"""{_RECENT_COLUMNS}
+              AND COALESCE(p.evaluated_at, p.evaluation_date) > NOW() - INTERVAL '30 days'
               AND {_YT_VIS_P}{_HEDGED_P}
-            ORDER BY COALESCE(p.evaluated_at, p.evaluation_date) DESC NULLS LAST, p.id DESC
+            {_SCORED_ORDER}
             LIMIT 30
         """)).fetchall()
+        # Fallback: if nothing scored recently with real returns, show top scored predictions
+        if not rows:
+            rows = db.execute(sql_text(f"""{_RECENT_COLUMNS}
+                  AND {_YT_VIS_P}{_HEDGED_P}
+                {_SCORED_ORDER}
+                LIMIT 30
+            """)).fetchall()
+        return [_scored_row(r) for r in rows]
 
-    return [
-        {
-            "id": r[0], "ticker": r[1], "direction": r[2],
-            "target_price": float(r[3]) if r[3] else None,
-            "entry_price": float(r[4]) if r[4] else None,
-            "outcome": r[5],
-            "actual_return": round(float(r[6]), 1) if r[6] is not None else None,
-            "evaluation_date": r[7].isoformat() if r[7] else None,
-            "prediction_date": r[8].isoformat() if r[8] else None,
-            "context": (r[18] or r[10] or r[9] or "")[:300],
-            "forecaster_id": r[11], "forecaster_name": r[12],
-            "accuracy": round(float(r[13]), 1) if r[13] else None,
-            "company_name": resolve_ticker_display_name(r[1], r[14]),
-            "scored_at": r[15].isoformat() if r[15] else (r[7].isoformat() if r[7] else None),
-            "source_type": r[16], "verified_by": r[17],
-            "source_verbatim_quote": r[18],
-            "evaluation_deferred": r[19],
-            "evaluation_deferred_reason": r[20],
-            "type": "scored",
-        }
-        for r in rows
-    ]
+    window = days if days is not None else 30
+    params: dict = {"days": window}
+    ticker_sql = ""
+    if tickers:
+        ticker_sql = "AND p.ticker = ANY(:tickers)"
+        params["tickers"] = list(tickers)
+    rows = db.execute(sql_text(f"""
+        SELECT * FROM (
+            SELECT q.*, ROW_NUMBER() OVER (
+                PARTITION BY q.ticker
+                ORDER BY COALESCE(q.evaluated_at, q.evaluation_date) DESC NULLS LAST, q.id DESC
+            ) AS rn
+            FROM ({_RECENT_COLUMNS}
+                  AND COALESCE(p.evaluated_at, p.evaluation_date) > NOW() - make_interval(days => :days)
+                  {ticker_sql}
+                  AND {_YT_VIS_P}{_HEDGED_P}
+            ) q
+        ) ranked
+        WHERE rn <= {RECENT_PER_TICKER}
+        ORDER BY COALESCE(evaluated_at, evaluation_date) DESC NULLS LAST, id DESC
+        LIMIT {RECENT_FILTERED_LIMIT}
+    """), params).fetchall()
+    return [_scored_row(r) for r in rows]
+
+
+def _scored_row(r) -> dict:
+    return {
+        "id": r[0], "ticker": r[1], "direction": r[2],
+        "target_price": float(r[3]) if r[3] else None,
+        "entry_price": float(r[4]) if r[4] else None,
+        "outcome": r[5],
+        "actual_return": round(float(r[6]), 1) if r[6] is not None else None,
+        "evaluation_date": r[7].isoformat() if r[7] else None,
+        "prediction_date": r[8].isoformat() if r[8] else None,
+        "context": (r[18] or r[10] or r[9] or "")[:300],
+        "forecaster_id": r[11], "forecaster_name": r[12],
+        "accuracy": round(float(r[13]), 1) if r[13] else None,
+        "company_name": resolve_ticker_display_name(r[1], r[14]),
+        "scored_at": r[15].isoformat() if r[15] else (r[7].isoformat() if r[7] else None),
+        "source_type": r[16], "verified_by": r[17],
+        "source_verbatim_quote": r[18],
+        "evaluation_deferred": r[19],
+        "evaluation_deferred_reason": r[20],
+        "type": "scored",
+    }
+
+
+@router.get("/activity/recently-scored")
+@limiter.limit("60/minute")
+def recently_scored(request: Request,
+                    tickers: Optional[str] = Query(None, max_length=400,
+                                                   description="Comma list of up to 25 symbols"),
+                    days: Optional[int] = Query(None, ge=1, le=60),
+                    db: Session = Depends(get_db)):
+    """Recently evaluated predictions — scored within the last 30 days, with real return data.
+
+    Optional ``tickers`` (comma list, up to 25) and ``days`` (1-60) narrow it
+    to those stocks and that window, newest decided first, up to 10 per stock.
+    """
+    try:
+        wanted = parse_tickers(tickers)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return build_recently_scored(db, tickers=wanted, days=days)
 
 
 # ── GET /api/activity/scored-summary ────────────────────────────────────────
