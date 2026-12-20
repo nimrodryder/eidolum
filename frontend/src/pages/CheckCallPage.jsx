@@ -20,14 +20,17 @@ const RESULT = { hit: 'Right', correct: 'Right', near: 'Close', miss: 'Wrong', i
 function verdict(c) {
   const on = formatDate(c.locked_at);
   if (c.status === 'locked') {
-    if (c.sealed_before_check_day === true) return { icon: ShieldCheck, title: 'Not changed since it was sealed', text: `Sealed on ${on}, before its check day.` };
-    const early = (c.locked_at || '').slice(0, 10) === SEAL_START;
+    // Made before sealing began (Dec 9, 2026): sealed after it was made,
+    // whatever its check day.
+    const made = (c.call?.prediction_date || '').slice(0, 10);
+    const early = made ? made < SEAL_START : (c.locked_at || '').slice(0, 10) === SEAL_START;
+    const day = c.sealed_before_check_day === true ? 'before its check day' : c.sealed_before_check_day === false ? 'after its check day' : '';
     return {
       icon: ShieldCheck,
       title: 'Not changed since it was sealed',
       text: early
-        ? `Sealed on ${on}. Sealing began that day, so this call was sealed after it was made${c.sealed_before_check_day === false ? ' and after its check day' : ''}.`
-        : `Sealed on ${on}${c.sealed_before_check_day === false ? ', after its check day' : ''}.`,
+        ? `Sealed on ${on}. Sealing began on December 9, 2026, so this call was sealed after it was made${day ? ` and ${day}` : ''}.`
+        : `Sealed on ${on}${day ? `, ${day}` : ''}.`,
     };
   }
   if (c.status === 'changed') return { icon: PenLine, title: 'Corrected after it was sealed', text: `Sealed on ${on} and corrected after that, so the stored call no longer matches its seal. Corrections are listed on the record page once they are written up.` };
@@ -40,7 +43,7 @@ export default function CheckCallPage() {
   const { id } = useParams();
   const valid = /^\d{1,12}$/.test(id || '');
   useSEO({
-    title: `Was call ${valid ? id : ''} changed? | Eidolum`,
+    title: `Has call ${valid ? id : ''} changed since it was sealed? | Eidolum`,
     description: 'Check whether one call on Eidolum changed after it was sealed, and download the public timestamp proof.',
   });
   const [c, setC] = useState(null);
@@ -61,7 +64,7 @@ export default function CheckCallPage() {
   return (
     <div>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
-        <h1 className="font-bold text-2xl sm:text-3xl mb-2">Was this call changed?</h1>
+        <h1 className="font-bold text-2xl sm:text-3xl mb-2">Has this call changed since it was sealed?</h1>
         <p className="text-text-secondary text-sm mb-8">Call number {valid ? id : '?'}</p>
 
         {state === 'loading' && <div className="flex justify-center py-10"><LoadingSpinner /></div>}
@@ -120,7 +123,8 @@ export default function CheckCallPage() {
                     <a className="underline inline-flex items-center gap-1" href={`${API_BASE}/api/record/proof/${batch}.ots`}>
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />Timestamp proof</a>
                   </li>
-                  <li>Check the proof against the group file with any OpenTimestamps tool, and find this call's fingerprint in the file.</li>
+                  <li>Hash the list the way the file explains: the result must equal the seal, and this call's fingerprint must be in it.</li>
+                  <li>Open the timestamp with the free OpenTimestamps tool: it shows the seal existed by that date.</li>
                 </ol>
                 {c.fingerprint && (
                   <p className="text-xs text-muted mt-2 break-all">This call's fingerprint: <code className="font-mono">{c.fingerprint}</code></p>
