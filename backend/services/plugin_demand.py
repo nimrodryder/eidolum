@@ -9,15 +9,25 @@ comes from Eidolum's own sources and checks, never from what someone typed.
 Kinds of gap:
   name        a forecaster name / handle that matched nobody (typed text,
               normalised and screened: no e-mail, link or phone number,
-              at most 6 words / 60 characters)
-  ticker      a stock symbol with no calls in Eidolum
+              at most 6 words / 60 characters). Kept ONLY when it comes
+              from the plug-in's request page (via="request"), where a
+              person typed it and pressed Send themselves. Plug-in answers
+              never send a name; older plug-in versions still in use did,
+              and those notes are dropped here (red team IR3).
+  ticker      a stock symbol with no calls in Eidolum, kept only when it is a
+              listed symbol Eidolum already knows (company_profiles, the
+              listed-company list; ticker_sectors; the coin list). Anything
+              else that merely looks like a symbol (a surname, initials, a
+              private company) is typed text and is dropped (red team IR2).
   call        a quoted call (forecaster id + stock + direction) newer than
               anything Eidolum has from that forecaster on that stock
   forecaster  a tracked forecaster asked about (to fill their history first)
 
 Nothing about the person asking is stored: no IP, no question text, no app
-name. Per entry: first and last day asked, how many asks, on how many
-different days. Entries not asked for in 90 days are deleted.
+name. Per entry: first and last day asked (the day only, never the time, so
+two notes sent by one answer cannot be matched up by their stamp), how many
+asks, on how many different days. Entries not asked for in 90 days are
+deleted.
 
 Storage: the existing key/value `config` table (key
 "plugin_demand:<kind>:<value>"), so no migration. Each kind is capped.
@@ -46,8 +56,10 @@ def _now(now=None) -> datetime:
     return (now or datetime.utcnow()).replace(microsecond=0)
 
 
-def _iso(ts: datetime) -> str:
-    return ts.isoformat() + "Z"
+def _day(ts: datetime) -> str:
+    """The day only ('2026-12-20'). Older entries may still hold a full
+    stamp; both compare correctly as strings against a day."""
+    return ts.date().isoformat()
 
 
 def clean_name(raw) -> str | None:
@@ -105,6 +117,25 @@ def entry_key(kind: str, value=None, forecaster_id=None, ticker=None,
     return None
 
 
+def listed(db, ticker: str) -> bool:
+    """True when the symbol is on a list Eidolum already holds. Fails closed:
+    a missing table or a read error means the note is not kept."""
+    try:
+        from crypto_prices import CRYPTO_TICKERS
+        if ticker in CRYPTO_TICKERS:
+            return True
+    except Exception:
+        pass
+    for sql in ("SELECT 1 FROM company_profiles WHERE ticker = :t LIMIT 1",
+                "SELECT 1 FROM ticker_sectors WHERE ticker = :t LIMIT 1"):
+        try:
+            if db.execute(sql_text(sql), {"t": ticker}).first() is not None:
+                return True
+        except Exception:
+            _rollback(db)
+    return False
+
+
 def _load(raw) -> dict:
     try:
         data = json.loads(raw) if isinstance(raw, str) else {}
@@ -122,7 +153,7 @@ def _rollback(db) -> None:
 
 def purge(db, kind: str | None = None, now=None) -> int:
     """Delete entries not asked for in KEEP_DAYS days. Returns how many."""
-    cutoff = _iso(_now(now) - timedelta(days=KEEP_DAYS))
+    cutoff = _day(_now(now) - timedelta(days=KEEP_DAYS))
     prefix = KEY_PREFIX + (f"{kind}:" if kind else "")
     rows = db.execute(sql_text("SELECT key, value FROM config WHERE key LIKE :p"),
                       {"p": prefix + "%"}).fetchall()
@@ -135,14 +166,17 @@ def purge(db, kind: str | None = None, now=None) -> int:
 
 
 def record(db, kind: str, value=None, forecaster_id=None, ticker=None,
-           direction=None, now=None) -> bool:
+           direction=None, now=None, via=None) -> bool:
     """Count one ask for a gap. False when nothing was written (bad input,
     or the list is full). Never raises: a note must never break an answer."""
     key = entry_key(kind, value, forecaster_id, ticker, direction)
     if key is None:
         return False
-    ts = _now(now)
-    stamp, day = _iso(ts), ts.date().isoformat()
+    if kind == "ticker" and not listed(db, key.rsplit(":", 1)[1]):
+        return False
+    if kind == "name" and via != "request":
+        return False
+    day = _day(_now(now))
     try:
         for _attempt in range(2):
             try:
@@ -155,15 +189,16 @@ def record(db, kind: str, value=None, forecaster_id=None, ticker=None,
                     if n >= MAX_PER_KIND and purge(db, kind, now) == 0:
                         return False
                     db.execute(sql_text("INSERT INTO config (key, value) VALUES (:k, :v)"),
-                               {"k": key, "v": json.dumps({"first": stamp, "last": stamp,
+                               {"k": key, "v": json.dumps({"first": day, "last": day,
                                                            "asks": 1, "days": 1})})
                 else:
                     data = _load(row[0])
                     last_day = str(data.get("last") or "")[:10]
                     data["asks"] = int(data.get("asks") or 0) + 1
                     data["days"] = int(data.get("days") or 1) + (1 if last_day != day else 0)
-                    data["last"] = stamp
-                    data.setdefault("first", stamp)
+                    data["last"] = day
+                    # An entry written before day-only stamps keeps its day.
+                    data["first"] = str(data.get("first") or day)[:10]
                     db.execute(sql_text("UPDATE config SET value = :v WHERE key = :k"),
                                {"k": key, "v": json.dumps(data, sort_keys=True)})
                 db.commit()
@@ -217,8 +252,8 @@ def pending(db, kind: str | None = None, limit: int = 200,
     prefix = KEY_PREFIX + (f"{kind}:" if kind else "")
     rows = db.execute(sql_text("SELECT key, value FROM config WHERE key LIKE :p"),
                       {"p": prefix + "%"}).fetchall()
-    since = _iso(_now(now) - timedelta(days=since_days)) if since_days else None
-    keep = _iso(_now(now) - timedelta(days=KEEP_DAYS))
+    since = _day(_now(now) - timedelta(days=since_days)) if since_days else None
+    keep = _day(_now(now) - timedelta(days=KEEP_DAYS))
     out = []
     for key, value in rows:
         k, _, rest = key[len(KEY_PREFIX):].partition(":")

@@ -20,6 +20,9 @@ T1b = datetime(2026, 12, 15, 18, 0)
 T2 = datetime(2026, 12, 16, 10, 0)
 
 
+
+LISTED = ("ABCD", "ZZZZ", "EFGH", "OLD", "NEW", "AAA", "BBB", "CCC", "BAD", "NVDA")
+
 class TestScreening(unittest.TestCase):
     def test_names_are_normalised(self):
         self.assertEqual(pd.clean_name("  @MeetKevin "), "meetkevin")
@@ -81,6 +84,11 @@ class _Base:
             c.execute(text("DROP TABLE IF EXISTS config"))
             c.execute(text("CREATE TABLE config (key VARCHAR PRIMARY KEY, value VARCHAR)"))
             c.execute(text("INSERT INTO config VALUES ('duels_enabled', 'true')"))
+            # The listed-company list (IR2): only these symbols are kept.
+            c.execute(text("DROP TABLE IF EXISTS company_profiles"))
+            c.execute(text("CREATE TABLE company_profiles (ticker VARCHAR PRIMARY KEY)"))
+            for t in LISTED:
+                c.execute(text("INSERT INTO company_profiles VALUES (:t)"), {"t": t})
         self.db = sessionmaker(bind=self.engine)()
 
     def tearDown(self):
@@ -92,15 +100,28 @@ class _Base:
         return json.loads(v) if v else None
 
     def test_asks_and_distinct_days(self):
-        self.assertTrue(pd.record(self.db, "name", "Meet Kevin", now=T1))
-        self.assertTrue(pd.record(self.db, "name", "@meetkevin", now=T1b))  # other spelling
-        self.assertTrue(pd.record(self.db, "name", "meet kevin", now=T1b))
-        self.assertTrue(pd.record(self.db, "name", "Meet  Kevin", now=T2))
+        self.assertTrue(pd.record(self.db, "name", "Meet Kevin", via="request", now=T1))
+        self.assertTrue(pd.record(self.db, "name", "@meetkevin", via="request", now=T1b))  # other spelling
+        self.assertTrue(pd.record(self.db, "name", "meet kevin", via="request", now=T1b))
+        self.assertTrue(pd.record(self.db, "name", "Meet  Kevin", via="request", now=T2))
         got = self.stored("plugin_demand:name:meet kevin")
         self.assertEqual((got["asks"], got["days"]), (3, 2))
-        self.assertEqual(got["first"], "2026-12-15T09:00:00Z")
-        self.assertEqual(got["last"], "2026-12-16T10:00:00Z")
+        # The day only, never the time (red team IR1): notes sent by one
+        # answer must not be matched up by a shared stamp.
+        self.assertEqual(got["first"], "2026-12-15")
+        self.assertEqual(got["last"], "2026-12-16")
         self.assertEqual(self.stored("plugin_demand:name:meetkevin")["asks"], 1)
+
+    def test_old_full_stamp_is_cut_to_the_day_on_next_ask(self):
+        key = "plugin_demand:ticker:ABCD"
+        self.db.execute(text("INSERT INTO config (key, value) VALUES (:k, :v)"),
+                        {"k": key, "v": json.dumps({"first": "2026-12-14T08:01:02Z",
+                                                    "last": "2026-12-14T08:01:02Z",
+                                                    "asks": 1, "days": 1})})
+        self.db.commit()
+        pd.record(self.db, "ticker", "ABCD", now=T1)
+        got = self.stored(key)
+        self.assertEqual((got["first"], got["last"], got["days"]), ("2026-12-14", "2026-12-15", 2))
 
     def test_only_the_gap_is_stored(self):
         pd.record(self.db, "call", forecaster_id=12, ticker="nvda", direction="up", now=T1)
@@ -144,7 +165,7 @@ class _Base:
             pd.record(self.db, "ticker", "BBB", now=T1)
             self.assertFalse(pd.record(self.db, "ticker", "CCC", now=T1))
             self.assertTrue(pd.record(self.db, "ticker", "AAA", now=T1))  # known ones still count
-            self.assertTrue(pd.record(self.db, "name", "other kind", now=T1))  # per-kind cap
+            self.assertTrue(pd.record(self.db, "name", "other kind", via="request", now=T1))  # per-kind cap
             # Once old entries expire, room frees up.
             self.assertTrue(pd.record(self.db, "ticker", "CCC",
                                       now=T1 + timedelta(days=pd.KEEP_DAYS + 1)))
@@ -156,8 +177,8 @@ class _Base:
     def test_summary_line(self):
         self.assertIsNone(pd.summary_line(self.db, now=T2))
         for _ in range(3):
-            pd.record(self.db, "name", "Meet Kevin", now=T2)
-        pd.record(self.db, "name", "Someone Else", now=T2)
+            pd.record(self.db, "name", "Meet Kevin", via="request", now=T2)
+        pd.record(self.db, "name", "Someone Else", via="request", now=T2)
         pd.record(self.db, "call", forecaster_id=1, ticker="NVDA", now=T2)
         line = pd.summary_line(self.db, now=T2)
         self.assertIn("2 שמות", line)
@@ -166,6 +187,26 @@ class _Base:
         self.assertNotIn("מניות", line)
         # Older than a week: not in the weekly line.
         self.assertIsNone(pd.summary_line(self.db, now=T2 + timedelta(days=8)))
+
+    def test_name_kept_only_from_the_request_page(self):
+        # Red team IR3: plug-in answers never send a name, but older versions
+        # in use did. Only the request page's own notes are kept.
+        self.assertFalse(pd.record(self.db, "name", "Someone Typed", now=T1))
+        self.assertIsNone(self.stored("plugin_demand:name:someone typed"))
+        self.assertTrue(pd.record(self.db, "name", "Someone Typed", via="request", now=T1))
+
+    def test_ticker_kept_only_when_listed(self):
+        # A string that only looks like a symbol (initials, a surname, a
+        # private company) is typed text: dropped (red team IR2).
+        self.assertFalse(pd.record(self.db, "ticker", "JSMITH", now=T1))
+        self.assertIsNone(self.stored("plugin_demand:ticker:JSMITH"))
+        self.assertTrue(pd.record(self.db, "ticker", "ABCD", now=T1))
+        self.assertTrue(pd.record(self.db, "ticker", "DOGE", now=T1))  # coin list
+        with self.engine.begin() as c:
+            c.execute(text("DROP TABLE company_profiles"))
+        # No list to check against: fail closed.
+        self.assertFalse(pd.record(self.db, "ticker", "EFGH", now=T1))
+        self.assertTrue(pd.record(self.db, "call", forecaster_id=1, ticker="ZZZZ", now=T1))
 
     def test_corrupt_row_is_reset_not_crash(self):
         self.db.execute(text("INSERT INTO config VALUES ('plugin_demand:ticker:BAD', 'not json')"))
@@ -211,13 +252,21 @@ class TestRouter(unittest.TestCase):
         app.include_router(r.router, prefix="/api")
         app.dependency_overrides[get_db] = _db
         cl = TestClient(app)
-        ok = cl.post("/api/mcp/demand", json={"kind": "name", "value": "Meet Kevin"})
+        ok = cl.post("/api/mcp/demand", json={"kind": "name", "value": "Meet Kevin",
+                                                       "via": "request"})
         self.assertEqual(ok.status_code, 204)
         cl.post("/api/mcp/demand", json={"kind": "call", "forecaster_id": 3,
                                          "ticker": "NVDA", "direction": "up"})
         # Screened out quietly (no error, nothing stored).
         self.assertEqual(cl.post("/api/mcp/demand",
-                                 json={"kind": "name", "value": "a@b.co"}).status_code, 204)
+                                 json={"kind": "name", "value": "a@b.co",
+                                       "via": "request"}).status_code, 204)
+        # A name from a plug-in answer (old versions still send them): dropped.
+        self.assertEqual(cl.post("/api/mcp/demand",
+                                 json={"kind": "name", "value": "Typed Person"}).status_code, 204)
+        # Only the request page's marker is accepted.
+        self.assertEqual(cl.post("/api/mcp/demand", json={"kind": "name", "value": "x y",
+                                                          "via": "chat"}).status_code, 422)
         # Unknown kinds are a validation error.
         self.assertEqual(cl.post("/api/mcp/demand",
                                  json={"kind": "question", "value": "x"}).status_code, 422)

@@ -144,6 +144,10 @@ def build_report(db, now: datetime | None = None) -> dict:
         line = summary_line(db, today)
         if line:
             info.append({"name": "שימוש בתוסף ה-AI", "detail": line})
+        from services.mcp_items import summary_line as items_line
+        line = items_line(db, today)
+        if line:
+            info.append({"name": "על מה שאלו בתוסף", "detail": line})
     except Exception as e:
         log.warning(f"[HealthAlert] mcp usage read failed: {e}")
         try:

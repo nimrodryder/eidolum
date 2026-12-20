@@ -22,6 +22,13 @@ plug-in's version. Extra buckets in the same day's JSON:
                          name is never kept
   "test|<tool>|<client>" calls through the hosted app's internal test address
                          (Eidolum's own checks), kept apart from people's
+  "p|page|<event>"       the plug-in's first page (PAGE_EVENTS)
+  "pf|size|<n>", "pf|answered|<share>", "pf|window|<days>"  portfolio checks
+                         as closed-list words only
+  "pr|<mode>|<prompt>"   one of the four ready-made prompts was opened
+
+Which catalogue item an answer was about is counted elsewhere
+(services/mcp_items.py), in a row of its own with nothing else beside it.
 """
 from __future__ import annotations
 
@@ -53,9 +60,25 @@ TOOLS = frozenset({
 MODES = frozenset({"hosted", "local"})
 TEST_MODE = "test"
 UNKNOWN_TOOL = "unknown_tool"
+# The plug-in's own first page ("try it here", 2026-12-20): what a visitor
+# did, as one closed-list word. Counted on their own line ("p|page|<event>"),
+# never as a tool call. "page" includes bots, so it is an upper bound.
+PAGE_TOOL = "page"
+PAGE_EVENTS = ("page", "try_example", "try_own", "add_claude", "add_after_try", "copy_question")
 OUTCOMES = ("ok", "empty", "not_found", "bad_input", "slow", "failed")
 INPUT_KINDS = ("company_name", "etf", "hebrew", "theme_word", "bad_date")
 CARDS = ("yes", "no", "unknown")
+# A portfolio check, as numbers only (Part I4): how many holdings, and the
+# share of them that got a solid answer. Never the symbols.
+PORTFOLIO_TOOL = "eidolum_portfolio_check"
+PF_SIZES = ("1", "2-5", "6-10", "11+")
+PF_ANSWERED = ("all", "most", "some", "none")
+# G6 (2026-12-20): the window a portfolio check was asked for, and which of
+# the plug-in's four ready-made prompts an app opened (the prompt's own name;
+# nothing filled in). Counted as "pf|window|<w>" and "pr|<mode>|<name>".
+PF_WINDOWS = ("none", "7", "14", "30")
+PROMPT_TOOL = "prompt"
+PROMPTS = ("check_my_stocks", "my_weekly_check", "check_a_tip", "check_a_video")
 _VERSION = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}$")
 # Health email: a tool is red when more than this share of its calls failed
 # yesterday, on at least FAIL_MIN_CALLS calls.
@@ -107,13 +130,22 @@ def _load(value: str | None) -> dict[str, int]:
 
 def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None,
             input_kind: str | None = None, cards: str | None = None,
-            version: str | None = None, test: bool = False) -> list[str]:
+            version: str | None = None, test: bool = False,
+            pf_size: str | None = None, pf_answered: str | None = None,
+            pf_window: str | None = None, prompt: str | None = None) -> list[str]:
     """The counters one ping adds to; [] when the ping is not valid (nothing
     is written then). Every part comes from a closed list."""
     if mode not in MODES:
         return []
     if tool == UNKNOWN_TOOL:
         return ["x|unknown_tool|-"]
+    if tool == PAGE_TOOL:
+        # The event word travels in ``outcome``; nothing else is kept.
+        return [f"p|page|{outcome}"] if (mode == "hosted" and outcome in PAGE_EVENTS) else []
+    if tool == PROMPT_TOOL:
+        if prompt not in PROMPTS:
+            return []
+        return [f"{TEST_MODE}|{PROMPT_TOOL}|{prompt}"] if test else [f"pr|{mode}|{prompt}"]
     if tool not in TOOLS:
         return []
     fam = client_family(client)
@@ -128,6 +160,13 @@ def buckets(tool: str, mode: str, client: str | None, outcome: str | None = None
         out.append(f"c|{mode}|{cards}")
     if isinstance(version, str) and _VERSION.match(version):
         out.append(f"v|{mode}|{version}")
+    if tool == PORTFOLIO_TOOL:
+        if pf_size in PF_SIZES:
+            out.append(f"pf|size|{pf_size}")
+        if pf_answered in PF_ANSWERED:
+            out.append(f"pf|answered|{pf_answered}")
+        if pf_window in PF_WINDOWS:
+            out.append(f"pf|window|{pf_window}")
     return out
 
 
@@ -185,6 +224,9 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
         cards: dict[str, dict[str, int]] = {}
         versions: dict[str, dict[str, int]] = {}
         unknown_tool = test_calls = 0
+        page: dict[str, int] = {}
+        portfolio: dict[str, dict[str, int]] = {"size": {}, "answered": {}, "window": {}}
+        prompts: dict[str, int] = {}
         for bucket, n in counts.items():
             parts = bucket.split("|")
             if len(parts) != 3:
@@ -198,6 +240,12 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
                 test_calls += n
             elif a == "x":
                 unknown_tool += n
+            elif a == "p":
+                page[c] = page.get(c, 0) + n
+            elif a == "pr":
+                prompts[c] = prompts.get(c, 0) + n
+            elif a == "pf" and b in portfolio:
+                portfolio[b][c] = portfolio[b].get(c, 0) + n
             else:
                 table = {"o": outcomes, "k": input_kinds, "c": cards, "v": versions}.get(a)
                 if table is not None:
@@ -215,6 +263,9 @@ def daily_counts(db, days: int = 30, today: date | None = None) -> list[dict]:
             "versions": versions,
             "unknown_tool": unknown_tool,
             "test_calls": test_calls,
+            "page": page,
+            "portfolio": portfolio,
+            "prompts": prompts,
         })
     out.sort(key=lambda r: r["day"], reverse=True)
     return out

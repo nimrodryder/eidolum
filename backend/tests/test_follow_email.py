@@ -40,7 +40,10 @@ class TestTokens(unittest.TestCase):
         body, sig = t.split(".")
         forged = ft._b64(b'["follow-confirm","victim@x.com",7,9999999999]') + "." + sig
         self.assertIsNone(ft.read_confirm_token(forged))
-        self.assertIsNone(ft.read_confirm_token(t[:-2] + "00"))
+        # Change the last signature character to a different hex digit (the old
+        # "00" suffix matched a real signature ending in "00" 1 time in 256).
+        flipped = t[:-1] + ("1" if t[-1] == "0" else "0")
+        self.assertIsNone(ft.read_confirm_token(flipped))
         self.assertIsNone(ft.read_confirm_token("garbage"))
 
     def test_purpose_bound(self):
