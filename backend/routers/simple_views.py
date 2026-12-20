@@ -545,6 +545,7 @@ def build_video_check(db: Session, url: str) -> dict:
 @router.get("/simple/video-check")
 @limiter.limit("30/minute")
 def get_video_check(request: Request, url: str = Query(..., max_length=500),
+                    save: bool = Query(True, description="False: only read, never add the video to the requested list"),
                     db: Session = Depends(get_db)):
     vid = youtube_id(url)
     if not vid:
@@ -554,6 +555,10 @@ def get_video_check(request: Request, url: str = Query(..., max_length=500),
     # id only, nothing about who asked); one we have is taken off it.
     from services import video_requests
     status = result.get("status") if isinstance(result, dict) else None
+    if not save:
+        # The plug-in only reads (its tools are marked read-only): no list
+        # change either way.
+        return result
     if status == "not_tracked":
         if video_requests.record(db, vid):
             result = {**result, "requested": True}
