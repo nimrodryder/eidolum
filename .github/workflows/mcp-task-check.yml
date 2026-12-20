@@ -12,12 +12,20 @@ name: MCP task check
 # the job; it holds raw API rows and is neither committed nor uploaded).
 # Prompt caching is on (system prompt, tool list, each turn).
 #
+# Only this file has to be on main (GitHub dispatches on-demand workflows from
+# the default branch). The runner, comparison script and questions are read
+# from the branch named in harness_ref, so nothing else needs merging.
+#
 # Needs the repository secret ANTHROPIC_API_KEY. Without it the job stops at
 # the first step and spends nothing. Cost estimate: mcp-10x/part-c/REPORT.md.
 
 on:
   workflow_dispatch:
     inputs:
+      harness_ref:
+        description: "Branch that holds the runner, the comparison script and the questions"
+        type: string
+        default: "mcp-compact-answers"
       refs:
         description: "Branches to measure, space-separated (each gets the same questions and the same frozen data)"
         type: string
@@ -72,7 +80,13 @@ jobs:
           fi
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.harness_ref }}
           path: harness
+      - name: Check the harness branch holds the runner and the questions
+        run: |
+          for f in mcp/scripts/task_check.py mcp/scripts/task_stats.py mcp/eval/tasks.xml; do
+            [ -f "harness/$f" ] || { echo "::error::$f is not on ${{ inputs.harness_ref }}"; exit 1; }
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -103,6 +117,10 @@ jobs:
         run: |
           first=$(echo "${{ inputs.models }}" | awk '{print $1}')
           ref=$(echo "${{ inputs.refs }}" | awk '{print $NF}')
+          if [ ! -f "b/$ref/mcp/scripts/selection_check.py" ]; then
+            echo "::warning::$ref has no scripts/selection_check.py (it comes with PR 157). Skipped."
+            exit 0
+          fi
           (cd "b/$ref/mcp" && "$GITHUB_WORKSPACE/venv-$ref/bin/python" scripts/selection_check.py \
              --model "$first" --trials 2 --out "$GITHUB_WORKSPACE/out/selection.json")
       - name: Report
