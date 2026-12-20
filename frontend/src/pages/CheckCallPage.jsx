@@ -11,7 +11,7 @@ import { formatDate } from '../utils/formatDate';
 // GET /api/record/check/{id}. The AI plug-in links here ("Check it yourself"),
 // so this page must keep working on this site until the new site replaces it.
 // Brand words: "sealed" and "corrected" (never "locked" or "fixed"); a call
-// made before 9 Dec 2026 was sealed on that day, not when it was made.
+// made before 9 Dec 2026 was sealed on that day or later, not when it was made.
 
 const SEAL_START = '2026-12-09';
 const DIR = { bullish: 'rise', bearish: 'fall', neutral: 'hold' };
