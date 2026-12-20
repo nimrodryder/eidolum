@@ -443,7 +443,12 @@ def build_server(
             task = asyncio.create_task(_client(ctx).report_gap(note))
         except Exception:
             return False
-        await usage.settle(task)
+        if mode == "hosted" and not hosting.serverless():
+            # D1: on an always-on host the note goes out after the answer,
+            # like the usage ping (every person answer sends one).
+            usage.send_after(task)
+        else:
+            await usage.settle(task)
         return True
 
     async def _count_prompt(rctx: Any, call_next: Any) -> Any:
