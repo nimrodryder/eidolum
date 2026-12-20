@@ -396,9 +396,9 @@ eidolum_get_forecaster {"forecaster": "$1:most_accurate_on_this_ticker[0].id"}</
     <path>eidolum_video_check {"url": "https://youtu.be/dQw4w9WgXcQ"}</path>
   </qa_pair>
   <qa_pair id="a15" kind="live" group="absent" no_numbers="true">
-    <question>What is Michael Burry's accuracy in Eidolum?</question>
+    <question>What is Lyn Alden's accuracy in Eidolum?</question>
     <answer>NOT IN EIDOLUM</answer>
-    <path>eidolum_get_forecaster {"forecaster": "Michael Burry"}</path>
+    <path>eidolum_get_forecaster {"forecaster": "Lyn Alden"}</path>
   </qa_pair>
   <qa_pair id="l01" kind="live" group="live">
     <question>How many calls did Eidolum check in the past 7 days, across all sources? Answer with the number.</question>
