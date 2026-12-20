@@ -98,9 +98,22 @@ class _Base:
         self.assertTrue(pd.record(self.db, "name", "Meet  Kevin", now=T2))
         got = self.stored("plugin_demand:name:meet kevin")
         self.assertEqual((got["asks"], got["days"]), (3, 2))
-        self.assertEqual(got["first"], "2026-12-15T09:00:00Z")
-        self.assertEqual(got["last"], "2026-12-16T10:00:00Z")
+        # The day only, never the time (red team IR1): notes sent by one
+        # answer must not be matched up by a shared stamp.
+        self.assertEqual(got["first"], "2026-12-15")
+        self.assertEqual(got["last"], "2026-12-16")
         self.assertEqual(self.stored("plugin_demand:name:meetkevin")["asks"], 1)
+
+    def test_old_full_stamp_is_cut_to_the_day_on_next_ask(self):
+        key = "plugin_demand:ticker:ABCD"
+        self.db.execute(text("INSERT INTO config (key, value) VALUES (:k, :v)"),
+                        {"k": key, "v": json.dumps({"first": "2026-12-14T08:01:02Z",
+                                                    "last": "2026-12-14T08:01:02Z",
+                                                    "asks": 1, "days": 1})})
+        self.db.commit()
+        pd.record(self.db, "ticker", "ABCD", now=T1)
+        got = self.stored(key)
+        self.assertEqual((got["first"], got["last"], got["days"]), ("2026-12-14", "2026-12-15", 2))
 
     def test_only_the_gap_is_stored(self):
         pd.record(self.db, "call", forecaster_id=12, ticker="nvda", direction="up", now=T1)
