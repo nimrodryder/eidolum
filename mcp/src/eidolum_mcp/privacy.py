@@ -48,7 +48,7 @@ SECTIONS: list[tuple[str, str]] = [
         "asked for (none, 7, 14 or 30 days), never the symbols. "
         "Your question, your name and an account id are never sent with it.\n\n"
         "When your AI app opens one of the plug-in's four ready-made questions (Check my "
-        "stocks, My weekly check, Check a tip, Check a video), one count says which of the "
+        "stocks, My weekly check, Check a call, Check a video), one count says which of the "
         "four it was, whether it ran hosted or locally, the app's family and the version. "
         "What you fill in (stocks, names, a link) only goes into the question your app shows "
         "you; it is not sent with the count and not stored.\n\n"

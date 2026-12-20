@@ -38,7 +38,7 @@ async def test_four_prompts_with_short_titles():
     listed, _ = await _prompts(FakeAPI())
     assert [(p.name, p.title) for p in listed] == [
         ("check_my_stocks", "Check my stocks"), ("my_weekly_check", "My weekly check"),
-        ("check_a_tip", "Check a tip"), ("check_a_video", "Check a video")]
+        ("check_a_tip", "Check a call"), ("check_a_video", "Check a video")]
     weekly = next(p for p in listed if p.name == "my_weekly_check")
     assert [(a.name, a.required) for a in weekly.arguments] == [("stocks", True), ("people", False)]
 

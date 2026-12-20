@@ -25,24 +25,23 @@ half; no recommendation verb with the reader as subject).
 
 ## 1. Directory one-liner (200 characters max)
 
-> Ask Claude who called your stocks right. Checked records of Wall St analysts, YouTubers and X accounts on 474,000+ stock calls. It shows the record; it never tells you what to buy.
+> Ask Claude who called your stocks right. The checked records of Wall St analysts on 474,000+ stock calls, plus YouTube and X where Eidolum tracks them. The record only, never advice.
 
-(180 characters.)
+(182 characters. "474,000+": re-read on the day it goes live.)
 
 ## 2. Directory description (2,000 characters max)
 
-> Type your stocks, or share a screenshot of them, and ask who has been right about them. For each stock, Eidolum gives the Wall St analyst with the best checked record on it, how many of their calls ended Right, Close or Wrong, and what they said last. Ask again next week with "my weekly check" and it says what changed: calls decided, new calls by the people ranked on your stocks, and calls due soon.
+> Type your stocks, or share a screenshot of them, and ask who has been right about them. For each stock, Eidolum gives the Wall St analyst with the best checked record on it, how many of their calls ended Right, Close or Wrong, and what they said last. Ask again next week with "My weekly check" and it says what changed on your stocks: Wall St calls decided, new calls by the analysts ranked on them, and calls due soon.
 >
 > Saw an analyst upgrade a stock? Ask whether that analyst is usually right, on that stock and overall. Every number comes with the count of calls behind it, and accuracy counts a close call as half. Where the record is thin, the answer says so first.
 >
-> Eidolum keeps the public record of stock calls: who said it, on what date, and what the stock did next. One rule for the bank and the YouTuber. Calls made since 9 December 2026 are sealed with public timestamps.
+> Eidolum keeps the public record of stock calls: who said it, on what date, and what the stock did next. Most of the record is Wall St analysts; YouTube channels and X accounts are included where Eidolum tracks them, under the same rule. Since 9 December 2026 the record is sealed with public timestamps.
 >
 > It covers single stocks. Index funds and ETFs have no forecasters to check, so they come back as "no record".
 >
-> Ready-made questions: Check my stocks, My weekly check, Check a tip, Check a video. Read-only: no sign-in, no account, and Eidolum keeps no list of your stocks; they come with each question. It reports what was said and how it ended. It is not investment advice.
+> Ready-made questions: Check my stocks, My weekly check, Check a call, Check a video. Read-only: no sign-in, no account, and Eidolum keeps no list of your stocks; they come with each question. It reports what was said and how it ended. It is not investment advice.
 
-(1,242 characters. The four names are the prompt titles the app shows;
-see note 3 on "tip".)
+(1,352 characters. The four names are the prompt titles the app shows.)
 
 ## 3. Install page lead (new site, /claude)
 
@@ -70,10 +69,12 @@ stocks" and a rating change; they stay as they are.
    stock. The 2026-12-17 carousel starts with the top-forecasters board.
 2. "Sealed" covers calls since 9 December 2026 only; the text never says
    older calls were sealed when made.
-3. The brand vocabulary says "call", not "tip". The G2 prompt title is
-   "Check a tip" (spec wording, already built). Renaming the title to "Check
-   a call" is one line in `starters.PROMPT_TITLES`; the prompt name
-   `check_a_tip` (the closed-list count word, also on the backend in PR 167)
-   can stay. Left for the strategy thread to decide.
+3. The prompt title is "Check a call" (brand word; red team GR10). Its
+   name `check_a_tip` stays, as the closed-list count word on the backend
+   (PR 167).
 4. No line suggests checking a famous finfluencer: 2 of 80 popular names
    have 30+ checked calls (G0).
+5. Wall St is the promise; YouTube and X are a clause (red team GR9): G0
+   found 2 of 80 popular YouTube / X names with 30+ checked calls. The
+   weekly check counts Wall St calls only until the YouTube date fix (PR
+   151) is live.

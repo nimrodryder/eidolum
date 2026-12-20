@@ -28,14 +28,14 @@ PROMPT_NAMES: tuple[str, ...] = ("check_my_stocks", "my_weekly_check", "check_a_
 PROMPT_TITLES = {
     "check_my_stocks": "Check my stocks",
     "my_weekly_check": "My weekly check",
-    "check_a_tip": "Check a tip",
+    "check_a_tip": "Check a call",
     "check_a_video": "Check a video",
 }
 
 PROMPT_DESCRIPTIONS = {
     "check_my_stocks": "Who has the best checked record on each of your stocks, and what they said last.",
     "my_weekly_check": "What happened on your stocks in the last 7 days: calls decided, new calls, calls due.",
-    "check_a_tip": "Is the person behind a stock tip or rating change usually right?",
+    "check_a_tip": "Is the person behind a call or rating change on a stock usually right?",
     "check_a_video": "Which stock calls a YouTube video made, and how they turned out.",
 }
 
