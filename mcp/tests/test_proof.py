@@ -62,8 +62,12 @@ async def test_every_answer_says_when_it_was_built_and_passes_the_rules(tool, ar
     api.routes["/api/forecaster/1106/on-ticker/WAL"] = (200, fx("on_ticker"))
     out = data(await call(api, tool, args))
     assert list(out)[0] == "as_of" and out["as_of"].endswith("Z") and "T" in out["as_of"]
-    assert out["data_through"], tool  # the fixture summary has all three sources
-    assert set(out["data_through"]) <= {"Wall St", "YouTube", "X"}
+    if tool == "eidolum_verify_call":
+        # One call's seal rests on no source's dates: as_of and verified_at say when.
+        assert "data_through" not in out and out["verified_at"]
+    else:
+        assert out["data_through"], tool  # the fixture summary has all three sources
+        assert set(out["data_through"]) <= {"Wall St", "YouTube", "X"}
     assert problems(out, whole=True) == [], (tool, problems(out, whole=True))
     assert_no_leaks(out)
 
@@ -96,10 +100,13 @@ async def test_every_listed_call_carries_its_seal(tool, args):
     rows = proof.call_rows(out)
     assert rows, tool
     for row, pid in rows:
-        assert row["seal"] in proof.SEAL_WORDS
+        m = proof.SEAL_PHRASE_RE.match(row["seal"])
+        assert m, row["seal"]
         if row["seal"] != proof.NOT_SEALED:
-            assert row["sealed_on"] in ("2026-12-09", "2026-12-13")
-            assert isinstance(row["sealed_before_check_day"], bool)
+            assert (m.group(1) or m.group(2)) in ("2026-12-09", "2026-12-13")
+            assert row["seal"].endswith("check day") or row["seal"].startswith("corrected")
+        # One phrase, nothing to assemble: the structured fields stay out of lists.
+        assert "sealed_on" not in row and "sealed_before_check_day" not in row
     assert out["seal_note"] == proof.SEAL_NOTE
     assert out["seal_check_url"] == "https://www.eidolum.com/record"
 
@@ -113,24 +120,34 @@ async def test_labels_are_read_once_per_answer_for_all_its_calls():
     assert sorted(int(i) for i in sent) == sorted(proof.call_ids(out))
 
 
-def test_api_labels_map_to_the_three_words():
+def test_api_labels_map_to_one_seal_phrase():
     body = {
         "labels": {"1": "locked", "2": "corrected"},
         "seals": {"1": {"sealed_at": "2026-12-09T11:06:12+00:00", "before_check_day": False},
                   "2": {"sealed_at": "2026-12-13T05:00:02+00:00", "before_check_day": None}},
     }
-    assert proof.seal_fields(1, body) == {"seal": "sealed", "sealed_on": "2026-12-09",
-                                          "sealed_before_check_day": False}
-    # A null "before" from the API is left out, never guessed.
-    assert proof.seal_fields(2, body) == {"seal": "corrected", "sealed_on": "2026-12-13"}
+    assert proof.seal_fields(1, body) == {"seal": "sealed 2026-12-09, after its check day"}
+    assert proof.seal_fields(2, body) == {"seal": "corrected after sealing on 2026-12-13"}
     assert proof.seal_fields(3, body) == {"seal": "not sealed yet"}
+    body["labels"]["4"] = "locked"
+    body["seals"]["4"] = {"sealed_at": "2026-12-13T05:00:02+00:00", "before_check_day": True}
+    assert proof.seal_fields(4, body) == {"seal": "sealed 2026-12-13, before its check day"}
+    # A null "before" from the API is left out, never guessed.
+    body["labels"]["5"] = "locked"
+    body["seals"]["5"] = {"sealed_at": "2026-12-13T05:00:02+00:00", "before_check_day": None}
+    assert proof.seal_fields(5, body) == {"seal": "sealed 2026-12-13"}
+    for p in ("sealed 2026-12-09, after its check day", "sealed 2026-12-13, before its check day",
+              "sealed 2026-12-13", "corrected after sealing on 2026-12-09", "not sealed yet"):
+        assert proof.SEAL_PHRASE_RE.match(p), p
+    for bad in ("sealed", "corrected", "locked 2026-12-09", "sealed 2026-12-09, before check day"):
+        assert bad == "sealed" or not proof.SEAL_PHRASE_RE.match(bad), bad
 
 
 async def test_a_corrected_and_a_not_yet_sealed_call_are_marked_so():
     api = FakeAPI()
     out = data(await call(api, "eidolum_check_call", {"forecaster": "1106", "ticker": "WAL"}))
     by = {pid: row for row, pid in proof.call_rows(out)}
-    assert by[CORRECTED_ID]["seal"] == "corrected"
+    assert by[CORRECTED_ID]["seal"].startswith("corrected after sealing on ")
     # Every call in this fixture is older than the last sealed group.
     assert all(r["seal"] != "not sealed yet" for r in by.values())
     fresh = {"/api/forecaster/1106/on-ticker/WAL": (200, {
@@ -141,7 +158,7 @@ async def test_a_corrected_and_a_not_yet_sealed_call_are_marked_so():
     })}
     out = data(await call(FakeAPI(fresh), "eidolum_check_call", {"forecaster": "1106", "ticker": "WAL"}))
     (row, _), = proof.call_rows(out)
-    assert row["seal"] == "not sealed yet" and "sealed_on" not in row
+    assert row["seal"] == "not sealed yet"
     assert row["seal_check_url"] == "https://www.eidolum.com/record/check/790001"
 
 
@@ -167,10 +184,31 @@ async def test_a_failing_seal_service_never_breaks_or_falsifies_an_answer(status
 
 
 async def test_a_half_answer_from_the_seal_service_writes_nothing():
-    assert proof.merge_labels([{"labels": {"1": "locked"}, "seals": {}}, None]) is None
-    merged = proof.merge_labels([{"labels": {"1": "locked"}, "seals": {}, "verified_at": "x"},
-                                 {"labels": {"201": "corrected"}, "seals": {}}])
+    ok = {"available": True, "labels": {"1": "locked"}, "seals": {}, "verified_at": "x"}
+    assert proof.merge_labels([ok, None]) is None
+    merged = proof.merge_labels([ok, {"available": True, "labels": {"201": "corrected"}, "seals": {}}])
     assert merged["labels"] == {"1": "locked", "201": "corrected"} and merged["verified_at"] == "x"
+
+
+BLIND = {"labels": {}, "seals": {}, "verified_at": None}  # seal table unreadable, still 200
+
+
+@pytest.mark.parametrize("body", [
+    {**BLIND, "available": False},
+    BLIND,                                                     # an API that sends no `available` yet
+    {**BLIND, "available": False, "verified_at": "2026-12-19T07:01:08Z"},
+])
+def test_a_blind_labels_answer_is_unknown_not_unsealed(body):
+    assert proof.merge_labels([body]) is None
+    ok = {"available": True, "labels": {"1": "locked"}, "seals": {}, "verified_at": "x"}
+    assert proof.merge_labels([ok, body]) is None              # one blind chunk of several
+
+
+async def test_a_blind_seal_service_marks_no_call_not_sealed_yet():
+    api = FakeAPI({"/api/record/labels": (200, {**BLIND, "available": False})})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": "AAPL"}))
+    assert out["call_counts"] and "seal_note" not in out
+    assert all("seal" not in row for row, _ in proof.call_rows(out))
 
 
 def test_more_than_200_calls_go_in_several_requests():
@@ -219,11 +257,13 @@ async def test_verify_a_sealed_call_by_number():
                           "eidolum_url": "https://www.eidolum.com/forecaster/1106"}
     assert (out["stock"], out["direction"], out["call_date"], out["window_days"]) == ("NVDA", "up", "2026-12-12", 90)
     assert (out["check_date"], out["result"]) == ("2027-03-13", "open")
-    assert (out["seal"], out["sealed_on"], out["sealed_before_check_day"]) == ("sealed", "2026-12-13", True)
+    assert out["seal"] == "sealed 2026-12-13, before its check day"
+    assert (out["seal_status"], out["sealed_on"], out["sealed_before_check_day"]) == ("sealed", "2026-12-13", True)
     assert out["seal_group"] == 148 and out["fingerprint"].startswith("9f2c")
     assert out["verified_at"] == "2026-12-19T07:01:08Z"
     assert out["summary"] == "Sealed on Dec 13, 2026, before its check day; unchanged since."
-    assert len(out["how_to_check_yourself"]) == 3
+    assert len(out["how_to_check_yourself"]) == 4
+    assert "fingerprint must be in it" in out["how_to_check_yourself"][2]
     assert "does not show that the call was right" in out["what_a_seal_shows"]
     assert out["seal_check_url"] == "https://www.eidolum.com/record/check/781573"
     assert out["eidolum_url"] == "https://www.eidolum.com/prediction/781573"
@@ -275,7 +315,8 @@ async def test_verify_a_call_made_before_sealing_began():
 async def test_verify_a_corrected_call():
     body = {**fx("record_check"), "status": "changed"}
     out = data(await call(_with_check(body), "eidolum_verify_call", {"call_id": 781573}))
-    assert out["seal"] == "corrected"
+    assert out["seal"] == "corrected after sealing on 2026-12-13" and out["seal_status"] == "corrected"
+    assert "removed" not in out
     assert out["summary"].startswith("Sealed on Dec 13, 2026 and corrected after that")
     assert "every" not in out["summary"].lower()  # never "every correction is listed"
 
@@ -284,7 +325,7 @@ async def test_verify_a_removed_call():
     body = {k: v for k, v in fx("record_check").items() if k not in ("call", "check_day", "sealed_before_check_day")}
     body["status"] = "deleted"
     out = data(await call(_with_check(body), "eidolum_verify_call", {"call_id": 781573}))
-    assert out["seal"] == "corrected" and "removed" in out["summary"]
+    assert out["seal_status"] == "corrected" and out["removed"] is True and "removed" in out["summary"]
     assert out["eidolum_url"] == "https://www.eidolum.com/record"
 
 
@@ -372,23 +413,29 @@ def test_rules_catch_a_false_seal():
     call_url = "https://www.eidolum.com/prediction/5"
     base = {"as_of": "2026-12-20T06:00:00Z", "seal_note": proof.SEAL_NOTE}
     cases = {
-        "before sealing began": {**base, "c": {"eidolum_url": call_url, "seal": "sealed", "sealed_on": "2026-11-30"}},
-        "is not one of": {**base, "c": {"eidolum_url": call_url, "seal": "locked"}},
-        "without sealed_on": {**base, "c": {"eidolum_url": call_url, "seal": "sealed", "sealed_before_check_day": True}},
-        "not sealed yet but has a seal date": {**base, "c": {"eidolum_url": call_url, "seal": "not sealed yet", "sealed_on": "2026-12-13"}},
-        "is not a plain date": {**base, "c": {"eidolum_url": call_url, "seal": "sealed", "sealed_on": "13 Dec"}},
-        "no seal_note": {"as_of": "x", "c": {"eidolum_url": call_url, "seal": "sealed", "sealed_on": "2026-12-13"}},
-        "no seal status": {**base, "c": [{"eidolum_url": call_url, "seal": "sealed", "sealed_on": "2026-12-13"},
-                                         {"eidolum_url": "https://www.eidolum.com/prediction/6"}]},
+        "before sealing began": {**base, "c": {"eidolum_url": call_url, "seal": "sealed 2026-11-30, after its check day"}},
+        "not one of the seal phrases": {**base, "c": {"eidolum_url": call_url, "seal": "locked"}},
+        "not one of the seal phrases ": {**base, "c": {"eidolum_url": call_url, "seal": "sealed 13 Dec 2026"}},
+        "no seal_note": {"as_of": "x", "c": {"eidolum_url": call_url, "seal": "sealed 2026-12-13"}},
+        "no seal": {**base, "c": [{"eidolum_url": call_url, "seal": "sealed 2026-12-13"},
+                                  {"eidolum_url": "https://www.eidolum.com/prediction/6"}]},
+        # A call found only by its shape (no link, no call_id) still needs a seal.
+        "call_date + direction) with no seal": {**base, "c": {"eidolum_url": call_url, "seal": "sealed 2026-12-13"},
+                                                "other": {"rows": [{"call_date": "2026-12-01", "direction": "up"}]}},
         "says 'locked'": {**base, "summary": "This call is locked."},
         "no as_of": {"rows": []},
     }
     for expected, answer in cases.items():
         found = problems(answer, whole=True)
-        assert any(expected in p for p in found), (expected, found)
-    ok = {**base, "c": {"eidolum_url": call_url, "seal": "sealed", "sealed_on": "2026-12-09",
-                        "sealed_before_check_day": False}, "name": "Lockheed Martin"}
+        assert any(expected.strip() in p for p in found), (expected, found)
+    ok = {**base, "c": {"eidolum_url": call_url, "seal": "sealed 2026-12-09, after its check day"},
+          "name": "Lockheed Martin",
+          # The two places the API sends no call id for yet are named exceptions.
+          "top_ranked_forecasters_now": {"calls": [{"call_date": "2026-12-01", "direction": "up"}]},
+          "stocks": [{"forecasters": [{"their_call": {"call_date": "2026-12-01", "direction": "up"}}]}]}
     assert problems(ok, whole=True) == []
+    named = {**ok, "top_ranked_forecasters_now": {"calls": [{"call_id": 7, "call_date": "2026-12-01", "direction": "up"}]}}
+    assert any("call 7: no seal" in p for p in problems(named, whole=True))
 
 
 def test_words_date_and_ref_parsing():
@@ -419,3 +466,31 @@ def test_card_shows_the_seal_in_brand_words_and_has_a_verify_card():
     import re as _re
     shown = " ".join(_re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', seal + verify))
     assert not _re.search(r"\b(lock(ed|s)?|fixed|tamper|blockchain|guarantee)", shown, _re.I)
+
+
+async def test_top_ranked_open_calls_carry_their_seal_once_the_api_sends_ids():
+    st = fx("simple_ticker")
+    st = {**st, "calls": [{**c, "id": 780100 + i} for i, c in enumerate(st["calls"])]}
+    be = fx("best_experts_now")
+    be = {**be, "stocks": [{**s, "calls": [{**c, "id": 780200 + i} for i, c in enumerate(s["calls"])]}
+                           for s in be["stocks"]]}
+    api = FakeAPI({"/api/simple/ticker/AAPL": (200, st), "/api/simple/best-experts-now": (200, be)})
+    out = data(await call(api, "eidolum_ticker_calls", {"ticker": "AAPL"}))
+    rows = out["top_ranked_forecasters_now"]["calls"]
+    assert rows and all(proof.SEAL_PHRASE_RE.match(r["seal"]) for r in rows)
+    assert problems(out, whole=True) == []
+    out = data(await call(api, "eidolum_top_calls_now", {}))
+    calls = [f["their_call"] for s in out["stocks"] for f in s["forecasters"]]
+    assert calls and all(proof.SEAL_PHRASE_RE.match(c["seal"]) for c in calls)
+    assert out["seal_note"] == proof.SEAL_NOTE and problems(out, whole=True) == []
+
+
+
+async def test_an_answer_resting_on_no_calls_skips_the_source_dates_request():
+    api = FakeAPI({"/api/analysts": (200, [])})
+    out = data(await call(api, "eidolum_search_forecasters", {"query": "zzqx"}))
+    assert out["matches"] == [] and "data_through" not in out and out["as_of"]
+    assert "/api/activity/scored-summary" not in [r.url.path for r in api.requests]
+    api = _with_check()
+    await call(api, "eidolum_verify_call", {"call_id": 781573})
+    assert "/api/activity/scored-summary" not in [r.url.path for r in api.requests]

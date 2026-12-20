@@ -34,7 +34,10 @@ def problems(answer: Any, whole: bool = False) -> list[str]:
 
 def _proof_rules(answer: Any, found: list[str], whole: bool) -> None:
     """The proof every answer carries (proof.py): a time it was built, a seal
-    status on every listed call in one of three words, and the seal note."""
+    phrase on every listed call, and the seal note. Two ways to find a call:
+    by its call link (what the seal lookup uses) and, independently, any
+    object with both call_date and direction, so a call row without a link
+    cannot slip past both."""
     if not isinstance(answer, dict):
         return
     if whole and not isinstance(answer.get("as_of"), str):
@@ -46,22 +49,45 @@ def _proof_rules(answer: Any, found: list[str], whole: bool) -> None:
         where = f"call {pid}"
         seal = row.get("seal")
         if seal is None:
-            if rows and answer.get("seal_note"):
-                found.append(f"{where}: no seal status")
+            if answer.get("seal_note"):
+                found.append(f"{where}: no seal")
             continue
-        if seal not in proof.SEAL_WORDS:
-            found.append(f"{where}: seal '{seal}' is not one of {', '.join(proof.SEAL_WORDS)}")
-        on = row.get("sealed_on")
-        if on is not None and not (isinstance(on, str) and _DAY.match(on)):
-            found.append(f"{where}: sealed_on '{on}' is not a plain date")
-        if "sealed_before_check_day" in row and on is None:
-            found.append(f"{where}: sealed_before_check_day without sealed_on")
-        if seal == proof.NOT_SEALED and on is not None:
-            found.append(f"{where}: not sealed yet but has a seal date")
-        if seal == proof.SEALED and isinstance(on, str) and on < proof.SEAL_START.isoformat():
+        m = proof.SEAL_PHRASE_RE.match(seal) if isinstance(seal, str) else None
+        if not m:
+            found.append(f"{where}: seal '{seal}' is not one of the seal phrases")
+            continue
+        on = m.group(1) or m.group(2)
+        if on and on < proof.SEAL_START.isoformat():
             found.append(f"{where}: sealed on {on}, before sealing began on {proof.SEAL_START}")
+    if answer.get("seal_note"):
+        for where, node in _call_like(answer, "$"):
+            if "seal" in node:
+                continue
+            if "call_id" not in node and re.search(_NO_ID_YET, where):
+                continue  # the API does not send these calls' ids yet (QUALITY.md says so)
+            found.append(f"{where}: a call (call_date + direction) with no seal")
     if re.search(r"\block(ed|s)?\b", _texts(answer), re.I):
         found.append("$: says 'locked'; a call is 'sealed' or 'corrected'")
+
+
+# The two places whose calls carry no seal while the API sends no call id
+# for them (backend change in PR 158): a stock's top-ranked open calls and a
+# top-calls row's call.
+_NO_ID_YET = r"(\.top_ranked_forecasters_now\.calls\[\d+\]$|\.their_call$)"
+
+
+def _call_like(node: Any, path: str) -> list[tuple[str, dict]]:
+    """Every object with both call_date and direction: a call, whatever its key."""
+    out: list[tuple[str, dict]] = []
+    if isinstance(node, dict):
+        if "call_date" in node and "direction" in node:
+            out.append((path, node))
+        for k, v in node.items():
+            out.extend(_call_like(v, f"{path}.{k}"))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out.extend(_call_like(v, f"{path}[{i}]"))
+    return out
 
 
 def _texts(node: Any) -> str:

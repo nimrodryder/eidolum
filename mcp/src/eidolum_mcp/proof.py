@@ -2,9 +2,12 @@
 
 Every tool answer carries the time it was built (`as_of`) and, where the data
 allows, the date each source is updated through (`data_through`). Every call
-an answer lists carries its seal status (`seal`, `sealed_on`,
-`sealed_before_check_day`) from Eidolum's public sealed record, and the
-answer says once what a seal is (`seal_note`) and where to check it.
+an answer lists carries its seal as one finished phrase (`seal`, e.g.
+"sealed 2026-12-13, before its check day") from Eidolum's public sealed
+record, and the answer says once what a seal is (`seal_note`) and where to
+check it. One phrase rather than three fields keeps answers small and leaves
+a reader nothing to assemble wrongly. eidolum_verify_call also carries the
+structured fields (seal_status, sealed_on, sealed_before_check_day).
 
 The seal shows that the stored call did not change after it was sealed. It
 does not show that the call was right, or that its date is right. Sealing
@@ -40,6 +43,13 @@ SEAL_WORDS = (SEALED, CORRECTED, NOT_SEALED)
 # The API's label -> the word an answer uses.
 _LABELS = {"locked": SEALED, "corrected": CORRECTED}
 
+# The one shape a listed call's `seal` takes (quality/invariants.py checks it).
+SEAL_PHRASE_RE = re.compile(
+    r"^(?:sealed(?: (\d{4}-\d{2}-\d{2})(?:, (?:before|after) its check day)?)?"
+    r"|corrected after sealing(?: on (\d{4}-\d{2}-\d{2}))?"
+    r"|not sealed yet)$"
+)
+
 _CALL_URL_RE = re.compile(r"^https://www\.eidolum\.com/prediction/(\d{1,12})$")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -70,15 +80,19 @@ def as_of(now: datetime | None = None) -> str:
 
 def call_rows(obj: Any) -> list[tuple[dict[str, Any], int]]:
     """Every call row in an answer, with its id: a dict whose eidolum_url is a
-    call page (/prediction/{id}). Forecaster, stock and board links are not
-    calls and are skipped."""
+    call page (/prediction/{id}), or one that names its call in `call_id`
+    (a row whose eidolum_url is the forecaster's). Forecaster, stock and board
+    links are not calls and are skipped."""
     found: list[tuple[dict[str, Any], int]] = []
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
             m = _CALL_URL_RE.match(node.get("eidolum_url") or "") if isinstance(node.get("eidolum_url"), str) else None
+            cid = node.get("call_id")
             if m:
                 found.append((node, int(m.group(1))))
+            elif isinstance(cid, int) and not isinstance(cid, bool) and cid > 0:
+                found.append((node, cid))
             for v in node.values():
                 walk(v)
         elif isinstance(node, list):
@@ -101,14 +115,26 @@ def chunks(ids: list[int], size: int = LABELS_MAX_IDS) -> list[list[int]]:
     return [ids[i:i + size] for i in range(0, len(ids), size)]
 
 
+def labels_usable(b: Any) -> bool:
+    """A /api/record/labels body we may read "not sealed yet" from. The route
+    answers 200 with empty labels when its seal table cannot be read; then
+    `available` is False (or, from an API that does not send `available`
+    yet, `verified_at` is empty). Such a body means "unknown"."""
+    if not isinstance(b, dict) or not isinstance(b.get("labels"), dict):
+        return False
+    if "available" in b:
+        return b["available"] is True
+    return isinstance(b.get("verified_at"), str) and bool(b["verified_at"])
+
+
 def merge_labels(bodies: list[Any]) -> dict[str, Any] | None:
     """Several /api/record/labels answers as one. None when any is unusable,
-    so a half answer never marks a sealed call 'not sealed yet'."""
+    so a half or blind answer never marks a sealed call 'not sealed yet'."""
     labels: dict[str, Any] = {}
     seals: dict[str, Any] = {}
     verified = None
     for b in bodies:
-        if not isinstance(b, dict) or not isinstance(b.get("labels"), dict):
+        if not labels_usable(b):
             return None
         labels.update(b["labels"])
         if isinstance(b.get("seals"), dict):
@@ -117,22 +143,34 @@ def merge_labels(bodies: list[Any]) -> dict[str, Any] | None:
     return {"labels": labels, "seals": seals, "verified_at": verified}
 
 
+def seal_phrase(word: str, on: str | None, before: bool | None) -> str:
+    """One call's seal as a finished phrase: "sealed 2026-12-13, before its
+    check day", "sealed 2026-12-09, after its check day", "sealed 2026-12-13"
+    (check day unknown), "corrected after sealing on 2026-12-09" or
+    "not sealed yet"."""
+    if word == SEALED:
+        if not on:
+            return SEALED
+        when = ", before its check day" if before is True else ", after its check day" if before is False else ""
+        return f"sealed {on}{when}"
+    if word == CORRECTED:
+        return f"corrected after sealing on {on}" if on else "corrected after sealing"
+    return NOT_SEALED
+
+
 def seal_fields(call_id: int, body: dict[str, Any]) -> dict[str, Any]:
-    """The flat seal fields for one call: seal, sealed_on and, when the API
-    knows it, sealed_before_check_day."""
+    """The seal of one listed call: {"seal": <phrase>}."""
     key = str(call_id)
     word = _LABELS.get((body.get("labels") or {}).get(key))
     if word is None:
         return {"seal": NOT_SEALED}
-    out: dict[str, Any] = {"seal": word}
+    on, before = None, None
     s = (body.get("seals") or {}).get(key)
     if isinstance(s, dict):
         on = day(s.get("sealed_at"))
-        if on:
-            out["sealed_on"] = on
-            if isinstance(s.get("before_check_day"), bool):
-                out["sealed_before_check_day"] = s["before_check_day"]
-    return out
+        if on and isinstance(s.get("before_check_day"), bool):
+            before = s["before_check_day"]
+    return {"seal": seal_phrase(word, on, before)}
 
 
 def apply_seals(answer: dict[str, Any], body: dict[str, Any] | None, per_call_links: bool = False) -> bool:
@@ -176,8 +214,9 @@ _RESULTS = {"hit": "right", "correct": "right", "near": "close", "miss": "wrong"
 HOW_TO_CHECK = [
     "Open this call's check page on eidolum.com.",
     "Download the sealed group's file and its timestamp proof from that page.",
-    "Recompute the group's seal from the file and check the proof with the free "
-    "OpenTimestamps tool. A match shows the stored call has not changed since the seal.",
+    "Hash the list the way the file explains: the result must equal the seal, and this "
+    "call's fingerprint must be in it.",
+    "Open the timestamp with the free OpenTimestamps tool: it shows the seal existed by that date.",
 ]
 
 NOT_YET_SUMMARY = (
@@ -200,6 +239,8 @@ def _seal_summary(status: str, sealed_on: str | None, before: bool | None,
         return f"Sealed on {on} and later removed from Eidolum's calls."
     made_before = isinstance(call_date, str) and call_date < SEAL_START.isoformat()
     if before is True:
+        if made_before:
+            return f"Sealed on {on}, after it was made and before its check day; unchanged since."
         return f"Sealed on {on}, before its check day; unchanged since."
     if before is False:
         if made_before:
@@ -236,7 +277,10 @@ def verify_call(call_id: int, check: dict[str, Any], verified_at: Any = None) ->
         "window_days": call.get("window_days") if isinstance(call.get("window_days"), int) else None,
         "check_date": day(check.get("check_day")),
         "result": _RESULTS.get(str(call.get("outcome") or "").lower()),
-        "seal": _STATUS_WORDS.get(status, NOT_SEALED),
+        "seal": seal_phrase(_STATUS_WORDS.get(status, NOT_SEALED), sealed_on, before),
+        "seal_status": _STATUS_WORDS.get(status, NOT_SEALED),
+        "removed": True if status == "deleted" else None,
+        "made_before_sealing_began": True if (isinstance(call_date, str) and call_date < SEAL_START.isoformat()) else None,
         "sealed_on": sealed_on,
         "sealed_before_check_day": before,
         "seal_group": check.get("batch_no") if isinstance(check.get("batch_no"), int) and sealed_on else None,
@@ -317,15 +361,18 @@ def method(freshness: list[dict[str, Any]] | None = None) -> dict[str, Any]:
             "from a Wall St rating change, a YouTube video or an X post, with the date it was made."
         ),
         "direction_and_window": (
-            "Direction is up or down as stated (a buy or upgrade is up, a sell or downgrade is down). "
+            "Direction is up or down as stated (a buy or upgrade is up, a sell or downgrade is down); "
+            "a few calls are neutral (the stock will stay about flat). "
             "The time window is the one the forecaster gave; without one, Eidolum uses a standard "
             "length for that kind of call (for example 90 days for a rating change, 12 months for a "
             "price target). The call is checked against the stock's price when its window ends."
         ),
         "right_close_wrong": (
-            "Right: the stock reached the stated target, or moved the stated way when no target was "
-            "given. Close: it moved the stated way by a set minimum but fell short of the target. "
-            "Wrong: anything else. " + ACCURACY_NOTE
+            "Right: the stock reached the stated target, or ended within a set distance of it "
+            "(2% to 10%, wider for longer windows) after moving the stated way; with no target, it "
+            "moved the stated way. Close: it moved the stated way by a set minimum but fell short of "
+            "that. Wrong: anything else. A neutral call (the stock will stay about flat) is right when "
+            "the stock ends within 5% of where it started and close within 10%. " + ACCURACY_NOTE
         ),
         "proven_record": (
             "One verdict per record, judged on the forecaster's whole history. 'Proven record': "

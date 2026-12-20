@@ -388,22 +388,34 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // A call's seal as one more field of its entry. Words from the brand:
   // "sealed" and "corrected" (never "locked"). A call made before sealing
   // began shows its seal date, which is after the date it was made.
-  function sealField(c) {
-    if (!c || typeof c.seal !== "string") return null;
-    if (c.seal === "not sealed yet") return ["Sealed", "Not yet"];
-    if (typeof c.sealed_on !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(c.sealed_on)) return null;
-    if (c.seal === "corrected") return ["Sealed", c.sealed_on + " (corrected since)"];
-    var when = c.sealed_before_check_day === true ? " (before check day)" : c.sealed_before_check_day === false ? " (after check day)" : "";
-    if (c.seal === "sealed") return ["Sealed", c.sealed_on + when];
-    return null;
+  // The answer's seal is one phrase: "sealed 2026-12-13, before its check
+  // day", "sealed 2026-12-09, after its check day", "sealed 2026-12-13",
+  // "corrected after sealing on 2026-12-09" or "not sealed yet".
+  var SEAL_RE = /^(?:(sealed)(?: (\d{4}-\d{2}-\d{2})(?:, (before|after) its check day)?)?|(corrected) after sealing(?: on (\d{4}-\d{2}-\d{2}))?|(not sealed yet))$/;
+  function sealParts(c) {
+    var m = c && typeof c.seal === "string" ? SEAL_RE.exec(c.seal) : null;
+    if (!m) return null;
+    if (m[6]) return { kind: "not yet" };
+    if (m[4]) return { kind: "corrected", on: m[5] || null };
+    return { kind: "sealed", on: m[2] || null, when: m[3] || null };
   }
-  // The verify card's one-line answer to "was this call changed?".
+  function sealField(c) {
+    var p = sealParts(c);
+    if (!p) return null;
+    if (p.kind === "not yet") return ["Sealed", "Not yet"];
+    if (!p.on) return null;
+    if (p.kind === "corrected") return ["Sealed", p.on + " (corrected since)"];
+    return ["Sealed", p.on + (p.when ? " (" + p.when + " check day)" : "")];
+  }
+  // The verify card's one-line answer to "has it changed since it was sealed?".
   var SEAL_START = "2026-12-09";
   function sealVerdict(d) {
-    if (d.seal === "sealed") return "No. It has not changed since it was sealed.";
-    if (d.seal === "corrected") return "Yes. Eidolum corrected it after it was sealed.";
-    if (d.seal === "not sealed yet") return "Not sealed yet. Eidolum seals new calls in groups, so a new call waits for its group.";
-    return null;
+    var p = sealParts(d);
+    if (!p) return null;
+    if (p.kind === "sealed") return "No. It has not changed since it was sealed.";
+    if (p.kind === "corrected" && d.removed === true) return "Yes. It was removed after it was sealed.";
+    if (p.kind === "corrected") return "Yes. Eidolum corrected it after it was sealed.";
+    return "Not sealed yet. Eidolum seals new calls in groups, so a new call waits for its group.";
   }
   function recCols(block) {
     var g = el("div", "rec");
@@ -1114,18 +1126,19 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // about its seal, and where to check it yourself.
   function renderVerify(d) {
     var w = d.who || {};
-    card.appendChild(header("Was this call changed?", sealVerdict(d)));
+    card.appendChild(header("Has this call changed since it was sealed?", sealVerdict(d)));
     var box = el("div");
     box.appendChild(entry(w.name || null, w.eidolum_url, d.stock, d.result,
       [["Said", cap(DIR[d.direction] || d.direction || "")], ["Made", d.call_date],
        [d.result === "open" ? "Checked on" : "Checked", d.check_date], sealField(d)]));
     card.appendChild(box);
-    if (d.seal === "sealed" && d.sealed_before_check_day === false && d.sealed_on === SEAL_START)
+    var sp = sealParts(d);
+    if (sp && sp.kind === "sealed" && typeof d.call_date === "string" && d.call_date < SEAL_START)
       card.appendChild(el("div", "fine", "Sealing began on Dec 9, 2026, so this call was sealed after it was made."));
-    else if (d.seal === "corrected" && typeof d.summary === "string")
+    else if (sp && sp.kind === "corrected" && typeof d.summary === "string")
       card.appendChild(el("div", "fine", d.summary));
     card.appendChild(footer(d.seal_check_url || d.eidolum_url, "Check it yourself on Eidolum", d,
-      "A seal shows the stored call has not changed since the seal. It does not show that the call was right. Not investment advice."));
+      "A seal shows the stored call has not changed since the seal. It does not show that the call was right, or that its date is right. Not investment advice."));
   }
 
   // A portfolio: one row per holding with the Wall St analyst who has the

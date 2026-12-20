@@ -109,7 +109,7 @@ async def test_watchlist_lists_checked_and_new_calls():
         "ticker": "NVDA", "company": "NVDA Inc", "direction": "up", "result": "right",
         "call_date": "2026-09-01", "check_date": "2026-12-08", "window_days": 90,
         "eidolum_url": "https://www.eidolum.com/prediction/1",
-        "seal": "sealed", "sealed_on": "2026-12-09", "sealed_before_check_day": False,
+        "seal": "sealed 2026-12-09, after its check day",
     }
     assert mm["new_calls"]["count"] == 1
     assert mm["new_calls"]["calls"][0]["direction"] == "down"

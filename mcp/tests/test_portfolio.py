@@ -84,7 +84,7 @@ async def test_portfolio_check_one_answer_per_holding():
     assert dana["latest_call_on_this_ticker"] == {
         "direction": "up", "call_date": "2026-05-06", "result": "open", "check_date": "2027-05-06",
         "is_open": True, "eidolum_url": "https://www.eidolum.com/prediction/9001",
-        "over_a_year_ago": False, "seal": "sealed", "sealed_on": "2026-12-09", "sealed_before_check_day": False}
+        "over_a_year_ago": False, "seal": "sealed 2026-12-09, after its check day"}
     assert omar["latest_call_on_this_ticker"]["result"] == "right"
     assert omar["latest_call_on_this_ticker"]["is_open"] is False
 

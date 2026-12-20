@@ -167,14 +167,15 @@ When you answer:
 - Every answer has as_of (when it was built) and, where it rests on calls,
   data_through (the date each source is updated through). When you quote
   a number, say how many calls it rests on and that date.
-- Every call an answer lists carries seal ("sealed", "corrected" or "not
-  sealed yet") and, once sealed, sealed_on. When the reader asks whether a
-  call is real, was edited or back-dated, quote them ("Eidolum sealed this
-  call on Dec 13, 2026, before its check day") with the seal_check_url; for
-  one call by its number or link use eidolum_verify_call. Sealing began on
-  Dec 9, 2026: a call made before then was sealed that day, not when it was
-  made; say so if it matters. Never present a seal as proof that a call was
-  right: it shows only that the stored call did not change after the seal.
+- Every call an answer lists carries seal, one finished phrase: "sealed
+  2026-12-13, before its check day", "sealed 2026-12-09, after its check
+  day", "corrected after sealing on 2026-12-09" or "not sealed yet". When
+  the reader doubts a call, quote it with the seal_check_url; for one call
+  by its number or link use eidolum_verify_call. Sealing began on Dec 9,
+  2026: a call made before then was sealed that day, not when it was made;
+  say so if it matters. Never present a seal as proof that a call was
+  right or that its date is right: it shows only that the stored call did
+  not change after the seal.
 - "How does Eidolum check calls / how reliable is its data": the method
   block of eidolum_overview (also the resource eidolum://method) has the
   rules, the measured error rate and the known limits. Quote them as given.
@@ -512,17 +513,21 @@ def build_server(
             return None
 
     async def _finish(
-        ctx: Context, out: dict[str, Any], per_call_links: bool = False, seals: bool = True
+        ctx: Context, out: dict[str, Any], per_call_links: bool = False, seals: bool = True,
+        dates: bool = True,
     ) -> dict[str, Any]:
         """Add the proof every answer carries (proof.py), then run the guard:
         when it was built (as_of), the date each source is updated through
         (data_through), and the seal status of every call it lists. The seal
         labels are one extra request per 200 calls; data_through reuses the
         answer's own freshness block when it has one. ``seals=False`` for an
-        answer that already carries its call's seal from the check route."""
+        answer that already carries its call's seal from the check route.
+        ``dates=False`` (and any answer with no matches) skips the source-date
+        request: an answer that rests on no calls needs only as_of."""
         client = _client(ctx)
         ids = proof.call_ids(out) if seals else []
         has_fresh = isinstance(out.get("data_freshness"), list)
+        dates = dates and out.get("matches") != []
 
         async def _labels() -> Any:
             bodies = await asyncio.gather(
@@ -538,7 +543,7 @@ def build_server(
 
         labels, summary = await asyncio.gather(
             _within(_labels()) if ids else _nothing(),
-            _nothing() if has_fresh else _within(client.get("/api/activity/scored-summary", {"days": 7})),
+            _nothing() if has_fresh or not dates else _within(client.get("/api/activity/scored-summary", {"days": 7})),
         )
         proof.apply_seals(out, labels, per_call_links)
         fresh = out["data_freshness"] if has_fresh else shape.freshness(
@@ -1893,7 +1898,7 @@ def build_server(
 
     @mcp.tool(
         name="eidolum_verify_call",
-        title="Was this call changed after it was made?",
+        title="Has this call changed since it was sealed?",
         annotations=READ_ONLY,
         meta=CARD_META,
     )
@@ -1919,19 +1924,20 @@ def build_server(
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Is this stock call real, and was it edited after it was made? Its seal on Eidolum's public record.
+        """Has a call on Eidolum changed since it was sealed? Its seal on the public record.
 
-        Use when the user asks whether a call Eidolum lists is genuine, was
-        changed, back-dated or edited, or how to check it ("was this call
-        edited later?", "can I trust that this call was really made then?").
+        Use when the user doubts a call Eidolum lists or asks how to check it
+        ("was this call edited later?", "is this call real?", "can I trust
+        that this call was really made then?").
         Every Eidolum call row carries an eidolum_url ending in the call's
         number: pass that number or the link. Returns who made the call, the
         stock, the direction, the call and check dates and the result; the
-        seal status (sealed, corrected or not sealed yet), the day it was
-        sealed and whether that was before its check day; the seal group and
-        the call's fingerprint; and how to check the seal yourself. A seal
-        shows the stored call has not changed since the seal; it does not
-        show the call was right.
+        seal as one phrase (seal) and as fields (seal_status, sealed_on,
+        sealed_before_check_day); the seal group and the call's fingerprint;
+        and how to check the seal yourself. A seal shows the stored call has
+        not changed since the seal; it does not show the call was right, or
+        that its date is right, and for a call made before Dec 9, 2026 it says
+        nothing about the time before that day.
         """
         if call_id is None and not (call_url or "").strip():
             raise BadInput(
@@ -1971,7 +1977,7 @@ def build_server(
         if status not in ("locked", "changed", "deleted", "not_yet"):
             raise ToolError("Eidolum's sealed record is unavailable right now. Try again later.")
         verified = labels.get("verified_at") if isinstance(labels, dict) else None
-        return await _finish(ctx, proof.verify_call(pid, body, verified), seals=False)
+        return await _finish(ctx, proof.verify_call(pid, body, verified), seals=False, dates=False)
 
     @mcp.tool(
         name="eidolum_overview",
