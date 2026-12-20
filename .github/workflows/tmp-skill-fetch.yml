@@ -25,9 +25,10 @@ jobs:
             echo "$port examples: $(curl -s -o /dev/null -w '%{http_code}' localhost:$port/try/example?n=0)"
           done
       - run: python .github/tmp/try_timing.py
+        continue-on-error: true
       - name: Pictures
         run: |
           mkdir shots && cd shots && npm init -y >/dev/null && npm i playwright@1 axe-core@4 >/dev/null && npx playwright install --with-deps chromium >/dev/null
-          node ../.github/tmp/try_shots.js
+          NODE_PATH=$PWD/node_modules node ../.github/tmp/try_shots.js
       - uses: actions/upload-artifact@v4
         with: { name: try-page-shots, path: shots/out }
