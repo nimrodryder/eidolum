@@ -260,6 +260,17 @@ def render(out: dict[str, Any], more: str | None = None, budget: int = MAX_TEXT_
     return text
 
 
+def is_short_form(out: dict[str, Any], text: str) -> bool:
+    """True when ``text`` is this answer's model text (cut or not), whatever
+    the tool's hint for getting the rest says."""
+    if text == render(out):
+        return True
+    if "\nCut to fit: " not in text:
+        return False
+    body = text.rsplit("\nCut to fit: ", 1)[0]
+    return body == render(out, "-").rsplit("\nCut to fit: ", 1)[0]
+
+
 def compact_json(out: dict[str, Any]) -> str:
     """The whole answer as JSON without spaces (the floor C1 asks for)."""
     return json.dumps(out, separators=(",", ":"), ensure_ascii=False)

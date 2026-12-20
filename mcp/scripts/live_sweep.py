@@ -365,7 +365,7 @@ def text_problems(tool: str, r: Any) -> list[str]:
     # Part C: the text is written from the answer itself (modeltext.py); the
     # portfolio check writes its own short lines (D5).
     if tool != "eidolum_portfolio_check" and isinstance(r.structured_content, dict):
-        if text != modeltext.render(r.structured_content):
+        if not modeltext.is_short_form(r.structured_content, text):
             found.append("Text is not the short form of the answer")
     try:
         shape.assert_safe_text(text)

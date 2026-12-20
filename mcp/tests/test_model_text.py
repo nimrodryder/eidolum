@@ -138,3 +138,5 @@ def test_an_answer_over_20_kb_is_cut_evenly_and_says_how_to_get_the_rest():
     cut = [line for line in text.split("\n") if "(first " in line]
     assert len(cut) == 10 and all(" of 40 rows" in line for line in cut)
     assert text.endswith("Ask about fewer forecasters.") and "Cut to fit: lists above show their first" in text
+    # The sweep's check knows a cut text is still the answer's own text.
+    assert modeltext.is_short_form(out, text) and not modeltext.is_short_form(out, text.replace("Bank 3", "Bank X"))
