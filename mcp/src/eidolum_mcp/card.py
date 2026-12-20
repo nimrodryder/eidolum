@@ -1117,7 +1117,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
         "since " + sr.first_sealed_on + (sr.last_sealed_on ? ", newest group " + sr.last_sealed_on : "")));
       if (isNum(sr.sealed_calls_corrected_since)) sb.appendChild(plainRow("Corrected after sealing", fmt(sr.sealed_calls_corrected_since)));
       card.appendChild(sb);
-      card.appendChild(el("div", "partial", "A seal shows a call has not changed since it was sealed. Calls made before " + sr.first_sealed_on + " were sealed that day."));
+      card.appendChild(el("div", "partial", "A seal shows a call has not changed since it was sealed. Sealing began on " + sr.first_sealed_on + ", so calls made before then were sealed after they were made."));
     }
     card.appendChild(footer(d.eidolum_url, "How scoring works"));
   }
