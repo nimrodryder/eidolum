@@ -1,0 +1,115 @@
+name: MCP hosted check
+
+# On demand: ask a hosted connector every question of the sweep through its
+# real address (Streamable HTTP, POST /mcp), the way an AI app does. The
+# "MCP live check" workflow runs the plug-in inside the runner instead, so it
+# never touches the host. Read-only, no AI model, no secrets.
+#
+# Use the /mcp-test path of a host: same tools and answers as /mcp, but its
+# usage pings are counted as Eidolum's own tests, not as people's calls.
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Connector address to ask (e.g. https://mcp.eidolum.com/mcp-test, the Railway domain + /mcp-test, or 'local' to serve this branch on the runner with python app.py)"
+        type: string
+        required: true
+        default: "https://mcp.eidolum.com/mcp-test"
+      questions:
+        description: "Which questions"
+        type: choice
+        options: ["standard", "bank", "deep 1/4", "deep 2/4", "deep 3/4", "deep 4/4", "all"]
+        default: "standard"
+      answers:
+        description: "Print every answer in the log (to draw the cards from it)"
+        type: boolean
+        default: false
+      header_check:
+        description: "Also check that the host replaces a caller-sent X-Real-IP (about 310 cheap pings; expects a 429)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  hosted-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mcp
+    env:
+      EIDOLUM_SWEEP_URL: ${{ inputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[test]"
+      - name: Serve this branch on the runner (url = local)
+        if: ${{ inputs.url == 'local' }}
+        run: |
+          PORT=8765 EIDOLUM_MCP_USAGE=off nohup python app.py > app.log 2>&1 &
+          for i in $(seq 1 50); do curl -fs localhost:8765/healthz && break; sleep 0.2; done
+          echo "EIDOLUM_SWEEP_URL=http://127.0.0.1:8765/mcp-test" >> "$GITHUB_ENV"
+      - name: Health check
+        run: |
+          base="${EIDOLUM_SWEEP_URL%/mcp*}"
+          curl -fsS "$base/healthz" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+      - name: Ask the hosted connector
+        env:
+          QUESTIONS: ${{ inputs.questions }}
+          ANSWERS: ${{ inputs.answers && '--answers' || '' }}
+        run: |
+          set -o pipefail
+          case "$QUESTIONS" in
+            all) sets="standard bank 1/4 2/4 3/4 4/4" ;;
+            "deep "*) sets="${QUESTIONS#deep }" ;;
+            *) sets="$QUESTIONS" ;;
+          esac
+          code=0
+          for s in $sets; do
+            case "$s" in
+              standard) EIDOLUM_SWEEP_BANK= EIDOLUM_SWEEP_DEEP= python scripts/live_sweep.py $ANSWERS > out.txt || code=1 ;;
+              bank) EIDOLUM_SWEEP_BANK=1 EIDOLUM_SWEEP_DEEP= python scripts/live_sweep.py $ANSWERS > out.txt || code=1 ;;
+              *) EIDOLUM_SWEEP_BANK= EIDOLUM_SWEEP_DEEP="$s" python scripts/live_sweep.py $ANSWERS > out.txt || code=1 ;;
+            esac
+            grep -v '^ANSWER ' out.txt | tee -a "$GITHUB_STEP_SUMMARY"
+            grep '^ANSWER ' out.txt || true
+          done
+          exit $code
+      # If the host passed a caller's own X-Real-IP through, every made-up
+      # address would get its own bucket and no request would be refused.
+      # If the host replaces it with the real address, all of these share
+      # one bucket and the per-address limit (300 a minute) answers 429.
+      # Sent 20 at a time so the burst lands inside one fixed one-minute
+      # window; tried twice before it counts as a failure.
+      - name: Does the host replace a caller-sent X-Real-IP?
+        if: ${{ always() && inputs.header_check && inputs.url != 'local' }}
+        run: |
+          burst() {
+            seq 1 310 | xargs -P 20 -I{} sh -c '
+              i={}
+              curl -s -o /dev/null -w "%{http_code}\n" -X POST "$EIDOLUM_SWEEP_URL" \
+                -H "content-type: application/json" -H "accept: application/json, text/event-stream" \
+                -H "x-real-ip: 10.$((i / 250)).$((i % 250)).7" \
+                -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"' > codes.txt
+          }
+          for attempt in 1 2; do
+            start=$(date +%s.%N)
+            burst
+            took=$(echo "$(date +%s.%N) - $start" | bc)
+            refused=$(grep -c '^429$' codes.txt || true)
+            echo "Header check, try $attempt: 310 pings in ${took} s, $refused answered 429." | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$refused" -gt 0 ]; then
+              echo "The host replaces a caller-sent X-Real-IP." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 61
+          done
+          echo "Header check FAILED: twice, 310 pings with made-up X-Real-IP values were all let through, so the host passes a caller-sent X-Real-IP on. Set EIDOLUM_MCP_IP_HEADER to a header the host controls." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
