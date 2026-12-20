@@ -545,11 +545,24 @@ def build_server(
             out["not_tracked_yet"] = candidates.not_tracked_note(cand)
             link = hosting.request_url("c", cand.id)
         else:
-            link = hosting.request_url("name", typed) if not typed.strip().isdigit() else None
+            # Only for text the request page would take as a name (no ids,
+            # symbols-only noise, links or addresses).
+            link = hosting.request_url("name", typed) if _could_be_name(typed) else None
         if link:
             out["request_url"] = link
             out["request_note"] = shape.REQUEST_NOTE
         return out
+
+    def _could_be_name(typed: str) -> bool:
+        from .request_page import RequestInputError, clean
+
+        if typed.strip().lstrip("-").isdigit():
+            return False
+        try:
+            clean("name", typed)
+        except RequestInputError:
+            return False
+        return True
 
     def _miss_text(extra: dict[str, str]) -> str:
         """The same, as sentences for an error answer."""

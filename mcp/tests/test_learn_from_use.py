@@ -182,6 +182,11 @@ async def test_an_unknown_name_gets_only_the_request_link():
     assert "not_tracked_yet" not in out
     assert out["request_url"] == hosting.request_base() + "#name=Zorblat%20Finance"
     assert out["request_note"] == shape.REQUEST_NOTE
+    # Noise gets no link: the request page would not take it as a name.
+    for noise in ("%%", "-5", "\U0001F680\U0001F680", "x" * 80, "see www.x.com"):
+        out = data(await call(_api(**{"/api/analysts": (200, [])}), "eidolum_search_forecasters",
+                              {"query": noise}))
+        assert "request_url" not in out, noise
     # A name that finds tracked people carries no link.
     out = data(await call(_api(), "eidolum_search_forecasters", {"query": "miller"}))
     assert "request_url" not in out
