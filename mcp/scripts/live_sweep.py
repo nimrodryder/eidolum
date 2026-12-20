@@ -335,6 +335,18 @@ DEEP: list[tuple[str, dict[str, Any], bool | None]] = (
 TEXT_MAX_BYTES = {"eidolum_portfolio_check": 6000}
 
 
+def error_text_problems(text: str) -> list[str]:
+    """An error text follows the same link and advice rules as an answer."""
+    found: list[str] = []
+    try:
+        shape.assert_safe_text(text)
+    except shape.UnsafeOutput as e:
+        found.append(f"Error text shares something it must not: {e}")
+    if _TEXT_ADVICE.search(text):
+        found.append("Error text reads like advice")
+    return found
+
+
 def text_problems(tool: str, r: Any) -> list[str]:
     """The text block follows the same link and advice rules as the answer,
     and a short-text answer stays within its size."""
@@ -409,7 +421,7 @@ async def run(
             try:
                 r = await c.call_tool(tool, args)
             except Exception as e:  # a crash is a finding, not a reason to stop
-                row["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+                row["error"] = f"{type(e).__name__}: {e}"  # whole: the rules read all of it
                 row["problems"].append(f"Crashed: {row['error'][:180]}")
                 return None
             finally:
@@ -417,7 +429,10 @@ async def run(
             if row["seconds"] > SLOW_SECONDS:
                 row["problems"].append(f"Slow: took {row['seconds']} s")
             if r.is_error or not isinstance(r.structured_content, dict):
-                row["error"] = (r.content[0].text if r.content else "no message")[:400]
+                # The whole text: a long miss text's tail (request link, notes)
+                # is checked too, and cards are drawn from it.
+                row["error"] = r.content[0].text if r.content else "no message"
+                row["problems"] += error_text_problems(row["error"])
                 if _SERVER_TROUBLE.search(row["error"]):
                     row["problems"].append(f"Server could not answer: {row['error'][:160]}")
                 elif expect_ok:

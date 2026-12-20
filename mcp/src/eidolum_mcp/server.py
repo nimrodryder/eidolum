@@ -1784,8 +1784,9 @@ def build_server(
         vid = shape.youtube_video_id(url)
         if vid is None:
             raise BadInput(
-                "That is not a YouTube video link. Pass a link such as "
-                "https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                # The shape without a scheme: answers carry no outside links.
+                "That is not a YouTube video link. Pass a link of the form "
+                "youtube.com/watch?v=... or youtu.be/..."
             )
         client = _client(ctx)
         body, summary = await asyncio.gather(
