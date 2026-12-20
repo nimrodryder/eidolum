@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, candidates, evidence, hosting, proof, shape, starters, usage
+from . import __version__, candidates, evidence, hosting, modeltext, proof, shape, starters, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -638,7 +638,18 @@ def build_server(
         except Exception:
             return None
 
-    async def _finish(
+    async def _finish(ctx: Context, out: dict[str, Any], **kw: Any) -> Any:
+        """The finished answer as a tool result: the full answer as data (the
+        card and programs read it) and a short text for the model (Part C,
+        modeltext.py), never the SDK's indent=2 copy of the data."""
+        return _reply(await _finish_dict(ctx, out, **kw))
+
+    def _reply(out: dict[str, Any], text: str | None = None) -> Any:
+        text = modeltext.render(out) if text is None else text
+        shape.assert_safe_text(text)
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=out)
+
+    async def _finish_dict(
         ctx: Context, out: dict[str, Any], per_call_links: bool = False, seals: bool = True,
         dates: bool = True,
     ) -> dict[str, Any]:
@@ -1599,13 +1610,9 @@ def build_server(
         # No gap notes from a portfolio (red team IR1): the symbols of one
         # check together are a piece of one person's holdings. The usage
         # ping's pf_answered word already says some were missing.
-        out = await _finish(ctx, out)
+        out = await _finish_dict(ctx, out)
         # The assistant reads short lines (D5); the card reads the full answer.
-        text = shape.portfolio_text(out)
-        shape.assert_safe_text(text)
-        return CallToolResult(  # type: ignore[return-value]
-            content=[TextContent(type="text", text=text)], structured_content=out
-        )
+        return _reply(out, shape.portfolio_text(out))
 
     @mcp.tool(
         name="eidolum_recently_scored",

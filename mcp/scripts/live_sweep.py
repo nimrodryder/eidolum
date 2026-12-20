@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from mcp import Client  # noqa: E402
 
-from eidolum_mcp import __version__, proof  # noqa: E402
+from eidolum_mcp import __version__, modeltext, proof  # noqa: E402
 from eidolum_mcp.server import build_server  # noqa: E402
 from eidolum_mcp import shape  # noqa: E402
 from quality.invariants import _ADVICE as _TEXT_ADVICE  # noqa: E402
@@ -341,6 +341,8 @@ DEEP: list[tuple[str, dict[str, Any], bool | None]] = (
 
 # What the assistant reads when it is short text, not the card's JSON (D5).
 TEXT_MAX_BYTES = {"eidolum_portfolio_check": 6000}
+# AM3: no default answer gives the model more than 20 KB of text.
+TEXT_MAX_DEFAULT = 20_000
 
 
 def error_text_problems(text: str) -> list[str]:
@@ -359,19 +361,22 @@ def text_problems(tool: str, r: Any) -> list[str]:
     """The text block follows the same link and advice rules as the answer,
     and a short-text answer stays within its size."""
     text = r.content[0].text if r.content and getattr(r.content[0], "text", None) else ""
-    try:
-        if json.loads(text) == r.structured_content:
-            return []
-    except ValueError:
-        pass
     found: list[str] = []
+    # Part C: the text is written from the answer itself (modeltext.py); the
+    # portfolio check writes its own short lines (D5).
+    if tool != "eidolum_portfolio_check" and isinstance(r.structured_content, dict):
+        if text != modeltext.render(r.structured_content):
+            found.append("Text is not the short form of the answer")
     try:
         shape.assert_safe_text(text)
     except shape.UnsafeOutput as e:
         found.append(f"Text shares something it must not: {e}")
-    if _TEXT_ADVICE.search(text):
+    # Own lines (the portfolio check) are read for advice wording as a whole;
+    # every other text is the answer itself, whose rules ran on the data (the
+    # method text names "price target" as a kind of call, which is not advice).
+    if tool == "eidolum_portfolio_check" and _TEXT_ADVICE.search(text):
         found.append("Text reads like advice")
-    limit = TEXT_MAX_BYTES.get(tool)
+    limit = TEXT_MAX_BYTES.get(tool, TEXT_MAX_DEFAULT)
     if limit and len(text.encode()) > limit:
         found.append(f"Text is {len(text.encode())} bytes, over {limit}")
     return found
