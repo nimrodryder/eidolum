@@ -171,43 +171,36 @@ def _table(name: str, rows: list[dict[str, Any]], indent: str) -> list[str]:
     return lines
 
 
-def _period_table(v: dict[str, Any]) -> bool:
-    """A dict of 2+ dicts of plain values with the same keys (career,
-    last_12_months, last_2_years...): one row each."""
-    subs = list(v.values())
-    if len(subs) < 2 or not all(isinstance(x, dict) and x for x in subs):
-        return False
-    keys = set(subs[0])
-    return all(
-        set(x) == keys and not any(isinstance(y, (dict, list)) for y in x.values()) for x in subs
-    )
+def _plain(x: Any) -> bool:
+    return isinstance(x, dict) and bool(x) and not any(isinstance(y, (dict, list)) for y in x.values())
+
+
+def _periods(v: dict[str, Any]) -> dict[str, Any]:
+    """The children of a dict that read best as one table: 2+ dicts of plain
+    values sharing at least 2 keys (career, last_12_months, last_2_years)."""
+    subs = {k: x for k, x in v.items() if _plain(x)}
+    if len(subs) < 2:
+        return {}
+    shared = set.intersection(*(set(x) for x in subs.values()))
+    return subs if len(shared) >= 2 else {}
 
 
 def _value(key: str, v: Any, indent: str = "") -> list[str]:
-    if isinstance(v, dict) and _period_table(v):
-        rows = [{"of": k, **x} for k, x in v.items()]
-        return _table(key, rows, indent)
     if isinstance(v, dict):
-        # Same-shaped dicts inside (accuracy.career, accuracy.last_2_years...)
-        # read as one table each.
-        nested = {k: x for k, x in v.items() if isinstance(x, dict) and _period_table(x)}
-        if nested:
-            lines = []
-            rest = {k: x for k, x in v.items() if k not in nested}
-            if rest:
-                lines.extend(_value(key, rest, indent))
-            for k, x in nested.items():
-                lines.extend(_value(f"{key}.{k}", x, indent))
-            return lines
-        flat, lists = _flatten(v)
+        periods = _periods(v)
+        rest = {k: x for k, x in v.items() if k not in periods}
         lines = []
+        flat = {k: x for k, x in rest.items() if not isinstance(x, (dict, list)) and x is not None}
         if flat:
             if len(flat) <= 12 and all(len(_scalar(x)) <= 80 for x in flat.values()):
                 lines.append(f"{indent}{key}: " + ", ".join(f"{k}={_scalar(x)}" for k, x in flat.items()))
             else:
                 lines.extend(f"{indent}{key}.{k}: {_scalar(x)}" for k, x in flat.items())
-        for k, x in lists.items():
-            lines.extend(_value(f"{key}.{k}", x, indent))
+        if periods:
+            lines.extend(_table(key, [{"of": k, **x} for k, x in periods.items()], indent))
+        for k, x in rest.items():
+            if isinstance(x, (dict, list)):
+                lines.extend(_value(f"{key}.{k}", x, indent))
         return lines
     if _is_rows(v):
         return _table(key, v, indent)
