@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from sqlalchemy import text as sql_text
 
-from routers._prediction_filters import hedged_filter_sql
-from services.prediction_visibility import yt_visible_filter
+from services.prediction_visibility import stock_record_filter_sql
 from services.sector_filter import effective_sector
 from utils.sector import DISPLAY_OTHER
 
@@ -40,7 +39,7 @@ def forecaster_on_ticker(db, forecaster_id: int, ticker: str) -> dict:
                p.window_days, p.sector
         FROM predictions p
         WHERE p.forecaster_id = :fid AND p.ticker = :t
-          AND {yt_visible_filter('p')}{hedged_filter_sql('p')}
+          {stock_record_filter_sql('p')}
         ORDER BY p.prediction_date DESC NULLS LAST, p.id DESC
     """), {"fid": forecaster_id, "t": ticker}).fetchall()
 
