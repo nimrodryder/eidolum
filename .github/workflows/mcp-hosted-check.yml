@@ -86,6 +86,46 @@ jobs:
             grep '^ANSWER ' out.txt || true
           done
           exit $code
+      # The first page (try_page.py): every link on it answers 200 (none may
+      # lead to the paused site or a dead page), and its own check returns the
+      # portfolio tool's answer, which passes the same rules as the sweep.
+      - name: First page links and its own check
+        if: ${{ always() }}
+        run: |
+          python - <<'PY'
+          import os, re, sys, urllib.parse, httpx
+          sys.path.insert(0, ".")
+          from quality.invariants import problems
+          base = os.environ["EIDOLUM_SWEEP_URL"].split("/mcp")[0]
+          bad = []
+          with httpx.Client(timeout=30, follow_redirects=True) as h:
+              page = h.get(base + "/")
+              print("first page:", page.status_code, len(page.content), "bytes")
+              if page.status_code != 200:
+                  sys.exit("FAILED: the first page did not answer 200")
+              links = sorted(set(re.findall(r'(?:href|src)="([^"]+)"', page.text)))
+              for url in links:
+                  if url.startswith(("data:", "claude://", "#")):
+                      continue
+                  full = urllib.parse.urljoin(base + "/", url)
+                  code = h.get(full).status_code
+                  print(code, full)
+                  if code != 200:
+                      bad.append(f"{code} {full}")
+              r = h.get(base + "/try", params={"tickers": "NVDA,AAPL,MSFT"})
+              print("/try:", r.status_code, r.headers.get("x-robots-tag"))
+              if r.status_code != 200:
+                  bad.append(f"/try answered {r.status_code}")
+              else:
+                  res = r.json()["result"]
+                  if res.get("isError"):
+                      bad.append("/try returned an error: " + str(res.get("content"))[:200])
+                  else:
+                      bad += [f"/try rule: {p}" for p in problems(res["structuredContent"])]
+          if bad:
+              sys.exit("FAILED:\n" + "\n".join(bad))
+          print("First page: every link answers 200 and its check passes every rule.")
+          PY
       # The plug-in's video lookup must only read (readOnlyHint): with the
       # API's save switch live (backend PR 168), an unknown video's answer
       # never says "requested". Opt-in: against an API without the switch the

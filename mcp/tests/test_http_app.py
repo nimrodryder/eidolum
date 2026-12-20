@@ -91,10 +91,15 @@ async def test_hosted_app_end_to_end():
         "/api/homepage-stats",
     ]
     pings = [json.loads(r.content) for r in api.requests if r.method == "POST"]
-    assert [p["mode"] for p in pings] == ["hosted", "hosted"]
-    assert all(p["tool"] == "eidolum_overview" for p in pings)
+    tool_pings = [p for p in pings if p["tool"] != "page"]
+    assert [p["mode"] for p in tool_pings] == ["hosted", "hosted"]
+    assert all(p["tool"] == "eidolum_overview" for p in tool_pings)
+    # The first page counts one "page" view, nothing else about the visitor.
+    assert [p for p in pings if p["tool"] == "page"] == [
+        {"tool": "page", "mode": "hosted", "client": None, "outcome": "page", "version": pings[-1]["version"]}
+    ]
     # Stateless requests carry no clientInfo; the app's User-Agent is used.
-    assert all("claude" in (p["client"] or "").lower() for p in pings)
+    assert all("claude" in (p["client"] or "").lower() for p in tool_pings)
     await shared.aclose()
 
 
