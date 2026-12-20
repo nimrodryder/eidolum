@@ -167,5 +167,47 @@ class TestSealDates(unittest.TestCase):
         self.assertEqual(check_call(db, 790000)["status"], "not_yet")
 
 
+    def _summary(self, url, target=450.0):
+        from routers.record_lock import _call_summary
+        db = MagicMock()
+        r = MagicMock()
+        r.fetchone.return_value = ("LH", "bullish", target, datetime(2026, 12, 9), 365, None, "pending",
+                                   9, "Some Firm", url, None, None)
+        db.execute.return_value = r
+        return _call_summary(db, 781400, datetime(2026, 12, 13, tzinfo=timezone.utc))
+
+    def test_wall_st_call_keeps_target_and_source_off_the_public_check(self):
+        out = self._summary("https://www.marketbeat.com/stocks/NYSE/LH/forecast/")
+        self.assertIsNone(out["call"]["target_price"])
+        self.assertIsNone(out["call"]["source_url"])
+        self.assertEqual(out["call"]["withheld"], ["target_price", "source_url"])
+        self.assertFalse(out["fingerprint_recomputable"])
+        self.assertIn("can't be recomputed", out["fingerprint_note"])
+        # what the call is, and its check day, still show
+        self.assertEqual(out["call"]["ticker"], "LH")
+        self.assertEqual(out["call"]["forecaster_name"], "Some Firm")
+        self.assertTrue(out["sealed_before_check_day"])
+
+    def test_a_call_with_no_source_link_is_treated_like_wall_st(self):
+        out = self._summary(None)
+        self.assertFalse(out["fingerprint_recomputable"])
+        self.assertIsNone(out["call"]["target_price"])
+
+    def test_youtube_and_x_calls_keep_their_public_link_and_target(self):
+        for url in ("https://www.youtube.com/watch?v=EwycJdVYS8c", "https://youtu.be/EwycJdVYS8c",
+                    "https://x.com/someone/status/1", "https://mobile.twitter.com/someone/status/1"):
+            out = self._summary(url, target=30.0)
+            self.assertEqual(out["call"]["source_url"], url)
+            self.assertEqual(out["call"]["target_price"], 30.0)
+            self.assertTrue(out["fingerprint_recomputable"])
+            self.assertNotIn("withheld", out["call"])
+
+    def test_lookalike_hosts_are_not_social(self):
+        from routers.record_lock import is_public_social_call
+        self.assertFalse(is_public_social_call("https://notyoutube.com/watch?v=1"))
+        self.assertFalse(is_public_social_call("https://x.com.evil.example/post"))
+        self.assertFalse(is_public_social_call("not a url"))
+
+
 if __name__ == "__main__":
     unittest.main()

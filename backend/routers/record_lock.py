@@ -12,6 +12,7 @@ result with the stored seal (services/record_lock.py). Plain answers:
 """
 import time as _time
 from datetime import timedelta as _timedelta
+from urllib.parse import urlparse as _urlparse
 
 import base64
 import json
@@ -125,24 +126,57 @@ def _call_summary(db: Session, prediction_id: int, locked_at) -> dict:
     if r is None:
         return {}
     due = check_day(r[5], r[3], r[4])
-    return {
+    call = {
+        "ticker": r[0],
+        "direction": r[1],
+        "target_price": float(r[2]) if r[2] is not None else None,
+        "prediction_date": r[3].isoformat() if r[3] else None,
+        "window_days": r[4],
+        "outcome": r[6],
+        "forecaster_id": r[7],
+        "forecaster_name": r[8],
+        # Where it was said, so the page can show the video at the right second.
+        "source_url": r[9],
+        "source_timestamp_seconds": r[10],
+        "video_timestamp_sec": r[11],
+    }
+    out = {
         "check_day": due.isoformat() if due else None,
         "sealed_before_check_day": sealed_before_check_day(locked_at, due),
-        "call": {
-            "ticker": r[0],
-            "direction": r[1],
-            "target_price": float(r[2]) if r[2] is not None else None,
-            "prediction_date": r[3].isoformat() if r[3] else None,
-            "window_days": r[4],
-            "outcome": r[6],
-            "forecaster_id": r[7],
-            "forecaster_name": r[8],
-            # Where it was said, so the page can show the video at the right second.
-            "source_url": r[9],
-            "source_timestamp_seconds": r[10],
-            "video_timestamp_sec": r[11],
-        },
+        "call": call,
+        "fingerprint_recomputable": True,
     }
+    if not is_public_social_call(r[9]):
+        # Wall St calls come from feeds licensed for personal use: their target and
+        # source link stay off this public route. The seal, the group file and this
+        # call's fingerprint still check; only the single-call recompute can't.
+        call["target_price"] = None
+        call["source_url"] = None
+        call["withheld"] = list(WITHHELD_FIELDS)
+        out["fingerprint_recomputable"] = False
+        out["fingerprint_note"] = WITHHELD_NOTE
+    return out
+
+
+# Calls said in public on YouTube or X keep their link and target on the check route.
+_SOCIAL_HOSTS = ("youtube.com", "youtu.be", "x.com", "twitter.com")
+WITHHELD_FIELDS = ("target_price", "source_url")
+WITHHELD_NOTE = (
+    "This call's target and source are not published here, so its fingerprint can't be "
+    "recomputed from this answer. The group's seal, and this fingerprint's place in the "
+    "group, can still be checked."
+)
+
+
+def is_public_social_call(source_url) -> bool:
+    """True for a call whose source is a public YouTube video or X post."""
+    if not source_url:
+        return False
+    try:
+        host = (_urlparse(str(source_url).strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(host == h or host.endswith("." + h) for h in _SOCIAL_HOSTS)
 
 
 @router.get("/record/check/{prediction_id}")
