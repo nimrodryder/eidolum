@@ -2451,9 +2451,17 @@ def video_not_tracked(
             "data_freshness": freshness_rows or None,
             "how_to_read": VIDEO_HOW_TO_READ,
             "eidolum_url": site_url("/check"),
+            "request_url": None if requested else _video_request_url(video_id),
+            "request_note": None if requested else REQUEST_NOTE,
             "note": DISCLAIMER,
         }
     )
+
+
+def _video_request_url(video_id: str) -> str | None:
+    from .hosting import request_url
+
+    return request_url("video", video_id)
 
 
 # ── watchlist: what happened with the forecasters I follow ──────────────────
@@ -2884,8 +2892,17 @@ def assert_safe(obj: Any, path: str = "$") -> None:
         isinstance(obj, str)
         and "://" in obj
         and not (obj == SITE_BASE or obj.startswith(SITE_BASE + "/"))
+        and not _request_link(obj)
     ):
         raise UnsafeOutput(f"non-Eidolum link at {path}")
+
+
+def _request_link(text: str) -> bool:
+    """The plug-in's own "ask Eidolum to add it" page (Part I3), and only
+    that page, with what to add after '#'."""
+    from .hosting import request_base
+
+    return text.startswith(request_base() + "#") and " " not in text
 
 
 # ── portfolio check: who said what about each holding ───────────────────────
@@ -3564,6 +3581,12 @@ def open_calls_latest(body: Any, limit: int) -> list[dict[str, Any]] | None:
 
 # ── gap notes: what an answer lacked (server._note_gap, usage.py) ───────────
 
+# Part I3: one neutral line on a miss. The assistant is not asked to push it.
+REQUEST_NOTE = (
+    "request_url is a page where the user can ask Eidolum to add this; nothing is "
+    "sent unless they press Send there."
+)
+REQUEST_NOTE_SHORT = "The user can ask Eidolum to add it here (nothing is sent unless they press Send):"
 GAP_COUNTED_NAME = (
     "Eidolum does not track this name yet. The name was counted anonymously "
     "(nothing about the user is sent), and the most-asked names are added first."

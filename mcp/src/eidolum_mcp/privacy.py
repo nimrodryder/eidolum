@@ -31,7 +31,9 @@ SECTIONS: list[tuple[str, str]] = [
         "failed), the kind of input it could not use as typed (a company name instead of a "
         "symbol, an index fund, Hebrew, a theme word, a date in another format), whether the app "
         "shows the plug-in's visual cards, and the plug-in's version number. A call to a tool "
-        "that does not exist is counted without its name. Your question, your name and an "
+        "that does not exist is counted without its name. A portfolio check also sends "
+        "two numbers, each from a fixed list: how many holdings (1, 2-5, 6-10, 11 or more) and how many got a solid "
+        "answer (all, most, some, none), never the symbols. Your question, your name and an "
         "account id are never sent with it. Like any website, Eidolum's server sees the network "
         "address a request comes from; Eidolum's own code uses it only for a one-minute rate "
         "limit kept in memory and does not store it with the count (the hosting company's "
@@ -52,7 +54,8 @@ SECTIONS: list[tuple[str, str]] = [
         "Requested videos",
         "Checking a YouTube video through the plug-in only reads: nothing is saved. (Eidolum's "
         "own video check page on the website can save a video's public id on a list of "
-        "requested videos; nothing about you is saved with it.)",
+        "requested videos, and so does the request page below when you press Send there; "
+        "nothing about you is saved with it.)",
     ),
     (
         "Gaps in an answer",
@@ -63,6 +66,20 @@ SECTIONS: list[tuple[str, str]] = [
         "about you. Every note is deleted after 90 days.",
     ),
     (
+        "Asking Eidolum to add something",
+        "The plug-in never keeps text typed in a conversation. When an answer finds no one by "
+        "a name, or a video Eidolum has not checked, it may give a link to a page on the "
+        "plug-in's address where you can ask Eidolum to add it. The link carries the name or "
+        "video after a \"#\", a part of a link that browsers never send to any server, so "
+        "opening the page sends nothing. The page shows it in a box you can change, and sends "
+        "it only when you press Send. Text a person sends by their own press on the request "
+        "page is kept, screened, for 90 days: a name (no e-mail addresses, links or phone "
+        "numbers, at most 6 words and 60 characters) on the list of requested names, or a "
+        "video's public id on the list of requested videos, each with the first and last day "
+        "it was asked and how many asked. Nothing about you: no account, no e-mail field, "
+        "nothing stored in your browser.",
+    ),
+    (
         "The first page",
         "The page at the plug-in's address lets you check stock symbols without adding the "
         "plug-in. The symbols you type are used only to answer you: they are not logged, not "
@@ -70,10 +87,12 @@ SECTIONS: list[tuple[str, str]] = [
         "names, links and other text are refused before anything is sent. The page sets no "
         "cookie, stores nothing in your browser, has no sign-up and loads nothing from other "
         "websites. Its server sends Eidolum one anonymous count per event, each from a fixed "
-        "list of five words and nothing else: page (the page was opened; this includes "
+        "list of six words and nothing else: page (the page was opened; this includes "
         "automated visitors), try_example (an example was tapped), try_own (your own symbols "
-        "were checked), add_claude (the address was copied) and copy_question (a starter "
-        "question was copied or opened in Claude). Your browser never talks to Eidolum's data "
+        "were checked), add_claude (the address was copied), add_after_try (the address was "
+        "copied after a check on the same visit; the page remembers that only until it is "
+        "closed or reloaded) and copy_question (a starter question was copied or opened in "
+        "Claude). Your browser never talks to Eidolum's data "
         "server directly.",
     ),
     (

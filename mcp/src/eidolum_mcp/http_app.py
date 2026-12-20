@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__, hosting, privacy, try_page, usage
+from . import __version__, hosting, privacy, request_page, try_page, usage
 from .card import CARD_HTML
 from .card_fonts import FONT_CSS
 from .client import EidolumClient
@@ -330,6 +330,64 @@ def create_app(
             return JSONResponse({"error": "Unknown event."}, status_code=422, headers=no_index)
         await try_page.count_event(factory, event, counting)
         return Response(status_code=204, headers=no_index)
+
+    # ── "ask Eidolum to add it" (request_page.py, Part I3) ──────────────────
+    asks = request_page.request_limit()
+
+    @server.custom_route("/request", methods=["GET"], include_in_schema=False)
+    async def request_form(_request: Request) -> Response:
+        """The page. What to add rides after '#', so this GET carries nothing."""
+        return HTMLResponse(request_page.page_html(), headers={
+            "Content-Security-Policy": try_page.PAGE_CSP,
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Robots-Tag": "noindex",
+            "Cache-Control": "no-cache",
+        })
+
+    @server.custom_route("/request.js", methods=["GET"], include_in_schema=False)
+    async def request_js(_request: Request) -> Response:
+        return Response(request_page.REQUEST_JS, media_type="text/javascript", headers=static)
+
+    @server.custom_route("/request", methods=["POST"], include_in_schema=False)
+    async def request_send(request: Request) -> Response:
+        """One request the person sent by pressing the button: in the body,
+        never in the web address. Not logged here; passed to Eidolum's lists."""
+        is_json = request.headers.get("content-type", "").startswith("application/json")
+        wants_page = not is_json and "application/json" not in request.headers.get("accept", "")
+
+        def answer(text: str, status: int = 200, extra: dict[str, str] | None = None) -> Response:
+            if wants_page:
+                return HTMLResponse(request_page.result_html(text), status_code=status,
+                                    headers={**no_index, **(extra or {})})
+            key = "message" if status == 200 else "error"
+            return JSONResponse({key: text}, status_code=status, headers={**no_index, **(extra or {})})
+
+        refused = asks.refuse(_address(request))
+        if refused:
+            wait = asks.seconds_left()
+            return answer(request_page.TOO_MANY.format(s=wait), 429, {"Retry-After": str(wait)})
+        kind = value = None
+        with contextlib.suppress(Exception):
+            body = await request.body()
+            if len(body) <= 2000:
+                if is_json:
+                    got = json.loads(body)
+                else:
+                    from urllib.parse import parse_qs
+
+                    got = {k: (v or [None])[0] for k, v in parse_qs(body.decode("utf-8")).items()}
+                if isinstance(got, dict):
+                    kind, value = got.get("kind"), got.get("value")
+        try:
+            kind, value = request_page.clean(kind, value)
+            text = await request_page.forward(factory(), kind, value)
+        except request_page.RequestInputError as e:
+            return answer(str(e), 422)
+        except Exception:
+            logging.getLogger(__name__).warning("Request page: could not reach Eidolum")
+            return answer(request_page.FAILED, 502)
+        return answer(text)
 
     @server.custom_route("/privacy", methods=["GET"], include_in_schema=False)
     async def privacy_page(request: Request) -> Response:

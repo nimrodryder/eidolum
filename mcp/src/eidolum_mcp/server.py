@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, evidence, hosting, shape, usage
+from . import __version__, candidates, evidence, hosting, shape, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -464,6 +464,9 @@ def build_server(
                 if known and outcome != "ok":
                     case = usage.public_case((rctx.params or {}).get("arguments"))
                     extra["case"] = case
+                if known and name == usage.PORTFOLIO_TOOL and not is_error:
+                    # I4 (usage.py): two numbers, never the symbols.
+                    extra["pf_size"], extra["pf_answered"] = note.pf_size, note.pf_answered
                 task = None
                 with contextlib.suppress(Exception):
                     task = asyncio.create_task(
@@ -526,6 +529,30 @@ def build_server(
             if first is None:
                 first = (rows, q)
         return first or ([], " ".join(typed.split()))
+
+    def _name_miss(typed: str) -> dict[str, str]:
+        """For a name that matched no tracked forecaster (Part I2, I3): when it
+        is on Eidolum's own list of channels to add, say so (our display name,
+        not what was typed); and the link to the page where the person can ask
+        Eidolum to add it. Nothing is sent from here."""
+        out: dict[str, str] = {}
+        cand = candidates.match(typed)
+        if cand is not None:
+            out["not_tracked_yet"] = candidates.not_tracked_note(cand)
+            link = hosting.request_url("c", cand.id)
+        else:
+            link = hosting.request_url("name", typed) if not typed.strip().isdigit() else None
+        if link:
+            out["request_url"] = link
+            out["request_note"] = shape.REQUEST_NOTE
+        return out
+
+    def _miss_text(extra: dict[str, str]) -> str:
+        """The same, as sentences for an error answer."""
+        parts = [extra.get("not_tracked_yet")]
+        if extra.get("request_url"):
+            parts.append(f"{shape.REQUEST_NOTE_SHORT} {extra['request_url']}")
+        return "".join(f" {p}" for p in parts if p)
 
     def _safe(out: dict[str, Any]) -> dict[str, Any]:
         shape.assert_safe(out)
@@ -642,6 +669,13 @@ def build_server(
         if matches and used.lower() != " ".join(query.split()).lower():
             # Say so: these are matches for another spelling of what was typed.
             out["searched_as"] = used
+        exact = any(
+            candidates.normalise(m.get("name") or "") == candidates.normalise(query) for m in matches
+        )
+        if not matches or (not exact and candidates.match(query) is not None):
+            # Nobody tracked by that name (any rows are other names that
+            # contain it), or a well-known name Eidolum does not track yet.
+            out.update(_name_miss(query.strip()))
         if not matches:
             if not query.strip().isdigit() and await _note_gap(ctx, kind="name", value=query.strip()):
                 out["gap_counted"] = shape.GAP_COUNTED_NAME
@@ -729,7 +763,7 @@ def build_server(
                 if found is None:
                     if await _note_gap(ctx, kind="name", value=key):
                         raise NoMatch(f"{missing} {shape.GAP_COUNTED_NAME}") from None
-                    raise missing from None
+                    raise NoMatch(f"{missing}{_miss_text(_name_miss(key))}") from None
                 fid_found, _, others = found
                 try:
                     profile = await _client(ctx).get(f"/api/forecaster/{fid_found}", page_params)
@@ -1455,6 +1489,7 @@ def build_server(
                 f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
                 "name or the firm's name (eidolum_search_forecasters)."
                 + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
+                + _miss_text(_name_miss(key))
             )
         fid, _, other_matches = resolved
 

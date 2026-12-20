@@ -100,3 +100,27 @@ their fix is a separate commit that can be dropped.
     reading this server's results, which 2.G allows ("All behavioral
     guidance must be human-readable and clearly presented"). Part C removes
     exact repeats only.
+
+## Part I: what use teaches Eidolum, without keeping what was typed (2026-12-20)
+
+Nimrod chose "collect the maximum the rules allow" (12:24 UTC). The rule for
+every item: a value of Eidolum's own (a symbol it knows, a numeric id, a word
+from a closed list), never text from a conversation, never anything that ties
+two calls together. Policy 1.E ("only collect data from the user's context
+that is necessary"), 1.G and 3.H (a material change in data practices after
+listing must be reported, so this lands before the submission address is
+updated). The privacy page (`privacy.py`) says each of these in plain words.
+
+| Item | What is sent | Where it is checked |
+|---|---|---|
+| I2 well-known names not tracked | Nothing new: the plug-in matches a typed name against its own list (`candidates.py`, 61 names from public rankings, source and day on each) on an exact alias, and the answer says "<name> is not tracked yet; it is on Eidolum's list of channels to add." Nothing is counted. | `candidates.ids()` equals `backend/data/mcp_candidate_ids.json`. |
+| I3 "Ask Eidolum to add it" | Nothing from the plug-in. A miss answer carries a link to `/request` on the plug-in's host with what to add after `#` (never sent by a browser). The page sends it only when the person presses Send, in the request body, to the existing requested-names list (screened: no e-mail, link or phone, at most 6 words / 60 characters, 90 days) or requested-videos list. 5 sends a minute per address. | The card opens only this one address besides eidolum.com. |
+| I4 portfolio numbers | `pf_size` (1, 2-5, 6-10, 11+) and `pf_answered` (all, most, some, none), never the symbols. | Closed lists in the API. |
+| I5 first page | One more page word, `add_after_try`, when the address is copied after a check on the same page view (kept in page memory only). | Closed list in the API. |
+
+**Known limit (disclosed since BR10, not changed here):** with a local
+install, a name typed in a search travels in the web address of the lookup
+to Eidolum's API, so the hosting company's request log (Railway, up to 90
+days) holds it next to that person's own network address. With the hosted
+plug-in the address in that log is the plug-in server's. Moving lookups
+into request bodies is for later.

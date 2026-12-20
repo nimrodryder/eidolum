@@ -19,6 +19,7 @@ N = "tests/test_top_calls_now.py"
 B = "tests/test_question_bank.py"
 R = "tests/test_review_fixes.py"
 O = "tests/test_call_outcomes.py"
+L = "tests/test_learn_from_use.py"
 
 # (group, promise, [(file, test function), ...])
 CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
@@ -58,6 +59,26 @@ CLAIMS: list[tuple[str, str, list[tuple[str, str]]]] = [
          (O, "test_public_case_keeps_only_closed_shape_values"),
          (O, "test_unknown_tool_is_counted_without_its_name"),
          (O, "test_hebrew_company_name_is_read_as_its_symbol")],
+    ),
+    (
+        "Never shares what it must not",
+        "A portfolio check or a watchlist never names what is in it; a portfolio check sends only its size and answered share as words from fixed lists.",
+        [(L, "test_portfolio_and_watchlist_send_no_item_and_portfolio_only_numbers"),
+         (L, "test_portfolio_number_words")],
+    ),
+    (
+        "Never shares what it must not",
+        "Thirty made-up names never leave the plug-in except in the lookup itself; a well-known name Eidolum does not track is matched only exactly and said plainly.",
+        [(L, "test_thirty_made_up_names_leave_only_in_the_lookup_itself"),
+         (L, "test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_only"),
+         (L, "test_candidate_matching_is_exact_after_normalising")],
+    ),
+    (
+        "Never shares what it must not",
+        "The \"ask Eidolum to add it\" page sends nothing when it opens; it sends what the person typed only when they press Send, in the request body, screened, with its own rate limit; the card opens no address but eidolum.com and that page.",
+        [(L, "test_request_page_sends_nothing_on_load_and_only_the_body_on_press"),
+         (L, "test_request_page_has_its_own_rate_limit"),
+         (L, "test_video_miss_carries_the_request_link_and_the_card_allows_only_that_page")],
     ),
     (
         "Answers how people really ask",
