@@ -595,6 +595,10 @@ def build_server(
             return False
         return True
 
+    def _near_text(key: str, near: list[dict[str, Any]]) -> str:
+        """near_names_text, knowing whether the name is on Eidolum's own list."""
+        return shape.near_names_text(key, near, known=candidates.match(key.strip()) is not None)
+
     def _miss_text(extra: dict[str, str]) -> str:
         """The same, as sentences for an error answer."""
         parts = [extra.get("not_tracked_yet")]
@@ -885,7 +889,7 @@ def build_server(
                 found, near = await _resolve_or_near(ctx, key)
                 if found is None:
                     raise NoMatch(
-                        f"{missing}{shape.near_names_text(key, near)}{_miss_text(_name_miss(key))}"
+                        f"{missing}{_near_text(key, near)}{_miss_text(_name_miss(key))}"
                     ) from None
                 fid_found, _, others = found
                 try:
@@ -1678,7 +1682,7 @@ def build_server(
         if resolved is None:
             raise NoMatch(
                 f"Eidolum has no forecaster matching '{key}'."
-                + shape.near_names_text(key, near)
+                + _near_text(key, near)
                 + await _tracked_on(ctx, sym)
                 + _miss_text(_name_miss(key))
             )
@@ -1975,14 +1979,14 @@ def build_server(
         if not entries:
             raise NoMatch(
                 "None of these names match a forecaster in Eidolum."
-                + ("".join(shape.near_names_text(k, nears[k]) for k in not_found if k in nears)
+                + ("".join(_near_text(k, nears[k]) for k in not_found if k in nears)
                    or f" {shape.NO_ONE}")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
         if nears:
             # G3: a name with no exact match names its near names, as names only.
             out["near_names"] = {k: v for k, v in nears.items()}
-            out["summary"] += "".join(shape.near_names_text(k, v) for k, v in nears.items())
+            out["summary"] += "".join(_near_text(k, v) for k, v in nears.items())
         if left_out:
             out["not_checked"] = left_out
             out["summary"] += (
@@ -2051,7 +2055,7 @@ def build_server(
             if f is None:
                 raise NoMatch(
                     f"Eidolum has no forecaster matching '{key.strip()}'."
-                    + shape.near_names_text(key, near)
+                    + _near_text(key, near)
                     + _miss_text(_name_miss(key.strip()))
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]

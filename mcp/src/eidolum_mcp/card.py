@@ -1051,7 +1051,24 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     // Same idea of "the same name" as the plug-in: no dots or commas, any case.
     function plain(t) { return String(t || "").replace(/[.,]/g, "").replace(/&/g, " ").toLowerCase().split(/\s+/).filter(Boolean).join(" "); }
     var asked = [plain(d.query), plain(d.searched_as)].filter(Boolean);
-    if (m.length < 2 || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;
+    function askToAdd() {
+      // GR7: a name Eidolum does not track gets its note and the request button.
+      if (typeof d.not_tracked_yet === "string" && d.not_tracked_yet)
+        card.appendChild(el("div", "partial", d.not_tracked_yet));
+      if (requestOk(d.request_url)) {
+        var rq = el("button", "link", "Ask Eidolum to add it");
+        rq.type = "button";
+        rq.addEventListener("click", function () { open(d.request_url); });
+        var rw = el("div", "req"); rw.appendChild(rq); card.appendChild(rw);
+      }
+    }
+    if (!m.length && (d.not_tracked_yet || requestOk(d.request_url))) {
+      card.appendChild(header("No one by that name in Eidolum", "\u201C" + String(d.query).trim() + "\u201D"));
+      askToAdd();
+      card.appendChild(footer(null, null, d));
+      return;
+    }
+    if ((m.length < 2 && d.no_exact_match !== true) || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;
     if (d.no_exact_match === true) {
       // G3: near names only, never a record that could pass for the person asked about.
       card.appendChild(header("No exact match for “" + String(d.query).trim() + "”",
@@ -1062,6 +1079,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       });
       card.appendChild(nr);
       card.appendChild(el("div", "fine", "Ask about one of them by name only if that is who you meant."));
+      askToAdd();
       card.appendChild(footer(null, null, d));
       return;
     }
@@ -1517,38 +1535,62 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     return null;
   }
 
-  // A tool error: one plain line instead of an empty frame. The reply says what went wrong.
+  // A tool error: a title and the error's own sentences, one row each, never
+  // cut mid-sentence (GR7). The reply says what went wrong.
+  var ERROR_ROWS = 6;
   function showError(p) {
     while (card.firstChild) card.removeChild(card.firstChild);
     card.setAttribute("aria-label", "Eidolum");
     card.appendChild(logo());
     var why = p && p.content && p.content[0] && typeof p.content[0].text === "string" ? p.content[0].text.replace(/^Error executing tool \w+:\s*/, "") : "";
+    // The request page link goes on a button, not in the text.
+    var link = (why.match(/https:\/\/mcp\.eidolum\.com\/request#\S+/) || [])[0];
+    if (link) link = link.replace(/[.,;)]+$/, "");
+    why = why.replace(/[^.!?]*The user can ask Eidolum to add it here[^:]*:\s*\S+/g, "");
     // The error text is written for the model: keep tool and field names
     // (eidolum_search_forecasters, date_from) off the card.
     why = why.replace(/\bdate_from\b/g, "the start date").replace(/\bdate_to\b/g, "the end date")
       .replace(/\s*\([^)]*\b[a-z]+_[a-z_]+\b[^)]*\)/g, "");
-    // Near names come with an id and a note for the assistant: neither is for the card.
+    // Near names may come with an id and a note for the assistant: neither is for the card.
     why = why.replace(/, id \d+/g, "");
-    why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x); }).join("").trim();
-    if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
+    var parts = (why.match(/[^.!?]+(?:[.!?]+|$)/g) || []).map(function (x) { return x.trim(); }).filter(function (x) {
+      return x && !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x) && !/^https?:/.test(x);
+    });
     // A miss gets a plain title (red team carry-over: the unknown-symbol card had none).
-    // A near-name miss: its title names what was typed, so the sentences that
-    // only say "not found" again are dropped from the body.
-    var nm = why.match(/No exact match for '([^']+)'\.\s*/);
-    if (nm) {
-      why = (why.replace(nm[0], "").match(/[^.!?]+[.!?]*/g) || []).filter(function (x) {
-        return !/^\s*(No forecaster '|Eidolum has no forecaster matching|Use \w+ to find)/.test(x);
-      }).join("").trim();
-    }
+    // A near-name miss names what was typed in its title; the sentences that
+    // only say "not found" again are dropped.
+    var nm = why.match(/No exact match for '([^']+)'\./);
+    var notFound = /^(No forecaster '|Eidolum has no forecaster matching|None of these names match)/;
     var head = nm ? "No exact match for \u201C" + nm[1] + "\u201D"
-      : /No exact match/.test(why) ? "No exact match"
+      : /No one by that name in Eidolum/.test(why) ? "No one by that name in Eidolum"
       : /has no calls on|not a ticker symbol|Pass a plain symbol/.test(why) ? "Not a stock Eidolum has"
       : /no forecaster|No forecaster|None of these names/.test(why) ? "Not found in Eidolum" : null;
+    if (nm || /No one by that name/.test(why))
+      parts = parts.filter(function (x) { return !notFound.test(x) && !/^No exact match for/.test(x) && !/^No one by that name/.test(x); });
     if (head) { card.appendChild(el("h1", "", head)); card.setAttribute("aria-label", "Eidolum: " + head); }
-    if (why.length > 240) why = why.slice(0, 240).replace(/\s+\S*$/, "") + "\u2026";
-    card.appendChild(el("div", "partial", why || "Eidolum could not answer this one. The reply says why."));
-    var tip = errorTip(why);
+    var box = el("div", "lines");
+    var shown = 0;
+    parts.forEach(function (x) {
+      if (shown >= ERROR_ROWS) return;
+      var near = /^Near names, not the same person:\s*(.*?)\.?$/.exec(x);
+      if (near) {
+        box.appendChild(el("div", "who-line", "Near names, not the same person"));
+        near[1].split(/;\s*/).forEach(function (n) { if (n) box.appendChild(el("div", "new-call", n)); });
+      } else {
+        box.appendChild(el("div", shown ? "split" : "partial", x));
+      }
+      shown++;
+    });
+    if (!shown) box.appendChild(el("div", "partial", "Eidolum could not answer this one. The reply says why."));
+    card.appendChild(box);
+    var tip = errorTip(parts.join(" "));
     if (tip) card.appendChild(el("div", "split", tip));
+    if (link && requestOk(link)) {
+      var rq = el("button", "link", "Ask Eidolum to add it");
+      rq.type = "button";
+      rq.addEventListener("click", function () { open(link); });
+      var rw = el("div", "req"); rw.appendChild(rq); card.appendChild(rw);
+    }
     reportSize();
   }
   // While the tool runs: one quiet line, replaced by the card.

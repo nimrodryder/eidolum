@@ -641,11 +641,12 @@ def near_names(key: str, rows: list[dict[str, Any]], limit: int = 3) -> list[dic
     return out
 
 
-def near_names_text(key: str, near: list[dict[str, Any]]) -> str:
+def near_names_text(key: str, near: list[dict[str, Any]], known: bool = False) -> str:
     """The miss sentence: near names (names only), or that nobody has that
-    name."""
+    name. ``known``: the name is on Eidolum's own list, so we know who was
+    meant and do not suggest another spelling."""
     if not near:
-        return f" {NO_ONE} {NO_ONE_NEXT}"
+        return f" {NO_ONE}" + ("" if known else f" {NO_ONE_NEXT}")
     names = "; ".join(
         f"{n.get('name')}" + (f" ({n['source']})" if n.get("source") else "") for n in near
     )

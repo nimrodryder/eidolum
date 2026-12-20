@@ -1670,7 +1670,8 @@ def test_search_card_shows_only_when_the_search_is_the_answer():
     # "The asked name" is what was typed or the spelling that found the matches
     # ('J.P. Morgan' found as 'jp morgan' is the same name as 'JP Morgan').
     assert "var asked = [plain(d.query), plain(d.searched_as)].filter(Boolean);" in CARD_HTML
-    assert ("if (m.length < 2 || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;"
+    # A single near name (no exact match) still gets its card (GR7).
+    assert ("if ((m.length < 2 && d.no_exact_match !== true) || m.some(function (x) { return asked.indexOf(plain(x.name)) >= 0; })) return;"
             in CARD_HTML)
     assert 'else if (Array.isArray(d.matches) && typeof d.query === "string") renderSearch(d);' in CARD_HTML
     # A record on few calls is flagged on the card too.
