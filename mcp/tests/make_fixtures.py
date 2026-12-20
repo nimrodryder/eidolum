@@ -448,6 +448,31 @@ on_ticker = {
     ],
 }
 
+# GET /api/record/status (shape as live 2026-12-20; counts rounded).
+record_status = {
+    "available": True, "batches": 149, "calls_locked": 733055, "from_id": 1,
+    "locked_through_id": 783783, "first_locked_at": "2026-12-09T11:06:12+00:00",
+    "last_locked_at": "2026-12-19T05:00:03+00:00", "batches_stamped": 149,
+    "first_stamped_batch": 1, "verified_at": "2026-12-19T07:01:08Z", "changed": 3014,
+    "deleted": 4, "broken_batches": [], "corrections": [], "explained": 2938, "groups": [],
+}
+
+# GET /api/record/check/{id}: a sealed call whose call summary still carries
+# the third-party fields the API sends (target, source link, timestamps), so
+# the tests can prove the verify tool strips them.
+record_check = {
+    "prediction_id": 781573, "status": "locked", "batch_no": 148,
+    "locked_at": "2026-12-13T05:00:02+00:00",
+    "fingerprint": "9f2c" + "0" * 60, "seal": "ab" * 32,
+    "check_day": "2027-03-13T00:00:00", "sealed_before_check_day": True,
+    "call": {
+        "ticker": "NVDA", "direction": "bullish", "target_price": 380.0,
+        "prediction_date": "2026-12-12T14:00:00", "window_days": 90, "outcome": "pending",
+        "forecaster_id": 1106, "forecaster_name": "Nathan Race",
+        "source_url": V_URL, "source_timestamp_seconds": 120, "video_timestamp_sec": 95,
+    },
+}
+
 out = pathlib.Path(__file__).parent / "fixtures"
 out.mkdir(exist_ok=True)
 for name, body in {
@@ -460,6 +485,8 @@ for name, body in {
     "homepage_stats": stats,
     "scored_summary": scored_summary,
     "on_ticker": on_ticker,
+    "record_status": record_status,
+    "record_check": record_check,
 }.items():
     (out / f"{name}.json").write_text(json.dumps(body, indent=1) + "\n")
 print("ok")

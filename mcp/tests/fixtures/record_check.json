@@ -1,0 +1,23 @@
+{
+ "prediction_id": 781573,
+ "status": "locked",
+ "batch_no": 148,
+ "locked_at": "2026-12-13T05:00:02+00:00",
+ "fingerprint": "9f2c000000000000000000000000000000000000000000000000000000000000",
+ "seal": "abababababababababababababababababababababababababababababababab",
+ "check_day": "2027-03-13T00:00:00",
+ "sealed_before_check_day": true,
+ "call": {
+  "ticker": "NVDA",
+  "direction": "bullish",
+  "target_price": 380.0,
+  "prediction_date": "2026-12-12T14:00:00",
+  "window_days": 90,
+  "outcome": "pending",
+  "forecaster_id": 1106,
+  "forecaster_name": "Nathan Race",
+  "source_url": "https://vendor.example/article",
+  "source_timestamp_seconds": 120,
+  "video_timestamp_sec": 95
+ }
+}
