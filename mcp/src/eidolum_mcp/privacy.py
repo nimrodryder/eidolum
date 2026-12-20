@@ -49,18 +49,17 @@ SECTIONS: list[tuple[str, str]] = [
     ),
     (
         "Requested videos",
-        "When you check a YouTube video Eidolum has not covered yet, Eidolum saves that video's "
-        "public id, the date it was asked for and how many times, so the most-asked videos can "
-        "be added. Nothing about you is saved with it.",
+        "Checking a YouTube video through the plug-in only reads: nothing is saved. (Eidolum's "
+        "own video check page on the website can save a video's public id on a list of "
+        "requested videos; nothing about you is saved with it.)",
     ),
     (
         "Gaps in an answer",
         "When an answer comes up short, the plug-in sends one more anonymous note saying what "
-        "was missing: a forecaster name that matched nobody, a stock symbol with no calls, a "
-        "quoted call newer than anything Eidolum has (the forecaster's Eidolum id, the stock "
-        "symbol, up or down), or the Eidolum id of a forecaster someone asked about. Never your question or anything about you. "
-        "Names that look like an e-mail address, a link or a phone number are not kept, and "
-        "every note is deleted after 90 days.",
+        "was missing: a stock symbol with no calls, a quoted call newer than anything Eidolum "
+        "has (the forecaster's Eidolum id, the stock symbol, up or down), or the Eidolum id of "
+        "a forecaster someone asked about. Never a name you typed, your question or anything "
+        "about you. Every note is deleted after 90 days.",
     ),
     (
         "The hosted service",

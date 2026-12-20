@@ -415,6 +415,11 @@ def build_server(
         when a note was sent, so the answer may say it was counted."""
         if not ping:
             return False
+        if note.get("kind") == "name":
+            # A typed name is conversation data (directory policy 1.E): never
+            # sent. The usage ping's "not_found" outcome already counts that a
+            # name matched nobody, without the name.
+            return False
         task = None
         try:
             task = asyncio.create_task(_client(ctx).report_gap(note))
@@ -1541,8 +1546,8 @@ def build_server(
         to this YouTuber?". Returns every call Eidolum could check in that
         video (stock, up or down, date, right / close / wrong or still
         open) and the person's overall record with return vs the S&P 500.
-        A video Eidolum has not checked yet is saved to its list of
-        requested videos and added later, not right away.
+        A video Eidolum has not checked yet gets a plain "not checked yet"
+        answer.
         """
         vid = shape.youtube_video_id(url)
         if vid is None:
@@ -1552,7 +1557,9 @@ def build_server(
             )
         client = _client(ctx)
         body, summary = await asyncio.gather(
-            _get(ctx, "/api/simple/video-check", {"url": vid}),
+            # save=0: the plug-in only reads (readOnlyHint). An API without the
+            # switch ignores it and still saves; the answer then says so.
+            _get(ctx, "/api/simple/video-check", {"url": vid, "save": "0"}),
             _optional(client, "/api/activity/scored-summary", {"days": 7}),
         )
         fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]

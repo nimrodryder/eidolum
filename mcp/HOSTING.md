@@ -115,6 +115,14 @@ The API (FastAPI, root `backend/`) could forward `POST /mcp` to this service.
 - **When it makes sense:** if adding the DNS record is a problem, say so and I will build
   it as its own pull request.
 
+## Order rule: the API's video save switch first
+
+This plug-in version asks the API not to save unknown videos (`save=0`), and
+its privacy text says a plug-in video check saves nothing. That is only true
+once backend PR 168 is live on the API. So: merge and deploy PR 168 **before**
+this plug-in version is hosted or published. The hosted check's step "An
+unknown video is not saved" fails until then.
+
 ## Check after any change
 
 - **On demand:** run the GitHub workflow **MCP hosted check** with the address ending in

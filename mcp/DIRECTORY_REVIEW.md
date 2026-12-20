@@ -45,9 +45,10 @@ their fix is a separate commit that can be dropped.
    typed is conversation data, sent for Eidolum's own to-do list, not to
    answer. Symbols, Eidolum ids and up/down are catalogue values and are
    lower risk.
-   *Fix:* send only the kind ("a name matched nobody"), never the name; keep
-   symbols and ids. *Decision for Nimrod:* this drops names from the demand
-   list (see plugin_demand_loop in project memory).
+   *Fix (commit "BR1+BR2", can be dropped):* name notes are no longer sent;
+   the usage ping's `not_found` outcome already counts that a name matched
+   nobody. Symbols and ids stay. *Decision for Nimrod:* this drops names
+   from the demand list.
 
 ### Medium
 
@@ -83,9 +84,15 @@ their fix is a separate commit that can be dropped.
    "Call it once per question: each call draws its own card"). They name
    this server's own tools only; 2.D is about other software. Keep. If a
    reviewer objects, move them to INSTRUCTIONS.
-9. `readOnlyHint` true while `eidolum_video_check` adds an unknown video to
-   Eidolum's request list. The write is to Eidolum's own queue, nothing of
-   the user's changes, and the description says so. Keep true.
+9. (Raised to high by the strategy thread, BR1.) `readOnlyHint` true while
+   `eidolum_video_check` added an unknown video to Eidolum's request list.
+   *Fix (commit "BR1+BR2"):* the plug-in asks with `save=0` (needs the small
+   backend switch, separate draft PR), the "saved" sentence leaves the
+   description. If Nimrod keeps saving instead: drop the commit and set
+   readOnlyHint false on this one tool.
+   **Order rule (BR7):** PR 168 is deployed on the API before this plug-in
+   version is hosted or published; until then an old API ignores `save=0`
+   and the privacy text would be wrong. The hosted check has a step for it.
 10. Server capabilities advertise `listChanged` / `subscribe` (SDK default) on
     a stateless server. No review rule covers it. Leave.
 11. INSTRUCTIONS length (8.7 KB) and answer-style rules (accuracy with
