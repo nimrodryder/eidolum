@@ -326,8 +326,11 @@ To poke at it by hand: `npx @modelcontextprotocol/inspector eidolum-mcp`.
 Run the hosted version locally: `uvicorn eidolum_mcp.http_app:app --port 8000`, then
 connect a client to `http://localhost:8000/mcp`. Eidolum's own connector tests use
 `/mcp-test` instead (same tools; their calls are counted apart from people's; change the
-path with `EIDOLUM_MCP_TEST_PATH`). On Vercel the project's root directory is
-`mcp/` and `app.py` is the entrypoint.
+path with `EIDOLUM_MCP_TEST_PATH`). On an always-on host the start command is
+`python app.py` (it reads `$PORT`); [HOSTING.md](HOSTING.md) has the Railway steps, the
+variables and the cost. On Vercel the project's root directory is `mcp/` and `app.py` is
+the entrypoint. To check a hosted copy through its address, run the workflow "MCP hosted
+check".
 
 ## Licence
 

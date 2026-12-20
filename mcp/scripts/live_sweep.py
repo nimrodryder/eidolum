@@ -335,11 +335,14 @@ async def run(
     deep: bool = False,
     part: tuple[int, int] | None = None,
     bank: bool = False,
+    url: str | None = None,
 ) -> list[dict[str, Any]]:
     """One row per question: tool, asked, expect_ok, error or answer, problems.
 
     ``deep`` asks the DEEP questions instead of the standard ones; ``part``
-    (i, n) asks only the i-th of n slices of them.
+    (i, n) asks only the i-th of n slices of them. ``url`` asks a hosted
+    connector through its /mcp address (Streamable HTTP) instead of running
+    the server in this process; ``client_factory`` is then not used.
     """
     kwargs: dict[str, Any] = {"report_usage": False}
     if client_factory is not None:
@@ -347,7 +350,7 @@ async def run(
     rows: list[dict[str, Any]] = []
     today = datetime.date.today()
 
-    async with Client(build_server(**kwargs)) as c:
+    async with Client(url if url else build_server(**kwargs)) as c:
 
         async def ask(
             tool: str, args: dict[str, Any], expect_ok: bool | None = True
@@ -476,8 +479,14 @@ def main() -> int:
     if "--part" in args:
         i, n = args[args.index("--part") + 1].split("/")
         part = (int(i), int(n))
-    rows = asyncio.run(run(factory, pause=0 if offline else PAUSE_SECONDS, deep=deep, part=part, bank=bank))
-    where = "test fixtures" if offline else "api.eidolum.com"
+    # A hosted connector, asked through its address as people use it
+    # (workflow "MCP hosted check").
+    url = os.environ.get("EIDOLUM_SWEEP_URL", "").strip() or None
+    if "--url" in args:
+        url = args[args.index("--url") + 1]
+    rows = asyncio.run(run(factory, pause=0 if offline else PAUSE_SECONDS, deep=deep, part=part, bank=bank,
+                           url=None if offline else url))
+    where = "test fixtures" if offline else (url or "api.eidolum.com")
     if bank:
         where += f", question bank ({len(QUESTIONS)} questions)"
     if deep:

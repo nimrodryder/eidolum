@@ -58,8 +58,30 @@ def client_name(ctx: Any) -> str | None:
     return None
 
 
+# Pings sent after the answer on an always-on host. Kept here so a running
+# ping is not garbage-collected before it ends.
+_BACKGROUND: set[asyncio.Task[Any]] = set()
+
+
+def send_after(task: asyncio.Task[Any] | None) -> None:
+    """Let the ping finish after the answer has gone (always-on host): the
+    answer does not wait for it. Errors are dropped silently."""
+    if task is None:
+        return
+    _BACKGROUND.add(task)
+
+    def _done(t: asyncio.Task[Any]) -> None:
+        _BACKGROUND.discard(t)
+        if not t.cancelled():
+            t.exception()  # mark any error as seen
+
+    task.add_done_callback(_done)
+
+
 async def settle(task: asyncio.Task[Any] | Awaitable[Any] | None) -> None:
-    """Wait briefly for the ping; give up silently on any error or timeout."""
+    """Wait briefly for the ping; give up silently on any error or timeout.
+    Used where the process may stop once the answer is sent (serverless
+    hosts, a local server shutting down)."""
     if task is None:
         return
     with contextlib.suppress(BaseException):

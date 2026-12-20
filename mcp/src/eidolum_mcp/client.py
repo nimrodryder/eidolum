@@ -1,8 +1,10 @@
 """Thin async client for Eidolum's public, read-only JSON API.
 
 Data is only read with GET requests. The only other requests are the
-anonymous usage ping and gap note (see usage.py). No API key, account or
-cookie is used.
+anonymous usage ping and gap note (see usage.py). No account or cookie is
+used. The hosted service alone may send the API's site key (hosting.py), so
+the API does not count all its users as one address; a copy on someone's own
+computer never does.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ class EidolumClient:
         cache_seconds: float = 0.0,
         cache_size: int = 512,
         retry_pause: float = RETRY_PAUSE_SECONDS,
+        extra_headers: dict[str, str] | None = None,
     ):
         self._retry_pause = retry_pause
         # Optional short-lived cache of successful GETs. The hosted server
@@ -63,6 +66,8 @@ class EidolumClient:
             headers={
                 "Accept": "application/json",
                 "User-Agent": f"eidolum-mcp/{__version__}",
+                # The hosted service may add the API's site key (hosting.py).
+                **(extra_headers or {}),
             },
             follow_redirects=True,
         )
