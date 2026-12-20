@@ -3316,6 +3316,16 @@ def _counts_words(right: Any, close: Any, wrong: Any) -> str:
     return ", ".join(parts)
 
 
+def _call_id(v: Any) -> int | None:
+    n = num(v)
+    return int(n) if n is not None and n == int(n) and n > 0 else None
+
+
+def _call_id_from_url(u: Any) -> int | None:
+    m = re.match(r"^https://www\.eidolum\.com/prediction/(\d{1,12})$", u) if isinstance(u, str) else None
+    return int(m.group(1)) if m else None
+
+
 def _soon_rows(body: Any) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for c in (body or {}).get("calls") or [] if isinstance(body, dict) else []:
@@ -3332,6 +3342,8 @@ def _soon_rows(body: Any) -> list[dict[str, Any]]:
                     "direction": direction_label(c.get("direction")),
                     "call_date": day(c.get("prediction_date")),
                     "check_date": day(c.get("evaluation_date")),
+                    # The call's own number, so its seal is added (PR 157).
+                    "call_id": _call_id(c.get("id")),
                     "checked_calls": right + close + wrong,
                     "right": right,
                     "close": close,
@@ -3381,6 +3393,7 @@ def holding_window(
                     "close": r.get("close"),
                     "wrong": r.get("wrong"),
                     "eidolum_url": r.get("eidolum_url"),
+                    "call_id": _call_id_from_url(lc.get("eidolum_url")),
                 }
             )
         )
@@ -3428,6 +3441,7 @@ def _decided_rows(rows: list[Any], ticker: str) -> list[dict[str, Any]]:
                     "result": result_label(c.get("outcome")),
                     "call_date": day(c.get("call_day")),
                     "check_date": day(c.get("check_day")),
+                    "call_id": _call_id(c.get("id")),
                 }
             )
         )
