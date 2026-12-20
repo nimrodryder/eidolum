@@ -1,5 +1,5 @@
 {
- "note": "Ids of the plug-in's candidates list (mcp/src/eidolum_mcp/candidates.py). The API only checks that an id exists; the names live in the plug-in.",
+ "note": "Ids of the plug-in's candidates list (mcp/src/eidolum_mcp/candidates.py). The API only checks that an id exists; the names live in the plug-in. Retired ids are never reused; a ping with one is dropped.",
  "ids": [
   "c1",
   "c2",
@@ -21,16 +21,12 @@
   "c18",
   "c19",
   "c20",
-  "c21",
   "c22",
   "c23",
   "c24",
   "c25",
   "c26",
-  "c27",
   "c28",
-  "c29",
-  "c30",
   "c31",
   "c32",
   "c33",
@@ -62,5 +58,11 @@
   "c59",
   "c60",
   "c61"
+ ],
+ "retired": [
+  "c21",
+  "c27",
+  "c29",
+  "c30"
  ]
 }
