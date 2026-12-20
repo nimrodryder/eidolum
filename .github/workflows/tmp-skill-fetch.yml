@@ -14,7 +14,7 @@ jobs:
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
-      - run: git fetch --depth=1 origin mcp-try-page && git checkout FETCH_HEAD -- mcp && git log -1 --format=%h FETCH_HEAD && grep -m1 version mcp/pyproject.toml
+      - run: git fetch --depth=1 origin mcp-learn-from-use && git checkout FETCH_HEAD -- mcp && git log -1 --format=%h FETCH_HEAD && grep -m1 version mcp/pyproject.toml
       - run: cd mcp && pip install -e .
       - name: Serve the branch three ways (usage pings off)
         run: |
@@ -32,9 +32,10 @@ jobs:
         run: |
           mkdir shots && cd shots && npm init -y >/dev/null && npm i playwright@1 axe-core@4 >/dev/null && npx playwright install --with-deps chromium >/dev/null
           NODE_PATH=$PWD/node_modules node ../.github/tmp/try_shots.js
+          NODE_PATH=$PWD/node_modules node ../.github/tmp/request_shots.js
       - name: Push the pictures to branch tmp-try-shots (artifact downloads are blocked from the build sandbox)
         run: |
           cat shots/out/report.json
           mkdir /tmp/pub && cp shots/out/* /tmp/pub/ && cd /tmp/pub && git init -q -b tmp-try-shots && git add . \
-            && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Part H pictures" \
+            && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Part H + I3 pictures" \
             && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp-try-shots
