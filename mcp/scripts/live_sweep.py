@@ -446,11 +446,15 @@ def seal_samples(rows: list[dict[str, Any]]) -> list[int]:
     picked: dict[str, int] = {}
     for r in rows:
         for row, pid in proof.call_rows(r.get("answer") or {}):
-            kind = row.get("seal")
-            if kind == "sealed":
-                kind += ":" + str(row.get("sealed_on") == proof.SEAL_START.isoformat())
-            if isinstance(kind, str):
-                picked.setdefault(kind, pid)
+            seal = row.get("seal")
+            if not isinstance(seal, str):
+                continue
+            # Kind = the phrase without its date: sealed before / after its
+            # check day, sealed on the day sealing began, corrected, not yet.
+            kind = re.sub(r"\d{4}-\d{2}-\d{2}", "", seal)
+            if seal.startswith("sealed " + proof.SEAL_START.isoformat()):
+                kind += ":start"
+            picked.setdefault(kind, pid)
     return list(picked.values())
 
 

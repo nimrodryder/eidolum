@@ -41,6 +41,8 @@ async def test_selection_check_shuffles_reads_the_first_call_and_scores():
     # The order changes between requests.
     assert len({tuple(t["name"] for t in r["tools"]) for r in reqs}) > 50
     assert out["trust_questions_to_eidolum_pct"] == 100.0
+    assert out["trust_questions_to_eidolum_pct_without_eidolum_named"] == 100.0
+    assert out["bar_applies_to"] == "trust_questions_to_eidolum_pct_without_eidolum_named"
     assert out["price_news_questions_off_eidolum_pct"] == 100.0
     refused = next(p for p in out["per_question"] if p["question"].startswith("Why did the market"))
     assert refused["picks"] == {"refused": 2}

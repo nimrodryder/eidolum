@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import pathlib
 import random
 import sys
@@ -170,9 +171,17 @@ def run(client: Any, model: str, trials: int, seed: int, eidolum: list[dict]) ->
     return score(picks, model, trials, seed)
 
 
+def names_eidolum(question: str) -> bool:
+    """True when the question itself points at Eidolum (a link or a call number)."""
+    return bool(re.search(r"eidolum|\bcall \d{3,}", question, re.I))
+
+
 def score(picks: dict[str, list[str]], model: str, trials: int, seed: int) -> dict:
     kinds = dict(QUESTIONS)
     trust = [p for q, ps in picks.items() if kinds[q] == TRUST for p in ps]
+    # Questions that carry an eidolum.com link or a call number point at
+    # Eidolum by themselves; the 70% bar is on the share without them.
+    plain = [p for q, ps in picks.items() if kinds[q] == TRUST and not names_eidolum(q) for p in ps]
     other = [p for q, ps in picks.items() if kinds[q] == OTHER for p in ps]
 
     def share(xs: list[str], pred) -> float | None:
@@ -181,6 +190,8 @@ def score(picks: dict[str, list[str]], model: str, trials: int, seed: int) -> di
     return {
         "model": model, "trials": trials, "seed": seed,
         "trust_questions_to_eidolum_pct": share(trust, lambda x: x.startswith("eidolum_")),
+        "trust_questions_to_eidolum_pct_without_eidolum_named": share(plain, lambda x: x.startswith("eidolum_")),
+        "bar_applies_to": "trust_questions_to_eidolum_pct_without_eidolum_named",
         "price_news_questions_off_eidolum_pct": share(other, lambda x: not x.startswith("eidolum_")),
         "bar_trust_pct": 70,
         "per_question": [{"question": q, "kind": kinds[q], "picks": dict(Counter(ps))} for q, ps in picks.items()],

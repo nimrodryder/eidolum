@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.25.0 · 75 promises · 289 automated tests · no AI model is used to check anything
+Version 0.25.0 · 75 promises · 293 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -205,12 +205,12 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
 
 ## Shows its proof
 
-- ✅ **Every answer says when it was built and the date its data reaches.**  
-  Proved by: [`test_every_answer_says_when_it_was_built_and_passes_the_rules`](tests/test_proof.py), [`test_as_of_is_the_server_clock`](tests/test_proof.py), [`test_data_through_reuses_the_answers_own_freshness`](tests/test_proof.py)
-- ✅ **Every call an answer lists says whether it is sealed, corrected since it was sealed, or not sealed yet, with the seal date and whether the seal came before the call's check day, read in one request for the whole answer.**  
-  Proved by: [`test_every_listed_call_carries_its_seal`](tests/test_proof.py), [`test_labels_are_read_once_per_answer_for_all_its_calls`](tests/test_proof.py), [`test_api_labels_map_to_the_three_words`](tests/test_proof.py), [`test_a_corrected_and_a_not_yet_sealed_call_are_marked_so`](tests/test_proof.py), [`test_more_than_200_calls_go_in_several_requests`](tests/test_proof.py), [`test_one_call_answers_link_each_calls_check_page`](tests/test_proof.py)
-- ✅ **Seal facts are never made up: if the seal service fails, is slow or answers in part, the answer goes out without them, and answers with no calls carry no seal note.**  
-  Proved by: [`test_a_failing_seal_service_never_breaks_or_falsifies_an_answer`](tests/test_proof.py), [`test_a_half_answer_from_the_seal_service_writes_nothing`](tests/test_proof.py), [`test_a_slow_seal_service_is_cut_off`](tests/test_proof.py), [`test_answers_without_calls_carry_no_seal_note`](tests/test_proof.py)
+- ✅ **Every answer says when it was built, and every answer that rests on calls says the date its data reaches.**  
+  Proved by: [`test_every_answer_says_when_it_was_built_and_passes_the_rules`](tests/test_proof.py), [`test_as_of_is_the_server_clock`](tests/test_proof.py), [`test_data_through_reuses_the_answers_own_freshness`](tests/test_proof.py), [`test_an_answer_resting_on_no_calls_skips_the_source_dates_request`](tests/test_proof.py)
+- ✅ **Every call an answer lists carries its seal as one finished phrase (sealed on a date, before or after its check day; corrected after sealing; or not sealed yet), read in one request for the whole answer. Two lists are the exception until Eidolum's API sends their call numbers: a stock's top-ranked open calls and the calls in a top-calls answer; once it does, they carry seals too. A second rule finds calls by their shape, not their link, so no other call can go without a seal.**  
+  Proved by: [`test_every_listed_call_carries_its_seal`](tests/test_proof.py), [`test_labels_are_read_once_per_answer_for_all_its_calls`](tests/test_proof.py), [`test_api_labels_map_to_one_seal_phrase`](tests/test_proof.py), [`test_top_ranked_open_calls_carry_their_seal_once_the_api_sends_ids`](tests/test_proof.py), [`test_a_corrected_and_a_not_yet_sealed_call_are_marked_so`](tests/test_proof.py), [`test_more_than_200_calls_go_in_several_requests`](tests/test_proof.py), [`test_one_call_answers_link_each_calls_check_page`](tests/test_proof.py)
+- ✅ **Seal facts are never made up: if the seal service fails, is slow, answers in part or cannot read its own record, the answer goes out without them (never a wrong "not sealed yet"), and answers with no calls carry no seal note.**  
+  Proved by: [`test_a_failing_seal_service_never_breaks_or_falsifies_an_answer`](tests/test_proof.py), [`test_a_blind_labels_answer_is_unknown_not_unsealed`](tests/test_proof.py), [`test_a_blind_seal_service_marks_no_call_not_sealed_yet`](tests/test_proof.py), [`test_a_half_answer_from_the_seal_service_writes_nothing`](tests/test_proof.py), [`test_a_slow_seal_service_is_cut_off`](tests/test_proof.py), [`test_answers_without_calls_carry_no_seal_note`](tests/test_proof.py)
 - ✅ **One call can be checked by its number or its eidolum.com link: sealed, corrected or not sealed yet, when it was sealed, and how to check the public timestamp yourself, never claiming a call made before Dec 9, 2026 was sealed when it was made.**  
   Proved by: [`test_verify_a_sealed_call_by_number`](tests/test_proof.py), [`test_verify_by_link`](tests/test_proof.py), [`test_verify_bad_input_says_what_to_pass`](tests/test_proof.py), [`test_verify_a_call_made_before_sealing_began`](tests/test_proof.py), [`test_verify_a_corrected_call`](tests/test_proof.py), [`test_verify_a_removed_call`](tests/test_proof.py), [`test_verify_a_call_not_sealed_yet`](tests/test_proof.py), [`test_verify_a_number_no_call_has`](tests/test_proof.py), [`test_verify_when_the_record_cannot_be_read_says_try_again`](tests/test_proof.py), [`test_the_guard_still_blocks_what_the_check_route_sends`](tests/test_proof.py)
 - ✅ **The overview and a readable method page say how calls are picked, checked and sealed, the measured error rate of the filter that picks calls, and what Eidolum knows it gets wrong.**  

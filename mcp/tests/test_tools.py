@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -18,6 +18,7 @@ from eidolum_mcp.client import EidolumClient
 from eidolum_mcp.server import build_server
 
 TODAY = date(2026, 12, 9)
+NOW = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -59,7 +60,7 @@ def _labels_route(request: httpx.Request) -> tuple[int, Any]:
             "sealed_at": "2026-12-13T05:00:02+00:00" if late else "2026-12-09T11:06:12+00:00",
             "before_check_day": late or pid in OPEN_IDS,
         }
-    return 200, {"labels": labels, "seals": seals, "verified_at": "2026-12-19T07:01:08Z"}
+    return 200, {"available": True, "labels": labels, "seals": seals, "verified_at": "2026-12-19T07:01:08Z"}
 
 
 # Requests the plug-in sends for the proof every answer carries (proof.py):
@@ -122,6 +123,8 @@ async def call(
     **server_kwargs: Any,
 ):
     server_kwargs.setdefault("report_usage", False)
+    # A fixed clock: two answers built a second apart must still compare equal.
+    server_kwargs.setdefault("now", lambda: NOW)
     server = build_server(client_factory=api.client, today=lambda: TODAY, **server_kwargs)
     async with Client(server) as c:
         return await c.call_tool(tool, args or {})
@@ -388,7 +391,7 @@ async def test_get_forecaster_by_id_and_slug():
         "result": "close",
         "sector": "Financial Services",
         "eidolum_url": "https://www.eidolum.com/prediction/143317",
-        "seal": "sealed", "sealed_on": "2026-12-09", "sealed_before_check_day": False,
+        "seal": "sealed 2026-12-09, after its check day",
     }
     assert "not investment advice" in by_id["note"]
 
@@ -786,7 +789,7 @@ async def test_recently_scored_all_sources():
         "forecaster": {"id": 1106, "name": "Nathan Race",
                        "eidolum_url": "https://www.eidolum.com/forecaster/1106"},
         "source": "Wall St", "eidolum_url": "https://www.eidolum.com/prediction/9001",
-        "seal": "sealed", "sealed_on": "2026-12-09", "sealed_before_check_day": False,
+        "seal": "sealed 2026-12-09, after its check day",
     }
     assert [c["result"] for c in out["latest_checked_calls"]] == ["right", "wrong", "close", "wrong"]
     assert len(out["data_freshness"]) == 3
@@ -1173,7 +1176,7 @@ async def test_check_call_by_id_reads_narrow_to_wide():
         "window_days": 365,
         "result": "open",
         "eidolum_url": "https://www.eidolum.com/prediction/7004",
-        "seal": "sealed", "sealed_on": "2026-12-09", "sealed_before_check_day": False,
+        "seal": "sealed 2026-12-09, after its check day",
         "seal_check_url": "https://www.eidolum.com/record/check/7004",
     }
     # the stock's sector is matched against the forecaster's sector records
