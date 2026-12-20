@@ -25,11 +25,11 @@
     "source": "github",
     "subfolder": "mcp"
   },
-  "version": "0.24.16",
+  "version": "0.24.17",
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://eidolum-mcp.vercel.app/mcp"
+      "url": "https://mcp.eidolum.com/mcp"
     }
   ]
 }

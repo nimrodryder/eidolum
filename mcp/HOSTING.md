@@ -49,7 +49,7 @@ Open **railway.com** in the phone browser and sign in. Then:
    pick the one shown, which is Railway's `$PORT`.
 10. Open the new address with `/healthz` at the end, for example
     `https://mcp-production-xxxx.up.railway.app/healthz`. It should show
-    `{"ok":true,"version":"0.24.16", ...}`. Send me the address; I run the full check
+    `{"ok":true,"version":"…", ...}` with the version number. Send me the address; I run the full check
     through it (workflow "MCP hosted check").
 11. Back in **Settings**, then **Networking**, tap **+ Custom Domain** and type
     `mcp.eidolum.com`. Railway shows two records: a CNAME and a TXT. Keep that screen open.
