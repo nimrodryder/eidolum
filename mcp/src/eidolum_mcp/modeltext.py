@@ -22,6 +22,12 @@ that is about the answer:
   bare ids, with the link pattern said once above the table; when the id is
   already another column, the link column is dropped.
 
+While the website does not answer (EIDOLUM_SITE_LINKS off, the default since
+the site went dark on 2026-12-20; red team CR3) the text carries no link to
+it at all: no pattern line, no link value, and no column that exists only to
+rebuild a link (a call's id; forecaster ids and symbols stay, tools take
+them). The data and the card are unchanged.
+
 Sentences are never shortened or dropped here.
 """
 
@@ -31,12 +37,27 @@ import json
 import re
 from typing import Any
 
+from . import hosting, tight
+
 SITE = "https://www.eidolum.com"
 _LINK = re.compile(r"^https://www\.eidolum\.com/([a-z][a-z-]*)/([A-Za-z0-9._-]+)$")
 # What the id in a link is called in the text. The rest are "<kind>_id".
 _ID_NAME = {"prediction": "call_id", "asset": "symbol"}
 SEP = " | "
 NOTE_MIN = 40  # a repeated cell this long becomes a numbered note
+# Ids a tool takes as input: kept in the text even with site links off.
+_ARG_KINDS = {"forecaster", "asset"}
+# Whether this render writes site links (set by render()).
+_links_on = True
+
+
+def _site_link(v: Any) -> bool:
+    return isinstance(v, str) and (v == SITE or v.startswith(SITE + "/") or v.startswith(SITE + "?"))
+
+
+def _shown(v: Any) -> bool:
+    """False for a value the text leaves out (a site link while links are off)."""
+    return _links_on or not _site_link(v)
 
 
 def _scalar(v: Any) -> str:
@@ -102,7 +123,12 @@ def _links(cols: list[str], rows: list[dict[str, Any]]) -> tuple[list[str], list
                 same = other
                 break
         if same is not None:
-            notes.append(f"{c}: {SITE}/{kind}/{{{same}}}")
+            if _links_on:
+                notes.append(f"{c}: {SITE}/{kind}/{{{same}}}")
+            for r in rows:
+                r.pop(c, None)
+            continue
+        if not _links_on and kind not in _ARG_KINDS:
             for r in rows:
                 r.pop(c, None)
             continue
@@ -114,7 +140,8 @@ def _links(cols: list[str], rows: list[dict[str, Any]]) -> tuple[list[str], list
                 r[name] = _LINK.match(r.pop(c)).group(2)
             else:
                 r.pop(c, None)
-        notes.append(f"{c}: {SITE}/{kind}/{{{name}}}")
+        if _links_on:
+            notes.append(f"{c}: {SITE}/{kind}/{{{name}}}")
         out_cols.append(name)
     return out_cols, notes
 
@@ -134,6 +161,11 @@ def _table(name: str, rows: list[dict[str, Any]], indent: str, cap: int | None =
             if k not in cols:
                 cols.append(k)
     cols, link_notes = _links(cols, flats)
+    if not _links_on:
+        for f in flats:
+            for c in [c for c, v in f.items() if _site_link(v)]:
+                del f[c]
+        cols = [c for c in cols if any(c in f for f in flats)]
     head: list[str] = []
     if len(rows) > 1:
         # A value every row shares is said once.
@@ -195,7 +227,8 @@ def _value(key: str, v: Any, indent: str = "", cap: int | None = None) -> list[s
         periods = _periods(v)
         rest = {k: x for k, x in v.items() if k not in periods}
         lines = []
-        flat = {k: x for k, x in rest.items() if not isinstance(x, (dict, list)) and x is not None}
+        flat = {k: x for k, x in rest.items()
+                if not isinstance(x, (dict, list)) and x is not None and _shown(x)}
         if flat:
             if len(flat) <= 12 and all(len(_scalar(x)) <= 80 for x in flat.values()):
                 lines.append(f"{indent}{key}: " + ", ".join(f"{k}={_scalar(x)}" for k, x in flat.items()))
@@ -215,10 +248,10 @@ def _value(key: str, v: Any, indent: str = "", cap: int | None = None) -> list[s
         parts = [
             json.dumps(x, separators=(",", ":"), ensure_ascii=False)
             if isinstance(x, (dict, list)) else _scalar(x)
-            for x in v
+            for x in v if _shown(x)
         ]
-        return [f"{indent}{key}: " + "; ".join(parts)]
-    if v is None:
+        return [f"{indent}{key}: " + "; ".join(parts)] if parts else []
+    if v is None or not _shown(v):
         return []
     return [f"{indent}{key}: {_scalar(v)}"]
 
@@ -241,10 +274,27 @@ def _longest_list(o: Any) -> int:
     return 0
 
 
-def render(out: dict[str, Any], more: str | None = None, budget: int = MAX_TEXT_BYTES) -> str:
+def render(
+    out: dict[str, Any], more: str | None = None, budget: int = MAX_TEXT_BYTES,
+    links: bool | None = None, standing: str | None = None,
+) -> str:
     """The model-facing text of one answer. Over ``budget`` bytes, every list
     is cut to the same number of rows, the most that fits, each cut list says
-    "first N of M", and a last line says how to ask for the rest (``more``)."""
+    "first N of M", and a last line says how to ask for the rest (``more``).
+    ``links`` defaults to the EIDOLUM_SITE_LINKS switch; ``standing``
+    ("full" or "tight", tight.py) to EIDOLUM_STANDING_TEXT."""
+    global _links_on
+    before = _links_on
+    _links_on = hosting.site_links_on() if links is None else links
+    if (standing or tight.variant()) == "tight":
+        out = tight.apply(out)
+    try:
+        return _render(out, more, budget)
+    finally:
+        _links_on = before
+
+
+def _render(out: dict[str, Any], more: str | None, budget: int) -> str:
     text = "\n".join(_lines(out, None))
     if len(text.encode()) <= budget:
         return text
@@ -262,13 +312,19 @@ def render(out: dict[str, Any], more: str | None = None, budget: int = MAX_TEXT_
 
 def is_short_form(out: dict[str, Any], text: str) -> bool:
     """True when ``text`` is this answer's model text (cut or not), whatever
-    the tool's hint for getting the rest says."""
-    if text == render(out):
-        return True
-    if "\nCut to fit: " not in text:
-        return False
-    body = text.rsplit("\nCut to fit: ", 1)[0]
-    return body == render(out, "-").rsplit("\nCut to fit: ", 1)[0]
+    the tool's hint for getting the rest says, and whichever way the server's
+    site-links and standing-text switches are set (a sweep may run apart
+    from the server)."""
+    for links in (True, False):
+        for standing in tight.VARIANTS:
+            if text == render(out, links=links, standing=standing):
+                return True
+            if "\nCut to fit: " in text:
+                body = text.rsplit("\nCut to fit: ", 1)[0]
+                cut = render(out, "-", links=links, standing=standing)
+                if body == cut.rsplit("\nCut to fit: ", 1)[0]:
+                    return True
+    return False
 
 
 def compact_json(out: dict[str, Any]) -> str:
