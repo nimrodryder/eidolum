@@ -126,7 +126,9 @@ class TestLatestCallsOnPostgres(unittest.TestCase):
             c.execute(text(
                 "CREATE TABLE predictions (id serial PRIMARY KEY, forecaster_id int, ticker text, "
                 "direction text, prediction_date timestamp, evaluation_date timestamp, outcome text, "
-                "is_ambiguous_symbol boolean, is_weak_basket_call boolean)"))
+                "is_ambiguous_symbol boolean, is_weak_basket_call boolean, source_type text, "
+                "source_timestamp_seconds int, conviction_level text, is_reported_speech boolean, "
+                "is_holding_disclosure boolean, is_no_claim boolean, is_no_gradeable_claim boolean)"))
         self.db = sessionmaker(bind=self.engine)()
 
     def tearDown(self):
@@ -138,8 +140,8 @@ class TestLatestCallsOnPostgres(unittest.TestCase):
         with self.engine.begin() as c:
             c.execute(self.text(
                 "INSERT INTO predictions (forecaster_id, ticker, direction, prediction_date, "
-                "evaluation_date, outcome, is_ambiguous_symbol) "
-                "VALUES (:f, :t, :d, :p, CAST(:p AS timestamp) + interval '90 days', :o, :a)"),
+                "evaluation_date, outcome, is_ambiguous_symbol, source_type) "
+                "VALUES (:f, :t, :d, :p, CAST(:p AS timestamp) + interval '90 days', :o, :a, 'article')"),
                 {"f": fid, "t": ticker, "d": direction, "p": day, "o": outcome, "a": ambiguous})
 
     def test_newest_call_per_forecaster_open_or_checked(self):
@@ -160,6 +162,24 @@ class TestLatestCallsOnPostgres(unittest.TestCase):
         self.assertEqual(out[3]["outcome"], "near")
         self.assertEqual(ticker_latest_calls(self.db, "NVDA", []), {})
 
+    def test_rows_hidden_from_a_record_are_not_its_newest_call(self):
+        """The newest call shown next to a ranked forecaster comes from the
+        same rows as their record: no YouTube row without a video timestamp,
+        no call the judge turned away (2026-12-20, Meet Kevin on PLTR)."""
+        from services.ticker_ranking import ticker_latest_calls
+
+        self._add(1, "PLTR", "2026-01-05", "bullish", "hit")
+        with self.engine.begin() as c:
+            c.execute(self.text(
+                "INSERT INTO predictions (forecaster_id, ticker, direction, prediction_date, outcome, "
+                "source_type, source_timestamp_seconds) VALUES "
+                "(1, 'PLTR', 'bearish', '2026-06-23', 'pending', 'youtube', NULL)"))
+            c.execute(self.text(
+                "INSERT INTO predictions (forecaster_id, ticker, direction, prediction_date, outcome, "
+                "source_type, is_no_gradeable_claim) VALUES (1, 'PLTR', 'bearish', '2026-07-01', 'pending', 'youtube', TRUE)"))
+        out = ticker_latest_calls(self.db, "PLTR", [1])
+        self.assertTrue(out[1]["prediction_date"].startswith("2026-01-05"))
+
     def test_an_error_returns_nothing_and_leaves_the_session_usable(self):
         from services.ticker_ranking import ticker_latest_calls
 
@@ -167,3 +187,31 @@ class TestLatestCallsOnPostgres(unittest.TestCase):
             c.execute(self.text("ALTER TABLE predictions DROP COLUMN direction"))
         self.assertEqual(ticker_latest_calls(self.db, "NVDA", [1]), {})
         self.assertEqual(self.db.execute(self.text("SELECT 1")).scalar(), 1)
+
+
+class TestOneRecordFilter(unittest.TestCase):
+    """The stock page's ranking, the ranked forecasters' newest calls and
+    /forecaster/{id}/on-ticker/{ticker} count the same rows (2026-12-20:
+    the PLTR ranking said Meet Kevin had 8 checked calls there while his
+    on-ticker record, which hides YouTube rows with no video timestamp,
+    said 0)."""
+
+    def test_one_filter_for_every_per_stock_record(self):
+        import inspect
+
+        import routers.assets as assets
+        import services.call_check as cc
+        import services.ticker_ranking as tr
+        from services.prediction_visibility import stock_record_filter_sql
+
+        frag = stock_record_filter_sql("p")
+        self.assertIn("source_timestamp_seconds IS NULL", frag)
+        self.assertIn("is_no_gradeable_claim", frag)
+        self.assertIn("is_reported_speech", frag)
+        self.assertIn("is_ambiguous_symbol", frag)
+        self.assertEqual(assets._RECORD_NA, stock_record_filter_sql("predictions"))
+        consensus = inspect.getsource(assets.get_asset_consensus)
+        self.assertIn("{_RECORD_NA}", consensus[consensus.index("fc_stat_rows"):])
+        self.assertIn("stock_record_filter_sql('p')", inspect.getsource(cc.forecaster_on_ticker))
+        self.assertIn('stock_record_filter_sql("p")', inspect.getsource(tr.ticker_latest_calls))
+

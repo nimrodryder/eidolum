@@ -28,6 +28,11 @@ _HEDGED_NA = hedged_filter_sql("predictions")
 #     on the mobile asset card despite is_weak_basket_call=TRUE.
 _AMBIG_NA = ambiguous_symbol_filter_sql("predictions")
 _WEAK_NA = weak_basket_filter_sql("predictions")
+# The per-forecaster ranking ("who was right most on this stock") is not a
+# transparency list: it is each forecaster's record there, so it counts the
+# same rows as their profile and /forecaster/{id}/on-ticker/{ticker}.
+from services.prediction_visibility import stock_record_filter_sql  # noqa: E402
+_RECORD_NA = stock_record_filter_sql("predictions")
 
 router = APIRouter()
 
@@ -497,7 +502,7 @@ def get_asset_consensus(
                COUNT(*) FILTER (WHERE outcome IN ('hit','correct')) AS correct,
                COUNT(*) FILTER (WHERE outcome = 'near') AS near
         FROM predictions
-        WHERE ticker = :t AND outcome IN {str(tuple(scored_outcomes))}{_AMBIG_NA}{_WEAK_NA}
+        WHERE ticker = :t AND outcome IN {str(tuple(scored_outcomes))}{_RECORD_NA}
         GROUP BY forecaster_id
     """), {"t": ticker}).fetchall()
 

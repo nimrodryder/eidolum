@@ -319,7 +319,13 @@ def label_for(s: dict, pid: int) -> str | None:
 @limiter.limit("120/minute")
 def get_record_labels(request: Request, ids: str = "", db: Session = Depends(get_db)):
     """?ids=1,2,3 (up to 200) -> {"1": "locked", "2": "corrected"}; ids not locked yet are left out."""
-    s = _summary(db)
+    return labels_answer(db, _summary(db), ids)
+
+
+def labels_answer(db, s: dict, ids: str) -> dict:
+    """The /record/labels body. `available` is False when the seal table could
+    not be read: then an empty `labels` means "unknown", not "not sealed yet",
+    and readers (the plug-in) must not mark any call either way."""
     out = {}
     for part in ids.split(",")[:200]:
         part = part.strip()
@@ -328,7 +334,12 @@ def get_record_labels(request: Request, ids: str = "", db: Session = Depends(get
         lab = label_for(s, int(part))
         if lab:
             out[part] = lab
-    return {"labels": out, "seals": seals_for(db, s, [int(k) for k in out]), "verified_at": s.get("verified_at")}
+    return {
+        "available": bool(s.get("available")),
+        "labels": out,
+        "seals": seals_for(db, s, [int(k) for k in out]),
+        "verified_at": s.get("verified_at"),
+    }
 
 
 def sealed_at_for(s: dict, pid: int):

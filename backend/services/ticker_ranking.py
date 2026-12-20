@@ -134,8 +134,9 @@ def ticker_latest_calls(db, ticker: str, forecaster_ids: list[int]) -> dict[int,
         return {}
     from sqlalchemy import text as sql_text
 
-    from routers._prediction_filters import ambiguous_symbol_filter_sql, weak_basket_filter_sql
-    hide = ambiguous_symbol_filter_sql("p") + weak_basket_filter_sql("p")
+    # Same rows as the ranking and the on-ticker record (one count everywhere).
+    from services.prediction_visibility import stock_record_filter_sql
+    hide = stock_record_filter_sql("p")
     try:
         with db.begin_nested():
             rows = db.execute(sql_text(f"""

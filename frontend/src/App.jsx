@@ -96,6 +96,7 @@ const SmartMoney             = lazy(() => import('./pages/SmartMoney'));
 const Tournaments            = lazy(() => import('./pages/Tournaments'));
 const HowItWorks             = lazy(() => import('./pages/HowItWorks'));
 const RecordPage             = lazy(() => import('./pages/RecordPage'));
+const CheckCallPage          = lazy(() => import('./pages/CheckCallPage'));
 const About                  = lazy(() => import('./pages/About'));
 const FirmProfile            = lazy(() => import('./pages/FirmProfile'));
 
@@ -263,6 +264,7 @@ export default function App() {
         <Route path="/smart-money" element={<SimpleOr simple={<SmartMoneySimple />} full={<SmartMoney />} />} />
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/record" element={<RecordPage />} />
+        <Route path="/record/check/:id" element={<CheckCallPage />} />
         <Route path="/about" element={<About />} />
         <Route path="/investor" element={<InvestorScorecard />} />
         <Route path="/follow" element={<FollowEmailPage />} />
