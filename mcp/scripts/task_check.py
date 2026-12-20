@@ -200,13 +200,22 @@ def _answer_in(answer: str, text: str) -> bool:
 
 # Answers that are computed from two numbers, not read: the numbers must be
 # in the tools' output and give the answer.
+SCORED = r"calls_scored[:=] ?(\d+)"
+CHECKED = r"calls_checked[=:] ?(\d+)"
+AVERAGE = r"average_accuracy_pct[:=]? ?([\d.]+)"
+TRACKED = r"calls_tracked[:=]? ?(\d+)"
+
+
+def _share(part: float, whole: float, places: int) -> str:
+    return f"{100 * part / whole:.{places}f}" if whole else ""
+
+
 CHECKS: dict[str, Any] = {
-    "f09": lambda text: _num(text, r"calls_scored[:=] ?(\d+)") and _num(text, r"calls_checked[=:] ?(\d+)")
-    and f"{100 * _num(text, r'calls_checked[=:] ?(\d+)') / _num(text, r'calls_scored[:=] ?(\d+)'):.2f}" == "0.09",
-    "f10": lambda text: f"{81.4 - _num(text, r'average_accuracy_pct[:=]? ?([\d.]+)'):.1f}" == "32.9",
+    "f09": lambda text: _share(_num(text, CHECKED), _num(text, SCORED), 2) == "0.09",
+    "f10": lambda text: "%.1f" % (81.4 - _num(text, AVERAGE)) == "32.9",
     "f17": lambda text: "70.8" in text and "63.3" in text,
-    "f19": lambda text: f"{100 * 1698 / _num(text, r'calls_tracked[:=]? ?(\d+)'):.2f}" == "0.29",
-    "f20": lambda text: f"{100 * 12 / 51:.1f}" == "23.5" and "51" in text and "12" in text,
+    "f19": lambda text: _share(1698, _num(text, TRACKED), 2) == "0.29",
+    "f20": lambda text: _share(12, 51, 1) == "23.5" and "51" in text and "12" in text,
 }
 
 
