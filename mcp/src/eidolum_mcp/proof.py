@@ -216,7 +216,9 @@ HOW_TO_CHECK = [
     "Download the sealed group's file and its timestamp proof from that page.",
     "Hash the list the way the file explains: the result must equal the seal, and this "
     "call's fingerprint must be in it.",
-    "Open the timestamp with the free OpenTimestamps tool: it shows the seal existed by that date.",
+    "Update the timestamp with the free OpenTimestamps tool, then open it: it names a Bitcoin "
+    "block, and that block on any block explorer must show the same value. That shows the seal "
+    "existed by the block's time.",
 ]
 
 NOT_YET_SUMMARY = (

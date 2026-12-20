@@ -317,8 +317,11 @@ before then was sealed on that day, not when it was made.
 - **`eidolum_verify_call`** checks one call in full and says how to check it yourself:
   open the call's check page on eidolum.com and download the group file and the timestamp
   proof; hash the list the way the file explains (the result must equal the seal, and the
-  call's fingerprint must be in it); open the timestamp with the free OpenTimestamps tool,
-  which shows the seal existed by that date. It also carries the seal as fields
+  call's fingerprint must be in it); update the timestamp with the free OpenTimestamps tool
+  (`ots upgrade`), then open it: it names a Bitcoin block, and that block on any block
+  explorer must show the same value (`ots verify` does this with your own Bitcoin node;
+  `ots --no-bitcoin verify` prints the block and the value to compare). That shows the
+  seal existed by the block's time. It also carries the seal as fields
   (`seal_status`, `sealed_on`, `sealed_before_check_day`).
 - **What a seal shows**: that the stored call has not changed since the seal. It does not
   show that the call was right, or that its date was right, and for a call made before
