@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, evidence, shape, usage
+from . import __version__, evidence, proof, shape, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -164,6 +164,20 @@ When you answer:
 - When a result has gap_counted, say in one short sentence that Eidolum
   does not cover it yet and that the gap was noted anonymously. Never
   present a noted call as checked or as part of anyone's record.
+- Every answer has as_of (when it was built) and, where it rests on calls,
+  data_through (the date each source is updated through). When you quote
+  a number, say how many calls it rests on and that date.
+- Every call an answer lists carries seal ("sealed", "corrected" or "not
+  sealed yet") and, once sealed, sealed_on. When the reader asks whether a
+  call is real, was edited or back-dated, quote them ("Eidolum sealed this
+  call on Dec 13, 2026, before its check day") with the seal_check_url; for
+  one call by its number or link use eidolum_verify_call. Sealing began on
+  Dec 9, 2026: a call made before then was sealed that day, not when it was
+  made; say so if it matters. Never present a seal as proof that a call was
+  right: it shows only that the stored call did not change after the seal.
+- "How does Eidolum check calls / how reliable is its data": the method
+  block of eidolum_overview (also the resource eidolum://method) has the
+  rules, the measured error rate and the known limits. Quote them as given.
 """
 
 READ_ONLY = ToolAnnotations(
@@ -284,6 +298,9 @@ MAX_BASELINE_ROWS = 10
 # same forecaster or board again, and the API allows ~30 profile requests a
 # minute per address, which one leaderboard + a few profiles can use up.
 LOCAL_CACHE_SECONDS = 120.0
+# The most an answer waits for its proof (seal labels, source dates). Past
+# this the answer goes out without those fields rather than late.
+PROOF_BUDGET_SECONDS = 3.0
 # Forecasters one watchlist question looks up (two to three requests each).
 WATCHLIST_MAX = 10
 # Stock pages a portfolio check fetches at the same time. Keeps one check
@@ -310,7 +327,7 @@ def _add_card(apps: Apps, uri: str, name: str) -> None:
         CARD_HTML,
         name=name,
         title="Eidolum scorecard",
-        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, Wall St vs YouTube vs X, a watchlist, search matches or the overview. Self-contained, makes no network requests.",
+        description="The answer of an Eidolum tool as a card: a track record, a call check, a comparison, a stock, a portfolio, a YouTube video, the leaderboard, recent results, calls decided soon, Wall St vs YouTube vs X, a watchlist, search matches, the overview or one call's seal. Self-contained, makes no network requests.",
         prefers_border=False,
     )
 
@@ -318,6 +335,7 @@ def build_server(
     client_factory: Callable[[], EidolumClient] | None = None,
     today: Callable[[], date] = _utc_today,
     *,
+    now: Callable[[], datetime] = proof.now_utc,
     mode: Literal["local", "hosted"] = "local",
     report_usage: bool | None = None,
     close_client: bool = True,
@@ -485,6 +503,53 @@ def build_server(
         shape.assert_safe(out)
         return out
 
+    async def _within(coro: Any) -> Any:
+        """An extra fact for the answer, or None: it may never break or slow
+        the answer by more than PROOF_BUDGET_SECONDS."""
+        try:
+            return await asyncio.wait_for(coro, PROOF_BUDGET_SECONDS)
+        except Exception:
+            return None
+
+    async def _finish(
+        ctx: Context, out: dict[str, Any], per_call_links: bool = False, seals: bool = True
+    ) -> dict[str, Any]:
+        """Add the proof every answer carries (proof.py), then run the guard:
+        when it was built (as_of), the date each source is updated through
+        (data_through), and the seal status of every call it lists. The seal
+        labels are one extra request per 200 calls; data_through reuses the
+        answer's own freshness block when it has one. ``seals=False`` for an
+        answer that already carries its call's seal from the check route."""
+        client = _client(ctx)
+        ids = proof.call_ids(out) if seals else []
+        has_fresh = isinstance(out.get("data_freshness"), list)
+
+        async def _labels() -> Any:
+            bodies = await asyncio.gather(
+                *(
+                    client.get("/api/record/labels", {"ids": ",".join(str(i) for i in chunk)})
+                    for chunk in proof.chunks(ids)
+                )
+            )
+            return proof.merge_labels(list(bodies))
+
+        async def _nothing() -> None:
+            return None
+
+        labels, summary = await asyncio.gather(
+            _within(_labels()) if ids else _nothing(),
+            _nothing() if has_fresh else _within(client.get("/api/activity/scored-summary", {"days": 7})),
+        )
+        proof.apply_seals(out, labels, per_call_links)
+        fresh = out["data_freshness"] if has_fresh else shape.freshness(
+            summary if isinstance(summary, dict) else None, today()
+        )
+        head: dict[str, Any] = {"as_of": proof.as_of(now())}
+        through = proof.data_through(fresh)
+        if through:
+            head["data_through"] = through
+        return _safe({**head, **{k: v for k, v in out.items() if k not in head}})
+
     async def _company_symbol(client: EidolumClient, typed: str) -> str | None:
         """The symbol of a company typed by name ('Apple', 'nvidia'), from the
         site's own stock search, or None when no company clearly fits."""
@@ -611,7 +676,7 @@ def build_server(
             out["next_step"] = (
                 "Call eidolum_get_forecaster with the id for the full track record."
             )
-        return _safe(out)
+        return await _finish(ctx, out)
 
     @mcp.tool(
         name="eidolum_get_forecaster",
@@ -734,7 +799,7 @@ def build_server(
             out["open_calls_note"] = shape.OPEN_CALLS_NOTE
         if others:
             out["other_matches"] = others
-        return _safe(out)
+        return await _finish(ctx, out)
 
     @mcp.tool(
         name="eidolum_leaderboard",
@@ -998,7 +1063,7 @@ def build_server(
                 else "No forecaster has enough scored calls for this combination of filters. "
                 "Drop a filter (timeframe or direction first) and try again."
             )
-        return _safe({k: v for k, v in out.items() if v is not None})
+        return await _finish(ctx, {k: v for k, v in out.items() if v is not None})
 
     @mcp.tool(
         name="eidolum_top_calls_now",
@@ -1113,7 +1178,7 @@ def build_server(
             summary_body=await summary_task,
             complete=complete,
         )
-        return _safe(out)
+        return await _finish(ctx, out)
 
     @mcp.tool(
         name="eidolum_ticker_calls",
@@ -1184,7 +1249,7 @@ def build_server(
         )
         if now:
             out["top_ranked_forecasters_now"] = now
-        return _safe(out)
+        return await _finish(ctx, out)
 
     @mcp.tool(
         name="eidolum_portfolio_check",
@@ -1205,7 +1270,7 @@ def build_server(
         ],
         ctx: Context,
     ) -> dict[str, Any]:
-        """A whole portfolio at once: for each holding, who has the best checked record on it and what they said last.
+        """What did the experts say about my holdings? For each stock in a portfolio: who has the best checked record on it and what they said last.
 
         Use this when the user shares a screenshot, photo or list of their
         portfolio, holdings or watch list of stocks and asks what experts or
@@ -1261,7 +1326,7 @@ def build_server(
             )
             if any(sent):
                 out["gap_counted"] = shape.GAP_COUNTED_TICKER
-        return _safe(out)
+        return await _finish(ctx, out)
 
     @mcp.tool(
         name="eidolum_recently_scored",
@@ -1296,7 +1361,7 @@ def build_server(
         body = await _get(ctx, "/api/activity/scored-summary", {"days": days})
         if not isinstance(body, dict):
             raise ToolError("Eidolum returned an unexpected response.")
-        return _safe(shape.recently_checked(body, source, limit, today()))
+        return await _finish(ctx, shape.recently_checked(body, source, limit, today()))
 
     @mcp.tool(
         name="eidolum_decided_soon",
@@ -1357,7 +1422,7 @@ def build_server(
         fresh = shape.freshness(summary, today())
         if source:
             fresh = [f for f in fresh if f.get("source") == shape.SOURCE_KEYS[source]]
-        return _safe(shape.decided_soon(body, limit, today(), fresh))
+        return await _finish(ctx, shape.decided_soon(body, limit, today(), fresh))
 
     @mcp.tool(
         name="eidolum_check_call",
@@ -1473,7 +1538,7 @@ def build_server(
             ctx, kind="call", forecaster_id=int(fid), ticker=sym, direction=direction
         ):
             out["gap_counted"] = shape.GAP_COUNTED_CALL
-        return _safe(out)
+        return await _finish(ctx, out, per_call_links=True)
 
     @mcp.tool(
         name="eidolum_video_check",
@@ -1517,7 +1582,7 @@ def build_server(
         fresh = [f for f in shape.freshness(summary, today()) if f.get("source") == "YouTube"]
         status = body.get("status") if isinstance(body, dict) else None
         if status == "not_tracked":
-            return _safe(shape.video_not_tracked(vid, fresh, body.get("requested") is True))
+            return await _finish(ctx, shape.video_not_tracked(vid, fresh, body.get("requested") is True))
         if status == "bad_link":
             raise BadInput("Eidolum could not read that video link. Check it and try again.")
         if status != "found":
@@ -1529,7 +1594,7 @@ def build_server(
                 _optional(client, f"/api/forecaster/{fid}", {"limit": 1, "page": 1}),
                 _optional(client, f"/api/forecaster/{fid}/track-record"),
             )
-        return _safe(shape.video_check(body, profile, track, today(), fresh))
+        return await _finish(ctx, shape.video_check(body, profile, track, today(), fresh), per_call_links=True)
 
     async def _resolve(
         ctx: Context, key: str
@@ -1646,7 +1711,7 @@ def build_server(
                 f" Only the first {WATCHLIST_MAX} names were checked; ask again for: "
                 + ", ".join(left_out) + "."
             )
-        return _safe(out)
+        return await _finish(ctx, out)
 
     @mcp.tool(
         name="eidolum_compare",
@@ -1749,7 +1814,7 @@ def build_server(
                 _optional(client, f"/api/forecaster/{ida}/sectors"),
                 _optional(client, f"/api/forecaster/{idb}/sectors"),
             )
-        return _safe(
+        return await _finish(ctx,
             shape.compare(
                 {"who": pa, "other_matches": oth_a, "track": ta, "sectors": sa},
                 {"who": pb, "other_matches": oth_b, "track": tb, "sectors": sb},
@@ -1820,11 +1885,93 @@ def build_server(
         )
         if not isinstance(body, dict) or not isinstance(body.get("sources"), dict):
             raise ToolError("Eidolum returned an unexpected response.")
-        return _safe(
+        return await _finish(ctx,
             shape.source_showdown(
                 body, period, sector_name, sector_note, shape.freshness(summary, today())
             )
         )
+
+    @mcp.tool(
+        name="eidolum_verify_call",
+        title="Was this call changed after it was made?",
+        annotations=READ_ONLY,
+        meta=CARD_META,
+    )
+    async def verify_call(
+        ctx: Context,
+        call_id: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                le=999_999_999_999,
+                description="The call's number: the digits at the end of an Eidolum call link, "
+                "e.g. 781573 for https://www.eidolum.com/prediction/781573. Give this or call_url, "
+                "not both.",
+            ),
+        ] = None,
+        call_url: Annotated[
+            str | None,
+            Field(
+                max_length=200,
+                description="The Eidolum call link itself, e.g. "
+                "'https://www.eidolum.com/prediction/781573' (a check page link "
+                "/record/check/781573 works too). Give this or call_id, not both.",
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Is this stock call real, and was it edited after it was made? Its seal on Eidolum's public record.
+
+        Use when the user asks whether a call Eidolum lists is genuine, was
+        changed, back-dated or edited, or how to check it ("was this call
+        edited later?", "can I trust that this call was really made then?").
+        Every Eidolum call row carries an eidolum_url ending in the call's
+        number: pass that number or the link. Returns who made the call, the
+        stock, the direction, the call and check dates and the result; the
+        seal status (sealed, corrected or not sealed yet), the day it was
+        sealed and whether that was before its check day; the seal group and
+        the call's fingerprint; and how to check the seal yourself. A seal
+        shows the stored call has not changed since the seal; it does not
+        show the call was right.
+        """
+        if call_id is None and not (call_url or "").strip():
+            raise BadInput(
+                "Pass the call's number (call_id, e.g. 781573) or its Eidolum link "
+                "(call_url, e.g. https://www.eidolum.com/prediction/781573)."
+            )
+        pid = proof.parse_call_ref(call_id, call_url)
+        if pid is None:
+            raise BadInput(
+                "That is not an Eidolum call link or number. Pass one of them, e.g. "
+                "https://www.eidolum.com/prediction/781573 or 781573; if both are given they "
+                "must be the same call."
+            )
+        client = _client(ctx)
+        no_call = (
+            f"Eidolum has no call number {pid}. Check the number at the end of the call's "
+            "eidolum.com link."
+        )
+
+        async def _check() -> Any:
+            try:
+                return await client.get(f"/api/record/check/{pid}")
+            except NotFound as e:
+                raise NoMatch(no_call) from e
+            except EidolumAPIError as e:
+                raise ToolError(
+                    f"Eidolum's sealed record could not be read right now. {e}"
+                ) from e
+
+        body, labels = await asyncio.gather(
+            _check(),
+            _within(client.get("/api/record/labels", {"ids": str(pid)})),
+        )
+        status = body.get("status") if isinstance(body, dict) else None
+        if status == "unknown":
+            raise NoMatch(no_call)
+        if status not in ("locked", "changed", "deleted", "not_yet"):
+            raise ToolError("Eidolum's sealed record is unavailable right now. Try again later.")
+        verified = labels.get("verified_at") if isinstance(labels, dict) else None
+        return await _finish(ctx, proof.verify_call(pid, body, verified), seals=False)
 
     @mcp.tool(
         name="eidolum_overview",
@@ -1833,18 +1980,40 @@ def build_server(
         meta=CARD_META,
     )
     async def overview(ctx: Context) -> dict[str, Any]:
-        """Explain what Eidolum is, how calls are scored, and how much it tracks.
+        """What does Eidolum track, how does it check and seal calls, and how reliable is its data?
 
-        Call this if you need to explain the numbers the other tools return, or
-        to see what date each source (Wall St, YouTube, X) is updated through.
+        Call this to explain the numbers the other tools return, to see what
+        date each source (Wall St, YouTube, X) is updated through, or when the
+        user asks how Eidolum works or how far to trust it. Returns how much
+        is tracked, `method` (what a call is, right / close / wrong, the
+        proven-record rule, how calls are sealed, the measured error rate of
+        the step that decides what counts as a call, and known limits, each
+        with a date) and `sealed_record` (how many calls are sealed, since
+        when, and how many were corrected after).
         """
-        stats, summary = await asyncio.gather(
+        stats, summary, status = await asyncio.gather(
             _get(ctx, "/api/homepage-stats"),
             _optional(_client(ctx), "/api/activity/scored-summary", {"days": 7}),
+            _within(_optional(_client(ctx), "/api/record/status")),
         )
-        return _safe(
-            shape.overview(stats if isinstance(stats, dict) else {}, summary, today())
-        )
+        out = shape.overview(stats if isinstance(stats, dict) else {}, summary, today())
+        out["method"] = proof.method(out.get("data_freshness"))
+        sealed = proof.sealed_record(status)
+        if sealed:
+            out["sealed_record"] = sealed
+        return await _finish(ctx, out)
+
+    @mcp.resource(
+        "eidolum://method",
+        name="eidolum_method",
+        title="How Eidolum checks stock calls",
+        description="Eidolum's method as Markdown: what a call is, how it is checked, the proven-record "
+        "rule, how calls are sealed, the measured error rate and known limits. The same content as "
+        "the method block of eidolum_overview.",
+        mime_type="text/markdown",
+    )
+    def method_resource() -> str:
+        return proof.method_markdown()
 
     tool_names.update(t.name for t in mcp._tool_manager.list_tools())
     return mcp

@@ -1,0 +1,18 @@
+{
+ "available": true,
+ "batches": 149,
+ "calls_locked": 733055,
+ "from_id": 1,
+ "locked_through_id": 783783,
+ "first_locked_at": "2026-12-09T11:06:12+00:00",
+ "last_locked_at": "2026-12-19T05:00:03+00:00",
+ "batches_stamped": 149,
+ "first_stamped_batch": 1,
+ "verified_at": "2026-12-19T07:01:08Z",
+ "changed": 3014,
+ "deleted": 4,
+ "broken_batches": [],
+ "corrections": [],
+ "explained": 2938,
+ "groups": []
+}

@@ -6,7 +6,7 @@ a tool, and the page draws the card that fits that result: a forecaster's
 record, a call check, a comparison, a stock, a portfolio, a YouTube video,
 calls decided soon, Wall St vs YouTube vs X, the leaderboard, what
 top-ranked forecasters are calling now, what was checked lately, a watchlist,
-search matches or the overview. Apps that do not support it ignore it; the
+search matches, the overview or one call's seal. Apps that do not support it ignore it; the
 tools answer exactly the same either way.
 
 Two kinds of card. A card for something the user named (a forecaster, a
@@ -384,6 +384,26 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     });
     if (fs.firstChild) e.appendChild(fs);
     return e;
+  }
+  // A call's seal as one more field of its entry. Words from the brand:
+  // "sealed" and "corrected" (never "locked"). A call made before sealing
+  // began shows its seal date, which is after the date it was made.
+  function sealField(c) {
+    if (!c || typeof c.seal !== "string") return null;
+    if (c.seal === "not sealed yet") return ["Sealed", "Not yet"];
+    if (typeof c.sealed_on !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(c.sealed_on)) return null;
+    if (c.seal === "corrected") return ["Sealed", c.sealed_on + " (corrected since)"];
+    var when = c.sealed_before_check_day === true ? " (before check day)" : c.sealed_before_check_day === false ? " (after check day)" : "";
+    if (c.seal === "sealed") return ["Sealed", c.sealed_on + when];
+    return null;
+  }
+  // The verify card's one-line answer to "was this call changed?".
+  var SEAL_START = "2026-12-09";
+  function sealVerdict(d) {
+    if (d.seal === "sealed") return "No. It has not changed since it was sealed.";
+    if (d.seal === "corrected") return "Yes. Eidolum corrected it after it was sealed.";
+    if (d.seal === "not sealed yet") return "Not sealed yet. Eidolum seals new calls in groups, so a new call waits for its group.";
+    return null;
   }
   function recCols(block) {
     var g = el("div", "rec");
@@ -964,7 +984,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       latest.forEach(function (c) {
         var f = c.forecaster || {};
         box.appendChild(entry(f.name || "Someone", f.eidolum_url, c.ticker, c.result,
-          [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], ["Checked", c.check_date]]));
+          [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], ["Checked", c.check_date], sealField(c)]));
       });
       card.appendChild(box);
     }
@@ -1077,7 +1097,35 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       card.appendChild(rows);
       if (gaps) card.appendChild(el("div", "partial", "Gap: months when Eidolum collected few calls. Missing calls there were not collected; it does not mean nobody made them."));
     }
+    var sr = d.sealed_record;
+    if (sr && isNum(sr.calls_sealed) && sr.first_sealed_on) {
+      card.appendChild(el("h2", "", "Sealed record"));
+      var sb = el("div", "rows");
+      sb.appendChild(plainRow("Calls sealed", fmt(sr.calls_sealed), null,
+        "since " + sr.first_sealed_on + (sr.last_sealed_on ? ", newest group " + sr.last_sealed_on : "")));
+      if (isNum(sr.sealed_calls_corrected_since)) sb.appendChild(plainRow("Corrected after sealing", fmt(sr.sealed_calls_corrected_since)));
+      card.appendChild(sb);
+      card.appendChild(el("div", "partial", "A seal shows a call has not changed since it was sealed. Calls made before " + sr.first_sealed_on + " were sealed that day."));
+    }
     card.appendChild(footer(d.eidolum_url, "How scoring works"));
+  }
+
+  // One call's seal: the call as a register entry, the one plain sentence
+  // about its seal, and where to check it yourself.
+  function renderVerify(d) {
+    var w = d.who || {};
+    card.appendChild(header("Was this call changed?", sealVerdict(d)));
+    var box = el("div");
+    box.appendChild(entry(w.name || null, w.eidolum_url, d.stock, d.result,
+      [["Said", cap(DIR[d.direction] || d.direction || "")], ["Made", d.call_date],
+       [d.result === "open" ? "Checked on" : "Checked", d.check_date], sealField(d)]));
+    card.appendChild(box);
+    if (d.seal === "sealed" && d.sealed_before_check_day === false && d.sealed_on === SEAL_START)
+      card.appendChild(el("div", "fine", "Sealing began on Dec 9, 2026, so this call was sealed after it was made."));
+    else if (d.seal === "corrected" && typeof d.summary === "string")
+      card.appendChild(el("div", "fine", d.summary));
+    card.appendChild(footer(d.seal_check_url || d.eidolum_url, "Check it yourself on Eidolum", d,
+      "A seal shows the stored call has not changed since the seal. It does not show that the call was right. Not investment advice."));
   }
 
   // A portfolio: one row per holding with the Wall St analyst who has the
@@ -1224,7 +1272,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       var f = c.forecaster, rec = c.forecaster_record || {};
       var left = isNum(c.days_left) ? (c.days_left === 0 ? "today" : c.days_left === 1 ? "in 1 day" : "in " + c.days_left + " days") : "";
       var e = entry(f.name + (f.firm ? ", " + f.firm : ""), f.eidolum_url, c.ticker, "open",
-        [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], ["Checked on", (c.check_date || "soon") + (left ? " (" + left + ")" : "")]]);
+        [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], ["Checked on", (c.check_date || "soon") + (left ? " (" + left + ")" : "")], sealField(c)]);
       if (rec.scored_calls) {
         var rl = el("div", "split", "Their record: ");
         rl.appendChild(document.createTextNode(isNum(rec.accuracy_pct) && rec.scored_calls >= 10 ? pct(rec.accuracy_pct) + " right on " + calls(rec.scored_calls, "checked calls") : fmt(rec.right) + " of " + fmt(rec.scored_calls) + " right"));
@@ -1262,7 +1310,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       card.appendChild(rows);
       var box = el("div");
       list.slice(0, VIDEO_CALLS).forEach(function (c) {
-        box.appendChild(entry(null, null, c.ticker, c.result, [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], [c.result === "open" ? "Checked on" : "Checked", c.check_date]]));
+        box.appendChild(entry(null, null, c.ticker, c.result, [["Said", cap(DIR[c.direction] || c.direction || "")], ["Made", c.call_date], [c.result === "open" ? "Checked on" : "Checked", c.check_date], sealField(c)]));
       });
       if (list.length > VIDEO_CALLS) box.appendChild(el("div", "split", (list.length - VIDEO_CALLS) + " more in the answer"));
       card.appendChild(box);
@@ -1397,7 +1445,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     HALF_SAID = false; NO_FLAG = false;
     if (!d || typeof d !== "object") return;
     try {
-      if (d.video && typeof d.found === "boolean") renderVideo(d);
+      if (isNum(d.call_id) && typeof d.seal === "string" && d.what_a_seal_shows) renderVerify(d);
+      else if (d.video && typeof d.found === "boolean") renderVideo(d);
       else if (isNum(d.open_calls_decided) && Array.isArray(d.calls)) renderSoon(d);
       else if (Array.isArray(d.sources) && d.leaders) renderShowdown(d);
       else if (Array.isArray(d.compared) && d.compared.length === 2) renderCompare(d);

@@ -81,6 +81,7 @@ async def test_hosted_app_end_to_end():
     assert sorted(r.url.path for r in reads) == [
         "/api/activity/scored-summary",
         "/api/homepage-stats",
+        "/api/record/status",
     ]
     pings = [json.loads(r.content) for r in api.requests if r.method == "POST"]
     assert [p["mode"] for p in pings] == ["hosted", "hosted"]

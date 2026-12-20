@@ -10,22 +10,67 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from eidolum_mcp import evidence, shape
+from eidolum_mcp import evidence, proof, shape
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ADVICE = re.compile(r"\b(you should (buy|sell)|buy now|sell now|strong buy|price target)\b", re.I)
 _DATE_KEYS = ("_date", "updated_through")
 
 
-def problems(answer: Any) -> list[str]:
-    """Every rule the answer breaks, as plain sentences. Empty list = all good."""
+def problems(answer: Any, whole: bool = False) -> list[str]:
+    """Every rule the answer breaks, as plain sentences. Empty list = all good.
+
+    ``whole`` = this is a complete tool answer (not a piece of one), so it
+    must also say when it was built (as_of)."""
     found: list[str] = []
     try:
         shape.assert_safe(answer)
     except shape.UnsafeOutput as e:
         found.append(f"Shares something it must not: {e}")
     _walk(answer, "$", found)
+    _proof_rules(answer, found, whole)
     return found
+
+
+def _proof_rules(answer: Any, found: list[str], whole: bool) -> None:
+    """The proof every answer carries (proof.py): a time it was built, a seal
+    status on every listed call in one of three words, and the seal note."""
+    if not isinstance(answer, dict):
+        return
+    if whole and not isinstance(answer.get("as_of"), str):
+        found.append("$: no as_of (when the answer was built)")
+    rows = proof.call_rows(answer)
+    if rows and answer.get("seal_note") != proof.SEAL_NOTE:
+        found.append(f"$: lists {len(rows)} call(s) but has no seal_note")
+    for row, pid in rows:
+        where = f"call {pid}"
+        seal = row.get("seal")
+        if seal is None:
+            if rows and answer.get("seal_note"):
+                found.append(f"{where}: no seal status")
+            continue
+        if seal not in proof.SEAL_WORDS:
+            found.append(f"{where}: seal '{seal}' is not one of {', '.join(proof.SEAL_WORDS)}")
+        on = row.get("sealed_on")
+        if on is not None and not (isinstance(on, str) and _DAY.match(on)):
+            found.append(f"{where}: sealed_on '{on}' is not a plain date")
+        if "sealed_before_check_day" in row and on is None:
+            found.append(f"{where}: sealed_before_check_day without sealed_on")
+        if seal == proof.NOT_SEALED and on is not None:
+            found.append(f"{where}: not sealed yet but has a seal date")
+        if seal == proof.SEALED and isinstance(on, str) and on < proof.SEAL_START.isoformat():
+            found.append(f"{where}: sealed on {on}, before sealing began on {proof.SEAL_START}")
+    if re.search(r"\block(ed|s)?\b", _texts(answer), re.I):
+        found.append("$: says 'locked'; a call is 'sealed' or 'corrected'")
+
+
+def _texts(node: Any) -> str:
+    """Every string value in an answer (not its keys), joined."""
+    if isinstance(node, dict):
+        return " ".join(_texts(v) for v in node.values())
+    if isinstance(node, list):
+        return " ".join(_texts(v) for v in node)
+    return node if isinstance(node, str) else ""
 
 
 def _walk(node: Any, path: str, found: list[str]) -> None:

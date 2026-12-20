@@ -49,7 +49,7 @@ async def run(client_factory: Any = None, ticker: str = "AAPL") -> tuple[list[di
                 text = r.content[0].text if r.content else "no message"
                 row["problems"].append(f"Returned an error: {text[:160]}")
                 return None
-            row["problems"] = problems(r.structured_content)
+            row["problems"] = problems(r.structured_content, whole=True)
             return r.structured_content
 
         overview = await ask("eidolum_overview", {})
