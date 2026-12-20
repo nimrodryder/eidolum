@@ -21,7 +21,7 @@ from collections.abc import Callable
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__, hosting, usage
@@ -193,6 +193,9 @@ padding:2px 6px;border-radius:4px}</style></head><body>
 &rarr; paste the URL. No account, key or install needed.</p>
 <p>Setup for other apps and what the tools return:
 <a href="https://github.com/nimrodryder/eidolum/tree/main/mcp">github.com/nimrodryder/eidolum/tree/main/mcp</a></p>
+<p>What the connector sends to Eidolum (an anonymous usage ping, no question text):
+<a href="https://www.eidolum.com/privacy#ai-plugin">privacy policy</a> &middot;
+<a href="https://www.eidolum.com/terms">terms</a></p>
 <p style="color:#888;font-size:13px">Version {version}. Not investment advice.</p>
 </body></html>"""
 
@@ -224,6 +227,18 @@ def create_app(
     async def landing(request: Request) -> Response:
         host = request.headers.get("host", "mcp.eidolum.com")
         return HTMLResponse(LANDING.replace("{host}", host).replace("{version}", __version__))
+
+    @server.custom_route(
+        "/.well-known/openai-apps-challenge", methods=["GET"], include_in_schema=False
+    )
+    async def openai_challenge(_request: Request) -> Response:
+        """ChatGPT's app submission checks domain ownership by fetching this
+        path at the root of the connector's host. The token comes from the
+        host's OPENAI_APPS_CHALLENGE variable; none set = 404."""
+        token = (os.environ.get("OPENAI_APPS_CHALLENGE") or "").strip()
+        if not token:
+            return Response("Not found", status_code=404)
+        return PlainTextResponse(token)
 
     @server.custom_route("/healthz", methods=["GET"], include_in_schema=False)
     async def healthz(_request: Request) -> Response:
