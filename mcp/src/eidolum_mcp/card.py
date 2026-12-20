@@ -1527,7 +1527,16 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     why = (why.match(/[^.!?]+[.!?]*/g) || []).filter(function (x) { return !/\b[a-z]+_[a-z_]+\b/.test(x) && !/Ask the user/.test(x); }).join("").trim();
     if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
     // A miss gets a plain title (red team carry-over: the unknown-symbol card had none).
-    var head = /No exact match/.test(why) ? "No exact match"
+    // A near-name miss: its title names what was typed, so the sentences that
+    // only say "not found" again are dropped from the body.
+    var nm = why.match(/No exact match for '([^']+)'\.\s*/);
+    if (nm) {
+      why = (why.replace(nm[0], "").match(/[^.!?]+[.!?]*/g) || []).filter(function (x) {
+        return !/^\s*(No forecaster '|Eidolum has no forecaster matching|Use \w+ to find)/.test(x);
+      }).join("").trim();
+    }
+    var head = nm ? "No exact match for \u201C" + nm[1] + "\u201D"
+      : /No exact match/.test(why) ? "No exact match"
       : /has no calls on|not a ticker symbol|Pass a plain symbol/.test(why) ? "Not a stock Eidolum has"
       : /no forecaster|No forecaster|None of these names/.test(why) ? "Not found in Eidolum" : null;
     if (head) { card.appendChild(el("h1", "", head)); card.setAttribute("aria-label", "Eidolum: " + head); }
