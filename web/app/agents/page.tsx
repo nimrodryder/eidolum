@@ -124,12 +124,12 @@ export default function AgentsPage() {
             change to a stored call would show. Every day we check every sealed call again.
           </p>
           <p>
-            Sealing began on Dec 9, 2026. A call made before then was sealed on that day, not when it was made.
+            Sealing began on Dec 9, 2026: a call made before then was sealed on that day or later, not when it was made.
           </p>
           <p>
             A seal shows that the stored call has not changed since the seal. It does not show that the call was right,
             or that its date was right, and for a call made before Dec 9, 2026 it says nothing about the time before
-            that day.
+            its seal.
           </p>
           {isOn("sealedRecord") && (
             <p>
@@ -164,7 +164,7 @@ export default function AgentsPage() {
 
       <Section title="Limits we know about" id="limits">
         <ul className="max-w-text list-disc space-y-2 py-5 pl-5 text-body text-ink">
-          <li>Calls made before Dec 9, 2026 were sealed on that day, not when they were made.</li>
+          <li>Sealing began on Dec 9, 2026: a call made before then was sealed on that day or later, not when it was made.</li>
           <li>
             Some YouTube call dates are the day we processed the video rather than the day it was published. A correction
             is in progress.

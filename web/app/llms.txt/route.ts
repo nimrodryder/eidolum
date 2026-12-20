@@ -22,7 +22,7 @@ export function GET() {
 - Forecaster page: ${SITE}/forecaster/{id}: record, every call with a link to where it was made, record by industry, comparison with always saying "up".
 - Stock page: ${SITE}/asset/{SYMBOL}: who was right about this stock before, and what they say now.
 - [How calls are checked](${SITE}/how-it-works)
-- [Sealed record](${SITE}/record): since 9 December 2026 every call is sealed with a public timestamp, so a later change would show; calls made before then were sealed on that day. Every correction is counted there.
+- [Sealed record](${SITE}/record): since 9 December 2026 every call is sealed with a public timestamp, so a later change would show; a call made before then was sealed on that day or later, not when it was made. Every correction is counted there.
 
 ## For AI assistants
 - Eidolum has a plug-in (MCP server) that answers these questions with checked numbers. See ${SITE}/about.
