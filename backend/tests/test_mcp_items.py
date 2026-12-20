@@ -96,6 +96,9 @@ class ItemsTest(unittest.TestCase):
         ids = mi.candidate_ids()
         self.assertIn("c1", ids)
         self.assertTrue(all(i.startswith("c") for i in ids))
+        # Retired ids (red team IR4) are not counted and never come back.
+        for gone in ("c21", "c27", "c29", "c30"):
+            self.assertNotIn(gone, ids)
 
 
 if __name__ == "__main__":
