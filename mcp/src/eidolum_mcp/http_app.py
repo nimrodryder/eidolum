@@ -70,7 +70,7 @@ def _shared_client() -> EidolumClient:
     client = _clients.get(loop)
     if client is None:
         client = EidolumClient(
-            cache_seconds=CACHE_SECONDS, extra_headers=hosting.site_key_headers()
+            cache_seconds=CACHE_SECONDS, api_headers=hosting.site_key_headers()
         )
         _clients[loop] = client
     return client
@@ -227,7 +227,13 @@ def create_app(
 
     @server.custom_route("/healthz", methods=["GET"], include_in_schema=False)
     async def healthz(_request: Request) -> Response:
-        return JSONResponse({"ok": True, "version": __version__, "address": hosting.public_mcp_url()})
+        return JSONResponse({
+            "ok": True,
+            "version": __version__,
+            "address": hosting.public_mcp_url(),
+            # Whether the API's site key is set on this host (never its value).
+            "site_key": bool(hosting.site_key_headers()),
+        })
 
     quiet_logs()
     inner = server.streamable_http_app(

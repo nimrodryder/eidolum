@@ -38,29 +38,31 @@ Open **railway.com** in the phone browser and sign in. Then:
    this service.
 6. Under **Deploy**, set **Healthcheck Path** to `/healthz`. Leave **Start Command**
    empty: the `Procfile` in `mcp/` says `python app.py`.
-7. Tap **Variables**, then **+ New Variable**. For the name, type `EIDOLUM_SITE_KEY`. For the
-   value, type `${{eidolum.SITE_SERVER_KEY}}`, then tap **Add**. This points at the key the
-   API already holds, so no secret is copied, and the API stops counting every connector
-   user as one address.
-   - If Railway says the API has no `SITE_SERVER_KEY`, skip this step and tell me. The
-     connector still works, but at busy times users share one rate limit.
+7. Tap **Variables**, then **+ New Variable**. For the name, type `EIDOLUM_SITE_KEY`. In
+   the value box, type `${{` and **pick `eidolum.SITE_SERVER_KEY` from the list Railway
+   suggests** (don't type it out: a wrong name may quietly come out empty). Tap **Add**. No
+   secret is copied, and the API stops counting every connector user as one address.
+   - If the list has no `SITE_SERVER_KEY` under `eidolum`, skip this step and tell me. The
+     connector still works, but at busy times its users share one rate limit.
 8. Tap **Deploy** (or **Apply changes**), then wait for the green **Active** mark.
 9. Tap **Settings**, then **Networking**, then **Generate Domain**. If it asks for a port,
    pick the one shown, which is Railway's `$PORT`.
 10. Open the new address with `/healthz` at the end, for example
     `https://mcp-production-xxxx.up.railway.app/healthz`. It should show
-    `{"ok":true,"version":"…", ...}` with the version number. Send me the address; I run the full check
-    through it (workflow "MCP hosted check").
+    `"ok":true`, the version, and `"site_key":true` (`false` means step 7 did not take).
+    Send me the address. I run the full check through it (workflow "MCP hosted check"),
+    including whether Railway replaces an address a caller sends itself.
 11. Back in **Settings**, then **Networking**, tap **+ Custom Domain** and type
     `mcp.eidolum.com`. Railway shows two records: a CNAME and a TXT. Keep that screen open.
-12. In a new tab, open the place where `api.eidolum.com`'s record is kept (most likely
-    **Namecheap**: **Domain List**, then **eidolum.com**, then **Manage**, then
-    **Advanced DNS**).
-13. Tap **Add New Record**, then **CNAME Record**. For **Host**, type `mcp`. For **Value**,
-    paste the CNAME value Railway shows. Leave **TTL** on **Automatic**, then tap the
-    green check.
-14. Tap **Add New Record**, then **TXT Record**. Use exactly the **Host** and **Value**
-    Railway shows for the TXT record, then tap the green check.
+12. In a new tab, open **dash.cloudflare.com** (eidolum.com's DNS is on Cloudflare: its
+    nameservers are yolanda and zeus .ns.cloudflare.com). Tap **eidolum.com**, then
+    **DNS**, then **Records**.
+13. Tap **Add record**. Type: **CNAME**. Name: `mcp`. Target: paste the CNAME value
+    Railway shows. **Proxy status: DNS only (grey cloud)**: tap the orange cloud until it
+    turns grey. With the orange cloud, Railway would see Cloudflare's addresses as every
+    caller, and its certificate can stall. Tap **Save**.
+14. Tap **Add record** again. Type: **TXT**. Name and Content: exactly what Railway shows
+    for the TXT record. Tap **Save**.
 15. Back in Railway, wait for a green check next to `mcp.eidolum.com`. It usually takes
     minutes; DNS can take longer, and the certificate comes within an hour after that.
 16. Open **https://mcp.eidolum.com/healthz**. When it shows the version, tell me
@@ -74,6 +76,16 @@ After step 16 (the "flip" pull request, which needs your OK to merge):
   claude.ai/directory/manage (your Eidolum entry, field **Connection**).
 - **You** publish the new version to the MCP registry, with the GitHub workflow
   **Publish plug-in to the MCP Registry**. It runs only on your OK.
+
+## How many requests one question costs (tool-run, local, 2026-12-20)
+
+- **On the connector:** one POST to `/mcp` for each tool call. An AI app also sends one to
+  three at the start of a conversation (connect, tool list, card page). Measured with the
+  SDK's own client: 1 POST to connect, then 1.2 per tool call over 5 calls, and 1 for the
+  tool list.
+- **What that means for the limit:** the 300-a-minute limit per address is about 250 tool
+  calls a minute from one address. That is high on purpose: all Claude users reach the
+  connector from Anthropic's shared addresses.
 
 ## Variables the service reads (all optional)
 

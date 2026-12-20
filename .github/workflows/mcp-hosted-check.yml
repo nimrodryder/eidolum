@@ -25,6 +25,10 @@ on:
         description: "Print every answer in the log (to draw the cards from it)"
         type: boolean
         default: false
+      header_check:
+        description: "Also check that the host replaces a caller-sent X-Real-IP (about 310 cheap pings; expects a 429)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -78,3 +82,24 @@ jobs:
             grep '^ANSWER ' out.txt || true
           done
           exit $code
+      # If the host passed a caller's own X-Real-IP through, every made-up
+      # address would get its own bucket and no request would be refused.
+      # If the host replaces it with the real address, all of these share
+      # one bucket and the per-address limit (300 a minute) answers 429.
+      - name: Does the host replace a caller-sent X-Real-IP?
+        if: ${{ always() && inputs.header_check && inputs.url != 'local' }}
+        run: |
+          refused=0
+          for i in $(seq 1 310); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$EIDOLUM_SWEEP_URL" \
+              -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+              -H "x-real-ip: 10.$((i / 250)).$((i % 250)).7" \
+              -d '{"jsonrpc":"2.0","id":1,"method":"ping"}')
+            if [ "$code" = "429" ]; then refused=$i; break; fi
+          done
+          if [ "$refused" -gt 0 ]; then
+            echo "Header check: refused at request $refused, so the host replaces X-Real-IP." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Header check FAILED: 310 requests with made-up X-Real-IP values were all let through, so the host passes a caller-sent X-Real-IP on. Set EIDOLUM_MCP_IP_HEADER to a header the host controls." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
