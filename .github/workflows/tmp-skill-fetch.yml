@@ -10,5 +10,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- mcp && grep -m1 version mcp/pyproject.toml
-      - run: cd mcp && pip install -e . && EIDOLUM_MCP_USAGE=off python ../.github/tmp/hitrate.py
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: git fetch --depth=1 origin mcp-try-page && git checkout FETCH_HEAD -- mcp && git log -1 --format=%h FETCH_HEAD && grep -m1 version mcp/pyproject.toml
+      - run: cd mcp && pip install -e .
+      - name: Serve the branch three ways (usage pings off)
+        run: |
+          cd mcp
+          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=200 PORT=8801 nohup python app.py > a.log 2>&1 &
+          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_RATE_PER_MINUTE=2 PORT=8802 nohup python app.py > b.log 2>&1 &
+          EIDOLUM_MCP_USAGE=off EIDOLUM_TRY_WARM=off PORT=8803 nohup python app.py > c.log 2>&1 &
+          for port in 8801 8802; do
+            for i in $(seq 1 120); do [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:$port/try/example?n=2)" = 200 ] && break; sleep 0.5; done
+            echo "$port examples: $(curl -s -o /dev/null -w '%{http_code}' localhost:$port/try/example?n=0)"
+          done
+      - run: python .github/tmp/try_timing.py
+      - name: Pictures
+        run: |
+          mkdir shots && cd shots && npm init -y >/dev/null && npm i playwright@1 axe-core@4 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node ../.github/tmp/try_shots.js
+      - uses: actions/upload-artifact@v4
+        with: { name: try-page-shots, path: shots/out }
