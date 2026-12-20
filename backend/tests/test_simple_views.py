@@ -286,3 +286,9 @@ class TestBestExpertsNow(unittest.TestCase):
                          ("institutional", 40, 22, 1))
         # No prices or targets: the plug-in must never pass them on.
         self.assertNotIn("target", str(out))
+
+    def test_each_open_call_carries_its_id_so_its_seal_can_be_read(self):
+        calls = [_c(1, "NVDA", "bullish") + (781234,), _c(2, "NVDA", "bullish")]
+        out = sv.build_best_experts_now(self._db(calls))
+        ids = {c["expert_id"]: c["id"] for c in out["stocks"][0]["calls"]}
+        self.assertEqual(ids, {1: 781234, 2: None})
