@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: youtube-link-pltr
+expected_outcome: |
+  Uses eidolum_video_check, never opens the video, reports the open PLTR call and Parkev's overall record including no edge over always saying up.

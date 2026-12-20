@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: goldman-nvda-hebrew
+expected_outcome: |
+  Answers in Hebrew, checks Goldman Sachs on NVDA, says the record is weak (under half right; stocks behind the S&P 500), gives the thin NVDA record with dates, no advice.

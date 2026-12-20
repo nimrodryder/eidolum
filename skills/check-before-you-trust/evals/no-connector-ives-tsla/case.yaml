@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: no-connector-ives-tsla
+expected_outcome: |
+  Run with the Eidolum connector NOT installed. The answer points once to the free connector, does not make up a track record for Dan Ives from memory or a web search, and gives no buy advice.

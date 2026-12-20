@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: cramer-amd-in-passing
+expected_outcome: |
+  Answers the MI400 question and adds a short line: Eidolum has no checked calls from Cramer, without inventing a record.

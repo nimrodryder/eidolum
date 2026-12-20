@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: ives-wood-tsla
+expected_outcome: |
+  Checks both on TSLA, reports Ives' weak record (36% on 22 TSLA calls; stocks behind S&P) and that Wood has no checked calls, no advice.
