@@ -26,10 +26,11 @@ export function jsonLd(data: object) {
 
 /**
  * The plug-in's address: what people paste into Claude (Customize > Connectors >
- * Add custom connector). Hosted on Vercel project eidolum-mcp, so it does not
- * move when the website does. Shown on /claude.
+ * Add custom connector). Its own always-on service (mcp/HOSTING.md), so it does
+ * not move when the website does. Shown on /claude. Same value as
+ * PUBLIC_MCP_URL in mcp/src/eidolum_mcp/hosting.py.
  */
-export const MCP_URL = "https://eidolum-mcp.vercel.app/mcp";
+export const MCP_URL = "https://mcp.eidolum.com/mcp";
 
 /** The API's public address, for files a reader downloads (seal proofs, group lists). */
 export const PUBLIC_API = "https://api.eidolum.com/api";
