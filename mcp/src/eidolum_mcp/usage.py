@@ -17,7 +17,18 @@ first: a stock symbol with no calls, a quoted call (forecaster id + symbol
 forecaster someone asked about. Never a typed name, never the question,
 never anything about the user. The backend deletes entries after 90 days.
 
-Turn both off with the environment variable EIDOLUM_MCP_USAGE=off.
+What an answer was about (same ping, same switch): one item of Eidolum's
+own, never what was typed. A symbol that resolved to a stock in Eidolum, the
+id of a tracked forecaster, a leaderboard filter from the closed lists
+("source/sector/year"), or the id of a name on Eidolum's own list of
+well-known channels it does not track yet (candidates.py). Sent only for a
+call that was answered (or matched such a candidate), never for a portfolio
+check or a watchlist: a set of holdings or of followed names is about the
+person. A portfolio check sends two numbers instead, each from a closed
+list: how many holdings (1, 2-5, 6-10, 11+) and the share of them with a
+solid answer (all, most, some, none). Never the symbols.
+
+Turn all of it off with the environment variable EIDOLUM_MCP_USAGE=off.
 """
 
 from __future__ import annotations
@@ -121,6 +132,14 @@ def is_test_request(ctx: Any) -> bool:
 # Kinds of input that a tool could not use as typed (or had to translate),
 # from a closed list. Counted even when the tool then answered.
 INPUT_KINDS = ("company_name", "etf", "hebrew", "theme_word", "bad_date")
+# What an answer was about (I1): one item of ours per call, first wins.
+ITEM_KINDS = ("stock", "forecaster", "board", "candidate")
+NO_ITEM_TOOLS = frozenset({"eidolum_portfolio_check", "eidolum_watchlist"})
+ITEM_MAX = 64
+# A portfolio check as numbers only (I4).
+PORTFOLIO_TOOL = "eidolum_portfolio_check"
+PF_SIZES = ("1", "2-5", "6-10", "11+")
+PF_ANSWERED = ("all", "most", "some", "none")
 
 # Arguments a saved failure case may keep: public, closed-shape values only
 # (a symbol, a forecaster's numeric id, a sector from the fixed list, a
@@ -145,6 +164,10 @@ class CallNote:
     not_found: bool = False
     input_kind: str | None = None
     error: str | None = None  # "failed" | "bad_input" | "not_found" | "unknown_tool"
+    item_kind: str | None = None
+    item: str | None = None
+    pf_size: str | None = None
+    pf_answered: str | None = None
 
 
 _note: contextvars.ContextVar[CallNote | None] = contextvars.ContextVar(
@@ -185,6 +208,51 @@ def mark_input(kind: str) -> None:
         note.input_kind = kind
 
 
+def mark_item(kind: str, value: Any) -> None:
+    """Note which item of ours the answer was built for (first wins). The
+    value must already be Eidolum's own: a resolved symbol, a numeric id, a
+    closed-list board key or a candidate id; never the raw input."""
+    note = _note.get()
+    if (
+        note is None
+        or note.item is not None
+        or kind not in ITEM_KINDS
+        or not isinstance(value, (str, int))
+        or isinstance(value, bool)
+    ):
+        return
+    text = str(value).strip()
+    if text and len(text) <= ITEM_MAX:
+        note.item_kind, note.item = kind, text
+
+
+def item_fields(note: CallNote, tool: str, outcome: str) -> dict[str, str]:
+    """The ping's item fields: only for an answered call (a candidate counts
+    on a miss, since that is when it is found), never for the two tools
+    that are about the person's own list."""
+    if tool in NO_ITEM_TOOLS or not note.item or note.item_kind not in ITEM_KINDS:
+        return {}
+    if note.item_kind != "candidate" and outcome not in ("ok", "slow"):
+        return {}
+    return {"item_kind": note.item_kind, "item": note.item}
+
+
+def pf_size(n: int) -> str | None:
+    if n < 1:
+        return None
+    return "1" if n == 1 else "2-5" if n <= 5 else "6-10" if n <= 10 else "11+"
+
+
+def pf_answered(solid: int, total: int) -> str | None:
+    if total < 1:
+        return None
+    if solid >= total:
+        return "all"
+    if solid == 0:
+        return "none"
+    return "most" if solid * 2 >= total else "some"
+
+
 def has_hebrew(raw: Any) -> bool:
     return isinstance(raw, str) and bool(_HEBREW.search(raw))
 
@@ -213,6 +281,13 @@ def read_answer(note: CallNote, tool: str, out: Any) -> None:
         holdings = [h for h in (out.get("holdings") or []) if isinstance(h, dict)]
         if holdings and all(h.get("coverage") == "not_in_eidolum" for h in holdings):
             note.not_found = True
+        # I4: how many holdings and how many got a solid answer, as words
+        # from closed lists. The symbols are not read.
+        asked = len(holdings) + len([t for t in (out.get("not_checked") or []) if t])
+        note.pf_size = pf_size(asked)
+        note.pf_answered = pf_answered(
+            sum(1 for h in holdings if h.get("coverage") == "solid"), len(holdings)
+        )
 
 
 def outcome(note: CallNote, is_error: bool, seconds: float) -> str:

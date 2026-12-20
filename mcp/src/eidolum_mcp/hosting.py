@@ -48,6 +48,33 @@ def public_mcp_url() -> str:
     return raw.rstrip("/") if raw else PUBLIC_MCP_URL
 
 
+# "Ask Eidolum to add it" (Part I3): a page on the plug-in's own host. What
+# to add rides after "#", which a browser never sends to any server; the page
+# sends it only when the person presses the button, in the request body.
+REQUEST_PATH = "/request"
+REQUEST_KINDS = ("name", "video", "c")
+
+
+def request_base() -> str:
+    """https://<plug-in host>/request, from the public address."""
+    url = public_mcp_url()
+    scheme, _, rest = url.partition("://")
+    host = rest.split("/", 1)[0]
+    return f"{scheme}://{host}{REQUEST_PATH}" if scheme and host else PUBLIC_MCP_URL.rsplit("/", 1)[0] + REQUEST_PATH
+
+
+def request_url(kind: str, value: str) -> str | None:
+    """The request page with what to add after '#'; None for anything else."""
+    from urllib.parse import quote
+
+    if kind not in REQUEST_KINDS or not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if not text or len(text) > 120:
+        return None
+    return f"{request_base()}#{kind}={quote(text, safe='')}"
+
+
 def site_key_headers() -> dict[str, str]:
     """The API's site key, when the host has one. Never a caller's address:
     connector traffic from an AI app comes from that app's shared addresses,

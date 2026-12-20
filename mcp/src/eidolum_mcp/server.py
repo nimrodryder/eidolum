@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, evidence, hosting, shape, usage
+from . import __version__, candidates, evidence, hosting, shape, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -327,8 +327,6 @@ WATCHLIST_MAX = 10
 # well inside the API's per-address limit (60 stock pages a minute), which
 # the hosted connector shares with everyone using it.
 PORTFOLIO_PARALLEL = 4
-# At most this many 'no calls on this stock' notes per portfolio check.
-PORTFOLIO_MAX_GAPS = 10
 
 
 @dataclass
@@ -417,8 +415,9 @@ def build_server(
             return False
         if note.get("kind") == "name":
             # A typed name is conversation data (directory policy 1.E): never
-            # sent. The usage ping's "not_found" outcome already counts that a
-            # name matched nobody, without the name.
+            # sent, and no tool asks for it any more. Kept as a guard. The
+            # usage ping's "not_found" outcome counts that a name matched
+            # nobody, without the name.
             return False
         task = None
         try:
@@ -464,6 +463,12 @@ def build_server(
                 if known and outcome != "ok":
                     case = usage.public_case((rctx.params or {}).get("arguments"))
                     extra["case"] = case
+                if known:
+                    # I1 and I4 (usage.py): one item of ours, or for a
+                    # portfolio check two numbers; never what was typed.
+                    extra.update(usage.item_fields(note, name, outcome))
+                    if name == usage.PORTFOLIO_TOOL and not is_error:
+                        extra["pf_size"], extra["pf_answered"] = note.pf_size, note.pf_answered
                 task = None
                 with contextlib.suppress(Exception):
                     task = asyncio.create_task(
@@ -526,6 +531,44 @@ def build_server(
             if first is None:
                 first = (rows, q)
         return first or ([], " ".join(typed.split()))
+
+    def _name_miss(typed: str) -> dict[str, str]:
+        """For a name that matched no tracked forecaster (Part I2, I3): when it
+        is on Eidolum's own list of well-known names, say so (our display name,
+        not what was typed); and the link to the page where the person can ask
+        Eidolum to add it. Nothing is sent from here."""
+        out: dict[str, str] = {}
+        cand = candidates.match(typed)
+        if cand is not None:
+            usage.mark_item("candidate", cand.id)
+            out["not_tracked_yet"] = candidates.not_tracked_note(cand)
+            link = hosting.request_url("c", cand.id)
+        else:
+            # Only for text the request page would take as a name (no ids,
+            # symbols-only noise, links or addresses).
+            link = hosting.request_url("name", typed) if _could_be_name(typed) else None
+        if link:
+            out["request_url"] = link
+            out["request_note"] = shape.REQUEST_NOTE
+        return out
+
+    def _could_be_name(typed: str) -> bool:
+        from .request_page import RequestInputError, clean
+
+        if typed.strip().lstrip("-").isdigit():
+            return False
+        try:
+            clean("name", typed)
+        except RequestInputError:
+            return False
+        return True
+
+    def _miss_text(extra: dict[str, str]) -> str:
+        """The same, as sentences for an error answer."""
+        parts = [extra.get("not_tracked_yet")]
+        if extra.get("request_url"):
+            parts.append(f"{shape.REQUEST_NOTE_SHORT} {extra['request_url']}")
+        return "".join(f" {p}" for p in parts if p)
 
     def _safe(out: dict[str, Any]) -> dict[str, Any]:
         shape.assert_safe(out)
@@ -642,9 +685,14 @@ def build_server(
         if matches and used.lower() != " ".join(query.split()).lower():
             # Say so: these are matches for another spelling of what was typed.
             out["searched_as"] = used
+        exact = any(
+            candidates.normalise(m.get("name") or "") == candidates.normalise(query) for m in matches
+        )
+        if not matches or (not exact and candidates.match(query) is not None):
+            # Nobody tracked by that name (any rows are other names that
+            # contain it), or a well-known name Eidolum does not track yet.
+            out.update(_name_miss(query.strip()))
         if not matches:
-            if not query.strip().isdigit() and await _note_gap(ctx, kind="name", value=query.strip()):
-                out["gap_counted"] = shape.GAP_COUNTED_NAME
             out["hint"] = (
                 "No match. Try a shorter part of the name, or the firm's name."
                 + (
@@ -727,9 +775,7 @@ def build_server(
                     ) from None
                 found = await _resolve(ctx, key)
                 if found is None:
-                    if await _note_gap(ctx, kind="name", value=key):
-                        raise NoMatch(f"{missing} {shape.GAP_COUNTED_NAME}") from None
-                    raise missing from None
+                    raise NoMatch(f"{missing}{_miss_text(_name_miss(key))}") from None
                 fid_found, _, others = found
                 try:
                     profile = await _client(ctx).get(f"/api/forecaster/{fid_found}", page_params)
@@ -743,6 +789,7 @@ def build_server(
             )
 
         fid = int(profile["id"])
+        usage.mark_item("forecaster", fid)
         # Count interest in this forecaster (their history is filled first).
         await _note_gap(ctx, kind="forecaster", forecaster_id=fid)
         now = today()
@@ -915,6 +962,10 @@ def build_server(
             # the API steps down to 20 then 10 only when the board would be
             # too thin, and says so on each row (Nimrod, 2026-12-15: "bar 30").
             params["min_predictions"] = shape.BOARD_MIN_UP_CALLS
+        if not (date_from or date_to):
+            # I1: the board as a key from the closed lists; a custom period is
+            # not counted (it is not on a list).
+            usage.mark_item("board", f"{source}/{sector_name or 'all'}/{year or 'all'}")
         rows = await _get(ctx, "/api/leaderboard", params)
         if isinstance(rows, dict):  # e.g. an info object instead of a list
             rows = rows.get("leaderboard") or rows.get("results") or []
@@ -1230,6 +1281,7 @@ def build_server(
         )
         if now:
             out["top_ranked_forecasters_now"] = now
+        usage.mark_item("stock", stored)
         return _safe(out)
 
     @mcp.tool(
@@ -1300,13 +1352,9 @@ def build_server(
         if all(h["coverage"] == "could_not_load" for h in holdings):
             raise ToolError(holdings[0].get("coverage_note") or "Eidolum could not be reached.")
         out = shape.portfolio(list(holdings), left_out, summary, today())
-        missing_syms = [h["ticker"] for h in holdings if h["coverage"] == "not_in_eidolum"]
-        if missing_syms:
-            sent = await asyncio.gather(
-                *(_note_gap(ctx, kind="ticker", value=t) for t in missing_syms[:PORTFOLIO_MAX_GAPS])
-            )
-            if any(sent):
-                out["gap_counted"] = shape.GAP_COUNTED_TICKER
+        # No gap notes from a portfolio (red team IR1): the symbols of one
+        # check together are a piece of one person's holdings. The usage
+        # ping's pf_answered word already says some were missing.
         return _safe(out)
 
     @mcp.tool(
@@ -1403,6 +1451,8 @@ def build_server(
         fresh = shape.freshness(summary, today())
         if source:
             fresh = [f for f in fresh if f.get("source") == shape.SOURCE_KEYS[source]]
+        if sym:
+            usage.mark_item("stock", sym)  # the API drops a symbol it does not know
         return _safe(shape.decided_soon(body, limit, today(), fresh))
 
     @mcp.tool(
@@ -1450,13 +1500,13 @@ def build_server(
         key = forecaster.strip()
         resolved = await _resolve(ctx, key)
         if resolved is None:
-            counted = not key.isdigit() and await _note_gap(ctx, kind="name", value=key)
             raise NoMatch(
                 f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
                 "name or the firm's name (eidolum_search_forecasters)."
-                + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
+                + _miss_text(_name_miss(key))
             )
         fid, _, other_matches = resolved
+        usage.mark_item("forecaster", int(fid))
 
         client = _client(ctx)
         try:
@@ -1676,18 +1726,12 @@ def build_server(
                 seen.add(fid)
                 entries.append(r)
         not_found = [k for k, r in zip(keys, results) if r is None]
-        sent = await asyncio.gather(
-            *(_note_gap(ctx, kind="name", value=k) for k in not_found if not k.isdigit())
-        )
         if not entries:
             raise NoMatch(
                 "None of these names match a forecaster in Eidolum. Try shorter names or the "
                 "firm's name (eidolum_search_forecasters)."
-                + (f" {shape.GAP_COUNTED_NAME}" if any(sent) else "")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
-        if any(sent):
-            out["gap_counted"] = shape.GAP_COUNTED_NAME
         if left_out:
             out["not_checked"] = left_out
             out["summary"] += (
@@ -1753,13 +1797,9 @@ def build_server(
         found = await asyncio.gather(_resolve(ctx, first), _resolve(ctx, second))
         for key, f in zip((first, second), found):
             if f is None:
-                counted = not key.strip().isdigit() and await _note_gap(
-                    ctx, kind="name", value=key.strip()
-                )
                 raise NoMatch(
                     f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
                     "the name or the firm's name (eidolum_search_forecasters)."
-                    + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
         if ida == idb:

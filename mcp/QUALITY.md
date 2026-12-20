@@ -1,6 +1,6 @@
 # Quality report: Eidolum plug-in for AI assistants
 
-Version 0.24.16 · 69 promises · 291 automated tests · no AI model is used to check anything
+Version 0.24.16 · 72 promises · 307 automated tests · no AI model is used to check anything
 
 Each line below is something the plug-in promises, followed by the automated tests that
 prove it. The tests run on every change to this repository
@@ -23,6 +23,12 @@ tests the answers against fixed rules ([latest runs](https://github.com/nimrodry
   Proved by: [`test_usage_ping_is_one_small_post_per_tool_call`](tests/test_tools.py), [`test_usage_ping_off_by_env`](tests/test_tools.py), [`test_usage_ping_failure_never_breaks_the_answer`](tests/test_tools.py)
 - ✅ **The usage ping says how the call went from fixed lists only (outcome, kind of input, cards, version). A call that did not go fine adds its public arguments (a symbol, a numeric id, a sector, a period); typed names, Hebrew text and made-up tool names are never sent.**  
   Proved by: [`test_a_good_call_is_ok_with_version_and_cards_and_no_case`](tests/test_call_outcomes.py), [`test_forecaster_name_not_found_keeps_no_name`](tests/test_call_outcomes.py), [`test_public_case_keeps_only_closed_shape_values`](tests/test_call_outcomes.py), [`test_unknown_tool_is_counted_without_its_name`](tests/test_call_outcomes.py), [`test_hebrew_company_name_is_read_as_its_symbol`](tests/test_call_outcomes.py)
+- ✅ **An answered call names at most one item of Eidolum's own (a resolved stock symbol, a forecaster id, a board from the fixed lists, or the id of a well-known name on Eidolum's own list); a portfolio check or a watchlist never does, and a portfolio check sends only its size and answered share as words from fixed lists.**  
+  Proved by: [`test_answered_calls_name_one_item_of_ours`](tests/test_learn_from_use.py), [`test_no_item_for_custom_periods_errors_or_tools_about_the_person`](tests/test_learn_from_use.py), [`test_portfolio_and_watchlist_send_no_item_and_portfolio_only_numbers`](tests/test_learn_from_use.py), [`test_mark_item_keeps_only_our_values`](tests/test_learn_from_use.py)
+- ✅ **Thirty made-up names never leave the plug-in except in the lookup itself; a well-known name Eidolum does not track is matched only exactly, said plainly, and counted by Eidolum's own id.**  
+  Proved by: [`test_thirty_made_up_names_leave_only_in_the_lookup_itself`](tests/test_learn_from_use.py), [`test_a_well_known_untracked_name_is_said_plainly_and_counted_by_id_only`](tests/test_learn_from_use.py), [`test_candidate_matching_is_exact_after_normalising`](tests/test_learn_from_use.py)
+- ✅ **The "ask Eidolum to add it" page sends nothing when it opens; it sends what the person typed only when they press Send, in the request body, screened, with its own rate limit; the card opens no address but eidolum.com and that page.**  
+  Proved by: [`test_request_page_sends_nothing_on_load_and_only_the_body_on_press`](tests/test_learn_from_use.py), [`test_request_page_has_its_own_rate_limit`](tests/test_learn_from_use.py), [`test_video_miss_carries_the_request_link_and_the_card_allows_only_that_page`](tests/test_learn_from_use.py)
 
 ## Answers how people really ask
 

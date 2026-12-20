@@ -213,7 +213,7 @@ async def test_page_loads_nothing_from_other_hosts_and_card_is_the_apps_card(mon
     await shared.aclose()
 
 
-def test_privacy_names_the_first_page_and_its_five_events():
+def test_privacy_names_the_first_page_and_its_six_events():
     text = privacy.privacy_html("https://mcp.test/mcp", "0")
     assert "The first page" in text
     assert "not logged" in text

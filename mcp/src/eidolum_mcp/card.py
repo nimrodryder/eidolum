@@ -19,7 +19,9 @@ The page is one self-contained file: no network requests, no external
 scripts, fonts or images (the brand font, Overpass, travels inside it as
 data; see card_fonts.py). It only draws numbers that already passed the
 allowlist in shape.py, and every value is written as text (never as HTML).
-Links open through the host app and only if they point to eidolum.com.
+Links open through the host app and only if they point to eidolum.com, or
+(one button on a video Eidolum has not checked) to the plug-in's own
+"ask Eidolum to add it" page.
 """
 
 from __future__ import annotations
@@ -131,6 +133,7 @@ button.link { font: inherit; font-size: 14px; font-weight: 600; color: var(--acc
 button.name { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 12px 0; margin: -12px 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink2); text-underline-offset: 3px; }
 button.ask { font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; justify-self: start; text-align: left; text-decoration: underline; text-decoration-color: var(--ink2); text-underline-offset: 3px; }
 .asks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.req { margin-top: 10px; }
 button.ask:hover { text-decoration-color: var(--ink); }
 button.ask[aria-disabled="true"] { color: var(--ink2); cursor: default; }
 button.ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -202,6 +205,10 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
   // button on the card leads nowhere. Hosts that leave it out keep links.
   var linksOn = true;
   function linkOk(url) { return linksOn && typeof url === "string" && (url === SITE || url.indexOf(SITE + "/") === 0); }
+  // The one other address a card may open: the plug-in's own "ask Eidolum
+  // to add it" page, with what to add after "#" (nothing is sent on opening).
+  var REQUEST = "https://mcp.eidolum.com/request#";
+  function requestOk(url) { return linksOn && typeof url === "string" && url.indexOf(REQUEST) === 0 && url.indexOf(" ") < 0; }
   function open(url) { post({ id: nextId++, method: "ui/open-link", params: { url: url } }); }
   // A ticker asks the natural next question in the chat; the user sees it sent as theirs.
   var asking = {};
@@ -1253,6 +1260,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       card.appendChild(el("div", "partial", d.requested
         ? "Added to Eidolum's list of requested videos. It is not checked right away: ask again in a few days."
         : "Eidolum only knows videos it has already checked."));
+      if (requestOk(d.request_url)) {
+        var rq = el("button", "link", "Ask Eidolum to add it");
+        rq.type = "button";
+        rq.addEventListener("click", function () { open(d.request_url); });
+        var rw = el("div", "req"); rw.appendChild(rq); card.appendChild(rw);
+      }
       card.appendChild(footer(d.eidolum_url, "Open Eidolum"));
       return;
     }

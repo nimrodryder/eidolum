@@ -17,8 +17,9 @@ check, 1 to MAX_SYMBOLS), a rate limit of its own, answers cached per symbol
 set, no CORS, noindex on /try, no request to any other host, nothing stored
 about the visitor. The symbols typed are not logged and not counted.
 
-Counting: five closed-list events through the anonymous usage ping (tool
-"page"): page, try_example, try_own, add_claude, copy_question. Numbers only.
+Counting: six closed-list events through the anonymous usage ping (tool
+"page"): page, try_example, try_own, add_claude, add_after_try, copy_question.
+Numbers only.
 "page" includes bots, so it is an upper bound.
 
 Environment:
@@ -71,8 +72,11 @@ DEFAULT_TRY_CEILING = 60
 PAGE_COUNT_PER_ADDRESS = 10
 PAGE_COUNT_CEILING = 300
 
-EVENTS = ("page", "try_example", "try_own", "add_claude", "copy_question")
-BROWSER_EVENTS = ("add_claude", "copy_question")
+EVENTS = ("page", "try_example", "try_own", "add_claude", "add_after_try", "copy_question")
+# add_after_try (Part I5): "Copy" of the address pressed after a check on the
+# same page view. The page keeps that one yes/no in memory only; it is gone
+# on reload and never tied to anything.
+BROWSER_EVENTS = ("add_claude", "add_after_try", "copy_question")
 
 BAD_INPUT = (
     "Type stock symbols only, like NVDA or AAPL. Company names, links and other "
@@ -415,6 +419,11 @@ label{display:block;font-weight:800;margin-bottom:6px}
 .field{display:flex;gap:8px}
 input{flex:1;min-width:0;height:48px;padding:0 12px;font:inherit;font-size:1.125rem;color:var(--ink);background:var(--bg);border:1.5px solid var(--ink);border-radius:4px;text-transform:uppercase}
 input::placeholder{color:var(--muted);text-transform:none}
+.plain{text-transform:none}
+fieldset.kind{border:0;padding:0;margin:0 0 16px}
+fieldset.kind legend{font-weight:800;margin-bottom:4px;padding:0}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:400;margin:0;cursor:pointer}
+.opt input{flex:none;width:22px;height:22px;padding:0;margin:0;border:0;accent-color:var(--ink)}
 .btn{height:48px;padding:0 20px;font:inherit;font-weight:800;color:var(--bg);background:var(--ink);border:0;border-radius:4px;cursor:pointer}
 .btn[disabled]{opacity:.6;cursor:progress}
 .btn2{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 14px;font:inherit;font-weight:600;color:var(--ink);background:var(--bg);border:1.5px solid var(--ink);border-radius:4px;cursor:pointer;text-decoration:none}
@@ -466,6 +475,9 @@ TRY_JS = r"""
   function theme() { return dark && dark.matches ? "dark" : "light"; }
   function send(m) { m.jsonrpc = "2.0"; if (frame.contentWindow) frame.contentWindow.postMessage(m, "*"); }
   function say(text) { msg.textContent = text || ""; }
+  // Whether this page view ran a check before "Copy" was pressed (I5). In
+  // memory only: not stored in the browser, gone on reload.
+  var tried = false;
   function count(e) {
     try { fetch("/try/event?e=" + e, { method: "POST", keepalive: true }); } catch (x) {}
   }
@@ -559,6 +571,7 @@ TRY_JS = r"""
       return r.json().catch(function () { return null; }).then(function (b) { return { status: r.status, body: b }; });
     }).then(function (x) {
       if (x.status === 200 && x.body && x.body.result) {
+        if (opts && opts.tried) tried = true;
         say("");
         show(label, x.body);
         intoView();
@@ -582,13 +595,13 @@ TRY_JS = r"""
     }
     var syms = parts.map(function (s) { return s.toUpperCase().replace(/^\$/, ""); });
     // The symbols go in the request body, never in the web address (host logs).
-    run("/try", "Your stocks: " + syms.join(" "), { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ tickers: syms.join(" ") }) });
+    run("/try", "Your stocks: " + syms.join(" "), { method: "POST", tried: true, headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ tickers: syms.join(" ") }) });
   });
 
   [].slice.call(document.querySelectorAll(".chip")).forEach(function (b) {
     b.addEventListener("click", function () {
       [].slice.call(document.querySelectorAll(".chip")).forEach(function (c) { c.setAttribute("aria-pressed", c === b ? "true" : "false"); });
-      run("/try/example?n=" + b.getAttribute("data-n"), "Example: " + b.textContent);
+      run("/try/example?n=" + b.getAttribute("data-n"), "Example: " + b.textContent, { tried: true, headers: { accept: "application/json" } });
     });
   });
 
@@ -611,7 +624,7 @@ TRY_JS = r"""
     document.body.removeChild(t);
   }
   var addr = document.getElementById("copy-addr");
-  if (addr) addr.addEventListener("click", function () { copy(document.getElementById("addr").textContent, addr, "add_claude"); });
+  if (addr) addr.addEventListener("click", function () { copy(document.getElementById("addr").textContent, addr, tried ? "add_after_try" : "add_claude"); });
   [].slice.call(document.querySelectorAll(".copyq")).forEach(function (b) {
     b.addEventListener("click", function () { copy(b.getAttribute("data-q"), b, "copy_question"); });
   });

@@ -247,8 +247,9 @@ answers it reads, it sends only the anonymous per-call count described above (to
 hosted or local, AI app family, and from fixed lists: outcome, input kind, cards, version;
 for a call that went wrong, its public arguments only, kept at most 90 days) and, when an
 answer comes up short, an anonymous gap note
-(a name, a symbol, a forecaster id, or who / which stock / which way for a quoted call;
-kept at most 90 days). When you check a YouTube video Eidolum has not covered, Eidolum
+(a symbol, a forecaster id, or who / which stock / which way for a quoted call; never a
+typed name, and none at all from a portfolio check or a watchlist; kept by day, at most
+90 days). When you check a YouTube video Eidolum has not covered, Eidolum
 saves that video's public id (nothing about you) on its list of requested videos, and the
 most-requested ones are read first. Full policy: [eidolum.com/privacy](https://www.eidolum.com/privacy#ai-plugin),
 section 9. Questions: open an issue on this repository.

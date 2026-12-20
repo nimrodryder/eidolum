@@ -100,3 +100,29 @@ their fix is a separate commit that can be dropped.
     reading this server's results, which 2.G allows ("All behavioral
     guidance must be human-readable and clearly presented"). Part C removes
     exact repeats only.
+
+## Part I: what use teaches Eidolum, without keeping what was typed (2026-12-20)
+
+Nimrod chose "collect the maximum the rules allow" (12:24 UTC). The rule for
+every item: a value of Eidolum's own (a symbol it knows, a numeric id, a word
+from a closed list), never text from a conversation, never anything that ties
+two calls together. Policy 1.E ("only collect data from the user's context
+that is necessary"), 1.G and 3.H (a material change in data practices after
+listing must be reported, so this lands before the submission address is
+updated). The privacy page (`privacy.py`) says each of these in plain words.
+
+| Item | What is sent | Where it is checked |
+|---|---|---|
+| I1 what was asked about | In the end-of-call ping, for an answered call: `item_kind` + `item`, one of a stock symbol (resolved), a forecaster id, a board key `source/sector/year` from the closed lists, or a candidate id. Never from `eidolum_portfolio_check` or `eidolum_watchlist`. Own commit, can be dropped. | API re-checks that the symbol has calls, the id exists, the board key is on the lists, the candidate id is in its copy; anything else is dropped. One counter per item per day, nothing beside it, 90 days, items shown from 3 asks. |
+| I2 well-known names not tracked | Nothing new: the plug-in matches a typed name against its own list (`candidates.py`, 57 names from public rankings, source and day on each; 4 ids retired after the red team, never reused) on an exact alias, and the answer says "<name> (YouTube or X) is not in Eidolum yet. Eidolum counts how often well-known names are asked for, to decide what to add." No promise to add: the person may mean someone else, and some names make no stock calls. The ping carries only the id (I1). | `candidates.ids()` equals `backend/data/mcp_candidate_ids.json`. |
+| I3 "Ask Eidolum to add it" | Nothing from the plug-in. A miss answer carries a link to `/request` on the plug-in's host with what to add after `#` (never sent by a browser). The page sends it only when the person presses Send, in the request body, to the existing requested-names list (screened: no e-mail, link or phone, at most 6 words / 60 characters, 90 days) or requested-videos list. 5 sends a minute per address. | The card opens only this one address besides eidolum.com. |
+| I4 portfolio numbers | `pf_size` (1, 2-5, 6-10, 11+) and `pf_answered` (all, most, some, none), never the symbols. | Closed lists in the API. |
+| Gap notes after the red team (IR1-IR3) | No gap note at all from a portfolio check or a watchlist. A symbol note is kept only for a listed company or coin the API already knows; a name only with `via="request"` (the request page), so names that older plug-in versions still send from conversations are dropped. Each note keeps the day only, not the time. | API (`services/plugin_demand.py`, PR 167). Existing name rows stay until Nimrod decides (a DB write). |
+| I5 first page | One more page word, `add_after_try`, when the address is copied after a check on the same page view (kept in page memory only). | Closed list in the API. |
+
+**Known limit (disclosed since BR10, not changed here):** with a local
+install, a name typed in a search travels in the web address of the lookup
+to Eidolum's API, so the hosting company's request log (Railway, up to 90
+days) holds it next to that person's own network address. With the hosted
+plug-in the address in that log is the plug-in server's. Moving lookups
+into request bodies is for later.

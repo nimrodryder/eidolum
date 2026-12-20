@@ -190,9 +190,12 @@ async def test_usage_ping_is_one_small_post_per_tool_call():
     assert [p["mode"] for p in pings] == ["hosted", "local"]
     # Only these fields from closed lists: never the arguments or the question
     # (a call that went fine carries no case).
-    assert all(set(p) == {"tool", "mode", "client", "outcome", "cards", "version"} for p in pings)
+    base = {"tool", "mode", "client", "outcome", "cards", "version"}
+    # Part I1: the profile's answer also names which forecaster (our id).
+    assert set(pings[0]) == base | {"item_kind", "item"}
+    assert (pings[0]["item_kind"], pings[0]["item"]) == ("forecaster", "1106")
+    assert set(pings[1]) == base
     assert [p["outcome"] for p in pings] == ["ok", "ok"]
-    assert "1106" not in json.dumps(pings)
     # All data reads are still GET.
     assert all(
         r.method == "GET"
@@ -1692,11 +1695,12 @@ def test_scorecard_page_is_self_contained():
 
     from eidolum_mcp.card import CARD_HTML
 
-    # No network: nothing is loaded or sent anywhere. The only address in the
-    # page is eidolum.com, used to check a link before asking the app to open it.
-    # The SVG namespace of the inline logo is a name, not an address that is loaded.
+    # No network: nothing is loaded or sent anywhere. The only addresses in the
+    # page are eidolum.com and the plug-in's own request page (Part I3), used to
+    # check a link before asking the app to open it. The SVG namespace of the
+    # inline logo is a name, not an address that is loaded.
     urls = set(re.findall(r"https?://[^\s\"'<>)]+", CARD_HTML)) - {"http://www.w3.org/2000/svg"}
-    assert urls == {"https://www.eidolum.com"}
+    assert urls == {"https://www.eidolum.com", "https://mcp.eidolum.com/request#"}
     # The brand font travels inside the page: every url() is a data: font.
     fonts = re.findall(r"url\(([^)]*)\)", CARD_HTML)
     assert len(fonts) == 3 and all(f.startswith("data:font/woff2;base64,") for f in fonts)
@@ -1706,7 +1710,7 @@ def test_scorecard_page_is_self_contained():
         assert banned not in lowered, banned
     # Opening a link goes through the host app, and only for eidolum.com.
     assert "ui/open-link" in CARD_HTML and "url.indexOf(SITE + \"/\") === 0" in CARD_HTML
-    assert_no_leaks({"page": CARD_HTML.replace("https://www.eidolum.com", "").replace("http://www.w3.org/2000/svg", "")})
+    assert_no_leaks({"page": CARD_HTML.replace("https://www.eidolum.com", "").replace("http://www.w3.org/2000/svg", "").replace("https://mcp.eidolum.com/request#", "")})
 
 
 async def test_tool_answers_are_the_same_with_or_without_the_scorecard():

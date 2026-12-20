@@ -118,6 +118,23 @@ async def test_watchlist_and_compare_send_no_name_notes():
     assert _notes(api) == []
 
 
+async def test_portfolio_and_watchlist_send_no_gap_notes_at_all():
+    """Red team IR1: a portfolio's missing symbols together are a piece of one
+    person's holdings, so a portfolio check sends no gap note of any kind."""
+    from tests.test_portfolio import _api as portfolio_api
+
+    api = portfolio_api(**{"/api/mcp/usage": (204, None), DEMAND: (204, None)})
+    out = data(await call(api, "eidolum_portfolio_check",
+                          {"tickers": ["NVDA", "SOFI", "SPY", "ZZZZQ", "QQQQZ"]},
+                          report_usage=True))
+    assert "gap_counted" not in out
+    assert _notes(api) == []
+    api = _api(**{"/api/analysts": (200, [])})
+    data(await call(api, "eidolum_watchlist", {"forecasters": ["Ghost Analyst", "1106"]},
+                    report_usage=True))
+    assert _notes(api) == []
+
+
 async def test_ids_are_never_sent_as_names():
     api = _api(**{"/api/analysts": (200, [])})
     await call(api, "eidolum_search_forecasters", {"query": "123456"}, report_usage=True)
