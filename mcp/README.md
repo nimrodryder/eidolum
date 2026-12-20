@@ -126,21 +126,23 @@ The other questions have a card too:
 Connector URL:
 
 ```
-https://eidolum-mcp.vercel.app/mcp
+https://mcp.eidolum.com/mcp
 ```
 
 **Claude** (web, desktop and the phone apps): Settings → Connectors → **Add custom connector**,
 paste the URL, save. Connectors added on the web or desktop also work in the phone apps,
 and the scorecards show there too. No account, API key or sign-in.
 
-**Claude Code:** `claude mcp add --transport http eidolum https://eidolum-mcp.vercel.app/mcp`
+**Claude Code:** `claude mcp add --transport http eidolum https://mcp.eidolum.com/mcp`
 
 **ChatGPT, Cursor, VS Code and other apps:** add a remote MCP server of type "HTTP" /
 "Streamable HTTP" with the same URL.
 
 The hosted server answers with the same tools as the local one and keeps successful
-answers for up to 5 minutes. Opening `https://eidolum-mcp.vercel.app/` in a browser shows a
-short page with these steps; `/healthz` shows the running version.
+answers for up to 5 minutes. Opening `https://mcp.eidolum.com/` in a browser shows a
+short page with these steps; `/healthz` shows the running version. If you added the earlier
+address `https://eidolum-mcp.vercel.app/mcp`, it forwards here; you can switch to the new one
+when convenient.
 
 ### Or run it on your own machine
 

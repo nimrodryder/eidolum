@@ -331,12 +331,28 @@ def test_no_vercel_only_wording_left_in_the_hosted_app():
     assert REQUEST_DEADLINE_SECONDS == 60
 
 
-@pytest.mark.parametrize("path", ["server.json", "README.md"])
-def test_old_address_is_still_published_until_the_flip(path):
-    """PR 1 of 2 changes no published address (the flip PR does)."""
-    assert hosting.OLD_PUBLIC_MCP_URL in (ROOT / path).read_text()
+def test_published_address_is_the_public_constant():
+    """The flip: every published place shows hosting.PUBLIC_MCP_URL."""
+    from eidolum_mcp import __version__
+
     data = json.loads((ROOT / "server.json").read_text())
-    assert data["remotes"][0]["url"] == hosting.OLD_PUBLIC_MCP_URL
+    assert data["remotes"][0]["url"] == hosting.PUBLIC_MCP_URL
+    assert data["version"] == __version__
+    readme = (ROOT / "README.md").read_text()
+    assert f"--transport http eidolum {hosting.PUBLIC_MCP_URL}`" in readme
+    # The old address appears once, only to say it forwards.
+    assert readme.count(hosting.OLD_PUBLIC_MCP_URL) == 1
+    privacy = (ROOT.parent / "frontend" / "src" / "pages" / "Privacy.jsx").read_text()
+    assert hosting.PUBLIC_MCP_URL in privacy and "vercel.app" not in privacy
+
+
+def test_old_vercel_address_forwards_to_the_new_one():
+    """People who added eidolum-mcp.vercel.app keep working once Vercel is
+    back: its /mcp is proxied to the new host (method and body kept)."""
+    rules = json.loads((ROOT / "vercel.json").read_text())["rewrites"]
+    by_source = {r["source"]: r["destination"] for r in rules}
+    assert by_source["/mcp"] == hosting.PUBLIC_MCP_URL
+    assert by_source["/mcp-test"] == hosting.PUBLIC_MCP_URL + "-test"
 
 
 async def test_sweep_can_ask_a_hosted_address():

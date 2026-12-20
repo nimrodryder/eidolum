@@ -187,7 +187,7 @@ export default function Privacy() {
           <p className="text-sm text-text-secondary leading-relaxed mb-3">
             Eidolum offers a read-only plug-in that lets AI assistants such as Claude look up
             forecasters' public track records. It works the same whether you add it by URL
-            (https://eidolum-mcp.vercel.app/mcp) or run it on your own computer.
+            (https://mcp.eidolum.com/mcp) or run it on your own computer.
           </p>
           <p className="text-sm text-text-secondary leading-relaxed mb-3">
             <strong>What it collects.</strong> For each tool call the plug-in sends us one

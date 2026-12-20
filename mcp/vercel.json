@@ -1,3 +1,17 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json"
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "https://mcp.eidolum.com/mcp"
+    },
+    {
+      "source": "/mcp/",
+      "destination": "https://mcp.eidolum.com/mcp"
+    },
+    {
+      "source": "/mcp-test",
+      "destination": "https://mcp.eidolum.com/mcp-test"
+    }
+  ]
 }
