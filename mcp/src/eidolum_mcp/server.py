@@ -777,17 +777,28 @@ def build_server(
             for r in found[:limit]
         )
         if matches and not same_name:
-            # G3: 'Mark Tilbury' finds 'Mark Lear'. Say there is no exact
-            # match; the rows stay, as near names only.
-            out["no_exact_match"] = True
-            out["near_names_note"] = shape.NO_EXACT_MATCH_NOTE
+            # G3: 'Mark Tilbury' finds 'Mark Lear'. Only rows that are near
+            # (GR6: the last word typed, or within 2 letters) stay, as near
+            # names; none when the name is on Eidolum's own list (we know who
+            # was meant).
+            near_rows = (
+                []
+                if candidates.match(query) is not None
+                else [m for m, r in zip(matches, found[:limit]) if shape.is_near(query, r)]
+            )
+            matches = near_rows
+            out["matches"] = matches
+            out.pop("searched_as", None)
+            if matches:
+                out["no_exact_match"] = True
+                out["near_names_note"] = shape.NO_EXACT_MATCH_NOTE
         if not matches or not same_name or (not exact and candidates.match(query) is not None):
             # Nobody tracked by that name (any rows are other names that
             # contain it), or a well-known name Eidolum does not track yet.
             out.update(_name_miss(query.strip()))
         if not matches:
             out["hint"] = (
-                "No match. Try a shorter part of the name, or the firm's name."
+                f"{shape.NO_ONE} Try the full name, or the firm's name."
                 + (
                     " A number is an id: pass it to eidolum_get_forecaster."
                     if query.strip().isdigit()
@@ -1457,16 +1468,17 @@ def build_server(
 
         async def window_reads(sym: str) -> tuple[Any, Any]:
             """Calls due on one stock in the window, and when none are, in the
-            next 60 days (for "next check date")."""
+            next 60 days (for "next call due")."""
+            only = shape.window_source_param()  # Wall St only until PR 151 (GR1)
             soon = await _optional(
-                client, "/api/activity/decided-soon", {"days": days, "ticker": sym}
+                client, "/api/activity/decided-soon", {"days": days, "ticker": sym, **only}
             )
             if not isinstance(soon, dict) or shape.num(soon.get("open_calls_decided")):
                 return soon, None
             later = await _optional(
                 client,
                 "/api/activity/decided-soon",
-                {"days": shape.DUE_LOOKAHEAD_DAYS, "ticker": sym},
+                {"days": shape.DUE_LOOKAHEAD_DAYS, "ticker": sym, **only},
             )
             return soon, later
 
@@ -1501,12 +1513,13 @@ def build_server(
             with_data = [h["ticker"] for h in holdings if "this_window" in h]
             decided = None
             if with_data:
-                # One read for every holding; until the server offers it
-                # (draft PR 165) the window says so and shows the rest.
+                # One read for every holding. Until the server offers it
+                # (draft PR 165) the window leaves decided calls out and says
+                # nothing about them (GR2).
                 decided = await _optional(
                     client,
                     "/api/activity/decided",
-                    {"tickers": ",".join(with_data), "days": days},
+                    {"tickers": ",".join(with_data), "days": days, **shape.window_source_param()},
                 )
             shape.add_window(out, decided, days, today())
         # No gap notes from a portfolio (red team IR1): the symbols of one
@@ -1665,8 +1678,7 @@ def build_server(
         if resolved is None:
             raise NoMatch(
                 f"Eidolum has no forecaster matching '{key}'."
-                + (shape.near_names_text(key, near) or " Try a shorter part of the name or the "
-                   "firm's name (eidolum_search_forecasters).")
+                + shape.near_names_text(key, near)
                 + await _tracked_on(ctx, sym)
                 + _miss_text(_name_miss(key))
             )
@@ -1819,15 +1831,23 @@ def build_server(
             return ""
         if not isinstance(body, dict):
             return ""
+        ranked = shape.ticker_calls(body, 25, include_open=False).get(
+            "most_accurate_on_this_ticker"
+        ) or []
+        # GR8: Wall St names only until YouTube / X call dates are fixed (PR
+        # 151, the same switch as the weekly window); then each is labelled.
+        every = shape.window_all_sources()
         names = [
             shape._name_firm(f.get("name"), f.get("firm"))
-            for f in body.get("top_accurate_forecasters") or []
-            if isinstance(f, dict) and f.get("name")
+            + (f" ({f['source']})" if every and f.get("source") else "")
+            for f in ranked
+            if isinstance(f, dict) and f.get("name") and (every or f.get("source") == "Wall St")
         ][:3]
         if not names:
             return ""
+        who = "the best checked records" if every else "the best Wall St records"
         return (
-            f" On {sym}, the best checked records belong to: {'; '.join(names)} "
+            f" On {sym}, {who} belong to: {'; '.join(names)} "
             f"(eidolum_ticker_calls has their records)."
         )
 
@@ -1855,6 +1875,10 @@ def build_server(
             and (shape.has_all_words(typed, r) or shape.has_all_words(key, r))
         ]
         if not matches:
+            # A well-known name on Eidolum's own list: we know who was meant,
+            # so no near names at all (GR6).
+            if candidates.match(typed) is not None:
+                return None, []
             if not rows:  # a second, looser look only to name near names
                 rows, _ = await _find(ctx, typed, 10, loose=True)
             return None, shape.near_names(typed, rows)
@@ -1952,7 +1976,7 @@ def build_server(
             raise NoMatch(
                 "None of these names match a forecaster in Eidolum."
                 + ("".join(shape.near_names_text(k, nears[k]) for k in not_found if k in nears)
-                   or " Try shorter names or the firm's name (eidolum_search_forecasters).")
+                   or f" {shape.NO_ONE}")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
         if nears:
@@ -2027,8 +2051,7 @@ def build_server(
             if f is None:
                 raise NoMatch(
                     f"Eidolum has no forecaster matching '{key.strip()}'."
-                    + (shape.near_names_text(key, near) or " Try a shorter part of the name or "
-                       "the firm's name (eidolum_search_forecasters).")
+                    + shape.near_names_text(key, near)
                     + _miss_text(_name_miss(key.strip()))
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]

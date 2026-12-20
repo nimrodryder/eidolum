@@ -1894,9 +1894,10 @@ async def test_a_person_is_never_swapped_for_someone_with_the_same_first_name():
     # near names, and they are named as other people.
     assert res.is_error
     text = res.content[0].text
-    assert "No exact match for 'Daniel Smithson'. Near names, not the same person: Daniel Ives" in text
+    # GR6: a shared first word is not near, so no near names either.
+    assert "No one by that name in Eidolum." in text and "Daniel Ives" not in text
     out = data(await call(api, "eidolum_search_forecasters", {"query": "Daniel Smithson"}))
-    assert [m["id"] for m in out["matches"]] == [8188] and out["searched_as"] == "daniel"
+    assert out["matches"] == [] and "searched_as" not in out
 
 
 def test_checked_lately_lists_who_was_right_most_first():

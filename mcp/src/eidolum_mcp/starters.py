@@ -69,7 +69,7 @@ def my_weekly_check(stocks: str, people: str | None = None) -> str:
     return text + (
         " Start with what changed: calls decided, new calls by forecasters ranked on each "
         "stock, and calls due soon. If a stock had a quiet week, say so in one line and give "
-        "the next check date. If this app can repeat a task on a schedule, tell me once that "
+        "when the next call on it is due. If this app can repeat a task on a schedule, tell me once that "
         f"this check can run every week. {NO_ADVICE}"
     )
 

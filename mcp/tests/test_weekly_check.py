@@ -100,7 +100,7 @@ async def test_weekly_check_says_what_happened_on_each_holding():
     assert (w["days"], w["from"], w["to"]) == (7, "2026-12-03", "2026-12-09")
     assert (w["calls_decided"], w["right"], w["close"], w["wrong"]) == (5, 3, 1, 1)
     assert (w["new_calls_by_ranked"], w["holdings_with_new_calls"], w["open_calls_due"]) == (1, 1, 2)
-    assert "decided_note" not in w
+    assert "decided_note" not in w and w["sources"] == "Wall St"
     assert text.splitlines()[0] == w["line"]  # the totals come first
 
     nv = by["NVDA"]["this_window"]
@@ -112,41 +112,45 @@ async def test_weekly_check_says_what_happened_on_each_holding():
     assert nv["new_calls_by_ranked"][0]["check_date"] == "2027-03-07"
     assert nv["due"]["calls"] == 2 and nv["due"]["first_check_date"] == "2026-12-11"
     assert nv["line"] == (
-        "Last 7 days on NVDA: 5 calls decided (3 right, 1 close, 1 wrong); new calls by ranked "
-        "forecasters: Lena Fischer (Alder & Co) said up on 2026-12-07; 2 open calls due by "
-        "2026-12-16, the first on 2026-12-11.")
+        "Last 7 days on NVDA: 5 Wall St calls decided (3 right, 1 close, 1 wrong); new Wall St "
+        "calls by ranked analysts: Lena Fischer (Alder & Co) said up on 2026-12-07; 2 open Wall St "
+        "calls due by 2026-12-16, the first on 2026-12-11.")
     assert "  " + nv["line"] in text
 
     # A quiet holding says so once, with the next date when there is one. Never padded.
     assert by["SOFI"]["this_window"]["line"] == (
-        "Nothing new on SOFI in the last 7 days: no calls decided, no new call by a ranked "
-        "forecaster, nothing due in the next 7 days. Next check date: 2027-01-20.")
-    assert by["SPY"]["this_window"]["line"].endswith("nothing due in the next 7 days, nor in the next 60.")
+        "Nothing new on SOFI in the last 7 days: no Wall St calls decided, no new Wall St call by "
+        "a ranked analyst, no Wall St call due in the next 7 days. Next call due: 2027-01-20.")
+    assert by["SPY"]["this_window"]["line"].endswith("no Wall St call due in the next 7 days, nor in the next 60.")
     assert "this_window" not in by["VOO"]  # nothing to say on a stock Eidolum lacks
 
     # One read of decided calls for every holding Eidolum has; due calls per stock.
     decided = [r for r in api.requests if r.url.path == "/api/activity/decided"]
-    assert len(decided) == 1 and _q(decided[0]) == {"tickers": "NVDA,SOFI,SPY", "days": "7"}
-    soon = sorted((_q(r)["ticker"], _q(r)["days"]) for r in api.requests
+    # GR1: every window read asks for Wall St only until PR 151's date fix.
+    assert len(decided) == 1 and _q(decided[0]) == {
+        "tickers": "NVDA,SOFI,SPY", "days": "7", "source": "wallst"}
+    soon = sorted((_q(r)["ticker"], _q(r)["days"], _q(r)["source"]) for r in api.requests
                   if r.url.path == "/api/activity/decided-soon")
-    assert soon == [("NVDA", "7"), ("SOFI", "60"), ("SOFI", "7"), ("SPY", "60"), ("SPY", "7")]
+    assert soon == [("NVDA", "7", "wallst"), ("SOFI", "60", "wallst"), ("SOFI", "7", "wallst"),
+                    ("SPY", "60", "wallst"), ("SPY", "7", "wallst")]
     assert all(r.method == "GET" for r in api.requests)
 
 
 async def test_weekly_check_before_the_server_offers_decided_calls():
-    """Live today the decided read is a draft (PR 165): the answer says so once
-    and never claims "no calls decided"."""
+    """Live today the decided read is a draft (PR 165): the answer leaves
+    decided calls out, says nothing about them (GR2) and never claims "no
+    calls decided"."""
     res = await call(_api(decided=(404, {"detail": "Not Found"})), "eidolum_portfolio_check",
                      {"tickers": ["NVDA", "SOFI"], "days": 7})
     out, text = data(res), _text(res)
     w = out["window"]
-    assert "calls_decided" not in w and "not available" in w["decided_note"]
-    assert w["decided_note"] in text
+    assert "calls_decided" not in w and "decided_note" not in w
+    assert "decided" not in w["line"] and "not available" not in text
     by = {h["ticker"]: h for h in out["holdings"]}
     assert "decided" not in by["NVDA"]["this_window"]
     assert "no calls decided" not in json.dumps(out) and "no calls decided" not in text
     assert by["SOFI"]["this_window"]["line"].startswith(
-        "No new call on SOFI by a ranked forecaster in the last 7 days, and nothing due")
+        "No new Wall St call on SOFI by a ranked analyst in the last 7 days, and no Wall St call due")
 
 
 async def test_without_days_no_window_and_no_extra_reads():
@@ -180,7 +184,7 @@ async def test_a_due_list_cut_short_gives_no_first_date():
                      {"tickers": ["NVDA"], "days": 7})
     nv = data(res)["holdings"][0]["this_window"]
     assert nv["due"]["calls"] == 40 and "first_check_date" not in nv["due"]
-    assert "40 open calls due by 2026-12-16." in nv["line"]
+    assert "40 open Wall St calls due by 2026-12-16." in nv["line"]
 
 
 async def test_ten_holdings_with_a_window_fit_6_kb_of_text():
@@ -215,3 +219,19 @@ async def test_ten_holdings_with_a_window_fit_6_kb_of_text():
         _no_leaks_in_text(text)
         assert len(text.encode()) <= 6000, (days, len(text.encode()))
         assert len(data(res)["holdings"]) == 10
+
+
+async def test_one_switch_opens_youtube_and_x_after_the_date_fix(monkeypatch):
+    """GR1: YouTube / X call dates are the day Eidolum read them until PR 151,
+    so the window is Wall St only; EIDOLUM_WINDOW_ALL_SOURCES=1 opens it."""
+    api = _api()
+    out = data(await call(api, "eidolum_portfolio_check", {"tickers": ["NVDA"], "days": 7}))
+    assert all(c["source"] == "Wall St"
+               for c in out["holdings"][0]["this_window"]["new_calls_by_ranked"])
+    monkeypatch.setenv("EIDOLUM_WINDOW_ALL_SOURCES", "1")
+    api = _api()
+    out = data(await call(api, "eidolum_portfolio_check", {"tickers": ["NVDA"], "days": 7}))
+    assert out["window"]["sources"] == "all"
+    assert all("source" not in _q(r) for r in api.requests
+               if r.url.path.startswith("/api/activity/decided"))
+    assert "by ranked forecasters" in out["window"]["line"]

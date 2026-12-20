@@ -26,6 +26,8 @@ def _api(**extra) -> FakeAPI:
         "mark tilbury": [LEAR], "mark": [LEAR],
         "morgan housel": [STANLEY], "morgan": [STANLEY],
         "dan ives": [IVES], "ubs": [UBS], "meet kevin": [KEVIN],
+        "morgan smith": [STANLEY], "daniel ivez": [IVES], "daniel": [IVES],
+        "daniel ivez jr": [],
     }
 
     def search(request):
@@ -49,20 +51,39 @@ def _text(res) -> str:
 
 async def test_a_near_name_is_never_the_answer():
     api = _api()
+    # Mark Tilbury is on Eidolum's own list of names to add: we know who was
+    # meant, so no near names at all (GR6), and the "not in Eidolum yet" note.
     res = await call(api, "eidolum_get_forecaster", {"forecaster": "Mark Tilbury"})
     assert res.is_error
-    assert "No exact match for 'Mark Tilbury'. Near names, not the same person: Mark Lear" in _text(res)
+    text = _text(res)
+    assert "Near names" not in text and "Mark Lear" not in text
+    assert "Mark Tilbury (YouTube) is not in Eidolum yet" in text
     # Mark Lear's profile was never fetched: nothing of his record can leak in.
     assert not [r for r in api.requests if r.url.path == "/api/forecaster/501"]
 
-    res = await call(api, "eidolum_check_call", {"forecaster": "Morgan Housel", "ticker": "NVDA"})
+    # A shared first word is not near (GR6): Morgan Stanley is not Morgan Housel.
+    res = await call(api, "eidolum_check_call", {"forecaster": "Morgan Smith", "ticker": "NVDA"})
     text = _text(res)
-    assert res.is_error and "Near names, not the same person: Morgan Stanley" in text
-    # Person + stock: who Eidolum does track on that stock, names only.
-    assert "On NVDA, the best checked records belong to:" in text and "Dana Whitfield (Northbank)" in text
+    assert res.is_error and "No one by that name in Eidolum." in text and "Stanley" not in text
+    # Person + stock: who Eidolum tracks on that stock; Wall St names only (GR8).
+    assert "On NVDA, the best Wall St records belong to:" in text and "Dana Whitfield (Northbank)" in text
 
     res = await call(api, "eidolum_compare", {"first": "Dan Ives", "second": "Mark Tilbury"})
-    assert res.is_error and "Near names, not the same person: Mark Lear" in _text(res)
+    assert res.is_error and "Near names" not in _text(res)
+
+
+async def test_near_means_last_word_or_two_letters():
+    assert shape.is_near("Dan Ives", IVES)                 # the last word typed
+    assert shape.is_near("Daniel Ivez", IVES)              # one letter off
+    assert shape.is_near("meetkevn", KEVIN)                # handle, one letter off
+    assert not shape.is_near("Mark Tilbury", LEAR)         # a shared first word only
+    assert not shape.is_near("Morgan Housel", STANLEY)
+    assert not shape.is_near("Gene Munster", {"id": 9, "name": "GenExDividendInvestor"})
+    # Near names carry no id and no record, in data or in text.
+    near = shape.near_names("Daniel Ivez", [IVES])
+    assert near == [{"name": "Daniel Ives", "firm": "Wedbush", "source": "Wall St"}]
+    assert "503" not in shape.near_names_text("Daniel Ivez", near)
+    assert shape.near_names_text("Jane Doe", []).startswith(" No one by that name in Eidolum. Try")
 
 
 async def test_same_name_still_found_by_prefix_firm_or_handle():
@@ -73,24 +94,35 @@ async def test_same_name_still_found_by_prefix_firm_or_handle():
     assert not shape.has_all_words("Morgan Housel", STANLEY)
 
 
-async def test_search_says_no_exact_match_and_keeps_the_rows_as_near_names():
-    out = data(await call(_api(), "eidolum_search_forecasters", {"query": "Morgan Housel"}))
+async def test_search_keeps_only_near_rows():
+    # A shared first word only: nobody near, so no rows at all (GR6).
+    out = data(await call(_api(), "eidolum_search_forecasters", {"query": "Morgan Smith"}))
+    assert out["matches"] == [] and "no_exact_match" not in out
+    assert out["hint"].startswith("No one by that name in Eidolum.")
+    # A typo: the near row stays, as a near name, with its id (search gives ids).
+    out = data(await call(_api(), "eidolum_search_forecasters", {"query": "Daniel Ivez"}))
     assert out["no_exact_match"] is True
     assert out["near_names_note"] == shape.NO_EXACT_MATCH_NOTE
-    assert [m["name"] for m in out["matches"]] == ["Morgan Stanley"]
+    assert [m["name"] for m in out["matches"]] == ["Daniel Ives"]
     assert "ask which" in out["next_step"]
+    # A name on Eidolum's own list: no near names, the "not in Eidolum yet" note.
+    out = data(await call(_api(), "eidolum_search_forecasters", {"query": "Morgan Housel"}))
+    assert out["matches"] == [] and out["not_tracked_yet"].startswith("Morgan Housel")
     out = data(await call(_api(), "eidolum_search_forecasters", {"query": "Dan Ives"}))
     assert "no_exact_match" not in out
 
 
 async def test_watchlist_names_near_names_for_a_miss():
     api = _api(**{"/api/forecaster/503/activity": (200, {"scored": [], "new": []})})
-    res = await call(api, "eidolum_watchlist", {"forecasters": ["Dan Ives", "Mark Tilbury"]})
+    res = await call(api, "eidolum_watchlist", {"forecasters": ["Dan Ives", "Daniel Ivez Jr"]})
     out = data(res)
-    assert out["not_found"] == ["Mark Tilbury"]
-    assert [n["name"] for n in out["near_names"]["Mark Tilbury"]] == ["Mark Lear"]
-    assert "Near names, not the same person: Mark Lear" in out["summary"]
-    assert "219" not in json.dumps(out["near_names"])  # names only, no record
+    assert out["not_found"] == ["Daniel Ivez Jr"]
+    res = await call(api, "eidolum_watchlist", {"forecasters": ["Dan Ives", "Daniel Ivez"]})
+    out = data(res)
+    assert out["not_found"] == ["Daniel Ivez"]
+    assert [n["name"] for n in out["near_names"]["Daniel Ivez"]] == ["Daniel Ives"]
+    assert "Near names, not the same person: Daniel Ives (Wall St)." in out["summary"]
+    assert "300" not in json.dumps(out["near_names"]) and "503" not in json.dumps(out["near_names"])
 
 
 async def test_unknown_symbol_names_similar_symbols():

@@ -91,6 +91,7 @@ h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 800; overflow-wr
 .row .val b.up { color: var(--up); } .row .val b.down { color: var(--down); }
 .split { color: var(--ink2); font-size: 13px; }
 .who-line { color: var(--ink); font-size: 13px; font-weight: 600; margin-top: 6px; }
+.new-call { color: var(--ink2); font-size: 13px; padding-left: 12px; }
 /* The one verdict a card gives: the record passed the bar. A word with its colour, never colour alone. */
 .badge.nope { color: var(--ink2); font-weight: 600; }
 .badge.weak { color: var(--bad); }
@@ -1137,25 +1138,29 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     return what + (lc.result ? ", " + cap(lc.result) : "");
   }
   // The weekly check (G1): what happened on each holding in the window.
-  // Names on the card stay Wall St (D2: no YouTube / X records before the
-  // YouTube date fix); other sources are counted, not named.
-  function windowWords(w, days) {
-    var bits = [], dec = w.decided, due = w.due || {};
+  // Each entry is [line, class]. Names on the card stay Wall St (D2: no
+  // YouTube / X records before the YouTube date fix); up to two new calls
+  // are named, one line each (GR3), with the same fields the best-record row
+  // already shows.
+  function windowWords(w, days, wall) {
+    var bits = [], dec = w.decided, due = w.due || {}, kind = wall ? "Wall St calls" : "calls";
     if (dec && dec.calls > 0)
-      bits.push(calls(dec.calls, "calls") + " decided: " + fmt(dec.right) + " right" + (dec.close ? ", " + fmt(dec.close) + " close" : "") + ", " + fmt(dec.wrong) + " wrong");
+      bits.push([calls(dec.calls, kind) + " decided: " + fmt(dec.right) + " right" + (dec.close ? ", " + fmt(dec.close) + " close" : "") + ", " + fmt(dec.wrong) + " wrong", "split"]);
     var nw = Array.isArray(w.new_calls_by_ranked) ? w.new_calls_by_ranked : [];
     if (nw.length) {
-      var named = nw.filter(function (c) { return c && c.source === "Wall St" && c.name; }).slice(0, 2).map(function (c) {
-        return c.name + (c.firm ? ", " + c.firm + "," : "") + " said " + (DIR[c.direction] || "something") + "\u00A0" + c.call_date;
+      bits.push([calls(nw.length, "new " + kind) + " by ranked " + (wall ? "analysts" : "forecasters"), "split"]);
+      var named = nw.filter(function (c) { return c && c.source === "Wall St" && c.name; });
+      named.slice(0, 2).forEach(function (c) {
+        bits.push([c.name + (c.firm ? ", " + c.firm : "") + ": said " + (DIR[c.direction] || "something") + "\u00A0" + c.call_date, "new-call"]);
       });
-      bits.push(calls(nw.length, "new calls") + " by ranked forecasters" + (named.length ? " (" + named.join("; ") + (nw.length > named.length ? "; more in the answer" : "") + ")" : ""));
+      if (nw.length > Math.min(2, named.length) && named.length) bits.push(["More in the answer", "new-call"]);
     }
-    if (due.calls > 0) bits.push(calls(due.calls, "open calls") + " due" + (due.first_check_date ? ", the first on\u00A0" + due.first_check_date : " by\u00A0" + due.to));
+    if (due.calls > 0) bits.push([calls(due.calls, "open " + kind) + " due" + (due.first_check_date ? ", the first on\u00A0" + due.first_check_date : " by\u00A0" + due.to), "split"]);
     if (bits.length) return bits;
-    var q = "nothing new" + (dec ? "" : " (new and due calls checked)");
-    if (w.next_check_date) q += ". Next check date:\u00A0" + w.next_check_date;
+    var q = "nothing new" + (wall ? " from Wall St" : "");
+    if (w.next_check_date) q += ". Next call due:\u00A0" + w.next_check_date;
     else if (w.nothing_due_in_next_60_days) q += ". Nothing due in the next 60 days";
-    return [q];
+    return [[q, "split"]];
   }
   function renderPortfolio(d) {
     var all = d.holdings.filter(function (h) { return h && h.ticker; });
@@ -1166,12 +1171,12 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     if (win) {
       var wl = el("div", "lines");
       var tot = [];
-      if (isNum(win.calls_decided)) tot.push(calls(win.calls_decided, "calls") + " decided" + (win.calls_decided ? " (" + fmt(win.right) + " right, " + fmt(win.close) + " close, " + fmt(win.wrong) + " wrong)" : ""));
-      tot.push(calls(win.new_calls_by_ranked, "new calls") + " by ranked forecasters");
-      tot.push(calls(win.open_calls_due, "open calls") + " due in the next " + win.days + " days");
+      var wallOnly = win.sources === "Wall St", kind = wallOnly ? "Wall St calls" : "calls";
+      if (isNum(win.calls_decided)) tot.push(calls(win.calls_decided, kind) + " decided" + (win.calls_decided ? " (" + fmt(win.right) + " right, " + fmt(win.close) + " close, " + fmt(win.wrong) + " wrong)" : ""));
+      tot.push(calls(win.new_calls_by_ranked, "new " + kind) + " by ranked " + (wallOnly ? "analysts" : "forecasters"));
+      tot.push(calls(win.open_calls_due, "open " + kind) + " due in the next " + win.days + " days");
       wl.appendChild(el("div", "who-line", "Last " + win.days + " days, " + win.from + " to " + win.to));
       tot.forEach(function (t) { wl.appendChild(el("div", "split", t)); });
-      if (win.decided_note) wl.appendChild(el("div", "partial", "Calls decided per stock are not available yet."));
       card.appendChild(wl);
     }
     card.appendChild(el("div", "lede", "Under each stock: the best Wall St record among analysts who called it in the past year."));
@@ -1197,8 +1202,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
       pchips.push(askChip("Who is calling " + t + " now?"));
       r.appendChild(top);
       var tw = win && h.this_window;
-      if (tw) windowWords(tw, win.days).forEach(function (line, i) {
-        r.appendChild(el("div", i ? "split" : "who-line", (i ? "" : "Last " + win.days + " days: ") + line));
+      if (tw) windowWords(tw, win.days, win.sources === "Wall St").forEach(function (b, i) {
+        r.appendChild(el("div", i ? b[1] : "who-line", (i ? "" : "Last " + win.days + " days: ") + b[0]));
       });
       if (said) r.appendChild(el("div", "split", said));
       if (cov === "could_not_load") {

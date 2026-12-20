@@ -49,7 +49,7 @@ async def test_prompt_words_follow_the_rules():
     weekly = texts["my_weekly_check"]
     assert "7-day window" in weekly and "watchlist" in weekly and "Dan Ives" in weekly
     assert "can run every week" in weekly  # the schedule, offered once, only if the app can
-    assert "next check date" in weekly
+    assert "when the next call on it is due" in weekly  # GR4: not "next check date"
     for name, text in texts.items():
         assert text.endswith(starters.NO_ADVICE), name
         low = text.lower()
