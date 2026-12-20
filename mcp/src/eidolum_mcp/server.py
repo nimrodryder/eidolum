@@ -415,8 +415,9 @@ def build_server(
             return False
         if note.get("kind") == "name":
             # A typed name is conversation data (directory policy 1.E): never
-            # sent. The usage ping's "not_found" outcome already counts that a
-            # name matched nobody, without the name.
+            # sent, and no tool asks for it any more. Kept as a guard. The
+            # usage ping's "not_found" outcome counts that a name matched
+            # nobody, without the name.
             return False
         task = None
         try:
@@ -692,8 +693,6 @@ def build_server(
             # contain it), or a well-known name Eidolum does not track yet.
             out.update(_name_miss(query.strip()))
         if not matches:
-            if not query.strip().isdigit() and await _note_gap(ctx, kind="name", value=query.strip()):
-                out["gap_counted"] = shape.GAP_COUNTED_NAME
             out["hint"] = (
                 "No match. Try a shorter part of the name, or the firm's name."
                 + (
@@ -776,8 +775,6 @@ def build_server(
                     ) from None
                 found = await _resolve(ctx, key)
                 if found is None:
-                    if await _note_gap(ctx, kind="name", value=key):
-                        raise NoMatch(f"{missing} {shape.GAP_COUNTED_NAME}") from None
                     raise NoMatch(f"{missing}{_miss_text(_name_miss(key))}") from None
                 fid_found, _, others = found
                 try:
@@ -1503,11 +1500,9 @@ def build_server(
         key = forecaster.strip()
         resolved = await _resolve(ctx, key)
         if resolved is None:
-            counted = not key.isdigit() and await _note_gap(ctx, kind="name", value=key)
             raise NoMatch(
                 f"Eidolum has no forecaster matching '{key}'. Try a shorter part of the "
                 "name or the firm's name (eidolum_search_forecasters)."
-                + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
                 + _miss_text(_name_miss(key))
             )
         fid, _, other_matches = resolved
@@ -1731,18 +1726,12 @@ def build_server(
                 seen.add(fid)
                 entries.append(r)
         not_found = [k for k, r in zip(keys, results) if r is None]
-        sent = await asyncio.gather(
-            *(_note_gap(ctx, kind="name", value=k) for k in not_found if not k.isdigit())
-        )
         if not entries:
             raise NoMatch(
                 "None of these names match a forecaster in Eidolum. Try shorter names or the "
                 "firm's name (eidolum_search_forecasters)."
-                + (f" {shape.GAP_COUNTED_NAME}" if any(sent) else "")
             )
         out = shape.watchlist(entries, not_found, days, summary, today())
-        if any(sent):
-            out["gap_counted"] = shape.GAP_COUNTED_NAME
         if left_out:
             out["not_checked"] = left_out
             out["summary"] += (
@@ -1808,13 +1797,9 @@ def build_server(
         found = await asyncio.gather(_resolve(ctx, first), _resolve(ctx, second))
         for key, f in zip((first, second), found):
             if f is None:
-                counted = not key.strip().isdigit() and await _note_gap(
-                    ctx, kind="name", value=key.strip()
-                )
                 raise NoMatch(
                     f"Eidolum has no forecaster matching '{key.strip()}'. Try a shorter part of "
                     "the name or the firm's name (eidolum_search_forecasters)."
-                    + (f" {shape.GAP_COUNTED_NAME}" if counted else "")
                 )
         (ida, _, oth_a), (idb, _, oth_b) = found  # type: ignore[misc]
         if ida == idb:

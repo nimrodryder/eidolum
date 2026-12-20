@@ -3587,10 +3587,6 @@ REQUEST_NOTE = (
     "sent unless they press Send there."
 )
 REQUEST_NOTE_SHORT = "The user can ask Eidolum to add it here (nothing is sent unless they press Send):"
-GAP_COUNTED_NAME = (
-    "Eidolum does not track this name yet. The name was counted anonymously "
-    "(nothing about the user is sent), and the most-asked names are added first."
-)
 GAP_COUNTED_TICKER = (
     "Eidolum has no calls on this yet. Listed symbols that are asked for are counted "
     "anonymously (nothing about the user is sent), and the most-asked are collected first."
