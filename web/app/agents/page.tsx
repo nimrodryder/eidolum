@@ -106,7 +106,9 @@ export default function AgentsPage() {
           <Row term="A link to check it">
             Answers about one call link to that call&rsquo;s check page, where anyone can download the sealed group and its
             public timestamp proof. Hash the list the way the file explains: the result must equal the seal, and the
-            call&rsquo;s fingerprint must be in it. The free OpenTimestamps tool shows the seal existed by that date.
+            call&rsquo;s fingerprint must be in it. Update the timestamp with the free OpenTimestamps tool, then open it: it
+            names a Bitcoin block, and that block on any block explorer must show the same value. That shows the seal
+            existed by the block&rsquo;s time.
           </Row>
           <Row term="The count behind every percentage">
             Accuracy always comes with the number of checked calls, the Right, Close and Wrong counts, and how the stocks
