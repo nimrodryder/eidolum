@@ -1405,11 +1405,14 @@ def build_server(
         ],
         ctx: Context,
         days: Annotated[
-            Literal[7, 14, 30] | None,
+            int | None,
             Field(
                 description="Also say what happened on each holding lately: calls decided, new "
-                "calls by forecasters ranked on the stock, and calls due, over this many days. "
-                "7 for a weekly check. Leave empty for the records only."
+                "calls by forecasters ranked on the stock, and calls due, over this many days: "
+                "7, 14 or 30. 7 for a weekly check. Leave empty for the records only.",
+                # Shown to the model as a closed list; checked below so a wrong
+                # value gets a sentence, not a validation dump.
+                json_schema_extra={"enum": [7, 14, 30, None]},
             ),
         ] = None,
     ) -> dict[str, Any]:
@@ -1433,6 +1436,11 @@ def build_server(
         and how earlier calls ended; it does not rate the portfolio or say
         what to buy or sell.
         """
+        if days is not None and days not in shape.PORTFOLIO_WINDOWS:
+            raise BadInput(
+                f"days can be 7, 14 or 30 (7 for a weekly check), not {days}. "
+                "Leave it empty for the records only."
+            )
         seen: list[tuple[str, str]] = []
         for raw in tickers:
             if not raw.strip():

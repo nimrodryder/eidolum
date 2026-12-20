@@ -160,6 +160,8 @@ async def test_without_days_no_window_and_no_extra_reads():
 async def test_window_takes_7_14_or_30_days_only():
     res = await call(_api(), "eidolum_portfolio_check", {"tickers": ["NVDA"], "days": 5})
     assert res.is_error
+    assert "days can be 7, 14 or 30 (7 for a weekly check), not 5." in res.content[0].text
+    assert "validation" not in res.content[0].text
     res = await call(_api(), "eidolum_portfolio_check", {"tickers": ["NVDA"], "days": 30})
     assert data(res)["window"]["from"] == "2026-11-10"
 
