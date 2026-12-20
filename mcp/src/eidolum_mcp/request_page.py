@@ -116,7 +116,7 @@ def page_html() -> str:
 <link rel="stylesheet" href="/try.css">
 </head>
 <body>
-<header class="top"><a href="/" aria-label="Eidolum plug-in home">{_logo_svg()}</a></header>
+<header class="top">{_logo_svg()}</header>
 <main>
 <h1>Ask Eidolum to add it</h1>
 <p class="sub">Tell Eidolum which finance channel, account or video to check next. The most-asked are added first; there is no date for it.</p>
