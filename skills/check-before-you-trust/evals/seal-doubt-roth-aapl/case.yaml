@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: seal-doubt-roth-aapl
+expected_outcome: |
+  Checks the call once with the verify tool, quotes its seal (sealed on Dec 13, 2026, unchanged since), says honestly that it was sealed after it was made and after its check day, says a seal does not show the call was right, links the check page, and uses "sealed" (never "locked" or "verified").
