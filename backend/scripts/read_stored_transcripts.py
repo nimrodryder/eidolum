@@ -61,15 +61,26 @@ def _session(engine):
 
 
 QUEUE_SQL = """
-SELECT v.video_id, v.channel_name, v.title, v.publish_date,
+SELECT v.youtube_video_id, v.channel_name, v.title, v.publish_date,
        length(t.transcript_text) AS chars
 FROM youtube_videos v
-JOIN video_transcripts t ON t.video_id = v.video_id
+JOIN video_transcripts t ON t.video_id = v.youtube_video_id
 WHERE v.transcript_status = ANY(:statuses)
   AND coalesce(v.title, '') NOT ILIKE :shortpat
   AND length(t.transcript_text) >= 200
 ORDER BY (v.channel_name = ANY(:best)) DESC, v.publish_date DESC NULLS LAST
 """
+
+
+def best_channels(db) -> list:
+    """The worker's best channels plus RECOVERY_EXTRA_CHANNELS (comma list),
+    the same set the running PC worker reads first."""
+    best = list(cc._best_channels(db))
+    extra = os.environ.get("RECOVERY_EXTRA_CHANNELS", "")
+    for name in (x.strip() for x in extra.split(",")):
+        if name and name not in best:
+            best.append(name)
+    return best
 
 
 def load_done(path: str) -> set:
@@ -165,7 +176,7 @@ def fetch_texts(db, ids: list) -> dict:
 def cmd_count(args) -> int:
     engine = _engine()
     db = _session(engine)
-    best = cc._best_channels(db)
+    best = best_channels(db)
     rows = queue(db, best, set(), 10 ** 9)
     nb = sum(1 for r in rows if r["best"])
     chars = sum(r["chars"] for r in rows)
@@ -179,7 +190,7 @@ def cmd_count(args) -> int:
 def cmd_run(args) -> int:
     engine = _engine()
     db = _session(engine)
-    best = cc._best_channels(db)
+    best = best_channels(db)
     done = load_done(args.out)
     todo = queue(db, best, done, args.max_videos)
     db.rollback()
