@@ -10,6 +10,9 @@
 set -u
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export HOME="${HOME:-/home/nimroddd}"
+# Long-lived Claude login (claude setup-token, 2026-12-21) so claude -p does not
+# stop when the interactive login expires. Mode-600 file, not in git.
+[ -f "$HOME/.eidolum_claude_env" ] && . "$HOME/.eidolum_claude_env"
 
 OPS="$HOME/eidolum-ops"
 QA="$HOME/quantanalytics"
