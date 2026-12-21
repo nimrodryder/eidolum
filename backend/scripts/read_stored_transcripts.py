@@ -73,11 +73,13 @@ ORDER BY (v.channel_name = ANY(:best)) DESC, v.publish_date DESC NULLS LAST
 
 
 def best_channels(db) -> list:
-    """The worker's best channels plus RECOVERY_EXTRA_CHANNELS (comma list),
-    the same set the running PC worker reads first."""
+    """The worker's best channels plus RECOVERY_EXTRA_CHANNELS, the same set
+    the running PC worker reads first. The worker's value is ';'-separated
+    (names can contain commas); a plain comma list is accepted when no ';'."""
     best = list(cc._best_channels(db))
     extra = os.environ.get("RECOVERY_EXTRA_CHANNELS", "")
-    for name in (x.strip() for x in extra.split(",")):
+    sep = ";" if ";" in extra else ","
+    for name in (x.strip() for x in extra.split(sep)):
         if name and name not in best:
             best.append(name)
     return best
