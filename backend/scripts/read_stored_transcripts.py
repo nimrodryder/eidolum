@@ -39,6 +39,14 @@ UNREAD_STATUSES = ("classifier_error",)
 MAX_BATCH_VIDEOS = cc.MAX_BATCH_VIDEOS
 MAX_BATCH_CHARS = cc.MAX_BATCH_CHARS
 MODEL = os.environ.get("STORED_READER_MODEL", "sonnet")
+# Lean mode (default on): no Claude Code tools and a one-line system prompt
+# instead of the full Claude Code one. The classification prompt is fully
+# self-contained, and on 2026-12-21 the default system prompt + tool
+# definitions were ~2/3 of the tokens per video. STORED_READER_LEAN=0 = old.
+LEAN = os.environ.get("STORED_READER_LEAN", "1").strip() != "0"
+LEAN_SYSTEM = ("You extract stock-market predictions from video transcripts. "
+               "Follow the user's instructions exactly and answer with the JSON "
+               "they ask for, nothing else.")
 
 
 def _engine():
@@ -136,6 +144,9 @@ def run_claude(prompt: str) -> tuple[list, dict]:
     usage). Raises UsageLimit on any limit answer, RuntimeError otherwise."""
     cmd = [cc._claude_bin(), "-p", "--output-format", "json", "--model", MODEL,
            "--strict-mcp-config", "--no-session-persistence"]
+    if LEAN:
+        cmd += ["--tools", "", "--disable-slash-commands",
+                "--system-prompt", LEAN_SYSTEM]
     os.makedirs(cc.CC_CWD, exist_ok=True)
     t0 = time.time()
     proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
@@ -154,6 +165,7 @@ def run_claude(prompt: str) -> tuple[list, dict]:
         raise RuntimeError(f"claude_is_error: {str(env.get('result'))[:200]}")
     entries = cc._extract_json_array(env.get("result") or "")
     if entries is None:
+        run_claude.last_raw = env.get("result") or ""  # type: ignore[attr-defined]
         raise RuntimeError(f"unparseable: {(env.get('result') or '')[:200]}")
     u = env.get("usage") or {}
     usage = {
@@ -208,13 +220,27 @@ def cmd_run(args) -> int:
             prompt = cc.build_cc_prompt({v["video_id"]: texts.get(v["video_id"], "") for v in b},
                                         conditional=True, long_horizon_rule=True,
                                         target_hygiene=True)
-            try:
-                entries, usage = run_claude(prompt)
-            except UsageLimit as e:
-                print(f"USAGE LIMIT - stopping: {e}", flush=True)
+            entries = usage = None
+            for attempt in (1, 2):
+                try:
+                    entries, usage = run_claude(prompt)
+                    break
+                except UsageLimit as e:
+                    print(f"USAGE LIMIT - stopping: {e}", flush=True)
+                    entries = "limit"
+                    break
+                except Exception as e:
+                    print(f"batch error (try {attempt}) {[v['video_id'] for v in b]}: {e}", flush=True)
+                    raw = getattr(run_claude, "last_raw", None)
+                    if raw:
+                        with open(args.out + ".errors.jsonl", "a", encoding="utf-8") as ef:
+                            ef.write(json.dumps({"video_ids": [v["video_id"] for v in b],
+                                                 "error": str(e)[:300], "raw": raw},
+                                                ensure_ascii=False) + "\n")
+                        run_claude.last_raw = None  # type: ignore[attr-defined]
+            if entries == "limit":
                 break
-            except Exception as e:
-                print(f"batch error {[v['video_id'] for v in b]}: {e}", flush=True)
+            if usage is None:
                 continue
             by_vid = {}
             for ent in entries or []:
@@ -227,6 +253,7 @@ def cmd_run(args) -> int:
                 share = v["chars"] / total_chars
                 f.write(json.dumps({
                     **v, "predictions": preds, "read_at": stamp, "model": MODEL,
+                    "lean": LEAN,
                     "batch_size": len(b),
                     "usage_share": {k: (round(val * share, 6) if isinstance(val, (int, float)) else val)
                                     for k, val in usage.items()},
