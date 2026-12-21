@@ -73,7 +73,15 @@ _REAL = {"start": None, "last": None, "stopped": False}
 # isRetweet) plus isReply. It takes an X search query, so ingest asks only for
 # tweets since the account's last scan and (optionally) skips replies.
 SCOUT_ACTOR = os.environ.get("X_SCOUT_ACTOR", "").strip() or APIFY_ACTOR
-SEARCH_ACTOR = SCOUT_ACTOR.startswith("kaitoeasyapi")
+# Any actor that takes an X search query (from:handle since:...) can stand in
+# for kaitoeasyapi's (discontinued 2026-12-18, 410 Gone): set
+# X_SCOUT_SEARCH=1 and give its input shape in X_SCOUT_SEARCH_INPUT, a JSON
+# template where "{query}" and "{max}" are filled per account, e.g.
+#   {"searchTerms": ["{query}"], "maxItems": "{max}", "sort": "Latest"}
+# ("{max}" as a whole string value becomes an int). Unset = kaito's shape.
+SEARCH_ACTOR = (SCOUT_ACTOR.startswith("kaitoeasyapi")
+                or os.environ.get("X_SCOUT_SEARCH", "").strip().lower() in ("1", "true", "yes", "on"))
+SEARCH_INPUT = os.environ.get("X_SCOUT_SEARCH_INPUT", "").strip()
 APIFY_PER_TWEET = _envf("X_SCOUT_PER_TWEET_USD", APIFY_PER_TWEET)
 SKIP_REPLIES = os.environ.get("X_SCOUT_SKIP_REPLIES", "").strip().lower() in ("1", "true", "yes", "on")
 SINCE_DEFAULT_DAYS = int(_envf("X_SCOUT_SINCE_DEFAULT_DAYS", 7))
@@ -82,6 +90,10 @@ SINCE_DEFAULT_DAYS = int(_envf("X_SCOUT_SINCE_DEFAULT_DAYS", 7))
 # per run, skip = never scanned. Promoted handles not listed count as rotate.
 TIERS_PATH = os.environ.get("X_SCOUT_TIERS_FILE", "").strip()
 _LAST_RUN = {"status": None}
+# Per-process actor run outcomes, so a dead actor (every run FAILED, e.g. 410
+# "permanently discontinued") ends the script non-zero instead of reading as
+# a quiet day with 0 tweets (2026-12-19..21 went unnoticed that way).
+RUN_STATS = {"tried": 0, "succeeded": 0, "failed": 0, "last_error": ""}
 # Discovery / probe / carry-over still send apidojo-style input; the search
 # actor would ignore twitterHandles and run its default query. Ingest only.
 if SEARCH_ACTOR and not INGEST_ONLY:
@@ -222,9 +234,12 @@ def apify_run(payload, est_tweets, state):
         return [], 0.0
     try:
         _LAST_RUN["status"] = None
+        RUN_STATS["tried"] += 1
         r = httpx.post(f"{APIFY}/acts/{SCOUT_ACTOR}/runs", headers=_APIFY_HEADERS, json=payload, timeout=30)
         if r.status_code != 201:
             print(f"[scout] apify start {r.status_code}: {r.text[:160]}", flush=True)
+            RUN_STATS["failed"] += 1
+            RUN_STATS["last_error"] = f"start {r.status_code}: {r.text[:160]}"
             return [], 0.0
         rid = r.json()["data"]["id"]
         d = None
@@ -234,6 +249,12 @@ def apify_run(payload, est_tweets, state):
             if d["status"] in ("SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"):
                 break
         _LAST_RUN["status"] = d["status"]
+        if d["status"] == "SUCCEEDED":
+            RUN_STATS["succeeded"] += 1
+        else:
+            RUN_STATS["failed"] += 1
+            RUN_STATS["last_error"] = f"{d['status']}: {str(d.get('statusMessage') or '')[:200]}"
+            print(f"[scout] actor run {d['status']}: {RUN_STATS['last_error']}", flush=True)
         usd = float(d.get("usageTotalUsd") or 0.0)
         add_spend(state, usd)
         save_json(STATE_PATH, state)   # persist budget after every run (crash-safe cap)
@@ -299,7 +320,31 @@ def ingest_payload(h, rec):
     q = f"from:{h} since:{since.strftime('%Y-%m-%d')}"
     if SKIP_REPLIES:
         q += " -filter:replies"
+    if SEARCH_INPUT:
+        return search_input(q, INGEST_DEPTH)
     return {"searchTerms": [q], "maxItems": INGEST_DEPTH, "queryType": "Latest"}
+
+
+def search_input(query, n, template=None):
+    """Fill X_SCOUT_SEARCH_INPUT's "{query}" / "{max}" placeholders."""
+    tpl = json.loads(template if template is not None else SEARCH_INPUT)
+
+    def fill(v):
+        if isinstance(v, dict):
+            return {k: fill(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [fill(x) for x in v]
+        if v == "{max}":
+            return int(n)
+        if isinstance(v, str):
+            return v.replace("{query}", query).replace("{max}", str(n))
+        return v
+    return fill(tpl)
+
+
+def actor_broken():
+    """True when actor runs were tried and none succeeded."""
+    return RUN_STATS["tried"] > 0 and RUN_STATS["succeeded"] == 0
 
 
 def load_tiers():
@@ -699,13 +744,20 @@ def main(live):
     print(f"  would-ingest predictions: {would_ingest_total}")
     print(f"  candidates in backlog: {sum(1 for r in state['handles'].values() if r.get('status')=='candidate')}")
     print(f"  state: {STATE_PATH} | CSV: {CSV_OUT}")
+    print(f"  actor runs: {RUN_STATS['tried']} tried, {RUN_STATS['succeeded']} succeeded, "
+          f"{RUN_STATS['failed']} failed")
     if not live:
         print("  [DRY-RUN] No production writes. Local scout state updated (probe results cached, "
               "so the live run won't re-probe/re-spend).")
+    if actor_broken():
+        print(f"  ACTOR BROKEN: every run of {SCOUT_ACTOR} failed (last: {RUN_STATS['last_error']}). "
+              "Exiting 2 so the day is not marked done.", flush=True)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", action="store_true")
     a = ap.parse_args()
-    main(a.live)
+    sys.exit(main(a.live))

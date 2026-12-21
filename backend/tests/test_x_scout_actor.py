@@ -1,0 +1,94 @@
+"""x_scout actor handling: a dead actor must fail the run, and any search
+actor's input shape can be given by env (kaitoeasyapi's actor was
+discontinued 2026-12-18 and runs kept "succeeding" with 0 tweets)."""
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+BACKEND = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND))
+sys.path.insert(0, str(BACKEND / "scripts"))
+
+import x_scout  # noqa: E402
+
+
+def _resp(code, data=None, text=""):
+    r = MagicMock()
+    r.status_code = code
+    r.text = text
+    r.json.return_value = {"data": data or {}}
+    return r
+
+
+class SearchInputTest(unittest.TestCase):
+    def test_template_filled(self):
+        tpl = '{"searchTerms": ["{query}"], "maxItems": "{max}", "sort": "Latest", "x": {"q": "{query}"}}'
+        got = x_scout.search_input("from:abc since:2026-12-01", 20, tpl)
+        self.assertEqual(got, {"searchTerms": ["from:abc since:2026-12-01"], "maxItems": 20,
+                               "sort": "Latest", "x": {"q": "from:abc since:2026-12-01"}})
+
+    def test_ingest_payload_uses_template(self):
+        tpl = '{"query": "{query}", "limit": "{max}"}'
+        with patch.object(x_scout, "SEARCH_ACTOR", True), patch.object(x_scout, "SEARCH_INPUT", tpl), \
+                patch.object(x_scout, "SKIP_REPLIES", True):
+            got = x_scout.ingest_payload("abc", {"last_ingested": "2026-12-20T05:00:00+00:00"})
+        self.assertEqual(got, {"query": "from:abc since:2026-12-19 -filter:replies",
+                               "limit": x_scout.INGEST_DEPTH})
+
+    def test_default_shape_unchanged(self):
+        with patch.object(x_scout, "SEARCH_ACTOR", True), patch.object(x_scout, "SEARCH_INPUT", ""), \
+                patch.object(x_scout, "SKIP_REPLIES", False):
+            got = x_scout.ingest_payload("abc", {"last_ingested": "2026-12-20T05:00:00+00:00"})
+        self.assertEqual(got["queryType"], "Latest")
+        self.assertEqual(got["searchTerms"], ["from:abc since:2026-12-19"])
+
+
+class ActorBrokenTest(unittest.TestCase):
+    def setUp(self):
+        x_scout.RUN_STATS.update(tried=0, succeeded=0, failed=0, last_error="")
+        self.state = {"spend": {}}
+        self.p = [patch.object(x_scout, "real_guard_ok", return_value=True),
+                  patch.object(x_scout, "spent_today", return_value=0.0),
+                  patch.object(x_scout, "add_spend"), patch.object(x_scout, "save_json"),
+                  patch.object(x_scout.time, "sleep")]
+        for p in self.p:
+            p.start()
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+
+    def test_failed_runs_mark_broken(self):
+        failed = {"id": "r1", "status": "FAILED", "usageTotalUsd": 0,
+                  "statusMessage": "This Actor has been permanently discontinued (410 Gone)"}
+        with patch.object(x_scout.httpx, "post", return_value=_resp(201, {"id": "r1"})), \
+                patch.object(x_scout.httpx, "get", return_value=_resp(200, failed)):
+            items, _ = x_scout.apify_run({"q": 1}, 10, self.state)
+            x_scout.apify_run({"q": 1}, 10, self.state)
+        self.assertEqual(items, [])
+        self.assertTrue(x_scout.actor_broken())
+        self.assertIn("410", x_scout.RUN_STATS["last_error"])
+
+    def test_start_error_counts(self):
+        with patch.object(x_scout.httpx, "post", return_value=_resp(404, text="not found")):
+            x_scout.apify_run({"q": 1}, 10, self.state)
+        self.assertTrue(x_scout.actor_broken())
+
+    def test_one_success_is_not_broken(self):
+        ok = {"id": "r1", "status": "SUCCEEDED", "usageTotalUsd": 0.001, "defaultDatasetId": "d"}
+        bad = {"id": "r2", "status": "FAILED", "usageTotalUsd": 0}
+        gets = [_resp(200, ok), MagicMock(json=MagicMock(return_value=[{"id": "1"}])), _resp(200, bad)]
+        with patch.object(x_scout.httpx, "post", return_value=_resp(201, {"id": "r"})), \
+                patch.object(x_scout.httpx, "get", side_effect=gets):
+            items, _ = x_scout.apify_run({"q": 1}, 10, self.state)
+            x_scout.apify_run({"q": 1}, 10, self.state)
+        self.assertEqual(items, [{"id": "1"}])
+        self.assertFalse(x_scout.actor_broken())
+
+    def test_no_runs_is_not_broken(self):
+        self.assertFalse(x_scout.actor_broken())
+
+
+if __name__ == "__main__":
+    unittest.main()
