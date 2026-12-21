@@ -119,6 +119,30 @@ class PureLogic(unittest.TestCase):
         self.assertEqual(g.video_seconds_from_usage(got["usage"][0]), 61)
 
 
+class RecitationFallback(unittest.TestCase):
+    def test_quotes_only_when_transcript_refused(self):
+        refused = _Resp(200, {"candidates": [{"finishReason": "RECITATION"}]})
+        calls_only = [{"video_id": "abcdefghijk", "predictions": [
+            {"ticker": "TSLA", "direction": "bearish", "verbatim_quote": "Tesla drops from here",
+             "source_timestamp_seconds": 140}]}]
+        posts = []
+
+        def fake_post(url, headers, json, timeout):  # noqa: A002
+            posts.append(json)
+            return refused if len(posts) == 1 else _answer(calls_only)
+
+        v = {"video_id": "abcdefghijk", "channel_name": "C", "title": "T",
+             "publish_iso": "2026-01-02T00:00:00Z"}
+        with mock.patch.object(g.requests, "post", side_effect=fake_post), \
+                mock.patch.object(g.time, "sleep"):
+            got = g.read_one({"key": "k", "model": "m"}, v)
+        self.assertEqual(len(posts), 2)  # no text pass on a quotes-only read
+        self.assertNotIn('"transcript"', posts[1]["contents"][0]["parts"][1]["text"].split("VIDEO")[-1])
+        self.assertTrue(got["quotes_only"])
+        self.assertEqual(got["segments"], [{"t": 140, "text": "Tesla drops from here"}])
+        self.assertEqual([p["ticker"] for p in got["merged"]], ["TSLA"])
+
+
 @unittest.skipUnless(os.environ.get("TEST_PG_DSN"), "TEST_PG_DSN not set")
 class EndToEndPostgres(unittest.TestCase):
     """Real production write path (validator, timestamp gate, insert) on a

@@ -53,7 +53,7 @@ def run(test_path, out_path, limit):
         try:
             got = g.read_one(cfg, video)
             row = {"video_id": t["video_id"], "seconds": round(time.time() - t0, 1),
-                   **{k: got[k] for k in ("segments", "video_preds", "text_preds",
+                   **{k: got.get(k) for k in ("segments", "video_preds", "text_preds", "quotes_only",
                                           "merged", "usage")}}
         except g.QuotaExhausted as e:
             print("daily free quota used up, stopping:", str(e)[:200], flush=True)

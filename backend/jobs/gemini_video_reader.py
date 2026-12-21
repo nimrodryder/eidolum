@@ -194,7 +194,16 @@ def gemini_generate(key: str, model: str, parts: list, *, video: bool,
                     (j.get("promptFeedback") or {}).get("blockReason")
                 raise VideoRejected(f"empty answer ({reason})")
             text = "".join(p.get("text", "") for p in cands[0]["content"]["parts"])
-            return _parse_json(text), j.get("usageMetadata", {})
+            try:
+                return _parse_json(text), j.get("usageMetadata", {})
+            except ValueError as e:
+                # Broken JSON (seen once on a long transcript): ask again with
+                # a little randomness so the retry is not byte-identical.
+                last = f"bad JSON: {e}"
+                body["generationConfig"]["temperature"] = 0.3
+                if attempt >= 1:
+                    raise RuntimeError(f"Gemini returned broken JSON twice: {e}")
+                continue
         msg = r.text[:600]
         if r.status_code == 429:
             low = msg.lower()
@@ -224,13 +233,44 @@ def _entry_predictions(results, video_id: str) -> list:
     return out
 
 
+QUOTES_ONLY_TASK = """
+
+THIS REQUEST IS DIFFERENT FROM THE TEXT ABOVE IN ONE WAY: you are given the video itself (attached), not a transcript. Return the JSON array described above, with exactly one entry whose video_id is the id given below. Apply every rule above. verbatim_quote = the speaker's words for the call (keep it short, one sentence). Also give each prediction "source_timestamp_seconds": the second in the video where its quote starts.
+"""
+
+
+def _quotes_only_prompt(video: dict) -> str:
+    return video_prompt(video).replace(VIDEO_TASK, QUOTES_ONLY_TASK)
+
+
 def read_video(key: str, model: str, video: dict) -> dict:
-    """VIDEO pass. Returns {"segments": [...], "predictions": [...], "usage": {}}."""
-    parts = [
-        {"file_data": {"file_uri": f"https://www.youtube.com/watch?v={video['video_id']}"}},
-        {"text": video_prompt(video)},
-    ]
-    ans, usage = gemini_generate(key, model, parts, video=True)
+    """VIDEO pass. Returns {"segments", "predictions", "usage", "quotes_only"}.
+
+    Gemini sometimes refuses to write out a full transcript (finishReason
+    RECITATION). Then it is asked again for the calls only, each with its
+    second in the video; the "transcript" becomes those quotes at those
+    seconds, so the timestamp gate uses Gemini's own timing."""
+    uri = {"file_data": {"file_uri": f"https://www.youtube.com/watch?v={video['video_id']}"}}
+    try:
+        ans, usage = gemini_generate(key, model, [uri, {"text": video_prompt(video)}], video=True)
+    except VideoRejected as e:
+        if "RECITATION" not in str(e):
+            raise
+        time.sleep(4)
+        ans, usage = gemini_generate(key, model, [uri, {"text": _quotes_only_prompt(video)}],
+                                     video=True)
+        preds = _entry_predictions(ans, video["video_id"])
+        segs = []
+        for p in preds:
+            q = str(p.get("verbatim_quote") or "").strip()
+            try:
+                t = int(float(p.get("source_timestamp_seconds")))
+            except (TypeError, ValueError):
+                continue
+            if q:
+                segs.append({"t": max(0, t), "text": q})
+        segs.sort(key=lambda s: s["t"])
+        return {"segments": segs, "predictions": preds, "usage": usage, "quotes_only": True}
     if isinstance(ans, list):  # model skipped the wrapper object
         ans = {"transcript": [], "results": ans}
     segs = []
@@ -247,7 +287,7 @@ def read_video(key: str, model: str, video: dict) -> dict:
     segs.sort(key=lambda s: s["t"])
     return {"segments": segs,
             "predictions": _entry_predictions(ans.get("results"), video["video_id"]),
-            "usage": usage}
+            "usage": usage, "quotes_only": False}
 
 
 def classify_text(key: str, model: str, video: dict, transcript_text: str) -> tuple:
@@ -498,19 +538,37 @@ def install_shims() -> None:
     ycm.classify_video = _shim_classify_video
 
 
-def write_video(db, video: dict, transcript_data: dict, preds: list, model: str) -> tuple:
-    """Run the production path. Returns (inserted, status)."""
+def write_video(db, video: dict, transcript_data: dict, preds: list, model: str,
+                quotes_only: bool = False) -> tuple:
+    """Run the production path. Returns (inserted, status).
+
+    quotes_only: Gemini gave calls + seconds but no full transcript. Then the
+    evidence store is skipped (its first capture is permanent and must stay a
+    real transcript), and a video with no calls is just marked read."""
     from sqlalchemy import text as sql_text
     from jobs.youtube_channel_monitor import _process_one_video, _record_processed_video
+    import jobs.video_transcript_store as vts
     vid = video["video_id"]
+    if quotes_only and not transcript_data.get("text"):
+        _record_processed_video(db, vid, video["channel_name"], video["title"],
+                                video["description"], video["publish_iso"],
+                                "ok_no_predictions", 0, 0)
+        db.commit()
+        return 0, "ok_no_predictions"
+    real_capture = vts.capture_transcript
+    if quotes_only:
+        vts.capture_transcript = lambda *a, **k: None
     _TRANSCRIPT_CACHE[vid] = transcript_data
     _PRED_CACHE[vid] = preds
     chan = db.execute(sql_text(
         "SELECT youtube_channel_id FROM youtube_channels WHERE channel_name = :c LIMIT 1"),
         {"c": video["channel_name"]}).fetchone()
-    inserted, tchars, status = _process_one_video(
-        db, video["channel_name"], chan[0] if chan else None, vid, video["title"],
-        video["publish_iso"], defaultdict(int))
+    try:
+        inserted, tchars, status = _process_one_video(
+            db, video["channel_name"], chan[0] if chan else None, vid, video["title"],
+            video["publish_iso"], defaultdict(int))
+    finally:
+        vts.capture_transcript = real_capture
     _record_processed_video(db, vid, video["channel_name"], video["title"],
                             video["description"], video["publish_iso"], status, tchars,
                             inserted)
@@ -536,11 +594,11 @@ def read_one(cfg: dict, video: dict) -> dict:
     v = read_video(cfg["key"], cfg["model"], video)
     text = " ".join(s["text"] for s in v["segments"])
     text_preds, text_usage = ([], {})
-    if text:
+    if text and not v.get("quotes_only"):
         time.sleep(4)  # stay far under the per-minute request limit
         text_preds, text_usage = classify_text(cfg["key"], cfg["model"], video, text)
     return {"segments": v["segments"], "video_preds": v["predictions"],
-            "text_preds": text_preds,
+            "text_preds": text_preds, "quotes_only": bool(v.get("quotes_only")),
             "merged": merge_predictions(v["predictions"], text_preds),
             "usage": [v["usage"], text_usage]}
 
@@ -633,14 +691,15 @@ def run_gemini_reader(db=None, max_videos: int | None = None) -> dict:
             used = seconds or video_seconds_from_usage(got["usage"][0])
             usage["video_seconds"] += int(used or 0)
             usage["requests"] += 2
-            if not got["segments"]:
+            if not got["segments"] and not got.get("quotes_only"):
                 unclaim(db, vid, "empty_transcript")
                 usage["errors"] += 1
                 save_usage(db, usage)
                 continue
             try:
                 inserted, status = write_video(db, video, build_transcript_data(got["segments"]),
-                                               got["merged"], cfg["model"])
+                                               got["merged"], cfg["model"],
+                                               quotes_only=got.get("quotes_only", False))
             except Exception as e:
                 unclaim(db, vid, video["old_status"])
                 usage["errors"] += 1
