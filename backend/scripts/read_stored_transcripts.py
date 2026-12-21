@@ -1,0 +1,266 @@
+"""Read stored-but-never-read YouTube transcripts with Claude (Max plan, $0).
+
+~19k videos have a transcript in video_transcripts but were never classified
+(transcript_status 'classifier_error' etc.). This script sends those stored
+texts to `claude -p --model sonnet` with the SAME live prompt the PC worker
+uses (build_cc_prompt, conditional + long_horizon_rule + target_hygiene),
+best channels first, newest first.
+
+It makes NO database writes. Every batch's calls and Claude token usage go to
+a holding JSONL file (one line per video). Inserting the calls is a separate,
+later step, because stored transcripts carry no timing and the production
+timestamp gate needs a second for every YouTube call.
+
+Quota safety: on a usage/rate-limit answer it STOPS (never waits it out), so
+it can't sit on the plan and crowd out the regular worker or the owner's own
+Claude use. --max-videos / --max-minutes cap each run; --pace adds a pause
+between batches.
+
+Usage (WSL, in the repo's backend folder, DATABASE_URL set):
+  python3 scripts/read_stored_transcripts.py count
+  python3 scripts/read_stored_transcripts.py run OUT.jsonl --max-videos 40
+  python3 scripts/read_stored_transcripts.py usage OUT.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from scripts import cc_recover_classifier_errors as cc  # noqa: E402
+
+UNREAD_STATUSES = ("classifier_error",)
+MAX_BATCH_VIDEOS = cc.MAX_BATCH_VIDEOS
+MAX_BATCH_CHARS = cc.MAX_BATCH_CHARS
+MODEL = os.environ.get("STORED_READER_MODEL", "sonnet")
+
+
+def _engine():
+    from sqlalchemy import create_engine
+    url = os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_PUBLIC_URL")
+    if not url:
+        raise SystemExit("DATABASE_URL is not set")
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return create_engine(url, pool_pre_ping=True)
+
+
+def _session(engine):
+    from sqlalchemy.orm import sessionmaker
+    db = sessionmaker(bind=engine)()
+    # Read-only: any accidental write fails at the server.
+    from sqlalchemy import text as sql_text
+    db.execute(sql_text("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY"))
+    return db
+
+
+QUEUE_SQL = """
+SELECT v.video_id, v.channel_name, v.title, v.publish_date,
+       length(t.transcript_text) AS chars
+FROM youtube_videos v
+JOIN video_transcripts t ON t.video_id = v.video_id
+WHERE v.transcript_status = ANY(:statuses)
+  AND coalesce(v.title, '') NOT ILIKE :shortpat
+  AND length(t.transcript_text) >= 200
+ORDER BY (v.channel_name = ANY(:best)) DESC, v.publish_date DESC NULLS LAST
+"""
+
+
+def load_done(path: str) -> set:
+    done = set()
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    done.add(json.loads(line)["video_id"])
+                except Exception:
+                    pass
+    return done
+
+
+def queue(db, best: list, done: set, limit: int) -> list:
+    from sqlalchemy import text as sql_text
+    rows = db.execute(sql_text(QUEUE_SQL), {
+        "statuses": list(UNREAD_STATUSES), "best": best, "shortpat": "%#short%",
+    }).fetchall()
+    out = []
+    for r in rows:
+        if r[0] in done:
+            continue
+        out.append({"video_id": r[0], "channel_name": r[1], "title": r[2],
+                    "publish_date": r[3].isoformat() if r[3] else None,
+                    "chars": int(r[4] or 0), "best": r[1] in best})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def batches(videos: list) -> list:
+    out, cur, size = [], [], 0
+    for v in videos:
+        if cur and (len(cur) >= MAX_BATCH_VIDEOS or size + v["chars"] > MAX_BATCH_CHARS):
+            out.append(cur)
+            cur, size = [], 0
+        cur.append(v)
+        size += v["chars"]
+    if cur:
+        out.append(cur)
+    return out
+
+
+class UsageLimit(Exception):
+    pass
+
+
+def run_claude(prompt: str) -> tuple[list, dict]:
+    """One `claude -p` call on the subscription. Returns (entries, envelope
+    usage). Raises UsageLimit on any limit answer, RuntimeError otherwise."""
+    cmd = [cc._claude_bin(), "-p", "--output-format", "json", "--model", MODEL,
+           "--strict-mcp-config", "--no-session-persistence"]
+    os.makedirs(cc.CC_CWD, exist_ok=True)
+    t0 = time.time()
+    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
+                          cwd=cc.CC_CWD, env=cc._subprocess_env(),
+                          timeout=cc.CLAUDE_TIMEOUT)
+    blob = ((proc.stdout or "") + "\n" + (proc.stderr or "")).lower()
+    if ("usage limit" in blob or "rate limit" in blob or "limit reached" in blob
+            or "limit will reset" in blob or '"api_error_status":429' in blob
+            or '"api_error_status": 429' in blob
+            or ("hit your" in blob and "limit" in blob)):
+        raise UsageLimit((proc.stdout or proc.stderr or "")[:300])
+    if proc.returncode != 0:
+        raise RuntimeError(f"claude_exit_{proc.returncode}: {(proc.stderr or '')[:200]}")
+    env = json.loads(proc.stdout)
+    if env.get("is_error"):
+        raise RuntimeError(f"claude_is_error: {str(env.get('result'))[:200]}")
+    entries = cc._extract_json_array(env.get("result") or "")
+    if entries is None:
+        raise RuntimeError(f"unparseable: {(env.get('result') or '')[:200]}")
+    u = env.get("usage") or {}
+    usage = {
+        "input_tokens": u.get("input_tokens", 0),
+        "cache_creation_input_tokens": u.get("cache_creation_input_tokens", 0),
+        "cache_read_input_tokens": u.get("cache_read_input_tokens", 0),
+        "output_tokens": u.get("output_tokens", 0),
+        "total_cost_usd": env.get("total_cost_usd"),
+        "duration_ms": int((time.time() - t0) * 1000),
+    }
+    return entries, usage
+
+
+def fetch_texts(db, ids: list) -> dict:
+    from sqlalchemy import text as sql_text
+    rows = db.execute(sql_text(
+        "SELECT video_id, transcript_text FROM video_transcripts "
+        "WHERE video_id = ANY(:ids)"), {"ids": ids}).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
+def cmd_count(args) -> int:
+    engine = _engine()
+    db = _session(engine)
+    best = cc._best_channels(db)
+    rows = queue(db, best, set(), 10 ** 9)
+    nb = sum(1 for r in rows if r["best"])
+    chars = sum(r["chars"] for r in rows)
+    print(json.dumps({"unread_with_transcript": len(rows), "best_channels": nb,
+                      "avg_chars": round(chars / max(1, len(rows))),
+                      "total_chars": chars}, indent=1))
+    db.rollback()
+    return 0
+
+
+def cmd_run(args) -> int:
+    engine = _engine()
+    db = _session(engine)
+    best = cc._best_channels(db)
+    done = load_done(args.out)
+    todo = queue(db, best, done, args.max_videos)
+    db.rollback()
+    t_end = time.time() + args.max_minutes * 60
+    n_vid = n_calls = 0
+    with open(args.out, "a", encoding="utf-8") as f:
+        for b in batches(todo):
+            if time.time() > t_end:
+                print("time cap reached", flush=True)
+                break
+            texts = fetch_texts(db, [v["video_id"] for v in b])
+            db.rollback()
+            prompt = cc.build_cc_prompt({v["video_id"]: texts.get(v["video_id"], "") for v in b},
+                                        conditional=True, long_horizon_rule=True,
+                                        target_hygiene=True)
+            try:
+                entries, usage = run_claude(prompt)
+            except UsageLimit as e:
+                print(f"USAGE LIMIT - stopping: {e}", flush=True)
+                break
+            except Exception as e:
+                print(f"batch error {[v['video_id'] for v in b]}: {e}", flush=True)
+                continue
+            by_vid = {}
+            for ent in entries or []:
+                if isinstance(ent, dict) and ent.get("video_id"):
+                    by_vid.setdefault(ent["video_id"], []).extend(ent.get("predictions") or [])
+            stamp = datetime.now(timezone.utc).isoformat()
+            total_chars = sum(v["chars"] for v in b) or 1
+            for v in b:
+                preds = by_vid.get(v["video_id"], [])
+                share = v["chars"] / total_chars
+                f.write(json.dumps({
+                    **v, "predictions": preds, "read_at": stamp, "model": MODEL,
+                    "batch_size": len(b),
+                    "usage_share": {k: (round(val * share, 6) if isinstance(val, (int, float)) else val)
+                                    for k, val in usage.items()},
+                    "batch_usage": usage,
+                }, ensure_ascii=False) + "\n")
+                n_calls += len(preds)
+            f.flush()
+            n_vid += len(b)
+            print(f"{n_vid} videos, {n_calls} calls, batch tokens in={usage['input_tokens']}"
+                  f"+cc={usage['cache_creation_input_tokens']}+cr={usage['cache_read_input_tokens']}"
+                  f" out={usage['output_tokens']} ${usage['total_cost_usd']}", flush=True)
+            time.sleep(args.pace)
+    print(json.dumps({"videos_read": n_vid, "calls_found": n_calls}), flush=True)
+    return 0
+
+
+def cmd_usage(args) -> int:
+    rows = [json.loads(l) for l in open(args.out, encoding="utf-8") if l.strip()]
+    if not rows:
+        print("empty")
+        return 0
+    keys = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
+            "output_tokens", "total_cost_usd"]
+    tot = {k: sum((r["usage_share"].get(k) or 0) for r in rows) for k in keys}
+    n = len(rows)
+    print(json.dumps({"videos": n,
+                      "with_calls": sum(1 for r in rows if r["predictions"]),
+                      "calls": sum(len(r["predictions"]) for r in rows),
+                      "totals": tot,
+                      "per_video": {k: round(v / n, 4) for k, v in tot.items()}}, indent=1))
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("count")
+    r = sub.add_parser("run")
+    r.add_argument("out")
+    r.add_argument("--max-videos", type=int, default=40)
+    r.add_argument("--max-minutes", type=float, default=50)
+    r.add_argument("--pace", type=float, default=15)
+    u = sub.add_parser("usage")
+    u.add_argument("out")
+    a = ap.parse_args()
+    return {"count": cmd_count, "run": cmd_run, "usage": cmd_usage}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
