@@ -62,6 +62,9 @@ TRIM_LINES = 2000
 
 # The env the PC wrapper (ops/x_scout_daily.sh on branch x-scout-free-tier)
 # gave the scout on 2026-12-10: ingest only, search actor, small budgets.
+XQUIK_INPUT = ('{"searchTerms": ["{query}"], "queryType": "Latest", "maxItems": "{max}", '
+               '"maxItemsPerTarget": "{max}", "inputStatus": false}')
+
 X_SCOUT_ENV = {
     "X_SCOUT_ENABLED": "1",
     "X_SCOUT_INGEST_ONLY": "1",
@@ -70,8 +73,12 @@ X_SCOUT_ENV = {
     "X_SCOUT_DAILY_CAP": "0.10",
     "X_SCOUT_REAL_RUN_CAP_USD": "0.10",
     "X_SCOUT_REAL_MONTHLY_STOP_USD": "4.0",
-    "X_SCOUT_ACTOR": "kaitoeasyapi~twitter-scraper",
-    "X_SCOUT_PER_TWEET_USD": "0.0001",
+    # kaitoeasyapi's actor was discontinued 2026-12-18; xquik's takes the same
+    # search query, $0.15/1k on the free plan (tested on the PC 2026-12-21).
+    "X_SCOUT_ACTOR": "xquik~x-tweet-scraper",
+    "X_SCOUT_SEARCH": "1",
+    "X_SCOUT_SEARCH_INPUT": XQUIK_INPUT,
+    "X_SCOUT_PER_TWEET_USD": "0.00015",
     "X_SCOUT_SKIP_REPLIES": "1",
 }
 
