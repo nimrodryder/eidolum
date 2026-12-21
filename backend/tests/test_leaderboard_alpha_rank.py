@@ -103,7 +103,8 @@ class TestAlphaRankingQuery(unittest.TestCase):
         # Ordered by the shrunk score, not the raw average.
         self.assertIn(f"ORDER BY {shrunk_alpha_score_sql('AVG(a.alpha_13w)', 'COUNT(*)')} DESC", sql)
         # Same visibility rules as every other leaderboard surface.
-        self.assertIn("NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)", sql)
+        from services.prediction_visibility import yt_visible_filter
+        self.assertIn(yt_visible_filter("p"), sql)
         self.assertIn("NOT IN ('insider', 'congress')", sql)
         # The 13-week alpha prices every call; it must not depend on the scorer's outcome.
         self.assertNotIn("p.outcome IN", sql)

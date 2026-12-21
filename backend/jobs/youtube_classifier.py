@@ -3878,6 +3878,31 @@ def _find_prior_prediction_for_revision(
     return prior_id, prior_target
 
 
+# Stored-transcript calls (2026-12-21, Nimrod's pick "link to video, no exact
+# second"): ~19k videos were read from video_transcripts, which keeps plain
+# text only, so no second can be resolved. Such a call is allowed in ONLY when
+# its quote is found word-for-word in that stored transcript; it is stored
+# with source_timestamp_method = STORED_TEXT_METHOD and a NULL second, and the
+# site links to the video itself ("Watch video"). Every other path keeps the
+# hard gate. youtube_timestamp_backfill may still add a real second later.
+STORED_TEXT_METHOD = "stored_text"
+STORED_TEXT_TIMING = "none_stored_text"
+_QUOTE_NORM_RE = re.compile(r"[^\w\s]")
+
+
+def _norm_for_quote(s: str) -> str:
+    return " ".join(_QUOTE_NORM_RE.sub(" ", (s or "").lower()).split())
+
+
+def quote_in_stored_text(quote: str, text: str) -> bool:
+    """True when the quote (>= 4 words) appears in the transcript text,
+    ignoring case, punctuation and spacing."""
+    q = _norm_for_quote(quote)
+    if len(q.split()) < 4:
+        return False
+    return q in _norm_for_quote(text)
+
+
 def _resolve_source_timestamp(
     pred: dict,
     transcript_data: dict | None,
@@ -3918,6 +3943,17 @@ def _resolve_source_timestamp(
             return {}
         # Import inside the function to avoid a module-load-time cycle
         # if the matcher ever imports back from youtube_classifier.
+        if transcript_data.get("timing") == STORED_TEXT_TIMING:
+            found = quote_in_stored_text(verbatim, transcript_data.get("text") or "")
+            if stats is not None:
+                k = "stored_text_quote_found" if found else "timestamps_failed"
+                stats[k] = int(stats.get(k, 0)) + 1
+            return {
+                "source_timestamp_seconds": None,
+                "source_timestamp_method": STORED_TEXT_METHOD if found else "unknown",
+                "source_verbatim_quote": _fix_caption_spelling(verbatim)[:2000],
+                "source_timestamp_confidence": None if found else 0.0,
+            }
         from jobs.timestamp_matcher import match_quote_to_timestamp
         seconds, method, confidence = match_quote_to_timestamp(
             verbatim, transcript_data,
@@ -3973,6 +4009,9 @@ def _timestamp_hard_gate_fails(
     """
     seconds = ts_fields.get("source_timestamp_seconds") if ts_fields else None
     if seconds:
+        return False
+    if (ts_fields and ts_fields.get("source_timestamp_method") == STORED_TEXT_METHOD
+            and ts_fields.get("source_verbatim_quote")):
         return False
     log.warning(
         "[YT-CLF] SKIP — no source_timestamp_seconds for %s by %s (vid=%s). "
@@ -4053,7 +4092,10 @@ def _training_completeness_gaps(
                 stats.get("neutral_direction_blocked", 0)
             ) + 1
     if ts_required:
+        _stored = ts_fields.get("source_timestamp_method") == STORED_TEXT_METHOD
         for f in _TRAINING_REQUIRED_TS_FIELDS:
+            if f == "source_timestamp_seconds" and _stored:
+                continue  # stored-transcript call: quote verified, no second exists
             if not ts_fields.get(f):
                 missing.append(f)
     if meta_required:

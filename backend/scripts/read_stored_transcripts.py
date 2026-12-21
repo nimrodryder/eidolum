@@ -20,6 +20,16 @@ Usage (WSL, in the repo's backend folder, DATABASE_URL set):
   python3 scripts/read_stored_transcripts.py count
   python3 scripts/read_stored_transcripts.py run OUT.jsonl --max-videos 40
   python3 scripts/read_stored_transcripts.py usage OUT.jsonl
+  python3 scripts/read_stored_transcripts.py insert OUT.jsonl [--limit N]          # dry run
+  python3 scripts/read_stored_transcripts.py insert OUT.jsonl --apply [--limit N]  # writes
+
+insert: runs every held call through the production write path
+(_process_one_video: validator, dedup, guards, insert, youtube_videos status).
+Stored transcripts have no timing, so the transcript is served with
+timing='none_stored_text': a call goes in only when its quote is found
+word-for-word in the stored text, with method 'stored_text' and no second
+(the site links to the video). Upload date = youtube_videos.publish_date.
+Dry run (default) does every step inside one transaction and rolls back.
 """
 from __future__ import annotations
 
@@ -270,6 +280,117 @@ def cmd_run(args) -> int:
     return 0
 
 
+GENERATING_MODEL_PREFIX = "stored_reader_v1"
+
+
+def _load_holding(path: str) -> list:
+    by_vid = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                r = json.loads(line)
+                by_vid[r["video_id"]] = r
+    return list(by_vid.values())
+
+
+def cmd_insert(args) -> int:
+    from collections import Counter, defaultdict
+    from sqlalchemy import text as sql_text
+    from sqlalchemy.orm import Session, sessionmaker
+    import jobs.youtube_channel_monitor as ycm
+    from jobs import youtube_classifier as yc
+
+    rows = _load_holding(args.holding)
+    if args.limit:
+        rows = rows[:args.limit]
+    real_commit = Session.commit
+    if not args.apply:
+        # Dry run: every commit anywhere in this process only flushes; the
+        # single transaction is rolled back at the end. Nothing persists.
+        Session.commit = Session.flush  # type: ignore[assignment]
+    try:
+        return _insert_rows(args, rows)
+    finally:
+        Session.commit = real_commit  # type: ignore[assignment]
+
+
+def _insert_rows(args, rows) -> int:
+    from collections import Counter, defaultdict
+    from sqlalchemy import text as sql_text
+    from sqlalchemy.orm import sessionmaker
+    import jobs.youtube_channel_monitor as ycm
+    from jobs import youtube_classifier as yc
+    engine = _engine()
+    db = sessionmaker(bind=engine)()
+    cc.install_monkeypatches()
+    totals = Counter()
+    per_status = Counter()
+    stats_all = Counter()
+    for r in rows:
+        vid = r["video_id"]
+        meta = db.execute(sql_text(
+            "SELECT v.transcript_status, v.channel_name, v.title, v.description, "
+            "v.publish_date, c.youtube_channel_id, t.transcript_text "
+            "FROM youtube_videos v "
+            "LEFT JOIN youtube_channels c ON c.channel_name = v.channel_name "
+            "JOIN video_transcripts t ON t.video_id = v.youtube_video_id "
+            "WHERE v.youtube_video_id = :v LIMIT 1"), {"v": vid}).fetchone()
+        if not meta:
+            totals["skip_missing"] += 1
+            continue
+        status0, chan, title, desc, pub, chan_id, text = meta
+        if status0 not in UNREAD_STATUSES:
+            totals["skip_already_read"] += 1
+            continue
+        if not pub:
+            totals["skip_no_upload_date"] += 1
+            continue
+        publish_str = pub.strftime("%Y-%m-%dT%H:%M:%SZ")
+        cc._TRANSCRIPT_CACHE[vid] = {
+            "text": text, "lang": "en", "status": "ok", "segments": [],
+            "words": None, "has_word_level": False, "is_generated": True,
+            "fetched_at": datetime.utcnow(), "timing": yc.STORED_TEXT_TIMING,
+        }
+        cc._PRED_CACHE[vid] = [dict(p) for p in (r.get("predictions") or []) if isinstance(p, dict)]
+        stats = defaultdict(int)
+        inserted, tchars, status = ycm._process_one_video(
+            db, chan, chan_id, vid, title, publish_str, stats)
+        ycm._record_processed_video(db, vid, chan, title, desc, publish_str,
+                                    status, tchars, inserted)
+        if inserted:
+            db.execute(sql_text(
+                "UPDATE predictions SET generating_model = :gm "
+                "WHERE transcript_video_id = :vid AND generating_model IS NULL"),
+                {"gm": f"{GENERATING_MODEL_PREFIX}:{r.get('model') or MODEL}",
+                 "vid": vid[:11]})
+        db.commit()
+        cc._TRANSCRIPT_CACHE.pop(vid, None)
+        cc._PRED_CACHE.pop(vid, None)
+        totals["videos"] += 1
+        totals["held_calls"] += len(r.get("predictions") or [])
+        totals["inserted"] += int(inserted or 0)
+        per_status[status] += 1
+        for k, v in stats.items():
+            if isinstance(v, (int, float)):
+                stats_all[k] += v
+    sample = []
+    if totals["inserted"]:
+        sample = [dict(x._mapping) for x in db.execute(sql_text(
+            "SELECT id, ticker, direction, prediction_date, source_timestamp_method, "
+            "source_timestamp_seconds, left(source_verbatim_quote, 90) AS quote, "
+            "generating_model FROM predictions "
+            "WHERE generating_model LIKE :gm ORDER BY id DESC LIMIT 8"),
+            {"gm": GENERATING_MODEL_PREFIX + ":%"}).fetchall()]
+    if not args.apply:
+        db.rollback()
+    db.close()
+    print(json.dumps({"mode": "APPLY" if args.apply else "DRY RUN (rolled back)",
+                      "totals": dict(totals), "statuses": dict(per_status),
+                      "pipeline_counters": dict(stats_all),
+                      "sample": sample}, indent=1, default=str))
+    return 0
+
+
 def cmd_usage(args) -> int:
     rows = [json.loads(l) for l in open(args.out, encoding="utf-8") if l.strip()]
     if not rows:
@@ -298,8 +419,13 @@ def main() -> int:
     r.add_argument("--pace", type=float, default=15)
     u = sub.add_parser("usage")
     u.add_argument("out")
+    i = sub.add_parser("insert")
+    i.add_argument("holding")
+    i.add_argument("--apply", action="store_true")
+    i.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
-    return {"count": cmd_count, "run": cmd_run, "usage": cmd_usage}[a.cmd](a)
+    return {"count": cmd_count, "run": cmd_run, "usage": cmd_usage,
+            "insert": cmd_insert}[a.cmd](a)
 
 
 if __name__ == "__main__":

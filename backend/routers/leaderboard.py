@@ -625,7 +625,7 @@ def _refresh_leaderboard(db: Session) -> list | dict:
                 SELECT forecaster_id, outcome, direction, COUNT(*) as cnt
                 FROM predictions
                 WHERE forecaster_id = ANY(:fids)
-                  AND NOT (source_type = 'youtube' AND source_timestamp_seconds IS NULL){_HEDGED_NA}
+                  AND {_YT_VIS_BARE}{_HEDGED_NA}
                 GROUP BY forecaster_id, outcome, direction
             """), {"fids": fids}).fetchall()
 
@@ -680,7 +680,7 @@ def _check_stats_integrity(db: Session):
                    (SELECT COUNT(*) FROM predictions p
                     WHERE p.forecaster_id = f.id
                       AND p.outcome IN ('hit','near','miss','correct','incorrect')
-                      AND NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL){_HEDGED_P}
+                      AND {yt_visible_filter('p')}{_HEDGED_P}
                    ) as actual
             FROM forecasters f
             WHERE f.total_predictions > 0
@@ -897,7 +897,7 @@ def _leaderboard_filter_clauses(db: Session, sector=None, call_type=None, direct
     13-week alpha ranking does not — it prices every call the same way).
     """
     where_clauses = [
-        "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)",
+        yt_visible_filter("p"),
     ]
     if scored_only:
         where_clauses.insert(0, "p.outcome IN ('hit','near','miss','correct','incorrect')")
@@ -1340,7 +1340,7 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
                 cnt_params = dict(params)
             else:
                 cnt_sql = (
-                    "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+                    yt_visible_filter("p")
                     + (_HEDGED_P_ALT if _is_alt_source else _HEDGED_P)
                 )
                 cnt_params = {}

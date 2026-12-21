@@ -1,0 +1,157 @@
+"""Stored-transcript reader: insert path (quote must be in the stored text,
+no second, link to video) and the visibility rule. PG tests need TEST_PG_DSN."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from jobs import youtube_classifier as yc  # noqa: E402
+from services.prediction_visibility import yt_visible_filter  # noqa: E402
+
+
+class PureLogic(unittest.TestCase):
+    def test_quote_match_ignores_case_and_punctuation(self):
+        text = "Okay so. I think NVIDIA is going to $300 by the end of the year, honestly."
+        self.assertTrue(yc.quote_in_stored_text("i think nvidia is going to 300 by the end", text))
+        self.assertFalse(yc.quote_in_stored_text("Nvidia will crash to 50 dollars soon", text))
+        self.assertFalse(yc.quote_in_stored_text("nvidia is", text))  # too short
+
+    def test_resolve_and_gate(self):
+        td = {"text": "We like it. Tesla is heading to five hundred this year for sure.",
+              "timing": yc.STORED_TEXT_TIMING}
+        good = yc._resolve_source_timestamp(
+            {"verbatim_quote": "Tesla is heading to five hundred this year"}, td, {})
+        self.assertEqual(good["source_timestamp_method"], "stored_text")
+        self.assertIsNone(good["source_timestamp_seconds"])
+        self.assertFalse(yc._timestamp_hard_gate_fails(good, {}, video_id="x", channel_name="c"))
+        bad = yc._resolve_source_timestamp(
+            {"verbatim_quote": "Apple is heading to one thousand next week"}, td, {})
+        self.assertEqual(bad["source_timestamp_method"], "unknown")
+        self.assertTrue(yc._timestamp_hard_gate_fails(bad, {}, video_id="x", channel_name="c"))
+        # Normal path unchanged: no second and no stored_text marker -> rejected.
+        self.assertTrue(yc._timestamp_hard_gate_fails({}, {}, video_id="x", channel_name="c"))
+
+    def test_visibility_rule_text(self):
+        f = yt_visible_filter("p")
+        self.assertIn("p.source_timestamp_seconds IS NULL", f)
+        self.assertIn("'stored_text'", f)
+
+
+@unittest.skipUnless(os.environ.get("TEST_PG_DSN"), "needs TEST_PG_DSN")
+class EndToEndPostgres(unittest.TestCase):
+    VID = "abcdefghijk"
+    TEXT = ("Welcome back everyone. Lots to cover today. I think Nvidia is going to "
+            "300 dollars by the end of the year. Thanks for watching.")
+
+    def setUp(self):
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import sessionmaker
+        from database import Base
+        import models  # noqa: F401
+        self.engine = create_engine(os.environ["TEST_PG_DSN"])
+        Base.metadata.drop_all(self.engine)
+        with self.engine.begin() as c:
+            c.execute(text("DROP TABLE IF EXISTS youtube_videos, youtube_channels CASCADE"))
+        Base.metadata.create_all(self.engine)
+        self.db = sessionmaker(bind=self.engine)()
+        from jobs.youtube_channel_monitor import _ensure_tables
+        _ensure_tables(self.db)
+        self.db.execute(text("ALTER TABLE predictions ADD COLUMN IF NOT EXISTS generating_model TEXT"))
+        self.db.execute(text("DROP TABLE IF EXISTS ticker_sectors"))
+        self.db.execute(text(
+            "CREATE TABLE ticker_sectors (ticker VARCHAR(10) PRIMARY KEY, sector VARCHAR(50), "
+            "last_updated TIMESTAMP DEFAULT NOW(), company_name VARCHAR(255), "
+            "industry VARCHAR(255), description VARCHAR(300), logo_url VARCHAR(500), "
+            "logo_domain VARCHAR(100))"))
+        self.db.execute(text("INSERT INTO ticker_sectors (ticker, sector, company_name) "
+                             "VALUES ('NVDA', 'Technology', 'NVIDIA Corporation'), "
+                             "('AAPL', 'Technology', 'Apple Inc.')"))
+        self.db.execute(text("DROP TABLE IF EXISTS company_profiles"))
+        self.db.execute(text("CREATE TABLE company_profiles (ticker VARCHAR(20) PRIMARY KEY, "
+                             "company_name TEXT, sector VARCHAR(100), is_etf BOOLEAN DEFAULT FALSE)"))
+        self.db.execute(text("DROP TABLE IF EXISTS company_name_aliases"))
+        self.db.execute(text(open(os.path.join(
+            os.path.dirname(__file__), "..", "migrations", "0014_company_name_aliases.sql")).read()))
+        self.db.execute(text("INSERT INTO company_name_aliases (ticker, alias) VALUES "
+                             "('NVDA', 'nvidia'), ('AAPL', 'apple')"))
+        self.db.execute(text(
+            "INSERT INTO youtube_videos (youtube_video_id, channel_name, title, description, "
+            "publish_date, transcript_status) VALUES (:v, 'Top Channel', 'Nvidia update', 'd', "
+            "'2026-03-04 15:00:00', 'classifier_error')"), {"v": self.VID})
+        self.db.execute(text(
+            "INSERT INTO video_transcripts (video_id, channel_name, transcript_text, sha256_hash) "
+            "VALUES (:v, 'Top Channel', :t, 'x')"), {"v": self.VID, "t": self.TEXT})
+        self.db.commit()
+        fd, self.holding = tempfile.mkstemp(suffix=".jsonl")
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps({"video_id": self.VID, "model": "sonnet", "predictions": [
+                {"ticker": "NVDA", "direction": "bullish", "price_target": 300,
+                 "timeframe_days": 280, "timeframe_category": "macro_thesis",
+                 "conviction_level": "moderate",
+                 "verbatim_quote": "I think Nvidia is going to 300 dollars by the end of the year."},
+                {"ticker": "AAPL", "direction": "bearish", "timeframe_days": 90,
+                 "timeframe_category": "short_term", "conviction_level": "moderate",
+                 "verbatim_quote": "Apple is going to crash hard after earnings next week."},
+            ]}) + "\n")
+
+    def tearDown(self):
+        os.unlink(self.holding)
+        self.db.close()
+        self.engine.dispose()
+
+    def _run(self, apply):
+        from scripts import read_stored_transcripts as r
+        with mock.patch.dict(os.environ, {"DATABASE_URL": os.environ["TEST_PG_DSN"]}):
+            r.cmd_insert(SimpleNamespace(holding=self.holding, apply=apply, limit=0))
+
+    def _rows(self):
+        from sqlalchemy import text
+        self.db.rollback()
+        return self.db.execute(text(
+            "SELECT ticker, source_timestamp_method, source_timestamp_seconds, "
+            "prediction_date, generating_model FROM predictions p "
+            "WHERE transcript_video_id = :v AND " + yt_visible_filter("p")),
+            {"v": self.VID}).fetchall()
+
+    def _status(self):
+        from sqlalchemy import text
+        self.db.rollback()
+        return self.db.execute(text(
+            "SELECT transcript_status FROM youtube_videos WHERE youtube_video_id=:v"),
+            {"v": self.VID}).scalar()
+
+    def test_dry_run_writes_nothing_then_apply_inserts(self):
+        from sqlalchemy.orm import Session
+        real = Session.commit
+        self._run(apply=False)
+        self.assertIs(Session.commit, real)
+        self.assertEqual(self._rows(), [])
+        self.assertEqual(self._status(), "classifier_error")
+        self._run(apply=True)
+        rows = self._rows()
+        self.assertEqual(len(rows), 1, rows)  # AAPL quote is not in the transcript
+        tk, method, secs, pdate, gm = rows[0]
+        self.assertEqual((tk, method, secs), ("NVDA", "stored_text", None))
+        self.assertEqual(pdate.date(), datetime(2026, 3, 4).date())
+        self.assertEqual(gm, "stored_reader_v1:sonnet")
+        self.assertEqual(self._status(), "ok_inserted")
+        self._run(apply=True)  # second run: already read, nothing doubled
+        self.assertEqual(len(self._rows()), 1)
+
+    def test_plain_null_second_youtube_row_stays_hidden(self):
+        from sqlalchemy import text
+        n = self.db.execute(text(
+            "SELECT count(*) FROM (SELECT 'youtube'::text AS source_type, "
+            "NULL::int AS source_timestamp_seconds, NULL::text AS source_timestamp_method) p "
+            "WHERE " + yt_visible_filter("p"))).scalar()
+        self.assertEqual(n, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

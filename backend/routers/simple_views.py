@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from rate_limit import limiter
 from routers._prediction_filters import hedged_filter_sql
+from services.prediction_visibility import yt_visible_filter
 from services.ticker_display import resolve_ticker_display_sector
 
 router = APIRouter()
@@ -37,7 +38,7 @@ _CACHE_TTL = 600
 _cache: dict = {}
 
 _VISIBLE = (
-    "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+    yt_visible_filter("p")
     + hedged_filter_sql("p")
 )
 

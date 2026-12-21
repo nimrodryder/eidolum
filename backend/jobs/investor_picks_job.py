@@ -55,7 +55,8 @@ MIN_CORE_PICKS = 8
 BENCHMARK = "SPY"
 
 _RUNS, _PICKS = "investor_pick_runs", "investor_picks"
-_YT_VISIBLE = "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+from services.prediction_visibility import yt_visible_filter as _ytvf  # noqa: E402
+_YT_VISIBLE = _ytvf("p")
 
 
 def _visible() -> str:
