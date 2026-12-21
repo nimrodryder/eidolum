@@ -241,7 +241,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(seen["cmd"][-1], "--live")
         env = seen["env"]
         self.assertEqual(env["DATABASE_PUBLIC_URL"], "postgresql://u:p@h/db")
-        self.assertEqual(env["X_SCOUT_ACTOR"], "kaitoeasyapi~twitter-scraper")
+        self.assertEqual(env["X_SCOUT_ACTOR"], "xquik~x-tweet-scraper")
+        self.assertEqual(env["X_SCOUT_SEARCH"], "1")
         self.assertEqual(env["X_SCOUT_INGEST_ONLY"], "1")
         self.assertEqual(env["EIDOLUM_SHIM_API_KEY"], "k")
         h = seen["state"]["handles"]

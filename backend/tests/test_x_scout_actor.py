@@ -44,6 +44,24 @@ class SearchInputTest(unittest.TestCase):
         self.assertEqual(got["searchTerms"], ["from:abc since:2026-12-19"])
 
 
+class XquikInputTest(unittest.TestCase):
+    def test_server_and_wrapper_template_gives_tested_input(self):
+        from jobs import server_collectors as sc
+        got = x_scout.search_input("from:echoanalysis since:2026-12-14 -filter:replies", 20, sc.XQUIK_INPUT)
+        # the shape that worked on the PC test run 2026-12-21 (depth per account)
+        self.assertEqual(got, {"searchTerms": ["from:echoanalysis since:2026-12-14 -filter:replies"],
+                               "queryType": "Latest", "maxItems": 20, "maxItemsPerTarget": 20,
+                               "inputStatus": False})
+        wrapper = (BACKEND.parent / "ops" / "x_scout_daily.sh").read_text()
+        self.assertIn(sc.XQUIK_INPUT, wrapper.replace("\\\n", ""))
+        self.assertEqual(sc.X_SCOUT_ENV["X_SCOUT_ACTOR"], "xquik~x-tweet-scraper")
+        self.assertIn("X_SCOUT_ACTOR=xquik~x-tweet-scraper", wrapper)
+
+    def test_input_status_row_is_dropped(self):
+        self.assertTrue(x_scout.is_placeholder({"type": "Input status", "input": "from:x"}))
+        self.assertFalse(x_scout.is_placeholder({"id": "2135004866179440890", "text": "$CELH"}))
+
+
 class ActorBrokenTest(unittest.TestCase):
     def setUp(self):
         x_scout.RUN_STATS.update(tried=0, succeeded=0, failed=0, last_error="")

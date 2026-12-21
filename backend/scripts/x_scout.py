@@ -445,7 +445,7 @@ def discover(state, tracked_lower):
         used.append(q)
         for it in items:
             a = it.get("author") or {}
-            u = (a.get("userName") or "").strip()
+            u = (a.get("userName") or a.get("username") or "").strip()
             if not u:
                 continue
             ul = u.lower()

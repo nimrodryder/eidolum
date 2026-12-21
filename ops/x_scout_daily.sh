@@ -67,7 +67,11 @@ flock -n 9 || { echo "$(date -Is) another scout run holds the lock — skip" >> 
   # kaitoeasyapi's ($0.0001/tweet, works on the free plan), ask only for tweets
   # since each account's last scan, skip replies, and scan the best accounts
   # (by past checkable predictions) every day: tiers file in $OPS.
-  export X_SCOUT_ACTOR=kaitoeasyapi~twitter-scraper X_SCOUT_PER_TWEET_USD=0.0001 \
+  # 2026-12-21: kaitoeasyapi's actor was discontinued (410 Gone since 12-18);
+  # xquik's takes the same search query, $0.15/1k on the free plan, input shape
+  # below ("{query}"/"{max}" filled per account by x_scout.py).
+  export X_SCOUT_ACTOR=xquik~x-tweet-scraper X_SCOUT_PER_TWEET_USD=0.00015 X_SCOUT_SEARCH=1 \
+         X_SCOUT_SEARCH_INPUT='{"searchTerms": ["{query}"], "queryType": "Latest", "maxItems": "{max}", "maxItemsPerTarget": "{max}", "inputStatus": false}' \
          X_SCOUT_SKIP_REPLIES=1 X_SCOUT_TIERS_FILE="$OPS/x_account_tiers.json"
 
   cd "$QA/backend"
