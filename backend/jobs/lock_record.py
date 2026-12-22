@@ -4,8 +4,9 @@ Takes calls with id above the last locked id, in batches of BATCH_SIZE, and
 stores each batch's chained seal (services/record_lock.py). Reads the
 predictions table only; no external API. No-op until migration 0028 exists.
 
-A batch is only sealed when it is full, except calls older than one day,
-which are sealed even in a partial batch so nothing waits forever.
+A batch is only sealed when it is full, except calls before the first call
+from the last day, which are sealed even in a partial batch so nothing waits
+more than about a day.
 """
 from __future__ import annotations
 
@@ -46,13 +47,18 @@ def lock_record(db, max_batches: int = MAX_BATCHES_PER_RUN) -> dict:
         if not rows:
             break
         if len(rows) < BATCH_SIZE:
-            # Partial batch: wait until its newest call is a day old, so the
-            # seal is not taken while ingestion is still fixing fresh rows.
-            newest = db.execute(sql_text(
-                "SELECT COUNT(*) FROM predictions WHERE id > :a AND prediction_date > NOW() - INTERVAL '1 day'"
-            ), {"a": after_id}).scalar() or 0
-            if newest:
-                break
+            # Partial batch: leave calls from the last day open, so the seal
+            # is not taken while ingestion is still fixing fresh rows, but
+            # seal everything before the first fresh call. (Until 2026-12-22
+            # any fresh call held back the whole partial batch; with new
+            # calls arriving every day, sealing stopped on 2026-12-19.)
+            first_fresh = db.execute(sql_text(
+                "SELECT MIN(id) FROM predictions WHERE id > :a AND prediction_date > NOW() - INTERVAL '1 day'"
+            ), {"a": after_id}).scalar()
+            if first_fresh is not None:
+                rows = [r for r in rows if int(r[0]) < int(first_fresh)]
+                if not rows:
+                    break
         blob = b"".join(fingerprint(r) for r in rows)
         new_seal = seal(prev, blob)
         batch_no += 1
