@@ -264,7 +264,7 @@ export default function Consensus() {
                 <ConsensusBar bullish={c.bullish_count} bearish={c.bearish_count} neutral={c.neutral_count || 0} />
                 {c.top_caller && (
                   <div className="mt-2 text-[10px] text-muted truncate">
-                    Most often right: <span className="text-accent">{c.top_caller}</span>
+                    Best record among them: <span className="text-accent">{c.top_caller}</span>
                     <span className="font-mono ml-1">({wp(c.top_caller_accuracy)}%)</span>
                   </div>
                 )}
