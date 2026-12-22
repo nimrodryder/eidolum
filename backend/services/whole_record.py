@@ -30,6 +30,13 @@ calls from one video) counted four times. Now:
              13-week result, or those calls span less than a year
 
 ``record_reason`` names the test that decided a record that is not proven.
+
+Video calls (2026-12-22): a hand check of stored YouTube calls found that
+fewer than 1 in 3 is a real forecast on the share price, and about 1 in 3 is
+business talk or points the wrong way (/mnt/project-files/youtube-call-quality
+REPORT.md). Until the older video calls are re-judged, a record whose checked
+calls come mostly from videos is never "proven": it reads not_proven with
+reason ``videos_rechecking``. Set VIDEOS_RECHECKING to False once they are.
 The display counts (checked_calls, accuracy_pct, up_calls_measured, the
 13-week averages) stay the profile's own, every call counted; the verdict's
 own numbers are the ``distinct_*`` fields next to them.
@@ -60,6 +67,10 @@ MIN_BEAT_SHARE = 50.0
 # The average must still beat the S&P 500 without this share of best calls.
 TRIM_BEST = 0.05
 CACHE_S = 6 * 3600
+# Older YouTube calls are being re-judged (see above): a record whose checked
+# calls are more than this share from videos cannot be proven until then.
+VIDEOS_RECHECKING = True
+MAX_VIDEO_SHARE = 50.0
 
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "records": None}
@@ -101,19 +112,21 @@ def _repeat_key(tbl: str) -> str:
 
 
 def _counts(db: Session, fid: int | None = None) -> dict:
-    """{fid: (right, close, wrong, distinct_checked, distinct_accuracy_pct)}."""
+    """{fid: (right, close, wrong, distinct_checked, distinct_accuracy_pct,
+    distinct_video_calls)}."""
     from routers.leaderboard import _HEDGED_NA, _YT_VIS_BARE
 
     one = "AND predictions.forecaster_id = :fid" if fid is not None else ""
     rows = db.execute(sql_text(f"""
-        SELECT fid, SUM(r), SUM(c), SUM(w), COUNT(*), AVG(sc)
+        SELECT fid, SUM(r), SUM(c), SUM(w), COUNT(*), AVG(sc), SUM(yt)
         FROM (
             SELECT predictions.forecaster_id AS fid,
                    SUM(CASE WHEN outcome IN ('hit','correct') THEN 1 ELSE 0 END) AS r,
                    SUM(CASE WHEN outcome = 'near' THEN 1 ELSE 0 END) AS c,
                    SUM(CASE WHEN outcome IN ('miss','incorrect') THEN 1 ELSE 0 END) AS w,
                    AVG(CASE WHEN outcome IN ('hit','correct') THEN 1.0
-                            WHEN outcome = 'near' THEN 0.5 ELSE 0.0 END) AS sc
+                            WHEN outcome = 'near' THEN 0.5 ELSE 0.0 END) AS sc,
+                   MAX(CASE WHEN source_type = 'youtube' THEN 1 ELSE 0 END) AS yt
             FROM predictions
             WHERE predictions.forecaster_id IS NOT NULL
               AND outcome IN ('hit','near','miss','correct','incorrect')
@@ -123,7 +136,8 @@ def _counts(db: Session, fid: int | None = None) -> dict:
         GROUP BY fid
     """), {"fid": fid} if fid is not None else {}).fetchall()
     return {int(r[0]): (int(r[1] or 0), int(r[2] or 0), int(r[3] or 0), int(r[4] or 0),
-                        round(float(r[5]) * 100, 1) if r[5] is not None else None)
+                        round(float(r[5]) * 100, 1) if r[5] is not None else None,
+                        int(r[6] or 0))
             for r in rows}
 
 
@@ -194,7 +208,7 @@ _EMPTY_UP = {
 
 
 def _block(right: int, close: int, wrong: int, distinct: int, distinct_acc: float | None,
-           up: dict | None) -> dict:
+           videos: int = 0, up: dict | None = None) -> dict:
     checked = right + close + wrong
     rec = {
         "checked_calls": checked, "right": right, "close": close, "wrong": wrong,
@@ -209,13 +223,17 @@ def _block(right: int, close: int, wrong: int, distinct: int, distinct_acc: floa
         above_trimmed=rec["above_sp500_without_best_5pct"],
         span_days=rec["measured_span_days"],
     )
+    rec["video_calls_pct"] = round(100.0 * videos / distinct, 1) if distinct else None
+    if (VIDEOS_RECHECKING and rec["record"] == "proven"
+            and (rec["video_calls_pct"] or 0) > MAX_VIDEO_SHARE):
+        rec["record"], rec["record_reason"] = "not_proven", "videos_rechecking"
     return rec
 
 
 def _build(db: Session) -> dict:
     counts = _counts(db)
     ups = _up_calls(db)
-    return {fid: _block(*c, ups.get(fid)) for fid, c in counts.items()}
+    return {fid: _block(*c, up=ups.get(fid)) for fid, c in counts.items()}
 
 
 def whole_records(db: Session) -> dict:
@@ -265,7 +283,7 @@ def whole_record_for(db: Session, forecaster_id: int, counts: dict | None = None
     if counts is None:
         return None
     try:
-        c = _counts(db, forecaster_id).get(forecaster_id) or (0, 0, 0, 0, None)
+        c = _counts(db, forecaster_id).get(forecaster_id) or (0, 0, 0, 0, None, 0)
         up = _up_calls(db, forecaster_id).get(forecaster_id)
     except Exception as e:
         print(f"[WholeRecord] {forecaster_id}: {e}")
@@ -274,4 +292,4 @@ def whole_record_for(db: Session, forecaster_id: int, counts: dict | None = None
         except Exception:
             pass
         return None
-    return _block(*c, up)
+    return _block(*c, up=up)

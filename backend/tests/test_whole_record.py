@@ -139,7 +139,7 @@ class TestOnPostgres(unittest.TestCase):
         wr._cache.update(at=0.0, records=None)
 
     def _add(self, fid, outcome, n, direction="bullish", stock=None, spy=None,
-             close=None, ticker=None, day=None):
+             close=None, ticker=None, day=None, source="article"):
         """n calls, each on its own stock and month unless ``ticker`` / ``day``
         pin them (to make repeats); 13-week results close a month apart."""
         with self.engine.begin() as c:
@@ -148,10 +148,10 @@ class TestOnPostgres(unittest.TestCase):
                 d = day or dt.datetime(2023, 1, 1) + dt.timedelta(days=31 * self._seq)
                 pid = c.execute(self.text(
                     "INSERT INTO predictions (forecaster_id, ticker, direction, outcome, "
-                    "prediction_date, source_type) VALUES (:f, :t, :d, :o, :pd, 'article') "
-                    "RETURNING id"),
+                    "prediction_date, source_type, source_timestamp_seconds) "
+                    "VALUES (:f, :t, :d, :o, :pd, :src, 60) RETURNING id"),
                     {"f": fid, "t": ticker or f"T{self._seq}", "d": direction, "o": outcome,
-                     "pd": d}).scalar()
+                     "pd": d, "src": source}).scalar()
                 if stock is not None:
                     w = close or (d.date() + dt.timedelta(days=91))
                     c.execute(self.text("INSERT INTO prediction_alpha_13w VALUES (:p, :w, :a, :s, :m)"),
@@ -210,6 +210,36 @@ class TestOnPostgres(unittest.TestCase):
         rec = wr.whole_records(self.db)[4]
         self.assertGreater(rec["distinct_avg_above_sp500_pct"], 0)
         self.assertEqual((rec["record"], rec["record_reason"]), ("weak", "most_calls_behind"))
+
+    def test_mostly_video_calls_are_not_proven_while_rechecked(self):
+        # 2026-12-22: the same proven shape as forecaster 1, but 20 of 32
+        # calls come from videos; with 12 from videos it stays proven.
+        for fid, videos in ((5, 20), (6, 12)):
+            self._seq = 0  # both start in 2023, so every 13 weeks is over
+            self._add(fid, "hit", videos, stock=12.0, spy=4.0, source="youtube")
+            self._add(fid, "hit", 20 - videos, stock=12.0, spy=4.0)
+            self._add(fid, "miss", 12, stock=-1.0, spy=4.0)
+        recs = wr.whole_records(self.db)
+        self.assertEqual(recs[5]["video_calls_pct"], round(100 * 20 / 32, 1))
+        self.assertEqual((recs[5]["record"], recs[5]["record_reason"]),
+                         ("not_proven", "videos_rechecking"))
+        self.assertEqual((recs[6]["record"], recs[6]["record_reason"]), ("proven", None))
+        with patch.object(wr, "VIDEOS_RECHECKING", False):
+            wr._cache.update(at=0.0, records=None)
+            self.assertEqual(wr.whole_records(self.db)[5]["record"], "proven")
+
+
+class TestVideoCap(unittest.TestCase):
+    def test_only_a_proven_record_is_capped(self):
+        up = {"distinct_up_calls": 40, "distinct_avg_above_sp500_pct": 5.0,
+              "up_calls_beat_sp500_pct": 60.0, "above_sp500_without_best_5pct": 2.0,
+              "measured_span_days": 400}
+        self.assertEqual(wr._block(30, 0, 10, 40, 75.0, 30, up=up)["record_reason"],
+                         "videos_rechecking")
+        self.assertEqual(wr._block(30, 0, 10, 40, 75.0, 20, up=up)["record"], "proven")  # half is not more
+        weak = wr._block(10, 0, 30, 40, 25.0, 40, up=up)
+        self.assertEqual((weak["record"], weak["record_reason"]), ("weak", "low_accuracy"))
+
 
 if __name__ == "__main__":
     unittest.main()

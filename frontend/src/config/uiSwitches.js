@@ -47,3 +47,10 @@ export const REBUILT_PAGES = false;
 
 // True when a route should show its rebuilt simple page.
 export const USE_REBUILT_PAGES = SIMPLE_MODE && REBUILT_PAGES;
+
+// First-visit tour (2026-12-22): the 4-step "Welcome to Eidolum" pop-up
+// covered the home page on a first visit and still said "We track analyst
+// predictions" while the page itself covers YouTube and X too. Off, so a
+// first-time visitor lands straight on the page. Flip to true to bring the
+// tour back (the component is kept).
+export const SHOW_FIRST_VISIT_TOUR = false;

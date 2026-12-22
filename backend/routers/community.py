@@ -768,6 +768,12 @@ def _raw_sectors_for(db, canonical_name: str) -> list:
     return [r for r in _SECTOR_RAWS_CACHE["raws"]
             if display_sector(r) == canonical_name]
 
+# "Best record among them" on each consensus card: the person with the
+# highest right % among everyone who made a call on the stock. Same bar as the
+# site's other "best" lists (30 checked calls); at 5, records like "100% on 6
+# calls" topped the biggest stocks.
+TOP_CALLER_MIN_CHECKED = 30
+
 _consensus_cache = None
 _consensus_cache_time: float = 0
 _CONSENSUS_TTL = 600  # 10 minutes
@@ -863,9 +869,9 @@ def get_all_consensus(
                 FROM predictions p
                 JOIN forecasters f ON f.id = p.forecaster_id
                 WHERE p.ticker = ANY(:tickers)
-                  AND f.accuracy_score IS NOT NULL AND f.total_predictions >= 5{_HEDGED_P}
-                ORDER BY p.ticker, f.accuracy_score DESC
-            """), {"tickers": tickers}).fetchall()
+                  AND f.accuracy_score IS NOT NULL AND f.total_predictions >= :min_checked{_HEDGED_P}
+                ORDER BY p.ticker, f.accuracy_score DESC, f.total_predictions DESC
+            """), {"tickers": tickers, "min_checked": TOP_CALLER_MIN_CHECKED}).fetchall()
             for r in top_rows:
                 top_by_ticker[r[0]] = {"id": r[1], "name": r[2], "accuracy": float(r[3]) if r[3] else None}
         except Exception:
