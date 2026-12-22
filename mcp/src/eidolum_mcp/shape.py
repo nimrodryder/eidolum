@@ -3310,8 +3310,9 @@ TOP_NOW_MIN_UP_CALLS = 30
 TOP_NOW_MIN_CHECKED = 30
 TOP_NOW_MIN_ACCURACY = 50.0
 PROVEN_RECORD = (
-    f"Proven record: over their whole history, {TOP_NOW_MIN_CHECKED}+ checked calls, right at "
-    "least half the time, and the stocks they said would rise beat the S&P 500 over 3 months."
+    f"Proven record: over their whole history, {TOP_NOW_MIN_CHECKED}+ checked calls across a year "
+    "or more, right at least half the time, and most of the stocks they said would rise beat the "
+    "S&P 500 over 3 months, not just a few."
 )
 
 

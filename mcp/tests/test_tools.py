@@ -2112,6 +2112,12 @@ async def test_leaderboard_card_lists_only_strong_records():
     assert rows["Priya Nair"]["record"] == "not_proven"
     assert "record" in out["how_to_read"] and "only proven records" in out["how_to_read"]["record"]
     assert "listenTo(b)" in CARD_HTML and "Proven records only: 30+ checked calls" in CARD_HTML
+    # The small print states the 2026-12-21 bar, and a fall-call board (not
+    # judged by the verdict) does not claim "proven" (Meet Kevin read "Not
+    # proven yet" on his profile but sat on a "Proven records only" fall board).
+    assert "a year or more" in CARD_HTML and "not just a few" in CARD_HTML
+    assert 'downBoard ? "Records with 30+ checked calls' in CARD_HTML
+    assert 'downBoard ? "Proven records only' not in CARD_HTML
     assert '"All sectors"' not in CARD_HTML
     assert "Strong record = 30+" not in CARD_HTML
     assert 'var vl = el("div", "split")' not in CARD_HTML
