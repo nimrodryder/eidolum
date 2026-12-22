@@ -9,6 +9,8 @@ as judge.py does, writes files only. Nothing is written to the database.
   python3 tuning/run_variant.py <out_dir> --score-only
   ... run_variant.py <out_dir> <prompt.md> --stored-direction --old 20000 [--gap 5]
       (all old YouTube rows id <= 781137; resumable; each verdict gets a "type")
+  ... run_variant.py <dir2> <stricter.md> --stored-direction --valid-from <dir>/verdicts.jsonl --gap 5
+      (second pass only on calls the first pass kept)
 
 Halves: tune = even prediction ids, holdout = odd ids (labels_689.csv).
 Labels: P real forecast, O opinion, B not about the stock, W stored direction opposite.
@@ -62,9 +64,12 @@ OLD_SQL = """SELECT id FROM predictions
     ORDER BY id LIMIT %s"""
 
 
-def run(out_dir, prompt_path, with_dir, half, old_n=0, gap_s=0.0):
+def run(out_dir, prompt_path, with_dir, half, old_n=0, gap_s=0.0, valid_from=None):
     labels = load_labels()
     ids = sorted(i for i in labels if half == "all" or half_of(i) == half)
+    if valid_from:  # second, stricter pass on the calls an earlier pass kept
+        ids = sorted({v["id"] for v in map(json.loads, open(valid_from))
+                      if v["valid"] and v.get("direction") in (None, v["stored_direction"])})
     conn, cur_cls = judge.db_connect()
     conn.set_session(readonly=True)
     with conn.cursor(cursor_factory=cur_cls) as cur:
@@ -159,8 +164,9 @@ if __name__ == "__main__":
         half = a[a.index("--half") + 1] if "--half" in a else "all"
         old_n = int(a[a.index("--old") + 1]) if "--old" in a else 0
         gap = float(a[a.index("--gap") + 1]) if "--gap" in a else 0.0
-        run(a[0], a[1], "--stored-direction" in a, half, old_n, gap)
-        if old_n:
+        vf = a[a.index("--valid-from") + 1] if "--valid-from" in a else None
+        run(a[0], a[1], "--stored-direction" in a, half, old_n, gap, vf)
+        if old_n or vf:
             v = [json.loads(l) for l in open(Path(a[0]) / "verdicts.jsonl")]
             print(json.dumps({"judged": len(v), "valid": sum(x["valid"] for x in v),
                               "types": Counter(type_of(x["reason"]) for x in v).most_common(),
