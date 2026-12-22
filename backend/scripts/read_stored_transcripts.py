@@ -175,7 +175,7 @@ def batches(videos: list) -> list:
 # sponsored, fair_value, explicit_timeframe (cheap: a few tokens per item).
 PROMPT_VERSION = os.environ.get("STORED_READER_PROMPT", "labelled").strip().lower()
 # rev 2 (2026-12-22): ad reads kept as a per-video "sponsors" list
-PROMPT_REV = 2
+PROMPT_REV = 3
 INSERT_KINDS = ("forecast", "conditional")
 
 _LABELLED_RULES = """
@@ -187,7 +187,8 @@ Ad reads / sponsor segments are NOT items: instead add a "sponsors" list to that
 THE TEST for a real forecast: could someone check later, from the share price alone and without guessing, whether the speaker was right?
 
 "kind" — exactly one of:
-- "forecast": the speaker's OWN forward call on the SHARE PRICE of the named ticker (or its return / performance vs the market / a valuation gap), with a clear direction AND a forward anchor: a target, price level, percentage, multiple, a fair/intrinsic value that differs from today's price, or an explicit timeframe ("by June", "next couple of months", "in 5 years"). Soft wording still counts when tied to a number or date ("I think it goes to $400 next year", "could easily be $8-9 within a year").
+- "forecast": the speaker's OWN forward call on the SHARE PRICE of the named ticker (or its return / performance vs the market / a valuation gap), with a clear direction AND a forward anchor: a target, price level, percentage, multiple, a fair/intrinsic value that differs from today's price, or an explicit timeframe ("by June", "next couple of months", "in 5 years"). The speaker must adopt the outcome: "I think it goes to $400 next year", "I expect", "it will", "it should".
+- "soft": would be a forecast, but the speaker does not commit to it — "could", "might", "maybe", "possibly", "there's a chance", "wouldn't be surprised if", "it's possible it gets to $X" — even when a number or date is given ("could easily be $8-9 within a year").
 - "conditional": "if <trigger> then <call>" with an explicit outcome (use the conditional fields above).
 - "opinion": a stance or pick with no forward anchor — "I'm bullish on X", "top pick", "buy today", "looks cheap", "undervalued" with no number, "great long-term holding", "I'd buy at $X" (a buy price is not a forecast), "it's a short", a bare "it's going higher".
 - "reported": someone else's call relayed (analysts, a firm, a CEO, a model, "Wall Street sees $165") with no own call from the speaker.

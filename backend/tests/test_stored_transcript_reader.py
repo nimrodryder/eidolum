@@ -265,3 +265,12 @@ def test_reread_queue_sql_flips_the_status_filter():
     assert "WHERE v.transcript_status = ANY(:statuses)" in rsr.QUEUE_SQL
     assert "NOT (v.transcript_status = ANY(:statuses))" in rsr.REREAD_SQL
     assert rsr.REREAD_SQL != rsr.QUEUE_SQL
+
+
+def test_soft_wording_is_its_own_kind_and_not_inserted():
+    from scripts import read_stored_transcripts as rsr
+    assert '"soft"' in rsr._LABELLED_RULES
+    assert "Soft wording still counts" not in rsr._LABELLED_RULES
+    soft = {"ticker": "NVDA", "kind": "soft", "direction": "bullish", "speaker": "host"}
+    real = {"ticker": "NVDA", "kind": "forecast", "direction": "bullish", "speaker": "host"}
+    assert rsr.insert_candidates([soft, real]) == [real]
