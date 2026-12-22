@@ -37,7 +37,7 @@ export default function Consensus() {
   const heroEnabled = usePublicFlag('homepage_hero');
   useSEO({
     title: 'Stock Consensus — Bull vs Bear Analyst Ratings | Eidolum',
-    description: 'Bull, bear, and hold consensus for every stock, scored against reality. 6,000+ analysts tracked. See what Wall Street predicts for any ticker.',
+    description: 'Bull, bear, and hold consensus for every stock, scored against reality. 5,700+ analysts, YouTubers and X accounts tracked. See what they say about any ticker.',
     url: 'https://www.eidolum.com/consensus',
     jsonLd: {
       '@context': 'https://schema.org',

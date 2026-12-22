@@ -1268,7 +1268,12 @@ export function reactivateYouTubeChannel(channelId) {
 // ——— Smart Money ———
 
 export function getSmartMoney(params = {}) {
-  return api.get('/smart-money', _edgeConfig({ params })).then(r => r.data);
+  // If the edge copy fails (it can hold a 504 for 30 s after one slow
+  // upstream answer), ask the API directly once before giving up, so the
+  // page doesn't fall back to "no picks match your filters".
+  return api.get('/smart-money', _edgeConfig({ params }))
+    .catch(() => api.get('/smart-money', { params }))
+    .then(r => r.data);
 }
 
 // ——— JWT-based Admin Panel API ———
