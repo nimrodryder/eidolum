@@ -343,8 +343,8 @@ export default function ForecasterProfile() {
 
         {/* Header */}
         <div className="card mb-6 sm:mb-8">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-6">
-            <div>
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-4 sm:gap-6">
+            <div className="min-w-0 lg:grow lg:basis-72">
               <div className="mb-1">
                 <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">{pw('Expert', 'The Vault')}</div>
                 <h1 className="headline-serif" style={{ fontSize: 'clamp(24px, 5vw, 36px)' }}>{data.name}</h1>
