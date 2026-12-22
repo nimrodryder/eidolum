@@ -37,6 +37,24 @@ class PureLogic(unittest.TestCase):
         # Normal path unchanged: no second and no stored_text marker -> rejected.
         self.assertTrue(yc._timestamp_hard_gate_fails({}, {}, video_id="x", channel_name="c"))
 
+    def test_insert_candidates_only_own_forecasts(self):
+        from scripts import read_stored_transcripts as r
+        items = [
+            {"ticker": "A", "kind": "forecast", "direction": "bullish", "speaker": "host"},
+            {"ticker": "B", "kind": "conditional", "direction": "bearish", "speaker": "unknown"},
+            {"ticker": "C", "kind": "opinion", "direction": "bullish", "speaker": "host"},
+            {"ticker": "D", "kind": "forecast", "direction": None, "speaker": "host"},
+            {"ticker": "E", "kind": "forecast", "direction": "bullish", "speaker": "Ron Baron"},
+            {"ticker": "F", "direction": "bullish"},  # older prompt: no kind -> kept
+        ]
+        self.assertEqual([p["ticker"] for p in r.insert_candidates(items)], ["A", "B", "F"])
+
+    def test_labelled_prompt_rules_before_videos(self):
+        from scripts import read_stored_transcripts as r
+        p = r.build_prompt({"abcdefghijk": "some words"})
+        self.assertLess(p.find("LABEL EVERY ITEM"), p.find("VIDEOS TO CLASSIFY"))
+        self.assertTrue(p.rstrip().endswith("some words"))
+
     def test_visibility_rule_text(self):
         f = yt_visible_filter("p")
         self.assertIn("p.source_timestamp_seconds IS NULL", f)
