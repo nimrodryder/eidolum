@@ -17,12 +17,15 @@ import time
 
 from sqlalchemy import text as sql_text
 
+from jobs._query_cap import cap_query_time
+
 
 _SCORED_OUTCOMES = ("hit", "near", "miss", "correct", "incorrect")
 
 
 def refresh_global_stats(db) -> dict:
     t0 = time.time()
+    cap_query_time(db)
 
     # Canonical headline population: the SAME filtered analyst-prediction set the
     # homepage hero (routers/leaderboard.get_homepage_stats) and the leaderboard
