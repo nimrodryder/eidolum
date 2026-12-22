@@ -1,88 +1,85 @@
 # Eidolum
 
-[![Tests](https://github.com/intensecomplexity/eidolum/actions/workflows/tests.yml/badge.svg)](https://github.com/intensecomplexity/eidolum/actions/workflows/tests.yml) ![Python](https://img.shields.io/badge/Python-3.11-3776AB) ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688) ![React](https://img.shields.io/badge/React-frontend-61DAFB) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-database-4169E1)
+[![Tests](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml/badge.svg)](https://github.com/nimrodryder/eidolum/actions/workflows/tests.yml) ![Python](https://img.shields.io/badge/Python-3.11-3776AB) ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688) ![React](https://img.shields.io/badge/React-frontend-61DAFB) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-database-4169E1)
 
 Who should you actually listen to?
 
-Markets are full of confident predictions, from Wall Street analysts to finance YouTubers and X/StockTwits traders, but there's rarely a real record of who was actually right. Eidolum tracks every prediction, timestamps it so it can't be edited or backdated, and scores it against real market data when its evaluation window expires. Analysts and everyday traders are ranked on the same public leaderboard, judged by the same rules.
+Markets are full of confident stock calls, from Wall Street analysts to finance YouTubers and X accounts, but almost nobody keeps score. Eidolum collects those calls, checks each one against what the stock really did when its time is up, and ranks everyone by the same rules: a YouTuber and a bank analyst sit on the same list.
 
-![Eidolum homepage — live prediction stats](screenshot-home.png)
+![Eidolum home page](docs/img/site-home-2026-12.png)
 
-![Eidolum leaderboard — The Eidolum 100](screenshot-leaderboard.png)
+![Top experts on the home page: how much the stocks they said would rise went up 3 months later, next to the S&P 500 over the same days](docs/img/site-top-experts-2026-12.png)
 
 ## Live site
 
 https://www.eidolum.com
 
-577K+ predictions tracked, 5K+ analysts monitored, 463K+ predictions scored (live counts, growing daily).
+575,000+ calls tracked, 475,000+ of them checked, from 5,700+ analysts, YouTube channels and X accounts (December 2026; the live counts are on the site).
 
-## Where the data comes from
+## Use it from an AI assistant
 
-Licensed financial data APIs: the same class of institutional-grade market data used by trading desks, for both analyst ratings and real-time price verification.
+Eidolum also runs as an [MCP server](mcp/) with 14 read-only tools, so Claude, Cursor or any MCP client can ask "is this person usually right?" and get the checked record with links back to the evidence. Hosted connector, no account or key: `https://eidolum-mcp.vercel.app/mcp`. Setup for each app and what every tool returns: [mcp/README.md](mcp/README.md).
 
-Social predictions: tracked from X/Twitter and StockTwits, held to the same scoring standard as Wall Street.
+## Where the calls come from
 
-Tamper-proof timestamps: every prediction is locked the moment it's received. It cannot be edited, backdated, or deleted.
+- Wall Street: analyst rating changes and price targets from market-data feeds.
+- YouTube: an LLM reads video transcripts and pulls out clear stock calls with the speaker's own words; each call links back to the video. The call's date is the day the video was published.
+- X: posts from tracked accounts, read the same way, linked to the post.
+- Prices: daily closing prices from market-data APIs, stored locally so every check can be re-run.
 
-## How scoring works
+## How a call is checked
 
-When a prediction's evaluation window expires, Eidolum looks up the actual price using licensed real-time market data and assigns one of three outcomes: HIT (reached the target within tolerance, score 1.0), NEAR (right direction, missed the target, score 0.5), or MISS (wrong direction or barely moved, score 0.0).
+When a call's time window ends, Eidolum compares it with the real closing price and marks it right, close or wrong: right (reached the target, or came within a tolerance of it; a call with no target only has to move the right way; 1 point), close (right direction but short of the target, half a point), wrong (the other way, or barely moved; 0). A hold call is right if the stock stayed within 5%. Longer calls get more room: the tolerance grows from 2% for a 1-day call to 10% for a 1-year call, across 7 windows (1 day, 1 week, 2 weeks, 1 month, 3 months, 6 months, 1 year).
 
-Accuracy = (HITs times 1.0 plus NEARs times 0.5) divided by Total Evaluated, times 100.
+Right % = (right calls + half of the close calls) / all checked calls.
 
-Tolerance scales with timeframe (a 1-year call gets more room than a 1-day call) across 7 horizons from 1 day to 1 year.
+Experts are ranked by a second, plainer yardstick: for every call that a stock would rise, how much that stock actually went up in the 3 months after the call, next to the S&P 500 over the same days. Longer records come first when two leads are similar, so one lucky call cannot top the list. The full list starts at 10 such calls; the home page's top list needs 30.
 
-## The Seven Pillars
+## The seven rules for a real call
 
-Every prediction must satisfy 7 criteria before it counts toward anyone's accuracy score. Vague mentions, macro commentary, and questions are rejected automatically at ingestion.
+Every call must pass 7 rules before it counts. Vague talk, general comments about the economy and questions are thrown out when calls come in.
 
-Rule 1, Specific ticker or sector ETF: a real symbol, not generic "tech stocks" commentary.
+1. A specific stock, coin or fund (a real symbol, not "tech stocks").
+2. A clear direction: a rating, a price target, or plain up or down words.
+3. One thing with a market price, not a basket or "the market".
+4. A source you can check: the video, the post, or an archived copy of the article.
+5. A fixed time window, from 1 day to 1 year.
+6. A machine-readable date: the publish date of the video or post, the report date for analysts. Nobody types a date by hand.
+7. A locked record: once saved, a call is sealed (below), and every later fix is listed in public.
 
-Rule 2, Identifiable direction: an explicit rating or price target, or clear directional language.
+## Locked record
 
-Rule 3, Specific asset: a single instrument our data providers can price, not a basket or "the market".
+Since 9 December 2026 every call is turned into a fingerprint and sealed in groups; each seal is stamped with [OpenTimestamps](https://opentimestamps.org) in the Bitcoin blockchain, so a sealed call cannot be changed or back-dated without it showing, including by Eidolum. A daily job compares every sealed call with what the site shows, and fixes made after sealing (merged duplicate profiles, misread symbols, corrected video dates) are listed with counts on [eidolum.com/record](https://www.eidolum.com/record). Anyone can check one call at `https://api.eidolum.com/api/record/check/<id>`. The seal does not prove when calls saved before 9 December were first stored; for those, each call links to its original source.
 
-Rule 4, Verifiable source identity: an archived source URL, or an immutable tweet ID.
+## What is on the site
 
-Rule 5, Bounded timeframe: one of 6 fixed evaluation windows, 1 day to 1 year.
+- Experts: the ranked list, filterable by source (Wall St, YouTube, X), industry, number of checked calls and call length.
+- Expert pages: every call with its result and a link to its source, and the industries where the person does best.
+- Stocks: who said what about a stock, and who was usually right on it.
+- Consensus and Top Calls: how the calls on each stock split, and what the people with the strongest records are calling now.
+- A weekly email.
 
-Rule 6, Authoritative date: pulled from machine-readable metadata, never a user-supplied or parsed string.
+## Related public work
 
-Rule 7, Immutable record: once recorded, it cannot be edited, backdated, or deleted.
-
-This ruleset runs with zero manual review, keeping the public leaderboard trustworthy without a moderation team.
-
-## Features
-
-Leaderboard (the Eidolum 100): top forecasters ranked by accuracy, filterable by sector, source, and prediction volume.
-
-Forecaster profiles: full prediction history, sector breakdown, accuracy over time.
-
-Consensus view: see who's bullish or bearish on any ticker, and who's historically been right.
-
-Top Calls and Activity feed: recently scored predictions and new calls as they come in.
-
-Player accounts: anyone can sign up and submit their own predictions to compete against Wall Street on the same leaderboard.
-
-Gamification: badges, streaks, and seasonal leagues to keep accuracy tracking engaging over time.
-
-LLM-assisted evaluation: a locally-hosted model helps adjudicate ambiguous submissions that fall outside the automated rules.
+- [llm-classifier-eval](https://github.com/nimrodryder/llm-classifier-eval): how often the LLM that decides "is this a real call?" is right, on 200 hand-labelled examples with a held-out test split.
+- [eidolum-sql-analysis](https://github.com/nimrodryder/eidolum-sql-analysis) and [stock-prediction-accuracy-powerbi](https://github.com/nimrodryder/stock-prediction-accuracy-powerbi): SQL and Power BI on a 25,000-call sample.
+- [n8n-eod-prices-etl](https://github.com/nimrodryder/n8n-eod-prices-etl): the nightly price job rebuilt in n8n and checked row by row against the Python version.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Sources
-        A["Licensed market-data APIs<br/>(analyst ratings, price targets)"]
-        B["Social and video<br/>(X, StockTwits, YouTube)"]
+        A["Market-data feeds<br/>(analyst ratings, price targets)"]
+        B["YouTube transcripts and X posts<br/>(LLM extraction)"]
         C["RSS and news feeds"]
     end
     subgraph Worker["Background worker (APScheduler, 40+ scheduled jobs)"]
         D["Scrapers and ingestion"]
-        E["Validation<br/>(Seven Pillars + LLM-assisted classifier)"]
+        E["Validation<br/>(seven rules + LLM check)"]
         F["Evaluator<br/>(price lookup at window expiry)"]
     end
-    G[("PostgreSQL<br/>immutable prediction records")]
+    G[("PostgreSQL<br/>sealed call records")]
     H["FastAPI backend"]
     I["React frontend"]
     A --> D
@@ -90,8 +87,10 @@ flowchart LR
     C --> D
     D --> E --> G
     G --> F
-    F -->|"HIT / NEAR / MISS"| G
+    F -->|"right / close / wrong"| G
     G --> H --> I
+    H --> J["MCP server<br/>(AI assistants)"]
+    G --> K["Seals every few hours<br/>(OpenTimestamps)"]
 ```
 
 The API server and the worker run as separate services, so deploying the API never restarts the scheduled jobs.
@@ -140,7 +139,7 @@ pip install pytest
 python -m pytest tests jobs/tests
 ```
 
-The tests cover scoring, direction and sector rules, classifier validation, leaderboard filters and timestamp anchoring.
+The tests cover scoring, direction and sector rules, classifier validation, leaderboard filters and timestamp anchoring. CI runs them on every push, together with the MCP server's own tests (`cd mcp && pip install -e ".[test]" && python -m pytest`).
 
 ## Status
 
@@ -148,9 +147,9 @@ Actively developed and in production since early 2026, built and operated solo e
 
 ## Data validation
 
-The Seven Pillars ruleset above runs with zero manual review, which meant designing it with the same discipline as a formal test suite: every rule had to be an unambiguous, automatable pass/fail check before it could be trusted to run unsupervised in production. See [docs/TESTING.md](docs/TESTING.md) for the full validation pipeline, test-style assertions, and edge cases handled.
+The seven rules above run without manual review, which meant designing them with the same discipline as a formal test suite: every rule had to be an unambiguous, automatable pass/fail check before it could be trusted to run unsupervised in production. See [docs/TESTING.md](docs/TESTING.md) for the full validation pipeline, test-style assertions, and edge cases handled.
 
-**Validation pipeline:** Ingestion filtering rejects malformed predictions at the point of entry against all 7 rules. Evaluation-time verification computes HIT/NEAR/MISS outcomes against licensed real-time market data when a prediction's window expires. LLM-assisted edge-case adjudication handles ambiguous submissions that fall outside the deterministic rules, still bound by the same 7 criteria.
+**Validation pipeline:** Ingestion filtering rejects malformed calls at the point of entry against all 7 rules. When a call's window ends, the evaluator marks it right, close or wrong against stored daily closing prices. An LLM step handles the cases the fixed rules cannot decide (is this sentence a real call?), still bound by the same 7 rules; how often it is right is measured in [llm-classifier-eval](https://github.com/nimrodryder/llm-classifier-eval).
 
 ## License
 
