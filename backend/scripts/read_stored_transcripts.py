@@ -165,12 +165,15 @@ def batches(videos: list) -> list:
 # anchor, direction = the speaker's view. Added fields: kind, speaker,
 # sponsored, fair_value, explicit_timeframe (cheap: a few tokens per item).
 PROMPT_VERSION = os.environ.get("STORED_READER_PROMPT", "labelled").strip().lower()
+# rev 2 (2026-12-22): ad reads kept as a per-video "sponsors" list
+PROMPT_REV = 2
 INSERT_KINDS = ("forecast", "conditional")
 
 _LABELLED_RULES = """
 
 LABEL EVERY ITEM — read this carefully, it changes the rules above:
-Do NOT silently drop stock-specific remarks that fail the test below. Emit them too, with a "kind" label, so nothing has to be re-read later. Still drop: ad reads, pronoun-only remarks, made-up tickers, broad market/sector talk that names no specific ticker, and passing mentions with no view at all.
+Do NOT silently drop stock-specific remarks that fail the test below. Emit them too, with a "kind" label, so nothing has to be re-read later. Still drop: pronoun-only remarks, made-up tickers, broad market/sector talk that names no specific ticker, and passing mentions with no view at all.
+Ad reads / sponsor segments are NOT items: instead add a "sponsors" list to that video's entry (next to "predictions"), one object per sponsor: {"name": "<sponsor>", "ticker": "<ticker if it is a listed company, else null>", "verbatim_quote": "<exact words naming the sponsor>"}. Use [] when the video has no sponsor.
 
 THE TEST for a real forecast: could someone check later, from the share price alone and without guessing, whether the speaker was right?
 
@@ -335,18 +338,21 @@ def cmd_run(args) -> int:
                 break
             if usage is None:
                 continue
-            by_vid = {}
+            by_vid, sponsors = {}, {}
             for ent in entries or []:
                 if isinstance(ent, dict) and ent.get("video_id"):
                     by_vid.setdefault(ent["video_id"], []).extend(ent.get("predictions") or [])
+                    if isinstance(ent.get("sponsors"), list):
+                        sponsors.setdefault(ent["video_id"], []).extend(ent["sponsors"])
             stamp = datetime.now(timezone.utc).isoformat()
             total_chars = sum(v["chars"] for v in b) or 1
             for v in b:
                 preds = by_vid.get(v["video_id"], [])
                 share = v["chars"] / total_chars
                 f.write(json.dumps({
-                    **v, "predictions": preds, "read_at": stamp, "model": MODEL,
-                    "lean": LEAN, "prompt": PROMPT_VERSION,
+                    **v, "predictions": preds, "sponsors": sponsors.get(v["video_id"], []),
+                    "read_at": stamp, "model": MODEL,
+                    "lean": LEAN, "prompt": PROMPT_VERSION, "prompt_rev": PROMPT_REV,
                     "batch_size": len(b),
                     "usage_share": {k: (round(val * share, 6) if isinstance(val, (int, float)) else val)
                                     for k, val in usage.items()},
