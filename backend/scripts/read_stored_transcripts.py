@@ -175,7 +175,11 @@ def batches(videos: list) -> list:
 # sponsored, fair_value, explicit_timeframe (cheap: a few tokens per item).
 PROMPT_VERSION = os.environ.get("STORED_READER_PROMPT", "labelled").strip().lower()
 # rev 2 (2026-12-22): ad reads kept as a per-video "sponsors" list
-PROMPT_REV = 3
+# rev 3: soft wording is its own kind. rev 4 (opt-in via STORED_READER_REV=4
+# until it passes the label test): extra fields owns/basis/source/price_now per
+# item, video_type/guests/market_calls per video.
+PROMPT_REV = int(os.environ.get("STORED_READER_REV", "3") or 3)
+VIDEO_KEYS = ("sponsors", "video_type", "guests", "market_calls")
 INSERT_KINDS = ("forecast", "conditional")
 
 _LABELLED_RULES = """
@@ -209,6 +213,45 @@ Example item: {"ticker": "NVDA", "kind": "opinion", "direction": "bearish", "spe
 """
 
 
+_REV4_FIELDS = """
+EXTRA FIELDS (rev 4). These are small additions and change none of the rules above.
+On every item also give:
+"owns": "long" if the speaker says anywhere in this video that they own, are buying or hold calls on this ticker; "short" if they say they are short it or hold puts; "none" if they say they do not own it; null if they never say.
+"basis": the main reason the speaker gives for this remark, exactly one of "valuation", "fundamentals", "chart", "news", "macro", "other_person", "none".
+"source": only for kind "reported": the firm or person whose call is relayed ("Goldman Sachs", "Wall Street consensus", "Morningstar", "the CEO"); otherwise null.
+"price_now": the current share price the speaker states for this ticker, as a number; otherwise null.
+On every video entry also give, next to "predictions" and "sponsors":
+"video_type": exactly one of "market_update", "single_stock", "stock_list", "portfolio_update", "interview", "earnings", "education", "other".
+"guests": named guests or interviewees: [{"name": "<name>", "firm": "<firm or null>"}]. Use [] when there are none.
+"market_calls": forward calls that name NO ticker and so are not items: the overall market or an index, a sector, the economy (rates, inflation, recession), a commodity or a currency. Give at most the 5 clearest per video: {"subject": "<S&P 500 | semiconductors | Fed funds rate | gold | US dollar ...>", "direction": "up" or "down", "target": <number or null>, "by": "<the stated date or horizon, or null>", "kind": "forecast", "soft", "conditional" or "opinion" (same meaning as for items), "speaker": "host" or "<guest name>", "verbatim_quote": "<exact transcript words>"}. Use [] when there are none. Never move a ticker item into this list.
+"""
+
+
+def labelled_rules(rev: int | None = None) -> str:
+    rev = PROMPT_REV if rev is None else rev
+    if rev < 4:
+        return _LABELLED_RULES
+    head, sep, example = _LABELLED_RULES.rpartition("Example item:")
+    return head + _REV4_FIELDS.lstrip("\n") + sep + example
+
+
+def video_fields(entries: list) -> dict:
+    """Per-video keys (sponsors and, from rev 4, video_type/guests/market_calls)
+    taken from the model's video entries, merged when a video shows up twice."""
+    out: dict = {}
+    for ent in entries or []:
+        if not (isinstance(ent, dict) and ent.get("video_id")):
+            continue
+        d = out.setdefault(ent["video_id"], {})
+        for k in VIDEO_KEYS:
+            val = ent.get(k)
+            if isinstance(val, list):
+                d.setdefault(k, []).extend(val)
+            elif val is not None and k not in d:
+                d[k] = val
+    return out
+
+
 def build_prompt(transcripts: dict) -> str:
     base = cc.build_cc_prompt(transcripts, conditional=True, long_horizon_rule=True,
                               target_hygiene=True)
@@ -217,8 +260,8 @@ def build_prompt(transcripts: dict) -> str:
     marker = "\nVIDEOS TO CLASSIFY:"
     i = base.rfind(marker)
     if i < 0:
-        return base + _LABELLED_RULES
-    return base[:i] + _LABELLED_RULES + base[i:]
+        return base + labelled_rules()
+    return base[:i] + labelled_rules() + base[i:]
 
 
 def insert_candidates(preds: list) -> list:
@@ -352,19 +395,19 @@ def cmd_run(args) -> int:
                 break
             if usage is None:
                 continue
-            by_vid, sponsors = {}, {}
+            by_vid = {}
             for ent in entries or []:
                 if isinstance(ent, dict) and ent.get("video_id"):
                     by_vid.setdefault(ent["video_id"], []).extend(ent.get("predictions") or [])
-                    if isinstance(ent.get("sponsors"), list):
-                        sponsors.setdefault(ent["video_id"], []).extend(ent["sponsors"])
+            vf = video_fields(entries)
             stamp = datetime.now(timezone.utc).isoformat()
             total_chars = sum(v["chars"] for v in b) or 1
             for v in b:
                 preds = by_vid.get(v["video_id"], [])
                 share = v["chars"] / total_chars
                 f.write(json.dumps({
-                    **v, "predictions": preds, "sponsors": sponsors.get(v["video_id"], []),
+                    **v, "predictions": preds, "sponsors": [],
+                    **vf.get(v["video_id"], {}),
                     "read_at": stamp, "model": MODEL,
                     "lean": LEAN, "prompt": PROMPT_VERSION, "prompt_rev": PROMPT_REV,
                     "batch_size": len(b),

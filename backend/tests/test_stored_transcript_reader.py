@@ -274,3 +274,25 @@ def test_soft_wording_is_its_own_kind_and_not_inserted():
     soft = {"ticker": "NVDA", "kind": "soft", "direction": "bullish", "speaker": "host"}
     real = {"ticker": "NVDA", "kind": "forecast", "direction": "bullish", "speaker": "host"}
     assert rsr.insert_candidates([soft, real]) == [real]
+
+
+def test_rev4_fields_opt_in_and_video_keys_carried():
+    from scripts import read_stored_transcripts as rsr
+    assert "EXTRA FIELDS (rev 4)" not in rsr.labelled_rules(3)
+    r4 = rsr.labelled_rules(4)
+    assert "EXTRA FIELDS (rev 4)" in r4 and '"market_calls"' in r4
+    # extra fields sit before the example item, rest unchanged
+    assert r4.index("EXTRA FIELDS") < r4.index("Example item:")
+    assert rsr.labelled_rules(3).replace("Example item:", "") in r4.replace("Example item:", "").replace(
+        rsr._REV4_FIELDS.lstrip("\n"), "")
+    entries = [
+        {"video_id": "a", "predictions": [], "sponsors": [{"name": "X"}], "video_type": "interview",
+         "guests": [{"name": "G", "firm": None}], "market_calls": [{"subject": "gold"}]},
+        {"video_id": "a", "predictions": [], "market_calls": [{"subject": "S&P 500"}]},
+        {"video_id": "b", "predictions": []},
+    ]
+    vf = rsr.video_fields(entries)
+    assert vf["a"]["video_type"] == "interview"
+    assert [m["subject"] for m in vf["a"]["market_calls"]] == ["gold", "S&P 500"]
+    assert vf["a"]["sponsors"] == [{"name": "X"}]
+    assert vf["b"] == {}

@@ -9,6 +9,8 @@ For a sample of labelled videos that have a stored transcript, both prompts
 labelled call is then looked up by ticker in each output. DB read-only.
 
   python3 scripts/stored_reader_label_eval.py LABELS.csv OUT.json [--videos 40]
+  python3 scripts/stored_reader_label_eval.py LABELS.csv OUT.json --revs 3,4
+      (labelled prompt at two revisions instead of live vs labelled)
 """
 from __future__ import annotations
 
@@ -59,12 +61,47 @@ def score(labelled: list, outputs: dict, candidates_fn) -> dict:
     return {k: dict(v) for k, v in res.items()}
 
 
+def _squash(t: str) -> str:
+    return " ".join((t or "").lower().split())
+
+
+def rev_report(calls, outputs, usage, entries_by, texts, versions, n_videos) -> dict:
+    """Gate numbers for a prompt revision change: labelled calls kept among insert
+    candidates, quotes found word for word, parse/coverage, cost, new fields."""
+    rep = {"videos": n_videos, "labelled_calls": len(calls),
+           "labels": dict(Counter(c["label"] for c in calls))}
+    for v in versions:
+        items = [(vid, p) for vid, o in outputs[v].items() for p in o if isinstance(p, dict)]
+        cands = [(vid, p) for vid, o in outputs[v].items() for p in r.insert_candidates(o)]
+        found = sum(1 for vid, p in items
+                    if p.get("verbatim_quote") and _squash(p["verbatim_quote"]) in _squash(texts.get(vid, "")))
+        vf = r.video_fields(entries_by[v])
+        rep[v] = {
+            "insert_candidates": score(calls, outputs[v], r.insert_candidates),
+            "any_item": score(calls, outputs[v], lambda x: x),
+            "items": len(items), "candidates": len(cands),
+            "quotes_found": f"{found}/{len(items)}",
+            "videos_answered": len(outputs[v]),
+            "kinds": dict(Counter((p.get("kind") or "?") for _, p in items)),
+            "batch_errors": usage[v].get("batch_errors", 0),
+            "per_video_cost_usd": round(usage[v].get("total_cost_usd", 0) / max(1, n_videos), 4),
+            "output_tokens": usage[v].get("output_tokens"),
+            "item_fields_set": {k: sum(1 for _, p in items if p.get(k) not in (None, "", []))
+                                for k in ("owns", "basis", "source", "price_now")},
+            "video_fields_set": {k: sum(1 for d in vf.values() if d.get(k) not in (None, "", []))
+                                 for k in r.VIDEO_KEYS},
+            "market_calls": sum(len(d.get("market_calls") or []) for d in vf.values()),
+        }
+    return rep
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("labels")
     ap.add_argument("out")
     ap.add_argument("--videos", type=int, default=40)
     ap.add_argument("--seed", type=int, default=20261222)
+    ap.add_argument("--revs", help="compare two labelled revisions, e.g. 3,4")
     a = ap.parse_args()
     labels = {}
     with open(a.labels, newline="") as f:
@@ -85,10 +122,17 @@ def main() -> int:
     texts = r.fetch_texts(db, list(vids))
     db.rollback()
     meta = [{"video_id": v, "chars": len(texts.get(v) or "")} for v in vids]
-    outputs, usage = {}, {}
-    for version in ("live", "labelled"):
-        r.PROMPT_VERSION = version
-        outputs[version], tot = {}, Counter()
+    outputs, usage, entries_by = {}, {}, {}
+    if a.revs:
+        versions = [f"rev{x.strip()}" for x in a.revs.split(",")]
+    else:
+        versions = ["live", "labelled"]
+    for version in versions:
+        if version.startswith("rev"):
+            r.PROMPT_VERSION, r.PROMPT_REV = "labelled", int(version[3:])
+        else:
+            r.PROMPT_VERSION = version
+        outputs[version], tot, entries_by[version] = {}, Counter(), []
         for b in r.batches(meta):
             prompt = r.build_prompt({v["video_id"]: texts.get(v["video_id"], "") for v in b})
             try:
@@ -98,7 +142,9 @@ def main() -> int:
                 break
             except Exception as e:
                 print("batch error:", e, flush=True)
+                tot["batch_errors"] += 1
                 continue
+            entries_by[version].extend(entries or [])
             for ent in entries or []:
                 if isinstance(ent, dict) and ent.get("video_id"):
                     outputs[version].setdefault(ent["video_id"], []).extend(ent.get("predictions") or [])
@@ -107,6 +153,13 @@ def main() -> int:
                     tot[k] += val
             print(version, len(outputs[version]), "videos done", flush=True)
         usage[version] = dict(tot)
+    if a.revs:
+        report = rev_report(calls, outputs, usage, entries_by, texts, versions, len(vids))
+        json.dump({"report": report, "calls": calls, "outputs": outputs,
+                   "video_fields": {v: r.video_fields(entries_by[v]) for v in versions}},
+                  open(a.out, "w"), indent=1, default=str)
+        print(json.dumps(report, indent=1, default=str))
+        return 0
     report = {
         "videos": len(vids), "labelled_calls": len(calls),
         "labels": dict(Counter(c["label"] for c in calls)),
