@@ -2246,9 +2246,10 @@ def test_record_why_names_the_2026_12_18_reason():
         "short_history": "their calls to rise with a 3-month result span less than a year",
         "behind_sp500": "the stocks they said would rise trailed the S&P 500",
         "low_accuracy": "right under half the time",
+        "videos_rechecking": "most of their calls come from videos we are still re-checking",
     }
     for reason, text in why.items():
-        rec = "not_proven" if reason == "short_history" else "weak"
+        rec = "not_proven" if reason in ("short_history", "videos_rechecking") else "weak"
         assert shape.record_why({**base, "record": rec, "record_reason": reason}) == text
     # Counts in the reason are the repeats-merged ones the verdict used.
     assert shape.record_why({**base, "record": "not_proven", "record_reason": "few_checked",
