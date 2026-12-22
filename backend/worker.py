@@ -2311,6 +2311,13 @@ def main():
         #   Runs can take an hour or more, so they get their own thread and never
         #   hold up the maintenance jobs.
         'collectors': APThreadPool(max_workers=1),
+        # record: the locked-record jobs (lock, anchor, verify). Each takes
+        #   seconds, but on the single maintenance thread they queued behind
+        #   refresh_stats (7-9 min by Dec 2026) and desc_backfill_polygon
+        #   (10 min), started more than 5 min late and were dropped until
+        #   their next 6/12 h slot: no seal ran after 2026-12-21 and no check
+        #   after 2026-12-20 22:26 UTC.
+        'record': APThreadPool(max_workers=1),
     }
     job_defaults = {
         'coalesce': True,        # if a job missed multiple runs, just run once
@@ -2662,8 +2669,8 @@ def main():
         id="lock_record",
         max_instances=1, coalesce=True,
         next_run_time=t0 + timedelta(minutes=11),
-        misfire_grace_time=300,
-        executor='maintenance',
+        misfire_grace_time=3600,
+        executor='record',
     )
 
     # Stamp sealed batches on OpenTimestamps (free public calendars; only the
@@ -2684,8 +2691,8 @@ def main():
         id="anchor_record",
         max_instances=1, coalesce=True,
         next_run_time=t0 + timedelta(minutes=13),
-        misfire_grace_time=300,
-        executor='maintenance',
+        misfire_grace_time=3600,
+        executor='record',
     )
 
     # Recheck the whole locked record (which locked calls changed or were
@@ -2708,8 +2715,8 @@ def main():
         id="verify_record",
         max_instances=1, coalesce=True,
         next_run_time=t0 + timedelta(minutes=17),
-        misfire_grace_time=300,
-        executor='maintenance',
+        misfire_grace_time=3600,
+        executor='record',
     )
 
     # 13-week alpha per call — fills prediction_alpha_13w from price_bars so
