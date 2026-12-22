@@ -9,7 +9,7 @@ files, plus the stored transcripts (read-only DB session) for the text around
 each quote. Verdicts go to OUT_DIR/verdicts.jsonl, resumable.
 
   python3 scripts/judge_held_calls.py run OUT_DIR --prompt judge_v3_guideline.md \
-      --holding 'HOLD/holding_00*.jsonl' [--shard 0/4] [--limit-videos N]
+      --holding 'HOLD/holding_00*.jsonl' [--shard 0/4] [--limit-videos N] [--done-from DIR]
   python3 scripts/judge_held_calls.py summary OUT_DIR
   python3 scripts/judge_held_calls.py sample OUT_DIR --n 60 [--seed 7]
 
@@ -183,7 +183,10 @@ def cmd_run(args) -> int:
     if "{candidates}" not in template:
         raise SystemExit("prompt has no {candidates} slot")
     rows = load_rows(args.holding)
-    todo = candidates(rows, args.shard, load_done(out_dir))
+    done = load_done(out_dir)
+    for extra in args.done_from or []:
+        done |= load_done(Path(os.path.expanduser(extra)))
+    todo = candidates(rows, args.shard, done)
     vids = list(dict.fromkeys(c["video_id"] for c in todo))
     if args.limit_videos:
         vids = vids[:args.limit_videos]
@@ -237,14 +240,19 @@ def cmd_run(args) -> int:
     return 0
 
 
-def _verdicts(out_dir: Path) -> list[dict]:
+def _verdicts(out_dir: Path, also: list | None = None) -> list[dict]:
+    """Verdicts from out_dir plus any --also dirs, one per call key."""
     by_key = {}
-    for line in open(out_dir / "verdicts.jsonl", encoding="utf-8"):
-        try:
-            r = json.loads(line)
-        except json.JSONDecodeError:
+    for d in [out_dir] + [Path(os.path.expanduser(a)) for a in also or []]:
+        p = d / "verdicts.jsonl"
+        if not p.exists():
             continue
-        by_key[r["key"]] = r
+        for line in open(p, encoding="utf-8"):
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            by_key[r["key"]] = r
     return list(by_key.values())
 
 
@@ -254,7 +262,7 @@ def kept(v: dict) -> bool:
 
 def cmd_summary(args) -> int:
     out_dir = Path(args.out_dir)
-    vs = _verdicts(out_dir)
+    vs = _verdicts(out_dir, args.also)
     k = [v for v in vs if kept(v)]
     usage = []
     if (out_dir / "usage.jsonl").exists():
@@ -279,7 +287,7 @@ def cmd_sample(args) -> int:
     """A random sample of KEPT calls with their text, for a hand read
     (precision). Written as CSV next to the verdicts; label column empty."""
     out_dir = Path(args.out_dir)
-    vs = [v for v in _verdicts(out_dir) if kept(v)]
+    vs = [v for v in _verdicts(out_dir, args.also) if kept(v)]
     rng = random.Random(args.seed)
     pick = rng.sample(vs, min(args.n, len(vs)))
     rows = load_rows(args.holding)
@@ -312,13 +320,17 @@ def main(argv=None) -> int:
     r.add_argument("--holding", action="append", required=True)
     r.add_argument("--shard")
     r.add_argument("--limit-videos", type=int, default=0)
+    r.add_argument("--done-from", action="append", default=[],
+                   help="another verdicts dir whose judged calls to skip (repeatable)")
     s = sub.add_parser("summary")
     s.add_argument("out_dir")
+    s.add_argument("--also", action="append", default=[], help="more verdicts dirs")
     m = sub.add_parser("sample")
     m.add_argument("out_dir")
     m.add_argument("--holding", action="append", required=True)
     m.add_argument("--n", type=int, default=60)
     m.add_argument("--seed", type=int, default=7)
+    m.add_argument("--also", action="append", default=[], help="more verdicts dirs")
     args = ap.parse_args(argv)
     return {"run": cmd_run, "summary": cmd_summary, "sample": cmd_sample}[args.cmd](args)
 
