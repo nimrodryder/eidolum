@@ -1,0 +1,149 @@
+# Fixed exam for the forecast filters
+
+Every change to what decides "is this a forecast" has to take the same exam
+before it is used: a judge guideline, the reader prompt, the model behind
+either, or the number of filter stages. The exam is a frozen set of
+hand-labelled statements, a frozen copy of the text the filter sees, and a pass
+rule written before any run.
+
+Why: on 22 Dec 2026 we found that only about 30% of stored YouTube calls in a
+hand-read sample were real forecasts. The filters were tuned the same day on
+689 hand-labelled calls. Without a fixed exam, the next prompt edit or model
+switch can quietly undo that, and nobody would know until the next audit.
+
+Nothing here writes to the database. `snapshot` and `draw` use a read-only
+session; every other command works from files.
+
+## What is in the exam
+
+`exam_set.csv`: one row per labelled statement. Ids and labels only; no quote
+text, because this repo is public and the words belong to the speakers.
+
+| column | meaning |
+|---|---|
+| exam_id | prediction id, or 900000001+ for a held call that has no prediction id |
+| ref | prediction id, or the held-call key `video#rREV#idx` |
+| section | `tune`, `holdout` or `sealed` (below) |
+| origin | where the row came from: `labels_689:proven3`, `labels_689:sample160`, `old_random`, `x_random`, `held_random` |
+| label | P forecast, C conditional forecast, S soft-worded call (not a forecast), O opinion, B business / not the share price, R someone else's call, W real call stored with the opposite direction |
+| labeller | who labelled it; the session that tuned a filter is named as such |
+| label_rev | commit or date of the label |
+
+Real forecasts are P and C. S, O, B and R must be dropped. W must be dropped or
+flipped to the right direction.
+
+### Sections: what each one can and cannot tell you
+
+- **tune** (even ids of the 689): the v3, v3.1 and v3.2 guidelines were written
+  while reading these rows. Scores here are always too kind. Reported, never a
+  gate. Row-level misses may be listed (`misses --section tune`).
+- **holdout** (odd ids of the 689): each variant was run here once and v3 was
+  chosen on it, so it is no longer untouched. It is a gate, with that caveat.
+- **sealed**: rows no filter was tuned or chosen on, labelled blind by a
+  session that did not build the filters. Only totals are ever printed; `misses`
+  refuses this section. If anyone tuning a filter reads a sealed row, that row
+  moves to holdout and a fresh row is drawn in its place.
+
+The gate uses holdout and sealed together. Results are also shown per section
+and per origin, so a filter that only works on one channel group is visible.
+
+Known gaps in the labels (22 Dec 2026):
+- The 689 were labelled by the same session that tuned the filters. A second
+  set is needed: 20 rows labelled by Nimrod (blind sheet, below) and the sealed
+  rows labelled by a different session. Agreement between the sets is reported.
+- In the 689, explicit conditional calls were labelled O, while the filters
+  count them as conditional forecasts. A filter that keeps conditionals loses
+  points on those rows. Sealed rows use C.
+- All 689 are YouTube calls. X rows come only from the sealed draw.
+
+### Frozen text
+
+`snapshot` copies, for each exam row, exactly what the filter is shown: ticker,
+stored direction, quote and surrounding text (from the predictions row, or for a
+held call the transcript window `judge_held_calls` uses). It writes the copy to
+a private folder on the PC (`~/eidolum-ops/filter-exam/snapshot/`), never to the
+repo. The repo keeps one hash per row in `snapshot_manifest.json`; `run` refuses
+a snapshot whose rows changed, so a later edit to a predictions row cannot
+change the exam.
+
+With `--transcripts` it also freezes the stored transcripts of the exam's
+videos, for the reader exam.
+
+## Running it
+
+From `backend/` on the PC (it calls `claude -p` on the Max login, like the
+judge, and reads the DB only for `snapshot` and `draw`):
+
+```
+X=scripts/prediction_judge/exam
+SNAP=~/eidolum-ops/filter-exam/snapshot
+# a filter (judge guideline + model, one or more stages)
+python3 -m scripts.prediction_judge.exam.exam run $SNAP $X/pipelines/held_v3_haiku_then_v3_2_sonnet.json ~/eidolum-ops/filter-exam/runs/NEW
+python3 -m scripts.prediction_judge.exam.exam score ~/eidolum-ops/filter-exam/runs/NEW \
+    --baseline ~/eidolum-ops/filter-exam/runs/APPROVED --baseline-name APPROVED --record
+# the reader prompt (prompt and model from the same env vars as production)
+STORED_READER_PROMPT=labelled STORED_READER_MODEL=haiku \
+python3 -m scripts.prediction_judge.exam.exam reader $SNAP ~/eidolum-ops/filter-exam/runs/READER_NEW
+python3 -m scripts.prediction_judge.exam.exam score ~/eidolum-ops/filter-exam/runs/READER_NEW --baseline ... --record
+```
+
+A pipeline file (`pipelines/*.json`) lists the stages. A later stage only sees
+what the earlier stages kept in the stored direction, as in production. `call`
+picks the same `claude -p` call the filter uses in production: `judge`
+(judge.py, run_variant) or `held` (judge_held_calls, lean).
+
+Cost, from runs on 22 Dec 2026 (API-equivalent, tool-run in other threads):
+Haiku about $0.001 per row, Sonnet about $0.014 per row, so roughly $1 for a
+Haiku stage and $10 for a Sonnet stage over about 700 rows. The reader costs
+about $0.01 (Haiku) to $0.07 (Sonnet) per video. On the Max plan this is plan
+usage, not money.
+
+## The pass rule (written before any run)
+
+In `bars.json`. A new filter passes when:
+
+1. every gate row got a verdict (`max_missing` 0);
+2. it is not under a floor, when Nimrod has set one (`floor_*`, null until he
+   does; the first measured run of the approved filter will be offered to him
+   as the floor);
+3. row by row against the approved filter on the same gate rows, it loses at
+   most max(2, 3% of the real forecasts) more real forecasts than it wins back,
+   and lets in at most max(2, 3% of the non-forecasts) more non-forecasts than
+   it stops.
+
+The report also gives both shares with 95% ranges (of what it keeps, how much
+is real; of what is real, how much it keeps), an exact McNemar p for each
+paired comparison, cost, and the env model names. With about 100 real forecasts
+in the gate rows, gaps under about 10 points cannot be told from noise, so
+"passed" means "not measurably worse", not "as good as".
+
+Report numbers through the `eval-results-check` skill. A filter count is
+"passed the filter", never "forecasts".
+
+## The guard in CI
+
+`backend/tests/test_filter_exam.py::test_every_filter_in_use_has_an_exam_record`
+hashes every guarded filter text (`exam.py fingerprint`): the live judge
+guideline, judge v3 and v3.2, and the reader prompt as built by
+`read_stored_transcripts.build_prompt` (labelled and live). If any of them
+changes, CI fails until `results_log.jsonl` has a `pass` record for the new
+hash, written by `exam.py score --record`.
+
+The filters already in use when the exam was built are listed as
+`grandfathered`. That is not a pass; each one's first exam run replaces it.
+
+What the guard cannot see: a model chosen by an env var on the PC
+(`PREDICTION_JUDGE_MODEL`, `HELD_JUDGE_MODEL`, `STORED_READER_MODEL`). Rule:
+before switching a model there, run the exam with that model and record it.
+`run` stores the env model names in each run's `meta.json`.
+
+## Keeping it honest over time
+
+- Labels change only with a written reason in the commit message, and every
+  change bumps `label_rev` on the changed rows.
+- Sealed rows that someone reads while tuning move to holdout; refill sealed
+  with `draw` (new seed, rows not already in the exam).
+- When a filter's job changes (a new kind of statement, a new source), add rows
+  for it before changing the filter.
+- Every run's folder keeps `meta.json`, the per-stage verdicts, `usage.jsonl`
+  and `report.json`, so any recorded result can be re-scored.

@@ -1,0 +1,196 @@
+"""Fixed exam for the forecast filters (scripts/prediction_judge/exam).
+
+The first test is the guard: if a judge guideline or the reader prompt
+changes, CI fails until an exam record for the new text is added to
+exam/results_log.jsonl (exam.py score --record). The rest check the scoring
+with small hand-made cases, so a wrong count cannot hide in the arithmetic.
+"""
+import json
+
+import pytest
+
+from scripts.prediction_judge.exam import exam as e
+
+
+def test_every_filter_in_use_has_an_exam_record():
+    missing = e.unexamined()
+    assert not missing, (
+        "These filter instructions changed (or are new) and have no exam record. "
+        "Run the fixed exam (scripts/prediction_judge/exam/README.md) and add the "
+        "result with `exam.py score RUN --baseline APPROVED_RUN --record`:\n  " + "\n  ".join(missing))
+
+
+def test_guard_sees_a_changed_prompt():
+    f = {"judge_v3": {"sha": "aaaa", "source": "x"}}
+    log = [{"verdict": "pass", "fingerprints": {"judge_v3": "bbbb"}}]
+    assert e.unexamined(f, log) == ["judge_v3 (aaaa, x)"]
+    log.append({"verdict": "fail", "fingerprints": {"judge_v3": "aaaa"}})
+    assert e.unexamined(f, log), "a failed exam must not unlock the guard"
+    log.append({"verdict": "pass", "fingerprints": {"judge_v3": "aaaa"}})
+    assert e.unexamined(f, log) == []
+
+
+def test_exam_set_file_is_clean():
+    rows = e.load_exam_set()
+    assert not e.check_exam_set(rows)
+    # tune = even ids, holdout = odd ids, as in labels_689.csv
+    for r in rows:
+        if r["origin"].startswith("labels_689"):
+            assert r["section"] == ("tune" if r["exam_id"] % 2 == 0 else "holdout")
+
+
+def test_exam_set_matches_the_label_file():
+    import csv
+    src = {int(r["prediction_id"]): r["label"]
+           for r in csv.DictReader(open(e.HERE.parent / "tuning" / "labels_689.csv"))}
+    mine = {r["exam_id"]: r["label"] for r in e.load_exam_set() if r["origin"].startswith("labels_689")}
+    assert mine == src
+
+
+def test_check_exam_set_catches_problems():
+    rows = [{"exam_id": 1, "ref": "1", "section": "tune", "label": "P", "origin": "o"},
+            {"exam_id": 1, "ref": "2", "section": "tune", "label": "Q", "origin": "o"},
+            {"exam_id": 3, "ref": "3", "section": "open", "label": "", "origin": "o"}]
+    errs = " ".join(e.check_exam_set(rows))
+    assert "appears 2 times" in errs and "label 'Q'" in errs and "section 'open'" in errs
+
+
+def test_wilson_and_mcnemar():
+    lo, hi = e.wilson(58, 100)
+    assert 0.48 < lo < 0.49 and 0.67 < hi < 0.68
+    assert e.mcnemar_exact(0, 0) == 1.0
+    assert e.mcnemar_exact(0, 6) == pytest.approx(0.03125)
+
+
+def _rows():
+    # 4 real (P,P,C,W) and 4 not (O,B,S,R)
+    labs = ["P", "P", "C", "W", "O", "B", "S", "R"]
+    return [{"exam_id": i, "label": lab, "stored_direction": "bullish", "section": "holdout",
+             "origin": "t"} for i, lab in enumerate(labs)]
+
+
+def test_outcomes_and_shares():
+    v = {0: {"valid": True, "direction": "bullish"},     # P kept
+         1: {"valid": False, "reason": "no_anchor"},     # P lost
+         2: {"valid": True, "direction": None},          # C kept
+         3: {"valid": True, "direction": "bearish"},     # W fixed by flipping
+         4: {"valid": True, "direction": "bullish"},     # O let in
+         5: {"valid": False, "reason": "operational_not_price"},
+         6: {"valid": True, "direction": "bearish"},     # S let in (other direction)
+         # 7: missing
+         }
+    s = e.score_rows(_rows(), v)
+    assert s["missing"] == 1
+    # passed: 0, 2, 3 (flipped W), 4, 6 -> 5; real among them: 0, 2, 3
+    assert s["kept_that_is_real"]["k"] == 3 and s["kept_that_is_real"]["n"] == 5
+    assert s["real_that_is_kept"]["k"] == 2 and s["real_that_is_kept"]["n"] == 3
+    assert s["not_real_dropped"]["k"] == 1 and s["not_real_dropped"]["n"] == 4
+    assert s["by_label"]["W"] == {"flipped": 1}
+
+
+def test_paired_counts_both_directions():
+    rows = _rows()
+    base = {i: {"valid": i in (0, 1, 2, 4)} for i in range(8)}
+    cand = {i: {"valid": i in (0, 2)} for i in range(8)}
+    p = e.paired(rows, cand, base)
+    assert p["real_lost"] == 1 and p["real_won"] == 0
+    assert p["wrong_let_in_added"] == 0 and p["wrong_let_in_removed"] == 1
+
+
+def test_gate_rules():
+    bars = {"max_missing": 0, "floor_kept_that_is_real": None, "floor_real_that_is_kept": 80,
+            "max_net_loss_share": 0.03, "min_allowed": 2}
+    rep = {"sections": {"gate": {"missing": 0, "kept_that_is_real": {"pct": 75.0, "n": 100},
+                                 "real_that_is_kept": {"pct": 79.0, "n": 100},
+                                 "not_real_dropped": {"pct": 90.0, "n": 300}}},
+           "paired_gate": {"real_lost": 5, "real_won": 1, "wrong_let_in_added": 0, "wrong_let_in_removed": 0}}
+    g = e.gate(rep, bars)
+    assert g["verdict"] == "fail"
+    assert any("under the floor 80" in x for x in g["fails"])
+    assert any("loses 4 more real" in x for x in g["fails"])
+    rep["sections"]["gate"]["real_that_is_kept"]["pct"] = 85.0
+    rep["paired_gate"]["real_lost"] = 3
+    assert e.gate(rep, bars)["verdict"] == "pass"
+
+
+def test_two_stage_pipeline_only_keeps_what_both_keep():
+    rows = [{"exam_id": i, "stored_direction": "bullish"} for i in range(4)]
+    s1 = {0: {"valid": True}, 1: {"valid": True}, 2: {"valid": False}, 3: {"valid": True, "direction": "bearish"}}
+    s2 = {0: {"valid": True}, 1: {"valid": False}}
+    f = e.combine([s1, s2], rows)
+    assert f[0]["valid"] and not f[1]["valid"] and not f[2]["valid"]
+    assert f[3]["direction"] == "bearish"      # stopped at stage 1, flipped
+    f = e.combine([s1, {0: {"valid": True}}], rows)
+    assert f[1] is None, "kept by stage 1 but never answered by stage 2 = missing"
+
+
+def test_reader_rows_become_verdicts():
+    rows = [{"exam_id": 1, "video_id": "v", "ticker": "GOOG", "stored_direction": "bullish"},
+            {"exam_id": 2, "video_id": "v", "ticker": "TSLA", "stored_direction": "bullish"},
+            {"exam_id": 3, "video_id": "v", "ticker": "AAPL", "stored_direction": "bullish"}]
+    outputs = {"v": [{"ticker": "$googl", "direction": "bullish"}, {"ticker": "TSLA", "direction": "bearish"}]}
+    v = e.reader_verdicts(rows, outputs, lambda x: x)
+    assert v[1]["valid"] and v[1]["direction"] == "bullish"
+    assert v[2]["direction"] == "bearish"
+    assert not v[3]["valid"]
+
+
+def test_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
+    """snapshot rows -> run a 1-stage pipeline with a fake model -> score."""
+    exam = [{"exam_id": i, "ref": str(i), "section": "holdout" if i % 2 else "tune",
+             "origin": "t", "label": lab, "labeller": "x", "label_rev": "x"}
+            for i, lab in enumerate(["P", "O", "P", "B", "S", "P"], start=10)]
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    with open(snap / "rows.jsonl", "w") as f:
+        for r in exam:
+            f.write(json.dumps({"exam_id": r["exam_id"], "ref": r["ref"], "source": "youtube",
+                                "ticker": "NVDA", "stored_direction": "bullish",
+                                "quote": f"quote {r['exam_id']}", "context": "ctx"}) + "\n")
+    monkeypatch.setattr(e, "load_exam_set", lambda path=None: [dict(r) for r in exam])
+    manifest = {str(r["exam_id"]): e.row_hash(json.loads(ln))
+                for r, ln in zip(exam, open(snap / "rows.jsonl"))}
+    mpath = tmp_path / "manifest.json"
+    mpath.write_text(json.dumps(manifest))
+    monkeypatch.setattr(e, "MANIFEST", mpath)
+    prompt = tmp_path / "p.md"
+    prompt.write_text("Judge these.\n{candidates}\n")
+    pipe = tmp_path / "pipe.json"
+    pipe.write_text(json.dumps({"name": "fake", "covers": [], "stages": [
+        {"n": 1, "prompt": str(prompt), "model": "haiku", "call": "judge", "with_direction": True}]}))
+    seen = []
+
+    def fake_call(text):
+        import re
+        ids = [int(x) for x in re.findall(r"id=(\d+)", text)]
+        seen.append(text)
+        # keeps even ids only
+        return json.dumps([{"id": i, "valid": i % 2 == 0, "reason": "forecast" if i % 2 == 0 else "no_anchor",
+                            "direction": "bullish"} for i in ids]), {"api_equiv_usd": 0.01}
+
+    monkeypatch.setattr(e, "_caller", lambda kind, model: fake_call)
+    run = tmp_path / "run"
+    assert e.main(["run", str(snap), str(pipe), str(run)]) == 0
+    assert "Stored direction: bullish" in seen[0] and "quote 10" in seen[0]
+    bars = tmp_path / "bars.json"
+    bars.write_text(json.dumps({"max_missing": 0, "floor_kept_that_is_real": None,
+                                "floor_real_that_is_kept": None, "max_net_loss_share": 0.03, "min_allowed": 2}))
+    monkeypatch.setattr(e, "BARS", bars)
+    e.main(["score", str(run)])
+    rep = json.loads((run / "report.json").read_text())
+    # gate = holdout rows 11 (O), 13 (B), 15 (P): kept none (all odd) -> real kept 0/1
+    g = rep["sections"]["gate"]
+    assert g["real_that_is_kept"] == {"k": 0, "n": 1, "pct": 0.0, "ci95": g["real_that_is_kept"]["ci95"]}
+    assert g["not_real_dropped"]["k"] == 2
+    assert "drop_reasons" not in rep["sections"]["sealed"]
+    # a changed row is refused
+    lines = (snap / "rows.jsonl").read_text().splitlines()
+    lines[0] = lines[0].replace("quote 10", "quote 10 edited")
+    (snap / "rows.jsonl").write_text("\n".join(lines) + "\n")
+    with pytest.raises(SystemExit):
+        e.main(["run", str(snap), str(pipe), str(tmp_path / "run2")])
+
+
+def test_sealed_rows_are_never_listed(tmp_path):
+    with pytest.raises(SystemExit):
+        e.main(["misses", str(tmp_path), str(tmp_path), "--section", "sealed"])

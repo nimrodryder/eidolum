@@ -1,0 +1,9 @@
+{
+  "name": "held_v3_haiku_then_v3_2_sonnet",
+  "what": "The filter chosen on 2026-12-22 for calls from the stored-transcript read: judge v3 with Haiku, then the stricter v3.2 (soft wording is not a forecast) with Sonnet on what v3 kept, both through judge_held_calls (lean claude -p).",
+  "covers": ["judge_v3", "judge_v3_2"],
+  "stages": [
+    {"n": 1, "prompt": "scripts/prediction_judge/tuning/judge_v3_guideline.md", "model": "haiku", "call": "held", "with_direction": true},
+    {"n": 2, "prompt": "scripts/prediction_judge/tuning/judge_v3_2_guideline.md", "model": "sonnet", "call": "held", "with_direction": true}
+  ]
+}
