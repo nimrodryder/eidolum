@@ -49,7 +49,7 @@ TYPE_OF = {
     "forecast": "forecast", "conditional": "conditional_forecast",
     "direction_mismatch": "wrong_direction", "reported_speech": "other_speaker",
     "operational_not_price": "business", "wrong_ticker": "business",
-    "past_tense": "business",
+    "past_tense": "business", "soft_wording": "soft_forecast",
 }
 
 
