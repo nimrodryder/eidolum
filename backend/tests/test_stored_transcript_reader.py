@@ -184,3 +184,36 @@ def test_shards_split_without_overlap():
     assert set().union(*parts) == set(ids)
     assert all(len(p) > 500 for p in parts)
     assert rst.in_shard("anything", None)
+
+
+def test_judge_held_calls_dedupe_and_candidates(tmp_path):
+    from scripts import judge_held_calls as h
+    a = tmp_path / "holding_a.jsonl"
+    b = tmp_path / "holding_b.jsonl"
+    a.write_text(
+        '{"video_id":"v1","predictions":[{"ticker":"NVDA","direction":"bullish",'
+        '"kind":"forecast","speaker":"host","verbatim_quote":"nvidia goes to 300 by next year"},'
+        '{"ticker":"AMD","direction":"bullish","kind":"opinion","speaker":"host",'
+        '"verbatim_quote":"great company"}]}\n'
+        '{"video_id":"v2","prompt_rev":2,"predictions":[{"ticker":"TSLA","direction":"bearish",'
+        '"kind":"forecast","speaker":"Ron Baron","verbatim_quote":"a b c d"}]}\n')
+    b.write_text(
+        '{"video_id":"v2","predictions":[{"ticker":"OLD","direction":"bullish",'
+        '"kind":"forecast","speaker":"host","verbatim_quote":"old row"}]}\n'
+        '{"video_id":"v3","predi\n')
+    rows = h.load_rows([str(tmp_path / "holding_*.jsonl")])
+    by = {r["video_id"]: r for r in rows}
+    assert set(by) == {"v1", "v2"}
+    assert by["v2"]["predictions"][0]["ticker"] == "TSLA"  # rev 2 beats a later rev 1 row
+    keys = [c["key"] for c in h.candidates(rows, None, set())]
+    assert keys == ["v1#0"]  # opinion and guest calls are not candidates
+    assert h.candidates(rows, None, {"v1#0"}) == []
+
+
+def test_judge_held_calls_context():
+    from scripts import judge_held_calls as h
+    text = "Intro. So I think NVIDIA goes to $300 by next year! " + "more words " * 400
+    ctx, found = h.context_for("I think Nvidia goes to 300 by next year", text)
+    assert found and "nvidia goes to 300 by next year" in ctx
+    assert len(ctx) <= h.CONTEXT_CHARS + 5
+    assert h.context_for("not in the text at all", text) == ("not in the text at all", False)
