@@ -3250,6 +3250,15 @@ TOP_NOW_HOW_TO_READ = (
     "Eidolum covers."
 )
 
+# Every top-ranked forecaster's newest call is older than the "now" window
+# (2026-12-22: all from May-June 2026), so the list is empty for want of new
+# calls, not because they disagree or turned cautious. Say so plainly.
+TOP_NOW_STALE = (
+    "None of the top-ranked forecasters has made a call in the last {days} days: "
+    "the newest call from any of them is from {newest}. Eidolum lists only calls "
+    "made in the last {days} days here, so there is nothing to show until they make new ones."
+)
+
 TOP_NOW_EMPTY = {
     "up": "None of the top-ranked forecasters has an open up call{where} right now.",
     "down": "None of the top-ranked forecasters has an open down call{where} right now.",
@@ -3452,11 +3461,17 @@ def top_calls_now(
         "split_stocks": other_counts.get("split"),
         "note": _top_now_other_note(direction, other_counts, where),
     })
-    if not stocks:
+    newest = ev._parse_day(body.get("newest_call_date"))
+    if not stocks and newest and today and (today - newest).days > days:
+        out["empty_note"] = TOP_NOW_STALE.format(
+            days=days, newest=f"{newest:%B} {newest.day}, {newest.year}")
+        out["newest_call_date"] = newest.isoformat()
+    elif not stocks:
         # Shown on the card as it is: plain words, no tool names.
         out["empty_note"] = TOP_NOW_EMPTY[direction].format(where=where) + (
             " Try without the filter." if sector or source != "all" else ""
         )
+    if not stocks:
         out["next_step"] = (
             "eidolum_leaderboard"
             + (f" with sector {sector_label(sector)}" if sector else "")
@@ -3468,7 +3483,8 @@ def top_calls_now(
             "Only the home page's list was available this time (up calls that 2+ top "
             "forecasters agree on, top 10), so single-forecaster calls are missing."
         )
-    out["summary"] = _top_now_summary(stocks, direction, where)
+    out["summary"] = (out["empty_note"] if out.get("newest_call_date")
+                      else _top_now_summary(stocks, direction, where))
     return _drop_none(out)
 
 
