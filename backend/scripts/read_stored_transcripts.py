@@ -289,6 +289,8 @@ def cmd_run(args) -> int:
     db = _session(engine)
     best = best_channels(db)
     done = load_done(args.out)
+    for extra in args.skip_from or []:
+        done |= load_done(extra)
     todo = queue(db, best, done, args.max_videos)
     db.rollback()
     t_end = time.time() + args.max_minutes * 60
@@ -490,6 +492,8 @@ def main() -> int:
     r.add_argument("--max-videos", type=int, default=40)
     r.add_argument("--max-minutes", type=float, default=50)
     r.add_argument("--pace", type=float, default=15)
+    r.add_argument("--skip-from", action="append", default=[],
+                   help="also skip videos already in this holding file (repeatable)")
     u = sub.add_parser("usage")
     u.add_argument("out")
     i = sub.add_parser("insert")
