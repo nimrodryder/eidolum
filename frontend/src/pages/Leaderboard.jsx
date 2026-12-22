@@ -95,6 +95,10 @@ const METRICS = [
 // to guess why the order changed. `rankedBy` comes from the API rows: the
 // backend falls back to accuracy when a view has too little price history to
 // rank by alpha, and the copy must say what is actually on screen.
+// 2026-12-22: most of a "best" list can read "Weak record" (the order is the
+// stocks' rise, the tag is the whole record), so the note says why once.
+const TAG_NOTE = ' The tag next to a name judges their whole record, so a high place can still read "Weak record".';
+
 function rankingNote(metric, rankedBy, direction) {
   if (SIMPLE_MODE && metric === 'alpha' && rankedBy === 'alpha') {
     const fall = direction === 'bearish';
@@ -351,9 +355,10 @@ export default function Leaderboard() {
   const phoneHidden = filtersOpen ? '' : 'hidden sm:block';
   const activeFilterCount = [sector !== 'All', minPreds !== 30, source !== 'all', timeframe !== 'all'].filter(Boolean).length;
   const shownMetric = metric === 'alpha' && !loading && data.length > 0 && rankedBy !== 'alpha' ? 'hit_rate' : metric;
-  const note = activeTab === 'alltime' && !loading && data.length > 0
+  const baseNote = activeTab === 'alltime' && !loading && data.length > 0
     ? rankingNote(metric, rankedBy, direction)
     : null;
+  const note = baseNote && SIMPLE_MODE ? baseNote + TAG_NOTE : baseNote;
 
   return (
     <div>
