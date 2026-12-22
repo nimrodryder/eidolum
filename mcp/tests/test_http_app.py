@@ -3,6 +3,7 @@ labelled "hosted", one shared cached client across requests."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -76,6 +77,13 @@ async def test_hosted_app_end_to_end():
         assert "https://mcp.test/mcp" in landing.text
         assert (await http.get("/healthz")).json()["ok"] is True
 
+    # On an always-on host the usage ping goes out after the answer.
+    from eidolum_mcp import usage
+
+    for _ in range(50):
+        if not usage._BACKGROUND:
+            break
+        await asyncio.sleep(0.02)
     reads = [r for r in api.requests if r.method == "GET"]
     # one request per endpoint the overview reads: the second answer is cached
     assert sorted(r.url.path for r in reads) == [

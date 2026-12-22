@@ -10,6 +10,9 @@
 set -u
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export HOME="${HOME:-/home/nimroddd}"
+# Long-lived Claude login (claude setup-token, 2026-12-21) so claude -p does not
+# stop when the interactive login expires. Mode-600 file, not in git.
+[ -f "$HOME/.eidolum_claude_env" ] && . "$HOME/.eidolum_claude_env"
 
 OPS="$HOME/eidolum-ops"
 QA="$HOME/quantanalytics"
@@ -63,6 +66,16 @@ flock -n 9 || { echo "$(date -Is) another scout run holds the lock — skip" >> 
   # hard stops against Apify's own usage meter.
   export X_SCOUT_INGEST_ONLY=1 X_SCOUT_MAX_ACCOUNTS=15 X_SCOUT_INGEST_DEPTH=20 \
          X_SCOUT_DAILY_CAP=0.10 X_SCOUT_REAL_RUN_CAP_USD=0.10 X_SCOUT_REAL_MONTHLY_STOP_USD=4.0
+  # 2026-12-10: apidojo's actor returns only free-plan placeholders, so use
+  # kaitoeasyapi's ($0.0001/tweet, works on the free plan), ask only for tweets
+  # since each account's last scan, skip replies, and scan the best accounts
+  # (by past checkable predictions) every day: tiers file in $OPS.
+  # 2026-12-21: kaitoeasyapi's actor was discontinued (410 Gone since 12-18);
+  # xquik's takes the same search query, $0.15/1k on the free plan, input shape
+  # below ("{query}"/"{max}" filled per account by x_scout.py).
+  export X_SCOUT_ACTOR=xquik~x-tweet-scraper X_SCOUT_PER_TWEET_USD=0.00015 X_SCOUT_SEARCH=1 \
+         X_SCOUT_SEARCH_INPUT='{"searchTerms": ["{query}"], "queryType": "Latest", "maxItems": "{max}", "maxItemsPerTarget": "{max}", "inputStatus": false}' \
+         X_SCOUT_SKIP_REPLIES=1 X_SCOUT_TIERS_FILE="$OPS/x_account_tiers.json"
 
   cd "$QA/backend"
   python3 scripts/x_scout.py --live

@@ -57,6 +57,22 @@ def yt_visible_filter(alias: str = "p") -> str:
     )
 
 
+def stock_record_filter_sql(alias: str = "p") -> str:
+    """The rows that make up one forecaster's record on one stock, as an
+    ``AND``-prefixed fragment: user-visible (yt_visible_filter) and not
+    hedged / reported speech / ambiguous / weak basket / no gradeable claim
+    / insider or congress (hedged_filter_sql).
+
+    The stock page's "who was right most" ranking, each ranked forecaster's
+    newest call there, and /forecaster/{id}/on-ticker/{ticker} all use this,
+    so a forecaster's count on a stock is the same number everywhere
+    (2026-12-20: the PLTR ranking counted 8 Meet Kevin calls with no video
+    timestamp that his on-ticker record, rightly, did not).
+    """
+    from routers._prediction_filters import hedged_filter_sql
+    return f" AND {yt_visible_filter(alias)}" + hedged_filter_sql(alias)
+
+
 def not_excluded_filter(alias: str = "p") -> str:
     """TRAINING-DATA ONLY. Drop rows flagged `excluded_from_training`.
 

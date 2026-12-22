@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, evidence, shape, usage
+from . import __version__, evidence, hosting, shape, usage
 from .card import CARD_HTML, CARD_URI, LEGACY_CARD_URI
 from .client import EidolumAPIError, EidolumClient, NotFound
 
@@ -432,7 +432,10 @@ def build_server(
                             **extra,
                         )
                     )
-                await usage.settle(task)
+                if mode == "hosted" and not hosting.serverless():
+                    usage.send_after(task)
+                else:
+                    await usage.settle(task)
 
     mcp.middleware.append(_count_tool_calls)
 

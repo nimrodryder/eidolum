@@ -94,10 +94,10 @@ export default function About() {
                 made after that date; it cannot show that older calls were saved
                 on the day they were made, so the page must not say so. */}
             <Point icon={Lock} title="Sealed since 9 December 2026">
-              On 9 December 2026 we sealed every call we had, and we seal new calls within hours.
-              Since then, nobody, including us, can change a sealed call without it showing. The
-              seal does not prove when older calls were first saved. Every fix since then is
-              listed in public. <Link to="/record" className="text-accent hover:underline">See the sealed record</Link>
+              On 9 December 2026 we sealed every call we had. New calls are sealed in groups,
+              sometimes days after they come in. Since then, nobody, including us, can change a
+              sealed call without it showing. The seal does not prove when older calls were first
+              saved. Calls corrected after sealing are counted in public. <Link to="/record" className="text-accent hover:underline">See the sealed record</Link>
             </Point>
             <Point icon={RefreshCw} title="You can see how fresh the data is">
               We show when results were last checked and the date of the newest call from each source.
