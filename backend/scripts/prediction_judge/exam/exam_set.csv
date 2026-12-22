@@ -246,7 +246,7 @@ exam_id,ref,section,origin,label,labeller,label_rev
 608440,608440,tune,labels_689:proven3,B,claude-judge-thread,dd3cf21
 608446,608446,tune,labels_689:proven3,O,claude-judge-thread,dd3cf21
 608447,608447,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
-608449,608449,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
+608449,608449,holdout,labels_689:proven3,P,claude-judge-thread,3923619
 608450,608450,tune,labels_689:proven3,B,claude-judge-thread,dd3cf21
 608452,608452,tune,labels_689:proven3,B,claude-judge-thread,dd3cf21
 608458,608458,tune,labels_689:proven3,O,claude-judge-thread,dd3cf21
@@ -402,7 +402,7 @@ exam_id,ref,section,origin,label,labeller,label_rev
 610885,610885,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
 610886,610886,tune,labels_689:proven3,O,claude-judge-thread,dd3cf21
 610887,610887,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
-610894,610894,tune,labels_689:proven3,O,claude-judge-thread,dd3cf21
+610894,610894,tune,labels_689:proven3,P,claude-judge-thread,3923619
 610922,610922,tune,labels_689:proven3,O,claude-judge-thread,dd3cf21
 610923,610923,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
 610931,610931,holdout,labels_689:proven3,P,claude-judge-thread,dd3cf21
@@ -587,7 +587,7 @@ exam_id,ref,section,origin,label,labeller,label_rev
 616678,616678,tune,labels_689:proven3,B,claude-judge-thread,dd3cf21
 616682,616682,tune,labels_689:proven3,O,claude-judge-thread,dd3cf21
 616683,616683,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
-616685,616685,holdout,labels_689:proven3,O,claude-judge-thread,dd3cf21
+616685,616685,holdout,labels_689:proven3,P,claude-judge-thread,3923619
 616687,616687,holdout,labels_689:proven3,B,claude-judge-thread,dd3cf21
 616688,616688,tune,labels_689:proven3,B,claude-judge-thread,dd3cf21
 616728,616728,tune,labels_689:sample160,P,claude-judge-thread,dd3cf21
