@@ -27,6 +27,7 @@ import TickerLogo from '../components/TickerLogo';
 import Footer from '../components/Footer';
 import MiniPieChart from '../components/MiniPieChart';
 import InfoTip from '../components/InfoTip';
+import RecordTag from '../components/RecordTag';
 import PortfolioSimulator from '../components/PortfolioSimulator';
 import {
   getForecaster,
@@ -369,6 +370,12 @@ export default function ForecasterProfile() {
                     <PlatformBadge platform={getSourceBadgeKey(data)} size={20} showLabel />
                   )}
                 </div>
+                {data.whole_record && (
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <RecordTag block={data.whole_record} withWhy />
+                    <InfoTip term="proven_record" size={11} />
+                  </div>
+                )}
                 <div className="flex items-center gap-2 sm:gap-3 flex-wrap mt-2.5">
                   <StreakBadge streak={data.streak} />
                   <FollowButton forecaster={data} />

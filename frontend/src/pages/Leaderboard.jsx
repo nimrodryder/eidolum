@@ -19,6 +19,7 @@ import { plainReturns } from '../components/simple/SimpleBits';
 import FollowButton from '../components/FollowButton';
 import SectionHeader from '../components/SectionHeader';
 import { getLeaderboard, getAvailableTimeframes } from '../api';
+import RecordTag from '../components/RecordTag';
 import { HIDE_COMMUNITY, SIMPLE_MODE } from '../config/uiSwitches';
 
 // Ship #13B Bug 13: all 11 Morningstar sectors. Real Estate /
@@ -575,7 +576,7 @@ export default function Leaderboard() {
                       <thead>
                         <tr className="text-left text-muted uppercase border-b border-border" style={{ fontSize: '0.72rem', letterSpacing: '0.06em', fontWeight: 500 }}>
                           <th className="px-3 py-3 w-16">Rank</th>
-                          <th className="px-3 py-3">{SIMPLE_MODE ? 'Expert' : 'Forecaster'}</th>
+                          <th className="px-3 py-3"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Expert' : 'Forecaster'} <InfoTip term="proven_record" size={11} /></span></th>
                           <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" size={11} /></span></th>
                           <th className="px-3 py-3 text-center hidden lg:table-cell w-14"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Up / down' : 'Direction'} <InfoTip term="direction" size={11} /></span></th>
                           <th className="px-3 py-3 text-right">
@@ -630,6 +631,7 @@ export default function Leaderboard() {
                                   </Link>
                                   <PlatformBadge platform={getSourceBadgeKey(f)} />
                                 </span>
+                                <RecordTag block={f.whole_record} />
                                 <DormantBadge visible={f.is_dormant} />
                               </div>
                               {f.firm ? (
