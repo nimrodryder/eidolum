@@ -40,12 +40,21 @@ def render(rows, with_dir):
     return "CANDIDATES:\n\n" + "\n".join(parts)
 
 
-def run(out_dir, prompt_path, with_dir, half):
+OLD_SQL = """SELECT id FROM predictions
+    WHERE source_type = 'youtube' AND id <= 781137
+      AND COALESCE(is_no_gradeable_claim, FALSE) = FALSE
+    ORDER BY id LIMIT %s"""
+
+
+def run(out_dir, prompt_path, with_dir, half, old_n=0):
     labels = load_labels()
     ids = sorted(i for i in labels if half == "all" or half_of(i) == half)
     conn, cur_cls = judge.db_connect()
     conn.set_session(readonly=True)
     with conn.cursor(cursor_factory=cur_cls) as cur:
+        if old_n:
+            cur.execute(OLD_SQL, (old_n,))
+            ids = [r["id"] for r in cur.fetchall()]
         cur.execute("""SELECT id, ticker, direction, source_type, source_verbatim_quote,
                               exact_quote, context, quote_context
                        FROM predictions WHERE id = ANY(%s) ORDER BY id""", (ids,))
@@ -124,5 +133,11 @@ if __name__ == "__main__":
         score(a[0])
     else:
         half = a[a.index("--half") + 1] if "--half" in a else "all"
-        run(a[0], a[1], "--stored-direction" in a, half)
-        score(a[0])
+        old_n = int(a[a.index("--old") + 1]) if "--old" in a else 0
+        run(a[0], a[1], "--stored-direction" in a, half, old_n)
+        if old_n:
+            v = [json.loads(l) for l in open(Path(a[0]) / "verdicts.jsonl")]
+            print(json.dumps({"judged": len(v), "valid": sum(x["valid"] for x in v),
+                              "reasons": Counter(x["reason"] for x in v).most_common()}))
+        else:
+            score(a[0])
