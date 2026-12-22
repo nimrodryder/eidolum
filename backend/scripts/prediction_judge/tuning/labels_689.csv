@@ -262,7 +262,7 @@ prediction_id,label,set
 605933,O,proven3
 605905,O,proven3
 605906,O,proven3
-605897,O,proven3
+605897,C,proven3
 625576,P,proven3
 605660,O,proven3
 605659,O,proven3
@@ -468,7 +468,7 @@ prediction_id,label,set
 619160,O,proven3
 630846,O,proven3
 630843,O,proven3
-630361,O,proven3
+630361,C,proven3
 631475,B,proven3
 631477,O,proven3
 631471,O,proven3
@@ -531,7 +531,7 @@ prediction_id,label,set
 617188,O,sample160
 608059,O,sample160
 616213,O,sample160
-606154,O,sample160
+606154,C,sample160
 614857,B,sample160
 609365,O,sample160
 626110,B,sample160
@@ -584,7 +584,7 @@ prediction_id,label,set
 608767,O,sample160
 630813,O,sample160
 609630,O,sample160
-612123,O,sample160
+612123,C,sample160
 616961,B,sample160
 607133,O,sample160
 606879,S,sample160

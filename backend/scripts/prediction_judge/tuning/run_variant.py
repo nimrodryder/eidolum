@@ -16,6 +16,8 @@ Halves: tune = even prediction ids, holdout = odd ids (labels_689.csv).
 Labels: P real forecast, O opinion, B not about the stock, W stored direction opposite,
 S soft-worded call with a number ("could", "wouldn't be surprised"): NOT a forecast under
 Nimrod's rule (2026-06-17, confirmed 2026-12-22); counted like O (should be rejected).
+C explicit conditional call with a price outcome ("if the deal closes, a 70% gain"): kept
+as its own group; a filter may keep it as "conditional".
 labels_689.csv corrected 2026-12-22: 79 calls stored bearish/neutral had been read as
 stored bullish; wrong direction is ~1% (6 of 689), not 9%.
 """
@@ -143,6 +145,7 @@ def score(out_dir):
             "P_kept": n(g["P"], lambda v: v["valid"] and v.get("direction") in (None, v["stored_direction"])),
             "O_rejected": n(g["O"], lambda v: not v["valid"]),
             "S_rejected": n(g["S"], lambda v: not v["valid"]),
+            "C_kept": n(g["C"], lambda v: v["valid"]),
             "B_rejected": n(g["B"], lambda v: not v["valid"]),
             "W_caught": n(g["W"], caught_w),
             "kept_total": len(kept),
