@@ -145,6 +145,79 @@ def batches(videos: list) -> list:
     return out
 
 
+# ── Labelled prompt (2026-12-22) ─────────────────────────────────────────────
+# Reading 19k transcripts twice would cost another week of the plan, so this
+# prompt keeps every stock-specific remark WITH A LABEL instead of dropping
+# what is not a forecast. Only kind forecast/conditional are insert
+# candidates; the rest stays in the holding file (judge training, later
+# features). Rules follow the stricter judge draft (branch judge-v3-tuning,
+# judge_v3_guideline.md): share price only, the speaker's own call, a forward
+# anchor, direction = the speaker's view. Added fields: kind, speaker,
+# sponsored, fair_value, explicit_timeframe (cheap: a few tokens per item).
+PROMPT_VERSION = os.environ.get("STORED_READER_PROMPT", "labelled").strip().lower()
+INSERT_KINDS = ("forecast", "conditional")
+
+_LABELLED_RULES = """
+
+LABEL EVERY ITEM — read this carefully, it changes the rules above:
+Do NOT silently drop stock-specific remarks that fail the test below. Emit them too, with a "kind" label, so nothing has to be re-read later. Still drop: ad reads, pronoun-only remarks, made-up tickers, broad market/sector talk that names no specific ticker, and passing mentions with no view at all.
+
+THE TEST for a real forecast: could someone check later, from the share price alone and without guessing, whether the speaker was right?
+
+"kind" — exactly one of:
+- "forecast": the speaker's OWN forward call on the SHARE PRICE of the named ticker (or its return / performance vs the market / a valuation gap), with a clear direction AND a forward anchor: a target, price level, percentage, multiple, a fair/intrinsic value that differs from today's price, or an explicit timeframe ("by June", "next couple of months", "in 5 years"). Soft wording still counts when tied to a number or date ("I think it goes to $400 next year", "could easily be $8-9 within a year").
+- "conditional": "if <trigger> then <call>" with an explicit outcome (use the conditional fields above).
+- "opinion": a stance or pick with no forward anchor — "I'm bullish on X", "top pick", "buy today", "looks cheap", "undervalued" with no number, "great long-term holding", "I'd buy at $X" (a buy price is not a forecast), "it's a short", a bare "it's going higher".
+- "reported": someone else's call relayed (analysts, a firm, a CEO, a model, "Wall Street sees $165") with no own call from the speaker.
+- "holding": an ownership/trade disclosure with no forecast ("I own it", "I added today", "I sold", "we trimmed").
+- "business": about revenue, earnings, guidance, margins, users, products or the industry — not about the share price.
+- "past": past-tense reporting or bragging about an earlier call.
+A remark with a number that only describes the PRESENT (today's P/E, today's price, last quarter's revenue) has no forward anchor.
+
+"direction": the speaker's OWN view on the share price — "bullish" or "bearish" — taken from what they actually said, never from the topic. Negative or cautious words ("frothy", "overvalued", "not a buyer", "time to trim or sell", "could fall 10-20%", "will struggle") are bearish. Use null only when the speaker has no view of their own (e.g. pure "reported" or "business" items). For an inverse/short ETF (SH, SQQQ, SOXS, TBT) a "market falls" view is bullish on the ETF; for bond ETFs (TLT) "yields rise" is bearish.
+
+"speaker": "host" for the channel's own presenter(s); the guest's name when a named guest/interviewee says it ("Ron Baron"); "unknown" if unclear.
+"sponsored": true when the remark is part of a paid promotion, or the speaker says they are paid by / work for / run the company; else false.
+"fair_value": a fair/intrinsic value per share the speaker gives for this stock, else null (keep price_target for the speaker's own forward target).
+"explicit_timeframe": true if the speaker stated the horizon, false if you inferred timeframe_days.
+
+Every item still carries ticker, verbatim_quote (exact substring), timeframe_days, timeframe_category, conviction_level and price_target as described above; for non-forecast kinds fill them as best you can (they are not scored).
+Example item: {"ticker": "NVDA", "kind": "opinion", "direction": "bearish", "speaker": "host", "sponsored": false, "price_target": null, "fair_value": null, "explicit_timeframe": false, "timeframe_days": 90, "timeframe_category": "fundamental_quarterly", "conviction_level": "moderate", "verbatim_quote": "<exact transcript words>"}
+"""
+
+
+def build_prompt(transcripts: dict) -> str:
+    base = cc.build_cc_prompt(transcripts, conditional=True, long_horizon_rule=True,
+                              target_hygiene=True)
+    if PROMPT_VERSION != "labelled":
+        return base
+    marker = "\nVIDEOS TO CLASSIFY:"
+    i = base.rfind(marker)
+    if i < 0:
+        return base + _LABELLED_RULES
+    return base[:i] + _LABELLED_RULES + base[i:]
+
+
+def insert_candidates(preds: list) -> list:
+    """Held items that may go on the site: real forecasts and conditionals
+    with a direction. Items from the older prompt carry no kind: all kept."""
+    out = []
+    for p in preds or []:
+        if not isinstance(p, dict):
+            continue
+        kind = (p.get("kind") or "").strip().lower()
+        if kind and kind not in INSERT_KINDS:
+            continue
+        if kind and (p.get("direction") or "").lower() not in ("bullish", "bearish"):
+            continue
+        # A named guest's call would be filed under the channel's host: hold it.
+        spk = (p.get("speaker") or "").strip().lower()
+        if kind and spk not in ("", "host", "unknown"):
+            continue
+        out.append(p)
+    return out
+
+
 class UsageLimit(Exception):
     pass
 
@@ -227,9 +300,7 @@ def cmd_run(args) -> int:
                 break
             texts = fetch_texts(db, [v["video_id"] for v in b])
             db.rollback()
-            prompt = cc.build_cc_prompt({v["video_id"]: texts.get(v["video_id"], "") for v in b},
-                                        conditional=True, long_horizon_rule=True,
-                                        target_hygiene=True)
+            prompt = build_prompt({v["video_id"]: texts.get(v["video_id"], "") for v in b})
             entries = usage = None
             for attempt in (1, 2):
                 try:
@@ -263,7 +334,7 @@ def cmd_run(args) -> int:
                 share = v["chars"] / total_chars
                 f.write(json.dumps({
                     **v, "predictions": preds, "read_at": stamp, "model": MODEL,
-                    "lean": LEAN,
+                    "lean": LEAN, "prompt": PROMPT_VERSION,
                     "batch_size": len(b),
                     "usage_share": {k: (round(val * share, 6) if isinstance(val, (int, float)) else val)
                                     for k, val in usage.items()},
@@ -351,7 +422,9 @@ def _insert_rows(args, rows) -> int:
             "words": None, "has_word_level": False, "is_generated": True,
             "fetched_at": datetime.utcnow(), "timing": yc.STORED_TEXT_TIMING,
         }
-        cc._PRED_CACHE[vid] = [dict(p) for p in (r.get("predictions") or []) if isinstance(p, dict)]
+        cands = insert_candidates(r.get("predictions"))
+        totals["held_not_forecast"] += len(r.get("predictions") or []) - len(cands)
+        cc._PRED_CACHE[vid] = [dict(p) for p in cands]
         stats = defaultdict(int)
         inserted, tchars, status = ycm._process_one_video(
             db, chan, chan_id, vid, title, publish_str, stats)
