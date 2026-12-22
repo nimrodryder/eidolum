@@ -58,9 +58,18 @@ else:
 
     # Background job pool: pool_size=2 + max_overflow=3 = 5 max connections
     # Grand total: 8 + 5 = 13 max connections
+    # TCP keepalives: if the link to Postgres dies mid-query, the client
+    # otherwise waits on the socket forever (a server-side statement_timeout
+    # cannot reach it). With these, a dead link errors out in about 2 minutes.
     bg_engine = create_engine(
         DATABASE_URL,
-        connect_args=connect_args,
+        connect_args={
+            **connect_args,
+            "keepalives": 1,
+            "keepalives_idle": 60,
+            "keepalives_interval": 10,
+            "keepalives_count": 6,
+        },
         pool_size=2,
         max_overflow=3,
         pool_timeout=30,

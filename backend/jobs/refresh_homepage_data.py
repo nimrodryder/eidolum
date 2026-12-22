@@ -28,9 +28,12 @@ import time
 
 from sqlalchemy import text as sql_text
 
+from jobs._query_cap import cap_query_time
+
 
 def refresh_homepage_data(db) -> dict | None:
     t0 = time.time()
+    cap_query_time(db)
 
     from routers.leaderboard import compute_homepage_payload
     payload = compute_homepage_payload(db)
