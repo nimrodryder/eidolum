@@ -19,7 +19,7 @@ prediction_id,label,set
 609673,B,proven3
 609672,B,proven3
 609376,O,proven3
-609373,P,proven3
+609373,S,proven3
 608915,O,proven3
 608913,B,proven3
 608904,B,proven3
@@ -152,7 +152,7 @@ prediction_id,label,set
 606219,B,proven3
 606215,B,proven3
 606214,B,proven3
-606213,P,proven3
+606213,S,proven3
 606201,O,proven3
 606200,O,proven3
 606199,O,proven3
@@ -294,7 +294,7 @@ prediction_id,label,set
 610153,B,proven3
 610162,P,proven3
 610165,O,proven3
-610167,P,proven3
+610167,S,proven3
 610438,O,proven3
 610437,O,proven3
 610439,O,proven3
@@ -340,7 +340,7 @@ prediction_id,label,set
 780295,B,proven3
 779939,O,proven3
 630229,B,proven3
-631026,P,proven3
+631026,S,proven3
 613730,O,proven3
 613732,P,proven3
 613735,B,proven3
@@ -393,7 +393,7 @@ prediction_id,label,set
 610512,O,proven3
 610509,B,proven3
 610818,B,proven3
-610820,P,proven3
+610820,S,proven3
 610822,B,proven3
 610826,B,proven3
 610827,O,proven3
@@ -557,7 +557,7 @@ prediction_id,label,set
 611665,O,sample160
 612984,O,sample160
 616861,O,sample160
-608705,P,sample160
+608705,S,sample160
 606685,O,sample160
 616932,O,sample160
 611691,P,sample160
@@ -587,11 +587,11 @@ prediction_id,label,set
 612123,O,sample160
 616961,B,sample160
 607133,O,sample160
-606879,P,sample160
+606879,S,sample160
 625322,P,sample160
 612605,P,sample160
 607773,O,sample160
-611780,P,sample160
+611780,S,sample160
 616568,O,sample160
 630308,P,sample160
 625775,P,sample160
@@ -603,7 +603,7 @@ prediction_id,label,set
 609767,B,sample160
 611397,O,sample160
 631508,O,sample160
-626693,P,sample160
+626693,S,sample160
 779850,O,sample160
 626859,O,sample160
 615662,B,sample160
@@ -622,12 +622,12 @@ prediction_id,label,set
 616384,B,sample160
 612924,O,sample160
 627482,P,sample160
-625426,P,sample160
-623840,P,sample160
+625426,S,sample160
+623840,S,sample160
 616078,P,sample160
 612162,O,sample160
 625470,P,sample160
-616291,P,sample160
+616291,S,sample160
 613105,O,sample160
 607465,O,sample160
 780100,P,sample160
@@ -636,7 +636,7 @@ prediction_id,label,set
 610052,B,sample160
 613826,B,sample160
 613237,B,sample160
-629225,P,sample160
+629225,S,sample160
 616894,O,sample160
 607997,B,sample160
 780685,P,sample160
@@ -687,4 +687,4 @@ prediction_id,label,set
 611250,O,sample160
 608152,O,sample160
 607354,O,sample160
-627429,P,sample160
+627429,S,sample160
