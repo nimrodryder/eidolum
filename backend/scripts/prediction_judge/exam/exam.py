@@ -85,6 +85,11 @@ def load_exam_set(path: Path = EXAM_SET) -> list[dict]:
     return rows
 
 
+def is_held(r: dict) -> bool:
+    """A held call (no prediction id): ref is video#rREV#idx."""
+    return "#" in str(r["ref"])
+
+
 def check_exam_set(rows: list[dict]) -> list[str]:
     """Problems that would make a count wrong (see eval-results-check item 9)."""
     errs = []
@@ -382,9 +387,9 @@ def cmd_snapshot(a) -> int:
     errs = check_exam_set(exam)
     if errs:
         raise SystemExit("exam_set.csv problems:\n" + "\n".join(errs[:20]))
-    db_ids = [int(r["ref"]) for r in exam if r["origin"] != "held_random"]
+    db_ids = [int(r["ref"]) for r in exam if not is_held(r)]
     out = _db_rows(db_ids)
-    held_refs = {r["ref"]: r["exam_id"] for r in exam if r["origin"] == "held_random"}
+    held_refs = {r["ref"]: r["exam_id"] for r in exam if is_held(r)}
     if held_refs:
         if not a.held:
             raise SystemExit("exam has held calls: pass --held 'HOLD/holding_00*.jsonl'")
@@ -599,7 +604,9 @@ def cmd_run(a) -> int:
         print("WARNING: exam/snapshot_manifest.json is empty: the exam text is not frozen yet", flush=True)
     if errs and not a.allow_changed:
         raise SystemExit("snapshot does not match the frozen exam:\n" + "\n".join(errs[:20]))
-    exam = [r for r in load_exam_set() if r["label"]]
+    # Every exam row is run, labelled or not (sealed rows may be labelled
+    # after the run); scoring uses only labelled rows.
+    exam = load_exam_set()
     rows = [dict(snap[r["exam_id"]]) for r in exam if r["exam_id"] in snap]
     pipe = load_pipeline(Path(a.pipeline))
     out = Path(a.run_dir)

@@ -24,7 +24,7 @@ text, because this repo is public and the words belong to the speakers.
 | exam_id | prediction id, or 900000001+ for a held call that has no prediction id |
 | ref | prediction id, or the held-call key `video#rREV#idx` |
 | section | `tune`, `holdout` or `sealed` (below) |
-| origin | where the row came from: `labels_689:proven3`, `labels_689:sample160`, `old_random`, `x_random`, `held_random` |
+| origin | where the row came from: `labels_689:proven3`, `labels_689:sample160`, `held_sample150`, `old_random`, `x_random`, `held_random` |
 | label | P forecast, C conditional forecast, S soft-worded call (not a forecast), O opinion, B business / not the share price, R someone else's call, W real call stored with the opposite direction |
 | labeller | who labelled it; the session that tuned a filter is named as such |
 | label_rev | commit or date of the label |
@@ -55,6 +55,10 @@ Known gaps in the labels (22 Dec 2026):
   count them as conditional forecasts. A filter that keeps conditionals loses
   points on those rows. Sealed rows use C.
 - All 689 are YouTube calls. X rows come only from the sealed draw.
+- `held_sample150` (holdout): 150 held calls that judge v3 had already kept,
+  drawn blind (seed 20261222) and labelled before any second-filter test, by
+  the session that tuned the filters. Only v3-kept calls, so it says nothing
+  about what v3 drops; it measures second stages.
 
 ### Frozen text
 
