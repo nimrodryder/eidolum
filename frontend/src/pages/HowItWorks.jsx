@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Check, Crosshair, BarChart3, Trophy, Users, Clock, TrendingUp, Shield, Database, Lock, FileText, Calendar, AlertTriangle, Tag } from 'lucide-react';
 import Footer from '../components/Footer';
 import useSEO from '../hooks/useSEO';
+import { HIDE_COMMUNITY } from '../config/uiSwitches';
 import { OUTCOME_SHORT, OUTCOME_TEXT, OUTCOME_WORD } from '../constants/plainWords';
 
 export default function HowItWorks() {
@@ -18,7 +19,7 @@ export default function HowItWorks() {
         <section className="mb-12">
           <h1 className="font-bold text-2xl sm:text-3xl mb-4">What is Eidolum?</h1>
           <p className="text-text-secondary text-base leading-relaxed">
-            Eidolum tracks analyst predictions and scores them against real market data. When a Wall Street analyst says a stock will hit $200, we check if it actually did. Every call is saved with its date, and every result is checked against the real price.
+            Eidolum checks stock calls from Wall Street analysts, YouTube channels and X accounts against what the stock really did. When someone says a stock will hit $200, we check if it actually did. Every call is saved with its date, and every result is checked against the real price.
           </p>
         </section>
 
@@ -30,9 +31,9 @@ export default function HowItWorks() {
               <div className="flex items-start gap-3">
                 <Database className="w-5 h-5 text-accent shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">Paid data from trusted providers</h3>
+                  <h3 className="font-semibold text-sm mb-1">Wall Street calls</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    We get analyst ratings from the same data companies that banks and big investors use.
+                    Analyst rating changes and price targets come from market-data feeds. Daily closing prices come from market-data APIs and are stored, so every check can be run again.
                   </p>
                 </div>
               </div>
@@ -41,9 +42,9 @@ export default function HowItWorks() {
               <div className="flex items-start gap-3">
                 <Users className="w-5 h-5 text-accent shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">Calls from social media</h3>
+                  <h3 className="font-semibold text-sm mb-1">Calls from YouTube and X</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    We also follow calls on YouTube, X/Twitter and StockTwits. Real people making real calls, checked by the same rules as Wall Street.
+                    An AI reader goes through YouTube videos and X posts and pulls out clear stock calls, each with a link back to the video or post. Real people making real calls, checked by the same rules as Wall Street.
                   </p>
                 </div>
               </div>
@@ -54,7 +55,7 @@ export default function HowItWorks() {
                 <div>
                   <h3 className="font-semibold text-sm mb-1">Dates that can't be changed</h3>
                   <p className="text-sm text-text-secondary leading-relaxed">
-                    Every call is saved with the date we got it and then locked, so nobody can quietly edit it, change its date, or delete it. <Link to="/record" className="text-accent hover:underline">See how</Link>.
+                    Every call keeps the date it was made: the day the video or post was published, or the report date for analysts. Then it is locked, so nobody can quietly edit it, change its date, or delete it. <Link to="/record" className="text-accent hover:underline">See how</Link>.
                   </p>
                 </div>
               </div>
@@ -95,7 +96,7 @@ export default function HowItWorks() {
           </div>
 
           <div className="card">
-            <div className="text-[10px] text-accent font-mono font-bold tracking-widest mb-2">REAL EXAMPLE</div>
+            <div className="text-[10px] text-accent font-mono font-bold tracking-widest mb-2">EXAMPLE</div>
             <p className="text-sm text-text-primary leading-relaxed">
               Goldman Sachs said <span className="font-mono text-accent font-semibold">AAPL</span> would hit $195.
               It reached $198. Result: <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold" style={{ backgroundColor: '#34d399', color: '#000' }}>{OUTCOME_WORD.hit}</span>
@@ -133,6 +134,17 @@ export default function HowItWorks() {
           </div>
         </section>
 
+        {/* ── 4b. How experts are ranked ───────────────────────────── */}
+        <section className="mb-12">
+          <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>How experts are ranked</h2>
+          <p className="text-text-secondary text-sm leading-relaxed mb-3">
+            The Experts list is ordered by a second, plainer yardstick: for every call that a stock would rise, how much that stock really went up in the 3 months after the call, next to the S&amp;P 500 over the same days.
+          </p>
+          <p className="text-text-secondary text-sm leading-relaxed">
+            Longer records come first when two leads are close, so one lucky call can't top the list. The full list needs at least 10 such calls; the top list on the home page needs 30.
+          </p>
+        </section>
+
         {/* ── 5. Why You Can Trust This ────────────────────────────── */}
         <section className="mb-12">
           <h2 className="font-bold text-xl sm:text-2xl mb-4" style={{ color: '#D4A843' }}>Why You Can Trust This</h2>
@@ -140,7 +152,7 @@ export default function HowItWorks() {
             {[
               { icon: Lock, text: 'Every call is locked once saved. If we ever fix one, the fix is listed in public.', to: '/record' },
               { icon: Shield, text: 'Scoring is 100% automated. No human judgment, no appeals, no exceptions.' },
-              { icon: Trophy, text: 'A retail trader and Goldman Sachs stand on the same leaderboard. Both are judged by the same rules.' },
+              { icon: Trophy, text: 'A YouTuber and a Goldman Sachs analyst stand on the same list. Both are judged by the same rules.' },
             ].map(({ icon: Icon, text, to }) => (
               <div key={text} className="flex items-center gap-3 card py-3">
                 <Icon className="w-4 h-4 text-accent shrink-0" />
@@ -193,7 +205,7 @@ export default function HowItWorks() {
                 num: '5',
                 icon: Clock,
                 title: 'A clear end date',
-                body: 'Every call has a set time: 1 day, 1 week, 1 month, 3 months, 6 months, or 1 year. When the time is up, the call is checked automatically.',
+                body: 'Every call has a set time: 1 day, 1 week, 2 weeks, 1 month, 3 months, 6 months, or 1 year. When the time is up, the call is checked automatically.',
               },
               {
                 num: '6',
@@ -253,16 +265,18 @@ export default function HowItWorks() {
 
         {/* ── 7. Experts and you ───────────────────────────────── */}
         <section className="mb-12">
-          <h2 className="font-bold text-xl sm:text-2xl mb-4">Experts and you</h2>
-          <div className="grid sm:grid-cols-2 gap-4">
+          <h2 className="font-bold text-xl sm:text-2xl mb-4">{HIDE_COMMUNITY ? 'Who we check' : 'Experts and you'}</h2>
+          <div className={`grid gap-4 ${HIDE_COMMUNITY ? '' : 'sm:grid-cols-2'}`}>
             <div className="card py-5">
               <h3 className="font-semibold mb-2 flex items-center gap-2"><Trophy className="w-4 h-4 text-accent" /> Experts</h3>
               <p className="text-sm text-text-secondary leading-relaxed">Wall Street analysts (Goldman Sachs, UBS, Morgan Stanley), YouTubers and people on X. We collect and check their calls automatically.</p>
             </div>
+            {!HIDE_COMMUNITY && (
             <div className="card py-5">
               <h3 className="font-semibold mb-2 flex items-center gap-2"><Users className="w-4 h-4 text-accent" /> You</h3>
               <p className="text-sm text-text-secondary leading-relaxed">That's you. Sign up, make your own calls, and see if you do better than Wall Street on the same list.</p>
             </div>
+            )}
           </div>
         </section>
 
@@ -270,11 +284,15 @@ export default function HowItWorks() {
         <section className="mb-8">
           <h2 className="font-bold text-xl sm:text-2xl mb-4">How to Get Started</h2>
           <div className="space-y-3">
-            {[
+            {(HIDE_COMMUNITY ? [
+              { step: '01', title: 'Browse', desc: 'See which experts are right most often, and what they say about any stock.' },
+              { step: '02', title: 'Check a call', desc: 'Open any call to see where it was made and how it turned out.' },
+              { step: '03', title: 'Sign Up', desc: 'Create a free account to follow experts. Google sign-in available.' },
+            ] : [
               { step: '01', title: 'Browse', desc: 'See which experts are right most often, and what they say about any stock.' },
               { step: '02', title: 'Sign Up', desc: 'Create a free account in 30 seconds. Google sign-in available.' },
               { step: '03', title: 'Make a call', desc: 'Pick a stock, say up or down, and choose when to check. We do the rest.' },
-            ].map(({ step, title, desc }) => (
+            ]).map(({ step, title, desc }) => (
               <div key={step} className="card py-4 flex items-start gap-4">
                 <span className="text-accent font-mono text-xs font-bold mt-0.5">{step}</span>
                 <div>

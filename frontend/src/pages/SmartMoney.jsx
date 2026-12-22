@@ -29,6 +29,8 @@ export default function SmartMoney() {
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [tab, setTab] = useState('bullish');
   const [sector, setSector] = useState('All Sectors');
   const [minAnalysts, setMinAnalysts] = useState(2);
@@ -39,8 +41,12 @@ export default function SmartMoney() {
     setLoading(true);
     const params = { min_analysts: minAnalysts, sort };
     if (sector !== 'All Sectors') params.sector = sector;
-    getSmartMoney(params).then(setData).catch(() => setData(null)).finally(() => setLoading(false));
-  }, [sector, minAnalysts, sort]);
+    setLoadFailed(false);
+    getSmartMoney(params)
+      .then(setData)
+      .catch(() => { setData(null); setLoadFailed(true); })
+      .finally(() => setLoading(false));
+  }, [sector, minAnalysts, sort, reloadKey]);
 
   // Reset pagination when any filter (or tab) changes so a switch
   // never strands the user mid-page on the old slice. Mirrors the
@@ -106,7 +112,13 @@ export default function SmartMoney() {
         )}
 
         {/* Empty */}
-        {!loading && items.length === 0 && (
+        {!loading && loadFailed && (
+          <div className="text-center py-16">
+            <p className="text-text-secondary">The top calls didn't load this time.</p>
+            <button type="button" onClick={() => setReloadKey(k => k + 1)} className="btn-secondary px-6 mt-3">Try again</button>
+          </div>
+        )}
+        {!loading && !loadFailed && items.length === 0 && (
           <div className="text-center py-16">
             <p className="text-text-secondary">No {tab} picks match your filters.</p>
             <p className="text-muted text-sm mt-1">Try fewer analysts or another industry.</p>
