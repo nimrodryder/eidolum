@@ -125,9 +125,18 @@ def in_shard(video_id: str, shard: str | None) -> bool:
     return zlib.crc32(video_id.encode()) % n == i
 
 
-def queue(db, best: list, done: set, limit: int, shard: str | None = None) -> list:
+REREAD_SQL = QUEUE_SQL.replace(
+    "WHERE v.transcript_status = ANY(:statuses)",
+    "WHERE v.transcript_status IS NOT NULL AND NOT (v.transcript_status = ANY(:statuses))")
+
+
+def queue(db, best: list, done: set, limit: int, shard: str | None = None,
+          reread: bool = False) -> list:
+    """Unread videos with a stored transcript; with reread=True, the videos
+    with a stored transcript that WERE read before (older prompt), for a
+    re-read into holding files only (the insert step skips them)."""
     from sqlalchemy import text as sql_text
-    rows = db.execute(sql_text(QUEUE_SQL), {
+    rows = db.execute(sql_text(REREAD_SQL if reread else QUEUE_SQL), {
         "statuses": list(UNREAD_STATUSES), "best": best, "shortpat": "%#short%",
     }).fetchall()
     out = []
@@ -290,10 +299,11 @@ def cmd_count(args) -> int:
     engine = _engine()
     db = _session(engine)
     best = best_channels(db)
-    rows = queue(db, best, set(), 10 ** 9)
+    rows = queue(db, best, set(), 10 ** 9, reread=args.reread)
     nb = sum(1 for r in rows if r["best"])
     chars = sum(r["chars"] for r in rows)
-    print(json.dumps({"unread_with_transcript": len(rows), "best_channels": nb,
+    label = "read_before_with_transcript" if args.reread else "unread_with_transcript"
+    print(json.dumps({label: len(rows), "best_channels": nb,
                       "avg_chars": round(chars / max(1, len(rows))),
                       "total_chars": chars}, indent=1))
     db.rollback()
@@ -307,7 +317,7 @@ def cmd_run(args) -> int:
     done = load_done(args.out)
     for extra in args.skip_from or []:
         done |= load_done(extra)
-    todo = queue(db, best, done, args.max_videos, args.shard)
+    todo = queue(db, best, done, args.max_videos, args.shard, reread=args.reread)
     db.rollback()
     t_end = time.time() + args.max_minutes * 60
     n_vid = n_calls = 0
@@ -505,8 +515,12 @@ def cmd_usage(args) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("count")
+    c = sub.add_parser("count")
+    c.add_argument("--reread", action="store_true",
+                   help="count videos with a stored transcript that were read before")
     r = sub.add_parser("run")
+    r.add_argument("--reread", action="store_true",
+                   help="re-read videos that were read before (older prompt), holding file only")
     r.add_argument("out")
     r.add_argument("--max-videos", type=int, default=40)
     r.add_argument("--max-minutes", type=float, default=50)

@@ -258,3 +258,10 @@ def test_judge_held_calls_key_carries_prompt_rev(tmp_path):
     todo = h.candidates(rows, None, h.load_done(out))
     assert [c["key"] for c in todo] == ["v1#r2#0"]  # the rev 2 call is still judged
     assert h._current(h._verdicts(out), [str(hold)]) == []  # stale verdict not counted
+
+
+def test_reread_queue_sql_flips_the_status_filter():
+    from scripts import read_stored_transcripts as rsr
+    assert "WHERE v.transcript_status = ANY(:statuses)" in rsr.QUEUE_SQL
+    assert "NOT (v.transcript_status = ANY(:statuses))" in rsr.REREAD_SQL
+    assert rsr.REREAD_SQL != rsr.QUEUE_SQL
