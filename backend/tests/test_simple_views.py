@@ -252,6 +252,8 @@ class TestBestExpertsNow(unittest.TestCase):
                                              ("PYPL", "PayPal", "some label nobody can place")]
             elif "FILTER (WHERE direction" in sql:
                 res.fetchall.return_value = [("NVDA", 30, 3)]
+            elif "MAX(p.prediction_date)" in sql:
+                res.scalar.return_value = datetime(2026, 6, 22, 14, 0)
             else:
                 res.fetchall.return_value = calls
             return res
@@ -286,6 +288,15 @@ class TestBestExpertsNow(unittest.TestCase):
                          ("institutional", 40, 22, 1))
         # No prices or targets: the plug-in must never pass them on.
         self.assertNotIn("target", str(out))
+
+    def test_an_empty_list_says_how_old_the_newest_call_is(self):
+        # 2026-12-22: every best expert's newest call was from June, so the
+        # "now" list was empty with no reason given.
+        out = sv.build_best_experts_now(self._db([]))
+        self.assertEqual((out["stocks"], out["newest_call_date"]), ([], "2026-06-22"))
+        sv._cache.clear()
+        full = sv.build_best_experts_now(self._db([_c(1, "NVDA", "bullish")]))
+        self.assertIsNone(full["newest_call_date"])
 
     def test_each_open_call_carries_its_id_so_its_seal_can_be_read(self):
         calls = [_c(1, "NVDA", "bullish") + (781234,), _c(2, "NVDA", "bullish")]
