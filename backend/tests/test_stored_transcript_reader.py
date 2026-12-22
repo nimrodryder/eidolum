@@ -217,3 +217,25 @@ def test_judge_held_calls_context():
     assert found and "nvidia goes to 300 by next year" in ctx
     assert len(ctx) <= h.CONTEXT_CHARS + 5
     assert h.context_for("not in the text at all", text) == ("not in the text at all", False)
+
+
+def test_limit_words_in_a_successful_answer_are_not_a_limit(monkeypatch):
+    import json as _json
+    import subprocess
+    from types import SimpleNamespace
+    from scripts import read_stored_transcripts as rsr
+    from scripts import cc_recover_classifier_errors as cc
+    answer = '[{"video_id":"v1","predictions":[{"ticker":"NVDA","verbatim_quote":"if it hits your limit price, rate limit"}]}]'
+    ok = _json.dumps({"is_error": False, "result": answer, "usage": {}, "stop_reason": "end_turn"})
+    monkeypatch.setattr(cc, "_claude_bin", lambda: "claude")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=ok, stderr=""))
+    entries, _ = rsr.run_claude("prompt")
+    assert entries and entries[0]["video_id"] == "v1"
+    bad = _json.dumps({"is_error": True, "api_error_status": 429, "result": "You've hit your usage limit"})
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stdout=bad, stderr=""))
+    try:
+        rsr.run_claude("prompt")
+    except rsr.UsageLimit:
+        pass
+    else:
+        raise AssertionError("a real limit answer must raise UsageLimit")

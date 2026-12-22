@@ -141,7 +141,10 @@ def call_model(prompt: str) -> tuple[str, dict]:
                               cwd=cc.CC_CWD, env=cc._subprocess_env(),
                               timeout=cc.CLAUDE_TIMEOUT)
         blob = ((proc.stdout or "") + "\n" + (proc.stderr or "")).lower()
-        if ("usage limit" in blob or "limit reached" in blob or "limit will reset" in blob
+        # Limit words count only on a failed call: a successful answer can
+        # itself say "limit" (limit orders, "hit your target").
+        failed = proc.returncode != 0 or '"is_error":true' in blob or '"is_error": true' in blob
+        if failed and ("usage limit" in blob or "limit reached" in blob or "limit will reset" in blob
                 or '"api_error_status":429' in blob or '"api_error_status": 429' in blob
                 or ("hit your" in blob and "limit" in blob)):
             print(f"usage limit; waiting {LIMIT_WAIT_S} s", flush=True)
