@@ -483,7 +483,7 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
 
   var CLOSE_NOTE = "Close: near the mark but not Right. Accuracy counts a close call as half. ";
   var FINE = "Close: near the mark but not Right. Accuracy counts a close call as half. Not investment advice.";
-  var PROVEN_FINE = "Proven record: over their whole history, 30+ checked calls, right at least half the time, and the stocks they said would rise beat the S&P 500. ";
+  var PROVEN_FINE = "Proven record: over their whole history, 30+ checked calls across a year or more, right at least half the time, and most of the stocks they said would rise beat the S&P 500, not just a few. ";
   var FINE_NOW_SHORT = PROVEN_FINE + "Right counts a close call as half. Their record, not a recommendation. A good record does not make the next call right. Not investment advice.";
   var FINE_NOW = "Close: near the mark but not Right. Accuracy counts a close call as half. A good record does not make the next call right. Not investment advice.";
   // "Wall St calls after Dec 14, 2026 are not in yet." Nothing when current.
@@ -891,8 +891,8 @@ h2 { font-size: 14px; font-weight: 800; margin: 18px 0 0; padding-bottom: 6px; b
     var bar = (onReturn ? (down ? "Average move of the stocks they said would fall, 3 months after each call. "
         : "Average rise of the stocks they said would go up, 3 months after each call. ")
       : "Share of their calls that were right. ") +
-      (downBoard ? "Proven records only: 30+ checked calls, right at least half the time. "
-        : "Proven records only: 30+ checked calls, right at least half the time, beat the S&P 500. ") +
+      (downBoard ? "Records with 30+ checked calls, right at least half the time. "
+        : "Proven records only: 30+ checked calls across a year or more, right at least half the time, most of their picks beat the S&P 500. ") +
       (jumps ? "Longer records rank higher. " : "");
     var srcs = best.map(function (b) { return b.source; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     card.appendChild(footer(d.eidolum_url, "Open the ranking on Eidolum", d, bar + FINE, srcs.length ? srcs : null));
