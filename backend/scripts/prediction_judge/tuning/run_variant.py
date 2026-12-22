@@ -166,7 +166,9 @@ if __name__ == "__main__":
         gap = float(a[a.index("--gap") + 1]) if "--gap" in a else 0.0
         vf = a[a.index("--valid-from") + 1] if "--valid-from" in a else None
         run(a[0], a[1], "--stored-direction" in a, half, old_n, gap, vf)
-        if old_n or vf:
+        if vf:
+            score(a[0])
+        elif old_n:
             v = [json.loads(l) for l in open(Path(a[0]) / "verdicts.jsonl")]
             print(json.dumps({"judged": len(v), "valid": sum(x["valid"] for x in v),
                               "types": Counter(type_of(x["reason"]) for x in v).most_common(),
