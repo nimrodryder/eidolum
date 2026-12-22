@@ -10,6 +10,8 @@ each quote. Verdicts go to OUT_DIR/verdicts.jsonl, resumable.
 
   python3 scripts/judge_held_calls.py run OUT_DIR --prompt judge_v3_guideline.md \
       --holding 'HOLD/holding_00*.jsonl' [--shard 0/4] [--limit-videos N] [--done-from DIR]
+  python3 scripts/judge_held_calls.py run OUT2 --prompt STRICT.md --holding ... \
+      --only-kept-from DIR1 --only-kept-from DIR2     (second pass on kept calls)
   python3 scripts/judge_held_calls.py summary OUT_DIR
   python3 scripts/judge_held_calls.py sample OUT_DIR --n 60 [--seed 7]
 
@@ -200,6 +202,10 @@ def cmd_run(args) -> int:
     for extra in args.done_from or []:
         done |= load_done(Path(os.path.expanduser(extra)))
     todo = candidates(rows, args.shard, done)
+    if args.only_kept_from:  # second pass: only calls an earlier pass kept
+        keep_keys = {key_of(v) for v in _verdicts(Path(os.path.expanduser(args.only_kept_from[0])),
+                                                   args.only_kept_from[1:]) if kept(v)}
+        todo = [c for c in todo if c["key"] in keep_keys]
     vids = list(dict.fromkeys(c["video_id"] for c in todo))
     if args.limit_videos:
         vids = vids[:args.limit_videos]
@@ -344,6 +350,8 @@ def main(argv=None) -> int:
     r.add_argument("--limit-videos", type=int, default=0)
     r.add_argument("--done-from", action="append", default=[],
                    help="another verdicts dir whose judged calls to skip (repeatable)")
+    r.add_argument("--only-kept-from", action="append", default=[],
+                   help="second pass: judge only calls KEPT in these verdict dirs (repeatable)")
     s = sub.add_parser("summary")
     s.add_argument("out_dir")
     s.add_argument("--also", action="append", default=[], help="more verdicts dirs")
