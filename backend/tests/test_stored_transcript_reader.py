@@ -206,8 +206,8 @@ def test_judge_held_calls_dedupe_and_candidates(tmp_path):
     assert set(by) == {"v1", "v2"}
     assert by["v2"]["predictions"][0]["ticker"] == "TSLA"  # rev 2 beats a later rev 1 row
     keys = [c["key"] for c in h.candidates(rows, None, set())]
-    assert keys == ["v1#0"]  # opinion and guest calls are not candidates
-    assert h.candidates(rows, None, {"v1#0"}) == []
+    assert keys == ["v1#r1#0"]  # opinion and guest calls are not candidates
+    assert h.candidates(rows, None, {"v1#r1#0"}) == []
 
 
 def test_judge_held_calls_context():
