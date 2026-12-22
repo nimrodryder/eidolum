@@ -35,6 +35,19 @@ CORRECTIONS = [
         "unchanged": "The person, up or down, price target, date and source of each call stayed the same.",
         "calls": 10,
     },
+    {
+        "date": "2026-12-21",
+        "title": "Corrected the date on 6,574 YouTube calls",
+        "what": (
+            "Our video reader saved some YouTube calls with the day it read the "
+            "video instead of the day the video came out, usually about 7 months "
+            "late. We set each of these 6,574 calls to the day its video was "
+            "published, and checked again the 2,248 of them that already had a "
+            "result, from that day."
+        ),
+        "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
+        "calls": 6574,
+    },
 ]
 
 

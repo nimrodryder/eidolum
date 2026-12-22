@@ -40,7 +40,7 @@ import os
 import json
 import time
 import httpx
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text as sql_text
 
@@ -426,6 +426,11 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_st
     """Identical control flow to channel_monitor._process_one_video,
     but inlined here so the backfill doesn't import the monitor (avoids
     circular import + lets each job evolve independently)."""
+    publish_dt = _parse_publish_date(publish_str)
+    if publish_dt is None:
+        # Never date a call by "now": skip a video whose publish date is unknown.
+        print(f"[YT-Backfill] {channel_name}: no publish date for {video_id}, skipped", flush=True)
+        return 0, 0, "no_publish_date"
     # ── Rich transcript fetch (always-on for timestamp deep-links) ──
     # Always use the rich fetcher so _resolve_source_timestamp can
     # match verbatim quotes to video timecodes and produce deep-links.
@@ -443,7 +448,6 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_st
         return 0, 0, transcript_status or "no_transcript"
     transcript_chars = len(text)
 
-    publish_dt = _parse_publish_date(publish_str) or datetime.utcnow()
 
     # Evidence preservation (ship #13 parity) — persist the transcript the
     # moment it's fetched, BEFORE classify and independent of outcome, so
@@ -565,12 +569,28 @@ def _record_processed_video(db, video_id, channel_name, title, description,
         db.rollback()
 
 
-def _parse_publish_date(s: str):
+def _parse_publish_date(s):
+    """A video's publish time as naive UTC, or None.
+
+    Takes YouTube's "2026-04-09T13:21:18Z", an offset ("+00:00"), a plain
+    ISO string without a zone (what ``datetime.isoformat()`` gives for the
+    naive youtube_videos.publish_date column, as the recovery worker sends
+    it), a bare date, or a datetime. Before 2026-12-18 the zone-less form
+    matched no format, so every call from the recovery worker was dated the
+    moment it was processed instead of the day the video came out.
+    """
     if not s:
         return None
-    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d"):
+    if isinstance(s, datetime):
+        d = s
+    else:
+        t = str(s).strip()
+        if t.endswith("Z"):
+            t = t[:-1] + "+00:00"
         try:
-            return datetime.strptime(s, fmt).replace(tzinfo=None)
+            d = datetime.fromisoformat(t)
         except ValueError:
-            continue
-    return None
+            return None
+    if d.tzinfo is not None:
+        d = d.astimezone(timezone.utc).replace(tzinfo=None)
+    return d

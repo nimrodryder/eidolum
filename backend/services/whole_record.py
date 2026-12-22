@@ -9,14 +9,30 @@ the most-accurate board Richard Davis (121 checked calls) read "not proven"
 because he made one call to rise in the last two years.
 
 Now the verdict is decided on the whole history, and a board's period or
-filter only decides what a person is ranked on:
+filter only decides what a person is ranked on.
 
-  proven     30+ checked calls, right at least half the time (a close call
-             counts half), and the stocks they said would rise beat the S&P
-             500 over 13 weeks on average, on 30+ such calls
-  weak       enough calls, but under half right or behind the S&P 500
-  not_proven fewer than 30 checked calls, or fewer than 30 calls to rise with
-             a 13-week result
+Nimrod, 2026-12-18 (after Meet Kevin and Parkev Tatevosian read "proven"
+while outside trackers had both behind the S&P 500): the old rule let a
+record through when the AVERAGE beat the S&P 500 by any amount, so two or
+three lucky calls carried it, and a stock said again and again (four PLTR
+calls from one video) counted four times. Now:
+
+  repeats    one call per person + stock + direction + calendar month: the
+             repeats are averaged into one call before anything is counted
+  proven     30+ such checked calls, right at least half the time (a close
+             call counts half), 30+ such calls to rise with a 13-week result
+             spread over at least a year, their stocks beat the S&P 500 on
+             average, MORE than half of those calls beat it, and the average
+             still beats it without the best 5% of calls
+  weak       enough calls, but under half right, behind the S&P 500 on
+             average, most calls behind it, or the lead rests on a few calls
+  not_proven fewer than 30 checked calls, fewer than 30 calls to rise with a
+             13-week result, or those calls span less than a year
+
+``record_reason`` names the test that decided a record that is not proven.
+The display counts (checked_calls, accuracy_pct, up_calls_measured, the
+13-week averages) stay the profile's own, every call counted; the verdict's
+own numbers are the ``distinct_*`` fields next to them.
 
 The counts are the profile's own: right / close / wrong over every checked
 call (routers/forecasters.py prediction_counts), and the career 13-week
@@ -36,74 +52,170 @@ from sqlalchemy.orm import Session
 MIN_CHECKED = 30
 MIN_ACCURACY = 50.0
 MIN_UP_CALLS = 30
+# The calls to rise must be spread over at least this many days (first to
+# last 13-week result), so one good season is not a record.
+MIN_SPAN_DAYS = 365
+# More than this share of the calls to rise must beat the S&P 500.
+MIN_BEAT_SHARE = 50.0
+# The average must still beat the S&P 500 without this share of best calls.
+TRIM_BEST = 0.05
 CACHE_S = 6 * 3600
 
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "records": None}
 
 
-def verdict(checked: int, accuracy: float | None, up_calls: int, above: float | None) -> str:
-    """The rule above, on plain numbers (accuracy in percent)."""
+def judge(checked: int, accuracy: float | None, up_calls: int, above: float | None, *,
+          beat_share: float | None = None, above_trimmed: float | None = None,
+          span_days: int | None = None) -> tuple[str, str | None]:
+    """(verdict, reason) on plain numbers (percent), repeats already merged.
+    A test whose number is None is skipped (older callers pass only four)."""
     if checked < MIN_CHECKED or accuracy is None:
-        return "not_proven"
+        return "not_proven", "few_checked"
     if accuracy < MIN_ACCURACY:
-        return "weak"
+        return "weak", "low_accuracy"
     if up_calls < MIN_UP_CALLS or above is None:
-        return "not_proven"
-    return "proven" if above > 0 else "weak"
+        return "not_proven", "few_up_calls"
+    if span_days is not None and span_days < MIN_SPAN_DAYS:
+        return "not_proven", "short_history"
+    if above <= 0:
+        return "weak", "behind_sp500"
+    if beat_share is not None and beat_share <= MIN_BEAT_SHARE:
+        return "weak", "most_calls_behind"
+    if above_trimmed is not None and above_trimmed <= 0:
+        return "weak", "rests_on_few_calls"
+    return "proven", None
 
 
-def _build(db: Session) -> dict:
-    from routers.leaderboard import _HEDGED_NA, _YT_VIS_BARE, _leaderboard_filter_clauses
+def verdict(checked: int, accuracy: float | None, up_calls: int, above: float | None,
+            **more) -> str:
+    """The rule above, on plain numbers (accuracy in percent)."""
+    return judge(checked, accuracy, up_calls, above, **more)[0]
+
+
+# One call per person + stock + direction + calendar month (``tbl`` is the
+# alias or table name that holds the prediction row).
+def _repeat_key(tbl: str) -> str:
+    return (f"{tbl}.forecaster_id, UPPER({tbl}.ticker), {tbl}.direction, "
+            f"COALESCE(TO_CHAR({tbl}.prediction_date, 'YYYY-MM'), 'id' || {tbl}.id::text)")
+
+
+def _counts(db: Session, fid: int | None = None) -> dict:
+    """{fid: (right, close, wrong, distinct_checked, distinct_accuracy_pct)}."""
+    from routers.leaderboard import _HEDGED_NA, _YT_VIS_BARE
+
+    one = "AND predictions.forecaster_id = :fid" if fid is not None else ""
+    rows = db.execute(sql_text(f"""
+        SELECT fid, SUM(r), SUM(c), SUM(w), COUNT(*), AVG(sc)
+        FROM (
+            SELECT predictions.forecaster_id AS fid,
+                   SUM(CASE WHEN outcome IN ('hit','correct') THEN 1 ELSE 0 END) AS r,
+                   SUM(CASE WHEN outcome = 'near' THEN 1 ELSE 0 END) AS c,
+                   SUM(CASE WHEN outcome IN ('miss','incorrect') THEN 1 ELSE 0 END) AS w,
+                   AVG(CASE WHEN outcome IN ('hit','correct') THEN 1.0
+                            WHEN outcome = 'near' THEN 0.5 ELSE 0.0 END) AS sc
+            FROM predictions
+            WHERE predictions.forecaster_id IS NOT NULL
+              AND outcome IN ('hit','near','miss','correct','incorrect')
+              AND {_YT_VIS_BARE}{_HEDGED_NA} {one}
+            GROUP BY {_repeat_key("predictions")}
+        ) g
+        GROUP BY fid
+    """), {"fid": fid} if fid is not None else {}).fetchall()
+    return {int(r[0]): (int(r[1] or 0), int(r[2] or 0), int(r[3] or 0), int(r[4] or 0),
+                        round(float(r[5]) * 100, 1) if r[5] is not None else None)
+            for r in rows}
+
+
+def _up_calls(db: Session, fid: int | None = None) -> dict:
+    """{fid: dict} over calls to rise whose 13 weeks are over: every call for
+    the display numbers, repeats merged for the verdict's."""
+    from routers.leaderboard import _leaderboard_filter_clauses
     from services.alpha_rank import ALPHA_TABLE
 
-    out: dict = {}
-    for fid, right, close, wrong in db.execute(sql_text(f"""
-        SELECT forecaster_id,
-               SUM(CASE WHEN outcome IN ('hit','correct') THEN 1 ELSE 0 END),
-               SUM(CASE WHEN outcome = 'near' THEN 1 ELSE 0 END),
-               SUM(CASE WHEN outcome IN ('miss','incorrect') THEN 1 ELSE 0 END)
-        FROM predictions
-        WHERE forecaster_id IS NOT NULL
-          AND outcome IN ('hit','near','miss','correct','incorrect')
-          AND {_YT_VIS_BARE}{_HEDGED_NA}
-        GROUP BY forecaster_id
-    """)).fetchall():
-        right, close, wrong = int(right or 0), int(close or 0), int(wrong or 0)
-        checked = right + close + wrong
-        out[int(fid)] = {
-            "checked_calls": checked, "right": right, "close": close, "wrong": wrong,
-            "accuracy_pct": round((right + 0.5 * close) / checked * 100, 1) if checked else None,
-            "up_calls_measured": 0, "avg_13_week_stock_return_pct": None,
-            "avg_13_week_sp500_return_pct": None, "avg_13_week_return_above_sp500_pct": None,
-        }
-
     built = _leaderboard_filter_clauses(db, scored_only=False)
-    if built is not None:
-        where_clauses, params, _ = built
-        where = " AND ".join(where_clauses + ["p.direction = 'bullish'", "a.window_close <= CURRENT_DATE"])
-        for fid, n, stock, spy in db.execute(sql_text(f"""
-            SELECT p.forecaster_id, COUNT(*), AVG(a.stock_return), AVG(a.spy_return)
+    if built is None:
+        return {}
+    where_clauses, params, _ = built
+    extra = ["p.direction = 'bullish'", "a.window_close <= CURRENT_DATE"]
+    if fid is not None:
+        extra.append("p.forecaster_id = :fid")
+        params = {**params, "fid": fid}
+    where = " AND ".join(where_clauses + extra)
+    rows = db.execute(sql_text(f"""
+        WITH g AS (
+            SELECT p.forecaster_id AS fid, COUNT(*) AS n,
+                   SUM(a.stock_return) AS ss, SUM(a.spy_return) AS sm,
+                   AVG(a.stock_return) - AVG(a.spy_return) AS x,
+                   MIN(a.window_close) AS w0, MAX(a.window_close) AS w1
             FROM {ALPHA_TABLE} a
             JOIN predictions p ON p.id = a.prediction_id
             WHERE {where}
-            GROUP BY p.forecaster_id
-        """), params).fetchall():
-            rec = out.get(int(fid))
-            if rec is None or not n:
-                continue
-            stock, spy = float(stock), float(spy)
-            rec.update({
-                "up_calls_measured": int(n),
-                "avg_13_week_stock_return_pct": round(stock, 2),
-                "avg_13_week_sp500_return_pct": round(spy, 2),
-                "avg_13_week_return_above_sp500_pct": round(stock - spy, 2),
-            })
-
-    for rec in out.values():
-        rec["record"] = verdict(rec["checked_calls"], rec["accuracy_pct"],
-                                rec["up_calls_measured"], rec["avg_13_week_return_above_sp500_pct"])
+            GROUP BY {_repeat_key("p")}
+        ), r AS (
+            SELECT g.*, ROW_NUMBER() OVER (PARTITION BY fid ORDER BY x DESC) AS rn,
+                   COUNT(*) OVER (PARTITION BY fid) AS k
+            FROM g
+        )
+        SELECT fid, SUM(n), SUM(ss), SUM(sm), COUNT(*), AVG(x),
+               SUM(CASE WHEN x > 0 THEN 1 ELSE 0 END),
+               AVG(CASE WHEN rn > CEIL(k * {TRIM_BEST}) THEN x END),
+               MIN(w0), MAX(w1)
+        FROM r
+        GROUP BY fid
+    """), params).fetchall()
+    out = {}
+    for fid_, n, ss, sm, k, x, beat, xt, w0, w1 in rows:
+        n, k = int(n or 0), int(k or 0)
+        if not n or not k:
+            continue
+        stock, spy = float(ss) / n, float(sm) / n
+        out[int(fid_)] = {
+            "up_calls_measured": n,
+            "avg_13_week_stock_return_pct": round(stock, 2),
+            "avg_13_week_sp500_return_pct": round(spy, 2),
+            "avg_13_week_return_above_sp500_pct": round(stock - spy, 2),
+            "distinct_up_calls": k,
+            "distinct_avg_above_sp500_pct": round(float(x), 2) if x is not None else None,
+            "up_calls_beat_sp500_pct": round(100.0 * int(beat or 0) / k, 1),
+            "above_sp500_without_best_5pct": round(float(xt), 2) if xt is not None else None,
+            "measured_span_days": (w1 - w0).days if w0 is not None and w1 is not None else 0,
+        }
     return out
+
+
+_EMPTY_UP = {
+    "up_calls_measured": 0, "avg_13_week_stock_return_pct": None,
+    "avg_13_week_sp500_return_pct": None, "avg_13_week_return_above_sp500_pct": None,
+    "distinct_up_calls": 0, "distinct_avg_above_sp500_pct": None,
+    "up_calls_beat_sp500_pct": None, "above_sp500_without_best_5pct": None,
+    "measured_span_days": 0,
+}
+
+
+def _block(right: int, close: int, wrong: int, distinct: int, distinct_acc: float | None,
+           up: dict | None) -> dict:
+    checked = right + close + wrong
+    rec = {
+        "checked_calls": checked, "right": right, "close": close, "wrong": wrong,
+        "accuracy_pct": round((right + 0.5 * close) / checked * 100, 1) if checked else None,
+        "distinct_checked_calls": distinct, "distinct_accuracy_pct": distinct_acc,
+        **_EMPTY_UP, **(up or {}),
+    }
+    rec["record"], rec["record_reason"] = judge(
+        rec["distinct_checked_calls"], rec["distinct_accuracy_pct"],
+        rec["distinct_up_calls"], rec["distinct_avg_above_sp500_pct"],
+        beat_share=rec["up_calls_beat_sp500_pct"],
+        above_trimmed=rec["above_sp500_without_best_5pct"],
+        span_days=rec["measured_span_days"],
+    )
+    return rec
+
+
+def _build(db: Session) -> dict:
+    counts = _counts(db)
+    ups = _up_calls(db)
+    return {fid: _block(*c, ups.get(fid)) for fid, c in counts.items()}
 
 
 def whole_records(db: Session) -> dict:
@@ -141,8 +253,9 @@ def attach(db: Session, rows) -> None:
 
 def whole_record_for(db: Session, forecaster_id: int, counts: dict | None = None) -> dict | None:
     """One forecaster's block (for the profile page answer). From the shared
-    answer when it is built; otherwise from ``counts`` (the profile's own
-    prediction_counts) and one small 13-week query on this forecaster."""
+    answer when it is built; otherwise the same two queries on this one
+    forecaster (``counts``, the profile's prediction_counts, only says
+    whether to try)."""
     with _lock:
         records = _cache["records"]
     if records is not None:
@@ -151,36 +264,9 @@ def whole_record_for(db: Session, forecaster_id: int, counts: dict | None = None
             return rec
     if counts is None:
         return None
-    right, close, wrong = (int(counts.get(k) or 0) for k in ("hits", "nears", "misses"))
-    checked = right + close + wrong
-    rec = {
-        "checked_calls": checked, "right": right, "close": close, "wrong": wrong,
-        "accuracy_pct": round((right + 0.5 * close) / checked * 100, 1) if checked else None,
-        "up_calls_measured": 0, "avg_13_week_stock_return_pct": None,
-        "avg_13_week_sp500_return_pct": None, "avg_13_week_return_above_sp500_pct": None,
-    }
     try:
-        from routers.leaderboard import _leaderboard_filter_clauses
-        from services.alpha_rank import ALPHA_TABLE
-
-        built = _leaderboard_filter_clauses(db, scored_only=False)
-        if built is not None:
-            where_clauses, params, _ = built
-            where = " AND ".join(where_clauses + [
-                "p.forecaster_id = :fid", "p.direction = 'bullish'", "a.window_close <= CURRENT_DATE"])
-            n, stock, spy = db.execute(sql_text(f"""
-                SELECT COUNT(*), AVG(a.stock_return), AVG(a.spy_return)
-                FROM {ALPHA_TABLE} a JOIN predictions p ON p.id = a.prediction_id
-                WHERE {where}
-            """), {**params, "fid": forecaster_id}).first()
-            if n:
-                stock, spy = float(stock), float(spy)
-                rec.update({
-                    "up_calls_measured": int(n),
-                    "avg_13_week_stock_return_pct": round(stock, 2),
-                    "avg_13_week_sp500_return_pct": round(spy, 2),
-                    "avg_13_week_return_above_sp500_pct": round(stock - spy, 2),
-                })
+        c = _counts(db, forecaster_id).get(forecaster_id) or (0, 0, 0, 0, None)
+        up = _up_calls(db, forecaster_id).get(forecaster_id)
     except Exception as e:
         print(f"[WholeRecord] {forecaster_id}: {e}")
         try:
@@ -188,6 +274,4 @@ def whole_record_for(db: Session, forecaster_id: int, counts: dict | None = None
         except Exception:
             pass
         return None
-    rec["record"] = verdict(checked, rec["accuracy_pct"], rec["up_calls_measured"],
-                            rec["avg_13_week_return_above_sp500_pct"])
-    return rec
+    return _block(*c, up)
