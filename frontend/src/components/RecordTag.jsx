@@ -19,6 +19,7 @@ const WHY = {
   behind_sp500: 'the stocks they said would rise trailed the S&P 500',
   most_calls_behind: 'most of the stocks they said would rise trailed the S&P 500',
   rests_on_few_calls: 'their lead over the S&P 500 comes from a few calls',
+  videos_rechecking: 'most of their calls come from videos we are still re-checking',
 };
 
 export function recordOf(block) {
