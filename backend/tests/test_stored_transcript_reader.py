@@ -173,3 +173,14 @@ class EndToEndPostgres(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_shards_split_without_overlap():
+    import importlib
+    rst = importlib.import_module("scripts.read_stored_transcripts")
+    ids = [f"vid{i:05d}" for i in range(2000)]
+    parts = [{v for v in ids if rst.in_shard(v, f"{k}/3")} for k in range(3)]
+    assert sum(len(p) for p in parts) == len(ids)
+    assert set().union(*parts) == set(ids)
+    assert all(len(p) > 500 for p in parts)
+    assert rst.in_shard("anything", None)

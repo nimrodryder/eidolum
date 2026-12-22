@@ -115,14 +115,24 @@ def load_done(path: str) -> set:
     return done
 
 
-def queue(db, best: list, done: set, limit: int) -> list:
+def in_shard(video_id: str, shard: str | None) -> bool:
+    """shard "i/n": keep the videos whose crc32(id) % n == i, so n parallel
+    readers never read the same video."""
+    if not shard:
+        return True
+    import zlib
+    i, n = (int(x) for x in shard.split("/"))
+    return zlib.crc32(video_id.encode()) % n == i
+
+
+def queue(db, best: list, done: set, limit: int, shard: str | None = None) -> list:
     from sqlalchemy import text as sql_text
     rows = db.execute(sql_text(QUEUE_SQL), {
         "statuses": list(UNREAD_STATUSES), "best": best, "shortpat": "%#short%",
     }).fetchall()
     out = []
     for r in rows:
-        if r[0] in done:
+        if r[0] in done or not in_shard(r[0], shard):
             continue
         out.append({"video_id": r[0], "channel_name": r[1], "title": r[2],
                     "publish_date": r[3].isoformat() if r[3] else None,
@@ -291,7 +301,7 @@ def cmd_run(args) -> int:
     done = load_done(args.out)
     for extra in args.skip_from or []:
         done |= load_done(extra)
-    todo = queue(db, best, done, args.max_videos)
+    todo = queue(db, best, done, args.max_videos, args.shard)
     db.rollback()
     t_end = time.time() + args.max_minutes * 60
     n_vid = n_calls = 0
@@ -494,6 +504,8 @@ def main() -> int:
     r.add_argument("--pace", type=float, default=15)
     r.add_argument("--skip-from", action="append", default=[],
                    help="also skip videos already in this holding file (repeatable)")
+    r.add_argument("--shard", default=None,
+                   help='"i/n": read only shard i of n, for parallel readers')
     u = sub.add_parser("usage")
     u.add_argument("out")
     i = sub.add_parser("insert")
