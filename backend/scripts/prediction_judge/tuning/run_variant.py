@@ -7,9 +7,13 @@ as judge.py does, writes files only. Nothing is written to the database.
   PREDICTION_JUDGE_STATE=<out_dir> DATABASE_PUBLIC_URL=... \
     python3 tuning/run_variant.py <out_dir> <prompt.md> [--stored-direction] [--half tune|holdout|all]
   python3 tuning/run_variant.py <out_dir> --score-only
+  ... run_variant.py <out_dir> <prompt.md> --stored-direction --old 20000 [--gap 5]
+      (all old YouTube rows id <= 781137; resumable; each verdict gets a "type")
 
 Halves: tune = even prediction ids, holdout = odd ids (labels_689.csv).
 Labels: P real forecast, O opinion, B not about the stock, W stored direction opposite.
+labels_689.csv corrected 2026-12-22: 79 calls stored bearish/neutral had been read as
+stored bullish; wrong direction is ~1% (6 of 689), not 9%.
 """
 import csv, json, os, sys, time
 from collections import Counter, defaultdict
@@ -19,6 +23,18 @@ sys.path.insert(0, str(HERE.parent))
 import judge  # noqa: E402
 
 LABELS = HERE / "labels_689.csv"
+
+# Plain-language type per verdict, for showing non-forecasts labelled (not deleted).
+TYPE_OF = {
+    "forecast": "forecast", "conditional": "conditional_forecast",
+    "direction_mismatch": "wrong_direction",
+    "reported_speech": "other_speaker",
+    "operational_not_price": "business", "wrong_ticker": "business", "past_tense": "business",
+}  # every other reason -> "opinion"
+
+
+def type_of(reason):
+    return TYPE_OF.get(reason, "opinion")
 
 
 def load_labels():
@@ -46,7 +62,7 @@ OLD_SQL = """SELECT id FROM predictions
     ORDER BY id LIMIT %s"""
 
 
-def run(out_dir, prompt_path, with_dir, half, old_n=0):
+def run(out_dir, prompt_path, with_dir, half, old_n=0, gap_s=0.0):
     labels = load_labels()
     ids = sorted(i for i in labels if half == "all" or half_of(i) == half)
     conn, cur_cls = judge.db_connect()
@@ -55,7 +71,7 @@ def run(out_dir, prompt_path, with_dir, half, old_n=0):
         if old_n:
             cur.execute(OLD_SQL, (old_n,))
             ids = [r["id"] for r in cur.fetchall()]
-        cur.execute("""SELECT id, ticker, direction, source_type, source_verbatim_quote,
+        cur.execute("""SELECT id, forecaster_id, ticker, direction, source_type, source_verbatim_quote,
                               exact_quote, context, quote_context
                        FROM predictions WHERE id = ANY(%s) ORDER BY id""", (ids,))
         rows = [dict(r) for r in cur.fetchall()]
@@ -68,6 +84,8 @@ def run(out_dir, prompt_path, with_dir, half, old_n=0):
             continue
         c = judge.candidate_from_row(r)
         c["stored"] = r["direction"]
+        c["fid"] = r["forecaster_id"]
+        c["tkr"] = r["ticker"]
         cands.append(c)
     template = Path(prompt_path).read_text(encoding="utf-8")
     print(f"{len(ids)} ids, {len(rows)} found, {len(cands)} to judge", flush=True)
@@ -89,8 +107,13 @@ def run(out_dir, prompt_path, with_dir, half, old_n=0):
             else:
                 raise SystemExit("batch failed 3 times")
             for c in batch:
-                f.write(json.dumps({"id": c["id"], "stored_direction": c["stored"], **ans[c["id"]]}) + "\n")
+                a = ans[c["id"]]
+                f.write(json.dumps({"id": c["id"], "forecaster_id": c["fid"], "ticker": c["tkr"],
+                                    "stored_direction": c["stored"], **a,
+                                    "type": type_of(a.get("reason"))}) + "\n")
             f.flush()
+            if gap_s:
+                time.sleep(gap_s)
             print(f"{i + len(batch)}/{len(cands)} {round(time.time() - t0)} s", flush=True)
 
 
@@ -117,6 +140,7 @@ def score(out_dir):
             "kept_total": len(kept),
             "kept_by_label": dict(Counter(lab for lab, _ in kept)),
             "P_lost_reasons": dict(Counter(v["reason"] for v in g["P"] if not v["valid"])),
+            "O_kept_reasons": dict(Counter(v["reason"] for v in g["O"] if v["valid"])),
         }
     usage = [json.loads(l) for l in open(judge.USAGE_FILE)] if judge.USAGE_FILE.exists() else []
     res["usage"] = {k: round(sum(u.get(k, 0) for u in usage), 4) for k in
@@ -134,10 +158,12 @@ if __name__ == "__main__":
     else:
         half = a[a.index("--half") + 1] if "--half" in a else "all"
         old_n = int(a[a.index("--old") + 1]) if "--old" in a else 0
-        run(a[0], a[1], "--stored-direction" in a, half, old_n)
+        gap = float(a[a.index("--gap") + 1]) if "--gap" in a else 0.0
+        run(a[0], a[1], "--stored-direction" in a, half, old_n, gap)
         if old_n:
             v = [json.loads(l) for l in open(Path(a[0]) / "verdicts.jsonl")]
             print(json.dumps({"judged": len(v), "valid": sum(x["valid"] for x in v),
+                              "types": Counter(type_of(x["reason"]) for x in v).most_common(),
                               "reasons": Counter(x["reason"] for x in v).most_common()}))
         else:
             score(a[0])
