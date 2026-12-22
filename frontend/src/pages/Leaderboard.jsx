@@ -39,6 +39,13 @@ const SHORT_SECTOR = {
   'Diversified Consumer Services': 'Consumer Svcs',
 };
 
+// The 3-month return is averaged over calls to rise (or to fall) whose 3
+// months are up. That count can be larger than the checked calls next to it:
+// a 1-year call is measured at 3 months long before it is checked.
+function alphaCallsLabel(f) {
+  return `${f.alpha_calls} ${f.alpha_direction === 'bearish' ? 'calls to fall' : 'calls to rise'}`;
+}
+
 // DORMANT badge hidden — many "dormant" forecasters publish constantly
 // but our classifier can't extract predictions from their content style
 // (TA, personal-finance commentary). The badge implied inactivity when
@@ -119,9 +126,9 @@ function getMetricValue(f, metricKey) {
     // Simple mode shows the plain move of their stocks with the S&P 500 under
     // it (2026-12-16: "beat the S&P by X" was unclear). Green = beat the index.
     const p = SIMPLE_MODE ? plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w) : null;
-    if (p) return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: `S&P 500 ${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%` + (f.alpha_calls ? ` · ${f.alpha_calls} calls` : '') };
+    if (p) return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: `S&P 500 ${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%` + (f.alpha_calls ? ` · ${alphaCallsLabel(f)}` : '') };
     // alpha_calls = how many calls the average is built from (alpha-ranked rows only).
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: f.alpha_calls ? `${f.alpha_calls} calls` : null };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: f.alpha_calls ? alphaCallsLabel(f) : null };
   }
   // hit_rate
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true };
@@ -681,7 +688,7 @@ export default function Leaderboard() {
                             </td>
                             <td className="px-3 py-3 text-right">
                               <div className="font-mono tnum text-text-secondary text-sm">{f.evaluated_predictions}</div>
-                              <div className="text-muted text-[10px] font-mono">{f.total_predictions} total</div>
+                              <div className="text-muted text-[10px] font-mono">{f.total_predictions === f.evaluated_predictions ? 'checked' : `${f.total_predictions} total`}</div>
                             </td>
                             <td className="px-3 py-3 text-center hidden xl:table-cell"><StreakBadge streak={f.streak} /></td>
                             <td className="px-3 py-3 hidden xl:table-cell w-[180px] max-w-[180px] overflow-hidden">

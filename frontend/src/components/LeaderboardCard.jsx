@@ -25,11 +25,11 @@ function getMetricValue(f, metricKey) {
     const p = SIMPLE_MODE ? plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w) : null;
     if (p) {
       const sp = `${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%`;
-      return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label: `3 months later · S&P 500 ${sp}` + (f.alpha_calls ? ` · ${f.alpha_calls} calls` : '') };
+      return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label: `3 months later · S&P 500 ${sp}` + (f.alpha_calls ? ` · ${f.alpha_calls} ${f.alpha_direction === 'bearish' ? 'calls to fall' : 'calls to rise'}` : '') };
     }
     // alpha_calls is only present on alpha-ranked rows (13-week alpha).
     const base = SIMPLE_MODE ? 'beat the S&P 500 by' : 'alpha vs S&P 500';
-    const label = f.alpha_calls ? `${base} · ${f.alpha_calls} calls` : base;
+    const label = f.alpha_calls ? `${base} · ${f.alpha_calls} ${f.alpha_direction === 'bearish' ? 'calls to fall' : 'calls to rise'}` : base;
     return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, label };
   }
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true, label: SIMPLE_MODE ? 'right' : 'hit rate' };
@@ -160,7 +160,7 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
             <div className="font-mono text-[14px] font-semibold text-text-secondary leading-tight">
               {f.evaluated_predictions} {SIMPLE_MODE ? 'checked' : 'scored'}
             </div>
-            <div className="text-muted text-[10px]">{outcomeTotal} total</div>
+            {outcomeTotal !== f.evaluated_predictions && <div className="text-muted text-[10px]">{outcomeTotal} total</div>}
           </div>
         </div>
       </div>
