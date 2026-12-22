@@ -55,7 +55,7 @@ Known gaps in the labels (22 Dec 2026):
   count them as conditional forecasts. A filter that keeps conditionals loses
   points on those rows. Sealed rows use C.
 - All 689 are YouTube calls. X rows come only from the sealed draw.
-- `held_sample150` (holdout): 150 held calls that judge v3 had already kept,
+- `held_sample150` (tune since 2026-12-22 21:48 UTC, when it was used to tune the verify_v1 pass): 150 held calls that judge v3 had already kept,
   drawn blind (seed 20261222) and labelled before any second-filter test, by
   the session that tuned the filters. Only v3-kept calls, so it says nothing
   about what v3 drops; it measures second stages.
