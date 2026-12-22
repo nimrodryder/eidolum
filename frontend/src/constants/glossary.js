@@ -57,10 +57,13 @@ export const GLOSSARY = {
     title: 'Horizon',
     text: 'How far ahead the call looks. Short is up to 90 days, Mid is 91 days to a year, Long is a year or more.',
   },
+  // The one verdict on a whole record (components/RecordTag.jsx).
+  proven_record: {
+    title: 'Proven record',
+    text: 'Over their whole history: 30+ checked calls across a year or more, right at least half the time, and most of the stocks they said would rise beat the S&P 500 in the next 3 months, not just a few. A stock said again in the same month counts once. Weak record: enough calls, but under half right or behind the S&P 500. Not proven yet: too few calls, or under a year of them.',
+  },
 };
 
-// Simple mode (2026-12): the same tips in everyday words, matching the
-// labels the site shows (Right / Close / Wrong, Up / Down, Checked).
 export const SIMPLE_GLOSSARY = {
   accuracy: {
     title: 'Right',

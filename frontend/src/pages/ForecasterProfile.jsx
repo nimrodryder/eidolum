@@ -27,6 +27,7 @@ import TickerLogo from '../components/TickerLogo';
 import Footer from '../components/Footer';
 import MiniPieChart from '../components/MiniPieChart';
 import InfoTip from '../components/InfoTip';
+import RecordTag from '../components/RecordTag';
 import PortfolioSimulator from '../components/PortfolioSimulator';
 import {
   getForecaster,
@@ -343,8 +344,8 @@ export default function ForecasterProfile() {
 
         {/* Header */}
         <div className="card mb-6 sm:mb-8">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-6">
-            <div>
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-4 sm:gap-6">
+            <div className="min-w-0 lg:grow lg:basis-72">
               <div className="mb-1">
                 <div className="text-[10px] text-accent/60 uppercase tracking-widest font-mono mb-0.5">{pw('Expert', 'The Vault')}</div>
                 <h1 className="headline-serif" style={{ fontSize: 'clamp(24px, 5vw, 36px)' }}>{data.name}</h1>
@@ -369,6 +370,12 @@ export default function ForecasterProfile() {
                     <PlatformBadge platform={getSourceBadgeKey(data)} size={20} showLabel />
                   )}
                 </div>
+                {data.whole_record && (
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <RecordTag block={data.whole_record} withWhy />
+                    <InfoTip term="proven_record" size={11} />
+                  </div>
+                )}
                 <div className="flex items-center gap-2 sm:gap-3 flex-wrap mt-2.5">
                   <StreakBadge streak={data.streak} />
                   <FollowButton forecaster={data} />

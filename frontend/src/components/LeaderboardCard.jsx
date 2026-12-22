@@ -11,6 +11,7 @@ import CompareButton from './CompareButton';
 import FollowButton from './FollowButton';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { plainReturns } from './simple/SimpleBits';
+import RecordTag from './RecordTag';
 
 function getMetricValue(f, metricKey) {
   if (metricKey === 'avg_return') {
@@ -76,6 +77,7 @@ export default function LeaderboardCard({ forecaster: f, metric = 'avg_return', 
                   </Link>
                   <PlatformBadge platform={getSourceBadgeKey(f)} />
                 </span>
+                <RecordTag block={f.whole_record} />
               </div>
               {f.firm ? (
                 <div className="text-muted text-xs">{f.firm}</div>
