@@ -60,6 +60,18 @@ Known gaps in the labels (22 Dec 2026):
   the session that tuned the filters. Only v3-kept calls, so it says nothing
   about what v3 drops; it measures second stages.
 
+### Labels changed after seeing a filter
+
+`relabelled_after_filter.csv` lists the rows whose label changed after the
+labeller saw a filter's verdict on that row, with the filter and the commit.
+On 2026-12-22 that was 21 rows of labels_689: 14 P -> S after the judge v3.2
+soft-wording rejects (dd3cf21), 4 O -> C after the v3.2 run (afd5583) and
+3 O -> P after verify_v1 kept them (3923619). Each re-read may well be right,
+but such a label leans toward the filter that prompted it. So `score` also
+reports `gate_without_relabelled`, the gate rows without these. Add a row here
+whenever a label changes because of a verdict. The sealed labels were written
+before any verdict on them was opened.
+
 ### Frozen text
 
 `snapshot` copies, for each exam row, exactly what the filter is shown: ticker,

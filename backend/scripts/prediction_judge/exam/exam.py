@@ -53,6 +53,7 @@ sys.path.insert(0, str(BACKEND))
 EXAM_SET = HERE / "exam_set.csv"
 BARS = HERE / "bars.json"
 RESULTS_LOG = HERE / "results_log.jsonl"
+RELABELLED = HERE / "relabelled_after_filter.csv"
 MANIFEST = HERE / "snapshot_manifest.json"
 EXAM_REV = 1
 
@@ -647,13 +648,29 @@ def load_final(run_dir: Path) -> dict[int, dict]:
     return out
 
 
+def load_relabelled(path: Path | None = None) -> set[int]:
+    """Rows whose label was changed after the labeller saw a filter's verdict.
+
+    Their labels lean toward that filter, so the report also shows the gate
+    without them."""
+    path = path or RELABELLED
+    if not path.exists():
+        return set()
+    with open(path, newline="", encoding="utf-8") as f:
+        return {int(r["exam_id"]) for r in csv.DictReader(f)}
+
+
 def build_report(exam: list[dict], stored: dict[int, str | None], cand: dict, base: dict | None,
-                 bars: dict) -> dict:
+                 bars: dict, relabelled: set[int] | None = None) -> dict:
     rows = [dict(r, stored_direction=stored.get(r["exam_id"])) for r in exam if r["label"]]
     sec = {s: [r for r in rows if r["section"] == s] for s in SECTIONS}
     gate_rows = [r for r in rows if r["section"] in GATE_SECTIONS]
     report = {"sections": {s: score_rows(sec[s], cand) for s in SECTIONS}}
     report["sections"]["gate"] = score_rows(gate_rows, cand)
+    relabelled = load_relabelled() if relabelled is None else relabelled
+    clean = [r for r in gate_rows if r["exam_id"] not in relabelled]
+    report["sections"]["gate_without_relabelled"] = score_rows(clean, cand)
+    report["relabelled_in_gate"] = len(gate_rows) - len(clean)
     # Sealed rows: totals only. Reasons would hint at single rows.
     report["sections"]["sealed"].pop("drop_reasons", None)
     report["by_origin"] = {o: score_rows([r for r in gate_rows if r["origin"] == o], cand)["kept_that_is_real"]

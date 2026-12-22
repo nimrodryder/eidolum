@@ -194,3 +194,17 @@ def test_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
 def test_sealed_rows_are_never_listed(tmp_path):
     with pytest.raises(SystemExit):
         e.main(["misses", str(tmp_path), str(tmp_path), "--section", "sealed"])
+
+
+def test_relabelled_rows_are_shown_apart():
+    rel = e.load_relabelled()
+    assert {608449, 616685, 609373} <= rel
+    ids = {r["exam_id"] for r in e.load_exam_set()}
+    assert rel <= ids
+    exam = [{"exam_id": 1, "ref": "1", "section": "holdout", "origin": "o", "label": "P"},
+            {"exam_id": 2, "ref": "2", "section": "holdout", "origin": "o", "label": "O"}]
+    cand = {1: {"keep": True}, 2: {"keep": True}}
+    rep = e.build_report(exam, {1: "bullish", 2: "bullish"}, cand, None, json.loads(e.BARS.read_text()),
+                          relabelled={2})
+    assert rep["relabelled_in_gate"] == 1
+    assert rep["sections"]["gate_without_relabelled"]["rows"] == 1
