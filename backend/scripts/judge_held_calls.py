@@ -76,6 +76,16 @@ def load_rows(patterns: list[str]) -> list[dict]:
     return list(best.values())
 
 
+def make_key(video_id: str, prompt_rev, idx: int) -> str:
+    """Call key: the same video re-read with a newer prompt gets new keys."""
+    return f"{video_id}#r{prompt_rev or 1}#{idx}"
+
+
+def key_of(rec: dict) -> str:
+    """Key of a stored verdict; older files used video#idx (no rev)."""
+    return make_key(rec["video_id"], rec.get("prompt_rev"), rec["idx"])
+
+
 def candidates(rows: list[dict], shard: str | None, done: set) -> list[dict]:
     out = []
     for r in rows:
@@ -87,7 +97,7 @@ def candidates(rows: list[dict], shard: str | None, done: set) -> list[dict]:
         for k, p in enumerate(preds):
             if id(p) not in keep:
                 continue
-            key = f"{vid}#{k}"
+            key = make_key(vid, r.get("prompt_rev"), k)
             if key in done:
                 continue
             out.append({"key": key, "video_id": vid, "idx": k,
@@ -173,7 +183,7 @@ def load_done(out_dir: Path) -> set:
     done = set()
     for line in open(p, encoding="utf-8"):
         try:
-            done.add(json.loads(line)["key"])
+            done.add(key_of(json.loads(line)))
         except (json.JSONDecodeError, KeyError):
             pass
     return done
@@ -255,7 +265,7 @@ def _verdicts(out_dir: Path, also: list | None = None) -> list[dict]:
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            by_key[r["key"]] = r
+            by_key[key_of(r)] = r
     return list(by_key.values())
 
 
@@ -263,9 +273,18 @@ def kept(v: dict) -> bool:
     return bool(v["valid"]) and v.get("judge_direction") in (None, v["direction"])
 
 
+def _current(vs: list[dict], holding: list[str] | None) -> list[dict]:
+    """Only verdicts for calls in the videos' current holding rows (a video
+    re-read with a newer prompt makes its older verdicts stale)."""
+    if not holding:
+        return vs
+    live = {c["key"] for c in candidates(load_rows(holding), None, set())}
+    return [v for v in vs if key_of(v) in live]
+
+
 def cmd_summary(args) -> int:
     out_dir = Path(args.out_dir)
-    vs = _verdicts(out_dir, args.also)
+    vs = _current(_verdicts(out_dir, args.also), args.holding)
     k = [v for v in vs if kept(v)]
     usage = []
     if (out_dir / "usage.jsonl").exists():
@@ -290,7 +309,7 @@ def cmd_sample(args) -> int:
     """A random sample of KEPT calls with their text, for a hand read
     (precision). Written as CSV next to the verdicts; label column empty."""
     out_dir = Path(args.out_dir)
-    vs = [v for v in _verdicts(out_dir, args.also) if kept(v)]
+    vs = [v for v in _current(_verdicts(out_dir, args.also), args.holding) if kept(v)]
     rng = random.Random(args.seed)
     pick = rng.sample(vs, min(args.n, len(vs)))
     rows = load_rows(args.holding)
@@ -308,7 +327,7 @@ def cmd_sample(args) -> int:
             p = (by_vid.get(v["video_id"], {}).get("predictions") or [])[v["idx"]]
             quote = (p.get("verbatim_quote") or p.get("quote") or "").strip()
             ctx, _ = context_for(quote, texts.get(v["video_id"], ""))
-            w.writerow([v["key"], f"https://youtu.be/{v['video_id']}", v["ticker"],
+            w.writerow([key_of(v), f"https://youtu.be/{v['video_id']}", v["ticker"],
                         v["direction"], v.get("kind"), quote, ctx, ""])
     print(path)
     return 0
@@ -328,6 +347,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("summary")
     s.add_argument("out_dir")
     s.add_argument("--also", action="append", default=[], help="more verdicts dirs")
+    s.add_argument("--holding", action="append", default=[],
+                   help="count only verdicts for the current holding rows")
     m = sub.add_parser("sample")
     m.add_argument("out_dir")
     m.add_argument("--holding", action="append", required=True)

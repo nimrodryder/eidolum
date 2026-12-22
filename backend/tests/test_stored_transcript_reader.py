@@ -239,3 +239,22 @@ def test_limit_words_in_a_successful_answer_are_not_a_limit(monkeypatch):
         pass
     else:
         raise AssertionError("a real limit answer must raise UsageLimit")
+
+
+def test_judge_held_calls_key_carries_prompt_rev(tmp_path):
+    import json as _json
+    from scripts import judge_held_calls as h
+    hold = tmp_path / "holding_x.jsonl"
+    hold.write_text(_json.dumps({"video_id": "v1", "prompt_rev": 2, "predictions": [
+        {"ticker": "NVDA", "direction": "bullish", "kind": "forecast", "speaker": "host",
+         "verbatim_quote": "nvidia to 300 by next year"}]}) + "\n")
+    out = tmp_path / "out"
+    out.mkdir()
+    # An old verdict for the same video and index, judged on the rev 1 row.
+    (out / "verdicts.jsonl").write_text(_json.dumps({
+        "key": "v1#0", "video_id": "v1", "idx": 0, "valid": True, "reason": "forecast",
+        "judge_direction": "bullish", "direction": "bullish"}) + "\n")
+    rows = h.load_rows([str(hold)])
+    todo = h.candidates(rows, None, h.load_done(out))
+    assert [c["key"] for c in todo] == ["v1#r2#0"]  # the rev 2 call is still judged
+    assert h._current(h._verdicts(out), [str(hold)]) == []  # stale verdict not counted
