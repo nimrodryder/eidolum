@@ -227,12 +227,27 @@ On every video entry also give, next to "predictions" and "sponsors":
 """
 
 
+# rev 5 (opt-in until its two tests pass): only the market_calls paragraph changes.
+_REV4_MARKET_CALLS = _REV4_FIELDS[_REV4_FIELDS.index('"market_calls":'):]
+_REV5_FIELDS = _REV4_FIELDS.replace(_REV4_MARKET_CALLS, """"market_calls": statements about where a MARKET is going that name NO ticker and so are not items. A market here is one of: a stock index or the stock market as a whole, a sector, interest rates, inflation, recession or the economy, gold, oil, another commodity, the dollar or another currency, bitcoin or the crypto market as a whole, house prices. Give at most the 5 clearest per video, each as:
+{"subject": "<free text, e.g. S&P 500>", "subject_class": "index" | "sector" | "rates" | "inflation" | "economy" | "gold" | "oil" | "commodity" | "currency" | "crypto_market" | "housing" | "other", "direction": "up" or "down", "target": <number or null>, "by": "<the stated date or horizon, or null>", "kind": ..., "speaker": "host" or "<guest name>", "source": "<who is relayed, or null>", "verbatim_quote": "<exact transcript words>"}
+Kind, decided from the quote itself:
+- "forecast": the speaker's own firm call WITH a number, a level or a stated time ("the S&P ends the year above 8,000", "two cuts by June"). Firm words with no number, level or time ("it's going to tank", "gold is going higher") are "opinion", not "forecast".
+- "soft": the same with could, might, maybe, would not be surprised.
+- "conditional": an explicit if-then.
+- "opinion": a direction with no number, level or time.
+- "reported": someone else's call that the speaker relays; put who in "source". Use it only when a person or firm is named.
+Leave OUT of this list: what unnamed others think ("investors who believe...", "the bulls say..."); explanations of how to read a data release; descriptions of today or of the past; predictions about government policy or about how big an industry will become; anything about one company. Use [] when there are none. Never move a ticker item into this list.
+""")
+
+
 def labelled_rules(rev: int | None = None) -> str:
     rev = PROMPT_REV if rev is None else rev
     if rev < 4:
         return _LABELLED_RULES
+    fields = _REV4_FIELDS if rev == 4 else _REV5_FIELDS
     head, sep, example = _LABELLED_RULES.rpartition("Example item:")
-    return head + _REV4_FIELDS.lstrip("\n") + sep + example
+    return head + fields.lstrip("\n") + sep + example
 
 
 def video_fields(entries: list) -> dict:

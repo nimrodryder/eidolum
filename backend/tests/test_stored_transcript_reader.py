@@ -296,3 +296,13 @@ def test_rev4_fields_opt_in_and_video_keys_carried():
     assert [m["subject"] for m in vf["a"]["market_calls"]] == ["gold", "S&P 500"]
     assert vf["a"]["sponsors"] == [{"name": "X"}]
     assert vf["b"] == {}
+
+
+def test_rev5_changes_only_market_calls_paragraph():
+    from scripts import read_stored_transcripts as rsr
+    r4, r5 = rsr.labelled_rules(4), rsr.labelled_rules(5)
+    assert '"subject_class"' in r5 and '"subject_class"' not in r4
+    cut4, cut5 = r4.index('"market_calls":'), r5.index('"market_calls":')
+    assert r4[:cut4] == r5[:cut5]          # everything before the paragraph is identical
+    assert r5[r5.index("Example item:"):] == r4[r4.index("Example item:"):]
+    assert "Firm words with no number, level or time" in r5
