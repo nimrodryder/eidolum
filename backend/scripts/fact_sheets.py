@@ -10,6 +10,11 @@ with --guide; only the part after its first "---" line is sent).
   python3 scripts/fact_sheets.py run ROWS.jsonl OUT.jsonl --guide GUIDE.md \
       [--keys KEYS.jsonl] [--model haiku] [--batch 10]
   python3 scripts/fact_sheets.py check OUT.jsonl [--rows ROWS.jsonl]
+  python3 scripts/fact_sheets.py export-live ROWS.jsonl [--sources youtube,x]
+
+export-live writes the YouTube and X calls that the site shows today (the same
+visibility filters as the boards) as statement rows keyed "p#<prediction id>",
+YouTube first; read-only.
 
 ROWS: one statement per line with n, quote, stored_ticker, channel,
 publish_date, and either key ("<video_id>#r<rev>#<idx>") or a KEYS file that
@@ -60,10 +65,54 @@ def load_rows(rows_path: str, keys_path: str | None) -> list[dict]:
     return rows
 
 
+def row_video(r: dict) -> str:
+    return r.get("video_id") or ("" if (r.get("key") or "").startswith(("p#", "x#")) else video_of(r.get("key", "")))
+
+
 def add_context(rows: list[dict], texts: dict) -> None:
     for r in rows:
-        ctx, found = hj.context_for(r.get("quote") or "", texts.get(video_of(r.get("key", "")), ""))
+        ctx, found = hj.context_for(r.get("quote") or "", texts.get(row_video(r), ""))
+        if not found and r.get("context_fallback"):
+            ctx, found = r["context_fallback"], False
         r["context"], r["context_found"] = ctx, found
+
+
+LIVE_SQL = """
+SELECT p.id, p.source_type, p.ticker, p.direction, p.exact_quote, p.quote_context, p.context,
+       p.source_platform_id, p.tweet_id, p.prediction_date, f.name
+FROM predictions p JOIN forecasters f ON f.id = p.forecaster_id
+WHERE (p.source_type = 'youtube' OR p.source_type IN ('x', 'twitter') OR p.verified_by = 'x_scraper')
+  AND {visible} {hedged}
+ORDER BY (p.source_type = 'youtube') DESC, p.id
+"""
+
+
+def cmd_export_live(args) -> int:
+    from sqlalchemy import text as sql_text
+    from services.prediction_visibility import yt_visible_filter
+    from routers._prediction_filters import hedged_filter_sql
+    want = set(args.sources.split(","))
+    engine = hj.rsr._engine()
+    db = hj.rsr._session(engine)
+    rows = db.execute(sql_text(LIVE_SQL.format(visible=yt_visible_filter("p"),
+                                               hedged=hedged_filter_sql("p")))).fetchall()
+    db.rollback()
+    n = 0
+    with open(args.rows, "w", encoding="utf-8") as f:
+        for (pid, st, tk, dr, quote, qctx, ctx, plat, tweet, pdate, name) in rows:
+            src = "youtube" if st == "youtube" else "x"
+            if src not in want:
+                continue
+            n += 1
+            f.write(json.dumps({
+                "n": n, "key": f"p#{pid}", "source": src, "channel": name or "",
+                "publish_date": pdate.strftime("%Y-%m-%d") if pdate else "",
+                "stored_ticker": tk, "stored_direction": dr, "quote": quote or "",
+                "video_id": plat if src == "youtube" else "",
+                "context_fallback": qctx or ctx or "", "tweet_id": str(tweet or "")}) + "\n")
+    print(json.dumps({"rows": n, "youtube": sum(1 for r in rows if r[1] == "youtube"),
+                      "x": sum(1 for r in rows if r[1] != "youtube")}))
+    return 0
 
 
 def render(batch: list[dict]) -> str:
@@ -144,7 +193,7 @@ def cmd_run(args) -> int:
     if out.exists():
         done = {json.loads(l)["n"] for l in open(out, encoding="utf-8") if l.strip()}
     todo = [r for r in rows if r["n"] not in done]
-    vids = sorted({video_of(r.get("key", "")) for r in todo} - {""})
+    vids = sorted({row_video(r) for r in todo} - {""})
     texts = {}
     if vids:
         engine = hj.rsr._engine()
@@ -185,7 +234,7 @@ def cmd_check(args) -> int:
     ctx = {}
     if args.rows:
         rows = load_rows(args.rows, args.keys)
-        vids = sorted({video_of(r.get("key", "")) for r in rows} - {""})
+        vids = sorted({row_video(r) for r in rows} - {""})
         texts = {}
         if vids:
             engine = hj.rsr._engine()
@@ -234,8 +283,11 @@ def main(argv=None) -> int:
     c.add_argument("out")
     c.add_argument("--rows")
     c.add_argument("--keys")
+    e = sub.add_parser("export-live")
+    e.add_argument("rows")
+    e.add_argument("--sources", default="youtube,x")
     args = ap.parse_args(argv)
-    return cmd_run(args) if args.cmd == "run" else cmd_check(args)
+    return {"run": cmd_run, "check": cmd_check, "export-live": cmd_export_live}[args.cmd](args)
 
 
 if __name__ == "__main__":

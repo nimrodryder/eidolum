@@ -67,3 +67,14 @@ def test_count_mismatch_rejects_whole_call(tmp_path, monkeypatch):
     assert not any(r["parse_ok"] for r in recs)
     assert all(r["error"].startswith("sheet_count_mismatch") for r in recs)
     assert [r["key"] for r in recs] == ["v#r4#1", "v#r4#2", "v#r4#3"]
+
+
+def test_live_keys_use_video_id_and_fallback():
+    rows = [{"n": 1, "key": "p#5", "video_id": "abc", "quote": "the stock will double soon ok",
+             "context_fallback": "fallback text"},
+            {"n": 2, "key": "x#9", "quote": "q", "context_fallback": "tweet text"}]
+    assert fs.row_video(rows[0]) == "abc" and fs.row_video(rows[1]) == ""
+    assert fs.row_video({"key": "vid#r4#2"}) == "vid"
+    fs.add_context(rows, {"abc": "intro words. The stock will double soon, ok? more words"})
+    assert rows[0]["context_found"] and "double" in rows[0]["context"]
+    assert rows[1]["context"] == "tweet text" and rows[1]["context_found"] is False
