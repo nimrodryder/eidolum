@@ -3878,6 +3878,43 @@ def _find_prior_prediction_for_revision(
     return prior_id, prior_target
 
 
+# Owner's rule (2026-12-23): no YouTube call goes on the site without the
+# exact sentence from the transcript. 5,159 live rows from the April-June
+# readers hold a generated label ("<channel>: Bullish on BABA") instead, and
+# the fuzzy / two-pass matchers below can place a paraphrase or a label at a
+# second. So before matching, the quote must appear word for word in the
+# transcript (case, punctuation and contractions aside) and must not be a label.
+# EXACT_QUOTE_GATE=0 turns this off.
+_LABEL_QUOTE_RE = re.compile(
+    r"^\s*[^:\n]{1,80}:\s*(?:bullish|bearish|neutral|long|short)\s+on\s+\S+", re.I)
+
+
+def _quote_is_verbatim(verbatim: str, transcript_data: dict | None) -> bool:
+    """True if `verbatim` is spoken prose found word for word in the
+    transcript (segments or word-level text), after the matcher's own
+    normalization (lower case, punctuation, contractions)."""
+    if not verbatim or _LABEL_QUOTE_RE.search(verbatim):
+        return False
+    if not transcript_data:
+        return False
+    from jobs.timestamp_matcher import _normalize_tokens
+    q = _normalize_tokens(verbatim, aggressive=True)
+    if len(q) < 3:
+        return False
+    needle = " " + " ".join(q) + " "
+    for items in (transcript_data.get("segments") or [], transcript_data.get("words") or []):
+        if not items:
+            continue
+        hay = _normalize_tokens(" ".join(str(x.get("text") or "") for x in items), aggressive=True)
+        if needle in " " + " ".join(hay) + " ":
+            return True
+    return False
+
+
+def _exact_quote_gate_on() -> bool:
+    return os.environ.get("EXACT_QUOTE_GATE", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 def _resolve_source_timestamp(
     pred: dict,
     transcript_data: dict | None,
@@ -3914,6 +3951,14 @@ def _resolve_source_timestamp(
             if stats is not None:
                 stats["timestamps_failed"] = int(
                     stats.get("timestamps_failed", 0)
+                ) + 1
+            return {}
+        if _exact_quote_gate_on() and not _quote_is_verbatim(verbatim, transcript_data):
+            # No exact sentence = no timestamp = the hard gate rejects the row.
+            log.info("[YT-CLF] exact-quote gate: quote not found word for word: %r", verbatim[:120])
+            if stats is not None:
+                stats["skipped_quote_not_verbatim"] = int(
+                    stats.get("skipped_quote_not_verbatim", 0)
                 ) + 1
             return {}
         # Import inside the function to avoid a module-load-time cycle
