@@ -21,7 +21,7 @@ import { SIMPLE_MODE } from '../config/uiSwitches';
 import { Verdict } from './StockSimple';
 import WhoWasRight from '../components/simple/WhoWasRight';
 import EtfTip from '../components/EtfTip';
-import { OUTCOME_TEXT, pw, wp } from '../constants/plainWords';
+import { OUTCOME_TEXT, UNSCORED_LABEL, pw, wp } from '../constants/plainWords';
 
 // ── Accuracy badge color helper ────────────────────────────────────────────
 
@@ -304,12 +304,13 @@ export default function TickerDetail() {
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
+    const unscored = UNSCORED_LABEL[evaluationDeferredReason];
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title={evaluationDeferredReason || 'Evaluation deferred'}
+        title={unscored || evaluationDeferredReason || 'Evaluation deferred'}
       >
-        Long-term thesis — eval pending
+        {unscored || 'Long-term thesis — eval pending'}
       </span>
     );
   }
