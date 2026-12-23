@@ -140,6 +140,22 @@ paired comparison, cost, and the env model names. With about 100 real forecasts
 in the gate rows, gaps under about 10 points cannot be told from noise, so
 "passed" means "not measurably worse", not "as good as".
 
+Status (2026-12-23): this rule is in use but Nimrod has not approved it, and he
+can change it at any time (for example to weigh one lost real forecast against
+two wrong rows let in). Under it the held-call filter (judge v3 then v3.2) does
+not pass against the live judge v2: it loses 6 more real forecasts net than
+it wins back, while 5 are allowed, though it lets in 22 fewer wrong rows. The
+fix for that is planned on the tune rows only (see "Recall plan").
+
+### Recall plan (tune rows only)
+
+1. List the real forecasts that v3 + v3.2 dropped in the tune section
+   (`exam.py misses RUN SNAP --section tune`; no model calls).
+2. Group them by drop reason, and change the guideline for the biggest groups
+   only, without looking at holdout or sealed rows.
+3. Re-run the changed stage over the whole exam once, when the weekly plan has
+   room, and score it against both the live judge and v3 + v3.2.
+
 Report numbers through the `eval-results-check` skill. A filter count is
 "passed the filter", never "forecasts".
 
