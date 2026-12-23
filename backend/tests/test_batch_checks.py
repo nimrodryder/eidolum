@@ -72,9 +72,30 @@ def test_coin_priced_as_stock_is_held():
     assert "coin_priced_as_stock" in d["reasons"]
 
 
-def test_wrong_side_only_marks():
+def test_wrong_side_marks_and_no_real_move_holds():
     d = one(call("1", direction="bearish"))
     assert "target_wrong_side" in d["marks"] and "target_wrong_side" not in d["reasons"]
+    assert "no_real_move" in d["reasons"]          # a bearish call at a higher target
+
+
+def test_target_within_3pct_is_no_real_move():
+    d = one(call("1", price_target=204, verbatim_quote="I think apple goes to 250 by the end of next year"))
+    assert "no_real_move" in d["reasons"]
+
+
+def test_snippet_verdict_is_held_under_whole_source_rule(tmp_path):
+    f = _stage_file(tmp_path, "j.jsonl", [
+        {"id": "1", "valid": True, "context_scope": "quote_window"},
+        {"id": "2", "valid": True, "context_scope": "whole_video",
+         "date_words": "by the end of next year", "date_pos": "12:40"}])
+    cfg = dict(CFG, stages=[{"name": "is_forecast", "file": f,
+                             "require_context": ["whole_video", "whole_post_thread"],
+                             "copy_always": ["date_words", "date_pos"],
+                             "rules": [{"when": {"valid": True}, "action": "pass"}]}])
+    d1, d2 = gate.decide([call("1"), call("2", prediction_date="2026-12-01", ticker="AAPL",
+                                          channel="other")], ctx(), cfg)
+    assert "is_forecast:not_whole_source" in d1["reasons"]
+    assert d2["status"] == "passed" and d2["evidence"]["date_pos"] == "12:40"
 
 
 def test_window_not_stated_marks():
@@ -108,8 +129,10 @@ def test_already_on_site_and_opposite():
     assert "opposite_of_site_call" in d["reasons"] and d["site_id"] == 98
 
 
-def _stage_file(tmp_path, name, rows):
+def _stage_file(tmp_path, name, rows, scope=None):
     p = tmp_path / name
+    if scope:
+        rows = [dict(r, context_scope=scope) for r in rows]
     p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     return str(p)
 
@@ -120,12 +143,12 @@ def test_stages_hold_group_and_rescue_only_review(tmp_path):
         {"id": "1", "valid": True, "type": "forecast"},
         {"id": "2", "valid": False, "type": "opinion"},
         {"id": "3", "valid": True, "type": "forecast"},
-        {"id": "4", "valid": True, "type": "forecast"}])
+        {"id": "4", "valid": True, "type": "forecast"}], scope="whole_video")
     tier = _stage_file(tmp_path, "t.jsonl", [
         {"id": "1", "reason": "certain"}, {"id": "2", "reason": "needs_review"},
-        {"id": "3", "reason": "needs_review"}, {"id": "4", "reason": "valuation"}])
+        {"id": "3", "reason": "needs_review"}, {"id": "4", "reason": "valuation"}], scope="whole_video")
     rescue = _stage_file(tmp_path, "r.jsonl", [
-        {"id": "3", "reason": "forecast"}, {"id": "4", "reason": "forecast"}])
+        {"id": "3", "reason": "forecast"}, {"id": "4", "reason": "forecast"}], scope="whole_video")
     stages = [dict(s) for s in cfg_all["stages"][:3]]
     stages[0]["file"], stages[1]["file"], stages[2]["file"] = judge, tier, rescue
     stages[2]["enabled"] = True
@@ -167,9 +190,9 @@ def test_upper_bound_for_clean_100():
 
 
 def test_doubt_mark_keeps_call_off_site():
-    cfg = dict(CFG, doubt_marks=["target_wrong_side"])
-    d = one(call("1", direction="bearish"), cfg)
-    assert d["status"] == "passed" and not d["site_candidate"] and d["doubts"] == ["target_wrong_side"]
+    cfg = dict(CFG, doubt_marks=["window_capped"])
+    d = one(call("1", timeframe_days=3000), cfg)
+    assert d["status"] == "passed" and not d["site_candidate"] and d["doubts"] == ["window_capped"]
 
 
 def test_batch_channel_share_and_jump():

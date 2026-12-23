@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23b",
+  "version": "proposed-2026-12-23c",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -20,7 +20,8 @@
     "target_far": "mark",
     "target_not_in_text": "mark",
     "window_capped": "mark",
-    "window_not_stated": "mark"
+    "window_not_stated": "mark",
+    "no_real_move": "block"
   },
   "stages": [
     {
@@ -46,7 +47,17 @@
           "label_from": "type"
         }
       ],
-      "default_action": "hold"
+      "default_action": "hold",
+      "require_context": [
+        "whole_video",
+        "whole_post_thread"
+      ],
+      "copy_always": [
+        "date_words",
+        "date_pos",
+        "frame_words",
+        "frame_pos"
+      ]
     },
     {
       "name": "tier",
@@ -84,7 +95,17 @@
           "group": "review"
         }
       ],
-      "default_action": "hold"
+      "default_action": "hold",
+      "require_context": [
+        "whole_video",
+        "whole_post_thread"
+      ],
+      "copy_always": [
+        "date_words",
+        "date_pos",
+        "frame_words",
+        "frame_pos"
+      ]
     },
     {
       "name": "rescue",
@@ -119,7 +140,17 @@
           "group": "probable_conditional"
         }
       ],
-      "default_action": "mark"
+      "default_action": "mark",
+      "require_context": [
+        "whole_video",
+        "whole_post_thread"
+      ],
+      "copy_always": [
+        "date_words",
+        "date_pos",
+        "frame_words",
+        "frame_pos"
+      ]
     },
     {
       "name": "fields",
@@ -153,7 +184,17 @@
           ]
         }
       ],
-      "default_action": "hold"
+      "default_action": "hold",
+      "require_context": [
+        "whole_video",
+        "whole_post_thread"
+      ],
+      "copy_always": [
+        "date_words",
+        "date_pos",
+        "frame_words",
+        "frame_pos"
+      ]
     },
     {
       "name": "second_opinion",
@@ -180,7 +221,17 @@
           "reason_from": "reason"
         }
       ],
-      "default_action": "hold"
+      "default_action": "hold",
+      "require_context": [
+        "whole_video",
+        "whole_post_thread"
+      ],
+      "copy_always": [
+        "date_words",
+        "date_pos",
+        "frame_words",
+        "frame_pos"
+      ]
     }
   ],
   "batch": {
@@ -213,5 +264,6 @@
   ],
   "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
   "full_read_first_batch": true,
-  "_full_read_first_batch": "The first batch for the site is read in full, row by row, and the owner reviews it last."
+  "_full_read_first_batch": "The first batch for the site is read in full, row by row, and the owner reviews it last.",
+  "_whole_source_rule": "2026-12-23 owner's rule: every model stage and every hand read judges a call with the whole video (X: the whole post and its thread). Verdicts must carry context_scope; snippet verdicts are held. Today's v3.2 and verify_v3 verdicts were made on the quote and nearby text, so they do not meet this rule yet."
 }

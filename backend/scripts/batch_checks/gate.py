@@ -23,6 +23,13 @@ only when a round of 100 has no error and every kind found earlier was swept.
 A clean round is reported as "no error found in 100 (up to about 3.6%
 possible)", never as 100%.
 
+Rule for every model stage and every hand read (2026-12-23): a call is judged
+with the whole video, because the frame can be said far from the quote ("10
+stocks that will win next year" at the start, "Apple will grow" at the end).
+For X: the whole post and its thread. Stages with `require_context` hold any
+verdict that was not made on the whole source; the words that gave the date or
+the frame, and where they were said, are kept on the call.
+
 Layers, in order:
   1. free checks on every call (no model): quote, date, coin/stock, target
      scale, side of price, window, price on the date
@@ -223,6 +230,14 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
         if f["code"] == "no_price":
             continue  # covered by no_price_on_date above
         flags.append(f)
+    # A target within 3% of the price, or already passed, is no real move.
+    target = to_float(call.get("price_target"))
+    if target and price and shaped["direction"] in ("bullish", "bearish"):
+        r = target / price
+        if (shaped["direction"] == "bullish" and r < 1.03) or \
+                (shaped["direction"] == "bearish" and r > 0.97):
+            flags.append(pic._flag("no_real_move", "block",
+                                   f"{shaped['direction']} target {target:g} vs price {price:g}"))
     if shaped["direction"] not in ("bullish", "bearish"):
         flags.append(pic._flag("no_direction", "block", f"direction {call.get('direction')!r}"))
     return flags
@@ -276,7 +291,14 @@ class Stage:
             elif miss == "mark":
                 d["marks"].append(f"{self.name}:not_judged")
             return
-        d["stages"][self.name] = {k: v.get(k) for k in ("valid", "reason", "type", "tier") if k in v}
+        d["stages"][self.name] = {k: v.get(k) for k in ("valid", "reason", "type", "tier",
+                                                         "context_scope") if k in v}
+        need = self.spec.get("require_context")
+        if need and v.get("context_scope") not in need:
+            # Rule (2026-12-23): a call is judged with the whole video (X: the
+            # whole post and its thread). A verdict made on a snippet does not count.
+            d["reasons"].append(f"{self.name}:not_whole_source")
+            return
         for rule in self.spec.get("rules", []):
             if _match(v, rule.get("when", {})):
                 self._act(rule, v, d)
@@ -295,9 +317,9 @@ class Stage:
             d["group"] = rule["group"]
         if rule.get("label_from"):
             d["label"] = v.get(rule["label_from"])
-        for fld in rule.get("copy", []):
+        for fld in rule.get("copy", []) + self.spec.get("copy_always", []):
             if fld in v:
-                d.setdefault("suggested", {})[fld] = v[fld]
+                d.setdefault("evidence", {})[fld] = v[fld]
 
 
 # ---- the run ----------------------------------------------------------------
@@ -440,7 +462,10 @@ def upper_bound_zero(n: int) -> float:
 
 SAMPLE_FIELDS = ["sample", "n", "key", "source", "channel", "source_id", "ticker",
                  "direction", "price_target", "prediction_date"]
-LABEL_FIELDS = ["sample", "n", "key", "kind_ok", "fields_ok", "error_kind", "note"]
+LABEL_FIELDS = ["sample", "n", "key", "kind_ok", "fields_ok", "error_kind",
+                "frame_words", "frame_pos", "note"]
+READ_RULE = ("כל קריאה ביד נעשית מול הסרטון כולו (ב-X: הפוסט כולו והשרשור שלו). "
+             "רושמים ב-frame_words את המילים שנתנו את התאריך או את המסגרת, וב-frame_pos איפה נאמרו.")
 
 
 def write_outputs(out_dir: str, calls: list[dict], dec: list[dict], batch: dict,
@@ -529,7 +554,7 @@ def render_report(dec: list[dict], batch: dict, manifest: dict) -> str:
     lines += ["", "## מדגם עיוור",
               f"- {manifest.get('sample_kept', 0)} מועמדות ו-{manifest.get('sample_held', 0)} "
               f"שנשמרו בצד, seed {manifest.get('sample_seed')}. "
-              "למלא את sample_labels.csv ולהריץ score.",
+              "למלא את sample_labels.csv ולהריץ score.", f"- {READ_RULE}",
               "", "כל המספרים כאן נספרו בכלי (tool-run). המדגם הוא הבדיקה היחידה של "
               "\"כמה מהן תחזיות אמיתיות\".", ""]
     return "\n".join(lines)
