@@ -716,6 +716,14 @@ def change_log_lines(changes, fix, at, approved_by):
                    "commit": commit, "approved_by": approved_by}
 
 
+def change_log_header(fix, plan_sha, backup_file, lines, stage, at=None, approved_by=None):
+    """First line of each block in the log, so a line can be traced to the
+    backup that holds the whole old row without reading the script."""
+    return {"header": True, "fix": fix, "stage": stage, "at": at, "plan_sha": plan_sha,
+            "backup_file": backup_file, "rows": len({x["id"] for x in lines}), "lines": len(lines),
+            "approved_by": approved_by}
+
+
 def change_log_path(run_dir, plan_name):
     fix = "wallst-stage-a" if "stage_a" in plan_name else "wallst-full"
     d = os.path.join(run_dir, "change-log")
@@ -731,13 +739,17 @@ def write_change_log(run_dir, plan_name="plan.json.gz"):
     fix, path = change_log_path(run_dir, plan_name)
     if os.path.exists(path):
         sys.exit(f"{path} exists; the log is append-only. Move it aside only if no apply was logged in it.")
+    lines = list(change_log_lines(plan["changes"], fix, None, "not applied"))
+    head = change_log_header(fix, sha256_file(os.path.join(run_dir, plan_name)), None, lines, "before apply")
     with open(path, "w", encoding="utf-8") as fh:
-        for line in change_log_lines(plan["changes"], fix, None, "not applied"):
+        for line in [head] + lines:
             fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
     rows, fields, outcome = set(), Counter(), Counter()
     with open(path, encoding="utf-8") as fh:
         for raw in fh:
             x = json.loads(raw)
+            if x.get("header"):
+                continue
             rows.add(x["id"])
             fields[x["field"]] += 1
             if x["field"] == "outcome":
@@ -773,8 +785,10 @@ def apply(run_dir, confirm, plan_name="plan.json.gz", approved_by=None):
     n = _write(conn, plan["changes"], "after")
     conn.commit()
     at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+    lines = list(change_log_lines(plan["changes"], fix, at, approved_by))
+    head = change_log_header(fix, sha, os.path.basename(bp), lines, "applied", at, approved_by)
     with open(clp, "a", encoding="utf-8") as fh:      # append, never rewrite
-        for line in change_log_lines(plan["changes"], fix, at, approved_by):
+        for line in [head] + lines:
             fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
     log(f"applied {n} row updates from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)}); change log {clp}")
     log("undo: python scripts/wallst_fix_2026_12_25.py --undo", bp, "--confirm-undo")
@@ -801,9 +815,13 @@ def undo(backup, really, approved_by=None):
     clp = os.path.join(d, f"{dt.date.today().isoformat()}_wallst-undo.jsonl")
     at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     swapped = [dict(c, before=c["after"], after=c["before"]) for c in b["changes"]]
+    lines = list(change_log_lines(swapped, "wallst-undo", at, approved_by or "not given"))
+    for line in lines:
+        line["reason"] = f"Undo of plan {b['plan_sha256'][:12]}: " + line["reason"]
+    head = change_log_header("wallst-undo", b["plan_sha256"], os.path.basename(backup), lines, "undone",
+                             at, approved_by or "not given")
     with open(clp, "a", encoding="utf-8") as fh:
-        for line in change_log_lines(swapped, "wallst-undo", at, approved_by or "not given"):
-            line["reason"] = f"Undo of plan {b['plan_sha256'][:12]}: " + line["reason"]
+        for line in [head] + lines:
             fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
     log(f"undone: {n} row updates put back; change log {clp}")
 

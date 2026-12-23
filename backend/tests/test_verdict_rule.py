@@ -243,7 +243,10 @@ def test_change_log_has_one_line_per_changed_field(tmp_path):
     with _gz.open(tmp_path / "plan_stage_a.json.gz", "wt") as fh:
         _json.dump(plan, fh)
     path = fix.write_change_log(str(tmp_path), "plan_stage_a.json.gz")
-    lines = [_json.loads(x) for x in open(path, encoding="utf-8")]
+    allx = [_json.loads(x) for x in open(path, encoding="utf-8")]
+    head, lines = allx[0], allx[1:]
+    assert head["header"] is True and head["rows"] == 2 and head["lines"] == 4
+    assert head["backup_file"] is None and len(head["plan_sha"]) == 64 and head["stage"] == "before apply"
     # unchanged return and alpha are not logged; every line carries the format's keys
     assert [(x["id"], x["field"], x["old"], x["new"]) for x in lines] == [
         (1, "outcome", "near", "hit"), (1, "entry_price", 12.41, 248.2),
