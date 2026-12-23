@@ -118,6 +118,20 @@ def cmd_run(a, call=None) -> int:
               flush=True)
         return 2
     requests = 0
+    failed: Counter = Counter()
+
+    def write_meta(status: str) -> None:
+        # Written after every batch and on every exit, so a stopped run still
+        # says which model answered and how many requests failed and why.
+        answered = sum(1 for ln in open(vpath, encoding="utf-8") if ln.strip()) if vpath.exists() else 0
+        meta = {"status": status, "started": started, "updated": datetime.now(timezone.utc).isoformat(),
+                "model": a.model, "model_versions_answered": sorted(versions), "batch": a.batch,
+                "section": a.section, "rows": len(rows), "answered": answered, "requests": requests,
+                "failed_requests": dict(failed), "prereg_sha256": prereg_sha,
+                "definitions_sha": hashlib.sha256(DEFINITIONS.encode()).hexdigest()[:12]}
+        (out / "meta.json").write_text(json.dumps(meta, indent=1))
+        print(json.dumps(meta), flush=True)
+
     with open(vpath, "a", encoding="utf-8") as f:
         for i in range(0, len(todo), a.batch):
             batch = todo[i:i + a.batch]
@@ -125,6 +139,8 @@ def cmd_run(a, call=None) -> int:
             for attempt in range(4):
                 if requests >= a.daily_limit:
                     print(f"used {requests} requests = daily limit; stopping (resumable)", flush=True)
+                    f.flush()
+                    write_meta("stopped_request_cap")
                     return 3
                 try:
                     requests += 1
@@ -138,8 +154,13 @@ def cmd_run(a, call=None) -> int:
                             msg += " " + exc.read().decode("utf-8", "replace")[:400]
                         except Exception:
                             pass
+                    kind = ("503" if "503" in msg else "429" if "429" in msg else
+                            "bad_json" if isinstance(exc, (ValueError, KeyError)) else type(exc).__name__)
+                    failed[kind] += 1
                     if "429" in msg and ("PerDay" in msg or "per day" in msg.lower() or "quota" in msg.lower()):
                         print(f"daily quota reached after {requests} requests; stopping (resumable)", flush=True)
+                        f.flush()
+                        write_meta("stopped_daily_quota")
                         return 3
                     print(f"retry {attempt + 1}: {msg[:200]}", flush=True)
                     time.sleep(20 * (attempt + 1))
@@ -151,13 +172,9 @@ def cmd_run(a, call=None) -> int:
                 f.write(json.dumps(v) + "\n")
             f.flush()
             print(f"{i + len(batch)}/{len(todo)}", flush=True)
+            write_meta("running")
             time.sleep(a.pause)
-    meta = {"started": started, "finished": datetime.now(timezone.utc).isoformat(), "model": a.model,
-            "model_versions_answered": sorted(versions), "batch": a.batch,
-            "section": a.section, "rows": len(rows), "requests": requests, "prereg_sha256": prereg_sha,
-            "definitions_sha": hashlib.sha256(DEFINITIONS.encode()).hexdigest()[:12]}
-    (out / "meta.json").write_text(json.dumps(meta, indent=1))
-    print(json.dumps(meta))
+    write_meta("finished")
     return 0
 
 

@@ -282,3 +282,35 @@ def test_add_manual_reader_miss_rows(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         ex.cmd_add_manual(SimpleNamespace(snap_dir=str(snap), rows=str(rows), transcripts=None))
+
+
+def test_second_opinion_meta_written_when_stopped(tmp_path):
+    from types import SimpleNamespace
+    from scripts.prediction_judge.exam import second_opinion as so
+
+    def busy(prompt):
+        raise RuntimeError("HTTP Error 503: high demand")
+
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    import scripts.prediction_judge.exam.exam as ex
+    rows = [r for r in ex.load_exam_set() if r["section"] == "sealed"][:3]
+    with open(snap / "rows.jsonl", "w") as f:
+        for r in rows:
+            f.write(json.dumps({"exam_id": r["exam_id"], "ref": r["ref"], "source": "youtube", "ticker": "X",
+                                "stored_direction": "bullish", "quote": "q", "context": "c"}) + "\n")
+    a = SimpleNamespace(snap_dir=str(snap), out_dir=str(tmp_path / "o"), section="sealed", model="m",
+                        key_file=None, batch=25, pause=0, prereg=None, daily_limit=2, limit=None)
+    so.time.sleep = lambda s: None
+    assert so.cmd_run(a, call=busy) == 3
+    meta = json.loads((tmp_path / "o" / "meta.json").read_text())
+    assert meta["status"] == "stopped_request_cap" and meta["failed_requests"] == {"503": 2}
+
+
+def test_exam_set_has_one_line_ending():
+    # Mixed CRLF/LF lines once slipped in when rows were appended from Linux.
+    from scripts.prediction_judge.exam import exam as ex
+    raw = ex.EXAM_SET.read_bytes()
+    crlf = raw.count(b"\r\n")
+    lf = raw.count(b"\n")
+    assert crlf in (0, lf), f"{lf - crlf} LF-only lines among {crlf} CRLF lines"

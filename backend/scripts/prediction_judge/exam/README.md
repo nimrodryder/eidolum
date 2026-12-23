@@ -210,5 +210,7 @@ hand reader. Their text goes into the snapshot with
 SNAP/manual_rows.jsonl, outside the repo), then the new manifest is copied here.
 A range call over days has no up/down direction: store `stored_direction` null,
 and any reader item on that ticker in that video counts as found.
-First two: 910000001 (AVGO two-day range, P) and 910000002 (AVGO conditional on
-a gap, C), from the 10-video miss check.
+First two: 910000001 (AVGO two-day range, P) and 910000002 (AVGO remark on a
+gap, labelled S: a second blind reader and a tie-break read both said soft
+wording, "going to be tough"; the first read had C). The tie-break came after
+the reader output had been opened.
