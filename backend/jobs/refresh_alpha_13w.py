@@ -58,7 +58,7 @@ FROM (
       AND COALESCE(p.sector, '') <> 'Crypto'
       -- Calls held back while they are checked again (2026-12-23) get no
       -- 13-week row, so they count on no board and in no "proven" verdict.
-      -- The data change that labels them also deletes their existing rows;
+      -- The data change that labels them also takes out their existing rows;
       -- once the label is cleared the next refresh adds them back.
       AND NOT (COALESCE(p.evaluation_deferred, FALSE)
                AND COALESCE(p.evaluation_deferred_reason, '') LIKE 'rechecking%')
