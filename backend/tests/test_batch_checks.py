@@ -479,3 +479,23 @@ def test_probably_or_likely_in_quote_keeps_call_off_the_site():
         d = one(call("1", verbatim_quote=q, source_text="intro " + q + " outro"), cfg)
         assert ("soft_word_in_quote" in d["marks"]) == soft, (q, d)
         assert d["site_candidate"] == (not soft), (q, d)
+
+
+def test_stored_period_from_vague_words_is_a_doubt():
+    cfg = dict(CFG, doubt_marks=["window_from_vague_words"])
+    for q, vague in [("apple goes to 250 over the long term", True),
+                     ("apple goes to 250 eventually", True),
+                     ("apple goes to 250 within 12 months", False),
+                     ("apple goes to 250 by the end of next year", False),
+                     ("apple goes to 250 soon, by the end of this week", False)]:
+        d = one(call("1", verbatim_quote=q, source_text="x " + q + " y"), cfg)
+        assert ("window_from_vague_words" in d["marks"]) == vague, (q, d)
+        assert d["site_candidate"] == (not vague), (q, d)
+
+
+def test_same_quote_same_stock_is_one_call_even_with_other_direction():
+    a = call("a", prediction_date="2026-11-01", publish_date="2026-11-01")
+    b = call("b", direction="bearish", prediction_date="2026-12-01", publish_date="2026-12-01")
+    ds = {d["key"]: d for d in gate.decide([a, b], ctx(), CFG)}
+    assert ds["b"]["repeat_of"] == "a" and "repeat_same_quote" in ds["b"]["reasons"]
+    assert "same_quote_other_direction" in ds["a"]["marks"]

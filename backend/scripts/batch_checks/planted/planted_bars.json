@@ -17,7 +17,9 @@
   },
   "policy_reasons": [
     "window_unknown",
-    "soft_word_in_quote"
+    "soft_word_in_quote",
+    "window_from_vague_words"
   ],
-  "_policy_reasons": "Rule holds (no period said) are reported apart: they neither catch a planted error nor count as a false alarm."
+  "_policy_reasons": "Rule holds (no period said) are reported apart: they neither catch a planted error nor count as a false alarm.",
+  "_policy_note": "Holds or doubts from the owner's standing rules (no window data; probably/likely, 2026-12-23 10:15; a period counts only if said, 08:36). The planted pool was drawn before these rules, so a 'clean' row they catch is reported as held by rule, not as a false alarm (e.g. T-aaa50440: 'this cycle' stored as 365 days)."
 }

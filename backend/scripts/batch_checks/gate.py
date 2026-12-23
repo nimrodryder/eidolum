@@ -215,6 +215,24 @@ def range_target(call: dict, wide_ratio: float) -> tuple[float | None, list[dict
     return mid, flags
 
 
+# A time is said but gives no end date ("soon", "long term", "eventually").
+VAGUE_TIME = re.compile(
+    r"\b(?:very )?soon\b|\b(?:long|short|near|mid|medium)[- ]term\b|\beventually\b|"
+    r"\bsomeday\b|\bsome day\b|\bdown the (?:road|line)\b|\bin the (?:near |coming |distant )?future\b|"
+    r"\bover time\b|\b(?:next|coming|few) (?:few |couple (?:of )?)?(?:days|weeks|months|years)\b|"
+    r"\bin (?:the )?(?:coming|next) (?:few |couple (?:of )?)?(?:days|weeks|months|years)\b|"
+    r"\bat some point\b|\bone day\b|\bsooner or later\b|\bin a (?:few|couple)\b|\bthis cycle\b|"
+    r"\bnext (?:bull|bear) (?:run|market|cycle)\b|\bbefore long\b|\bshortly\b|\bquick(?:ly)?\b|"
+    r"\bultimately\b|\blonger[- ]term\b|\bany day now\b|\bwho knows\b", re.I)
+# A period or date that gives an end date without guessing.
+_NUM = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|twenty)"
+CLEAR_TIME = re.compile(
+    rf"\b{_NUM}(?:[- ]to[- ]{_NUM})?[- ](?:day|week|month|year|quarter)s?\b|\b20[0-4]\d\b|"
+    r"\b(?:this|next|(?:by )?(?:the )?end of (?:the |this |next )?)(?:year|quarter|month|week)\b|"
+    r"\b(?:first|second|third|fourth) quarter\b|\b(?:monday|tuesday|wednesday|thursday|friday)\b|"
+    r"\b(?:into|by|this|next) (?:the )?(?:summer|winter|spring|fall|christmas)\b|"
+    r"\bq[1-4]\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|"
+    r"\byear[- ]end\b|\btomorrow\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 
 
@@ -268,6 +286,14 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     m = SOFT_WORDS.search(quote)
     if m:
         flags.append(pic._flag("soft_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
+    # Owner's rule (2026-12-23 08:36): a period counts only if said. A stored
+    # period whose quote has only a vague time word ("long term" stored as 2000
+    # days) is an invented date: a doubt until a whole-video check finds it.
+    if to_bool(call.get("explicit_timeframe")) and VAGUE_TIME.search(quote) \
+            and not CLEAR_TIME.search(quote):
+        flags.append(pic._flag("window_from_vague_words", "mark",
+                               f"stored {call.get('timeframe_days')} days, quote says "
+                               f"{VAGUE_TIME.search(quote).group(0)!r}"))
     # Owner's rule (definition line 4): no stated period and no target = not a
     # forecast that can be checked ("Apple will rise").
     if not call.get("explicit_timeframe") in (True, "true", "True", "1", 1) and \
@@ -372,6 +398,7 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
     severity = cfg.get("severity", {})
     stages = [Stage(s, base_dir) for s in cfg.get("stages", []) if s.get("enabled", True)]
     out = []
+    quotes: dict[str, str] = {}
     wide = float(cfg.get("range_wide_ratio", 1.5))
     for c in calls:
         mid, range_flags = range_target(c, wide)
@@ -399,6 +426,8 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
                 d["marks"].append(f["code"])
         for st in stages:
             st.apply(c, d)
+        quotes[d["key"]] = " ".join(re.findall(r"[a-z0-9$.]+", str(c.get("verbatim_quote")
+                                                                  or c.get("quote") or "").lower()))
         out.append(d)
 
     # Layer 3a: already on the site (same source, stock and direction).
@@ -437,6 +466,26 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
                 d["marks"].append("target_changed_in_month")
                 keep.setdefault("later_targets", []).append(
                     {"key": d["key"], "price_target": d["price_target"]})
+
+    # Layer 3c: the same quote and stock from the same source is one call, even
+    # when the stored direction or date differ (found as copies with no link).
+    same_quote: dict[tuple, list[dict]] = defaultdict(list)
+    for d in sorted(out, key=lambda x: (x["prediction_date"], x["key"])):
+        if quotes.get(d["key"]):
+            same_quote[(d["source_id"], d["ticker"], quotes[d["key"]])].append(d)
+    for members in same_quote.values():
+        if len(members) < 2:
+            continue
+        keep = next((m for m in members if m["repeat_of"] is None and not m["reasons"]),
+                    next((m for m in members if m["repeat_of"] is None), members[0]))
+        for d in members:
+            if d is keep or d["repeat_of"]:
+                continue
+            d["repeat_of"] = keep["key"]
+            d["reasons"].append("repeat_same_quote")
+            if d["direction"] != keep["direction"]:
+                d["marks"].append("same_quote_other_direction")
+                keep["marks"].append("same_quote_other_direction")
 
     # "Any doubt keeps it out": a passed call with a doubt mark keeps its
     # group but is not a site candidate.

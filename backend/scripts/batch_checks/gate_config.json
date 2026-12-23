@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23f",
+  "version": "proposed-2026-12-23g",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -28,7 +28,10 @@
     "window_unknown": "block",
     "target_extreme_stock": "block",
     "no_period_no_target": "block",
-    "soft_word_in_quote": "mark"
+    "soft_word_in_quote": "mark",
+    "window_from_vague_words": "mark",
+    "repeat_same_quote": "block",
+    "same_quote_other_direction": "mark"
   },
   "stages": [
     {
@@ -295,7 +298,9 @@
     "second_opinion",
     "range_very_wide",
     "window_unknown",
-    "soft_word_in_quote"
+    "soft_word_in_quote",
+    "window_from_vague_words",
+    "same_quote_other_direction"
   ],
   "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
   "full_read_first_batch": true,
