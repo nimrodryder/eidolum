@@ -218,3 +218,19 @@ the reader output had been opened.
 Origin `hand_read_video` (2026-12-23): every price forecast (P/C) that the two-pass
 blind hand read of whole videos found in the miss checks, whether the reader found
 it or not, so a new reader prompt is scored on both. The same add-manual route applies.
+
+## Whole hand-read videos, item by item (2026-12-23)
+
+`hand_videos.py` freezes the videos that were read by hand from start to end (the two
+miss checks: 55 videos) with their full hand lists, into SNAP/hand_videos/ on the PC.
+The repo keeps only `hand_read_videos.csv` (video id, group, hash of the text, hash of
+the hand list). `exam.py reader SNAP RUN --hand-videos` reads exactly those videos and
+writes `hand_report.json`: a hand-found price forecast (manual row) counts as found only
+when an insert candidate on the same ticker quotes text within 300 characters of it, and
+every other candidate is counted as an extra, sorted by what the hand list has at that
+spot. Ticker matching (the rest of the reader exam) cannot see a missed second call on
+the same ticker, which is how many misses look.
+
+A prompt test can add rules without touching the reader: `EXAM_READER_EXTRA_RULES=FILE`
+puts the file's text in front of the videos and the run's meta records its sha256.
+Candidate rule files live in `reader_variants/`. The live reader never reads that variable.

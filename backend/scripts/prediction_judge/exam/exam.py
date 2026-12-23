@@ -811,6 +811,25 @@ def cmd_add_manual(a) -> int:
     return 0 if not need else 2
 
 
+def _extra_rules():
+    """Extra reader rules for a prompt test (EXAM_READER_EXTRA_RULES = a text file),
+    put in front of the videos. The live reader never reads this variable."""
+    path = os.environ.get("EXAM_READER_EXTRA_RULES", "").strip()
+    if not path:
+        return None
+    text = Path(path).read_text(encoding="utf-8")
+    return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _with_extra(prompt: str, extra) -> str:
+    if not extra:
+        return prompt
+    marker = "\nVIDEOS TO CLASSIFY:"
+    i = prompt.rfind(marker)
+    block = "\n\n" + extra[0].strip() + "\n"
+    return prompt + block if i < 0 else prompt[:i] + block + prompt[i:]
+
+
 def cmd_reader(a) -> int:
     """Run the reader prompt (STORED_READER_PROMPT / _MODEL from env, as in
     production) on a fixed set of exam videos and write final verdicts that
@@ -819,14 +838,24 @@ def cmd_reader(a) -> int:
     from scripts import read_stored_transcripts as rsr
     snap = load_snapshot(Path(a.snap_dir))
     texts = {}
-    for ln in open(Path(a.snap_dir) / "transcripts.jsonl", encoding="utf-8"):
-        if ln.strip():
-            t = json.loads(ln)
-            texts[t["video_id"]] = t["text"]
+    hand = None
+    if a.hand_videos:
+        # Whole videos read by hand (hand_videos.py): read exactly those, score item by item.
+        from scripts.prediction_judge.exam import hand_videos as hvid
+        texts, hand_items = hvid.load_frozen(Path(a.snap_dir))
+        hand = (hvid, hand_items)
+    else:
+        for ln in open(Path(a.snap_dir) / "transcripts.jsonl", encoding="utf-8"):
+            if ln.strip():
+                t = json.loads(ln)
+                texts[t["video_id"]] = t["text"]
     exam = [r for r in load_exam_set() if r["label"] and r["origin"] in READER_ORIGINS]
     rows = [dict(snap[r["exam_id"]]) for r in exam if r["exam_id"] in snap
             and snap[r["exam_id"]].get("video_id") in texts]
-    if a.same_as:
+    extra = _extra_rules()
+    if hand:
+        vids = sorted(texts)
+    elif a.same_as:
         # Same rows as an earlier reader run, so the two can be compared paired.
         # A fresh draw would differ once labels change (the draw is over labelled rows).
         keep = {int(k) for k in json.loads((Path(a.same_as) / "stored.json").read_text())}
@@ -842,9 +871,12 @@ def cmd_reader(a) -> int:
         rows = [r for r in rows if r["video_id"] in vids]
     out = Path(a.run_dir)
     out.mkdir(parents=True, exist_ok=True)
-    meta = {"pipeline": f"reader_{rsr.PROMPT_VERSION}_{rsr.MODEL}", "kind": "reader",
+    name = f"reader_{rsr.PROMPT_VERSION}_rev{rsr.PROMPT_REV}_{rsr.MODEL}" + (f"_extra{extra[1][:8]}" if extra else "")
+    meta = {"pipeline": name, "kind": "reader",
             "stages": [{"n": 1, "prompt": f"read_stored_transcripts.build_prompt ({rsr.PROMPT_VERSION} rev {rsr.PROMPT_REV})",
-                        "model": rsr.MODEL, "lean": rsr.LEAN}],
+                        "model": rsr.MODEL, "lean": rsr.LEAN,
+                        "extra_rules_sha256": extra[1] if extra else None}],
+            "set": "hand_videos" if hand else ("same_as" if a.same_as else "draw"),
             "fingerprints": {n: f["sha"] for n, f in guarded_filters().items() if n == f"reader_{rsr.PROMPT_VERSION}"},
             "exam_rev": EXAM_REV, "videos": len(vids), "rows": len(rows), "seed": a.seed,
             "started": datetime.now(timezone.utc).isoformat()}
@@ -860,7 +892,7 @@ def cmd_reader(a) -> int:
     todo = [{"video_id": v, "chars": len(texts[v])} for v in vids if v not in outputs]
     with open(opath, "a", encoding="utf-8") as f, open(out / "usage.jsonl", "a", encoding="utf-8") as uf:
         for b in rsr.batches(todo):
-            prompt = rsr.build_prompt({v["video_id"]: texts[v["video_id"]] for v in b})
+            prompt = _with_extra(rsr.build_prompt({v["video_id"]: texts[v["video_id"]] for v in b}), extra)
             try:
                 entries, usage = rsr.run_claude(prompt)
             except rsr.UsageLimit as e:
@@ -890,6 +922,11 @@ def cmd_reader(a) -> int:
     found = sum(len(rsr.insert_candidates(o)) for o in outputs.values())
     meta.update({"finished": datetime.now(timezone.utc).isoformat(), "insert_candidates": found,
                  "videos_read": len(outputs)})
+    if hand:
+        rep = hand[0].score(texts, hand[1], hand[0].exam_rows_on(Path(a.snap_dir), set(texts)),
+                            outputs, rsr.insert_candidates)
+        (out / "hand_report.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
+        meta["hand"] = {k: v for k, v in rep.items() if k != "rows"}
     (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"done: {len(outputs)} videos, {found} insert candidates; score with: exam score {out}")
     return 0
@@ -969,6 +1006,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("reader"); s.add_argument("snap_dir"); s.add_argument("run_dir")
     s.add_argument("--videos", type=int, default=120); s.add_argument("--seed", type=int, default=20261223)
     s.add_argument("--same-as", help="read the same rows as this earlier reader run dir (for a paired comparison)")
+    s.add_argument("--hand-videos", action="store_true",
+                   help="read the frozen whole hand-read videos (hand_videos.py) and score item by item")
     s.set_defaults(fn=cmd_reader)
     s = sub.add_parser("misses"); s.add_argument("run_dir"); s.add_argument("snap_dir")
     s.add_argument("--section", choices=("tune", "holdout", "sealed"), default="tune"); s.set_defaults(fn=cmd_misses)

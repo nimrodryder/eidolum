@@ -314,3 +314,51 @@ def test_exam_set_has_one_line_ending():
     crlf = raw.count(b"\r\n")
     lf = raw.count(b"\n")
     assert crlf in (0, lf), f"{lf - crlf} LF-only lines among {crlf} CRLF lines"
+
+
+def test_hand_videos_item_level_matching():
+    """One video, two separate ETH calls far apart: a reader item near the first
+    finds only the first; an item near an O passage is an extra sorted as hand_O."""
+    from scripts.prediction_judge.exam import hand_videos as hv
+    pad = "x " * 400
+    text = ("intro " + pad + "if we close above 4620 I expect another leg up " + pad
+            + "ETH is a great project honestly " + pad + "so 4800 plus 80% is about 8640 " + pad)
+    texts = {"v1": text}
+    o_start = text.index("ETH is a great")
+    items = [{"video_id": "v1", "label": "O", "ticker": "ETH", "start": o_start, "end": o_start + 20}]
+    rows = [
+        {"exam_id": 1, "video_id": "v1", "ticker": "ETH", "stored_direction": "bullish",
+         "quote": "if we close above 4620 I expect another leg up", "label": "C", "section": "tune"},
+        {"exam_id": 2, "video_id": "v1", "ticker": "ETH", "stored_direction": "bullish",
+         "quote": "so 4800 plus 80% is about 8640", "label": "P", "section": "tune"},
+    ]
+    preds = [
+        {"ticker": "ETH", "kind": "conditional", "direction": "bullish", "speaker": "host",
+         "verbatim_quote": "If we close above 4620"},           # case differs: still placed
+        {"ticker": "ETH", "kind": "forecast", "direction": "bullish", "speaker": "host",
+         "verbatim_quote": "ETH is a great project honestly"},  # near the O passage only
+        {"ticker": "ETH", "kind": "opinion", "direction": "bullish", "speaker": "host",
+         "verbatim_quote": "so 4800 plus 80%"},                 # not an insert candidate
+    ]
+
+    def cands(ps):
+        return [p for p in ps if p["kind"] in ("forecast", "conditional")]
+
+    rep = hv.score(texts, items, rows, {"v1": preds}, cands)
+    assert rep["rows"]["1"]["status"] == "found"
+    assert rep["rows"]["2"]["status"] == "missed"
+    assert rep["real_found"] == 1 and rep["real_rows"] == 2
+    assert rep["extras"] == 1 and rep["extras_by_hand_label"] == {"hand_O": 1}
+
+
+def test_reader_extra_rules_go_before_the_videos(tmp_path, monkeypatch):
+    from scripts.prediction_judge.exam import exam as ex
+    f = tmp_path / "extra.txt"
+    f.write_text("EXTRA RULE LINE\n", encoding="utf-8")
+    monkeypatch.setenv("EXAM_READER_EXTRA_RULES", str(f))
+    extra = ex._extra_rules()
+    out = ex._with_extra("RULES\nVIDEOS TO CLASSIFY:\n[v1]", extra)
+    assert out.index("EXTRA RULE LINE") < out.index("VIDEOS TO CLASSIFY:")
+    monkeypatch.delenv("EXAM_READER_EXTRA_RULES")
+    assert ex._extra_rules() is None
+    assert ex._with_extra("P", None) == "P"
