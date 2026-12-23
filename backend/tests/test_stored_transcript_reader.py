@@ -314,3 +314,14 @@ def test_rev5_owns_line_needs_its_own_quote():
     assert '"owns_quote"' in r5 and '"owns_quote"' not in r4
     assert '"options_income"' in r5
     assert rsr._REV4_OWNS in r4 and rsr._REV4_OWNS not in r5
+
+
+def test_rev6_context_ticker_kept_but_never_inserted():
+    from scripts import read_stored_transcripts as rsr
+    r4, r6 = rsr.labelled_rules(4), rsr.labelled_rules(6)
+    assert "ticker_named" in r6 and "ticker_named" not in r4
+    assert r6.replace(rsr._REV6_DROP_LINE, rsr._DROP_LINE) == r4   # only that line differs
+    ctx = {"ticker": "TSLA", "kind": "forecast", "direction": "bullish", "speaker": "host", "ticker_named": False}
+    named = dict(ctx, ticker_named=True)
+    old = {k: v for k, v in ctx.items() if k != "ticker_named"}
+    assert rsr.insert_candidates([ctx, named, old]) == [named, old]

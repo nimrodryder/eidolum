@@ -244,12 +244,30 @@ Leave OUT of this list: what unnamed others think ("investors who believe...", "
 """)
 
 
+# rev 6 (opt-in until tested): rev 4 plus remarks whose stock is clear only from
+# context. Such items carry "ticker_named": false and are never insert candidates,
+# so the forecast path is unchanged by construction.
+_DROP_LINE = 'Still drop: pronoun-only remarks, made-up tickers, broad market/sector talk that names no specific ticker, and passing mentions with no view at all.'
+_REV6_DROP_LINE = (
+    "A remark about a stock that does not repeat its name (\"it\", \"they\", \"the stock\", "
+    "\"this company\") is still an item when the video makes clear which ticker is meant: the "
+    "video is about that one stock, or the ticker was named just before and no other stock came "
+    "up in between. This replaces the \"Pronoun-only context\" reject above for labelled items. "
+    "Give such an item the ticker it refers to and \"ticker_named\": false; every other item "
+    "gets \"ticker_named\": true. If you would have to guess which stock is meant, drop it. "
+    "Keep every distinct remark, even when the same view on the same stock comes up again later "
+    "with new words, a new number, a new date or a new reason; skip only a word-for-word restatement. "
+    "Still drop: made-up tickers, broad market/sector talk that names no specific ticker, and "
+    "passing mentions with no view at all.")
+
+
 def labelled_rules(rev: int | None = None) -> str:
     rev = PROMPT_REV if rev is None else rev
     if rev < 4:
         return _LABELLED_RULES
-    fields = _REV4_FIELDS if rev == 4 else _REV5_FIELDS
-    head, sep, example = _LABELLED_RULES.rpartition("Example item:")
+    base = _LABELLED_RULES.replace(_DROP_LINE, _REV6_DROP_LINE) if rev == 6 else _LABELLED_RULES
+    fields = _REV5_FIELDS if rev == 5 else _REV4_FIELDS
+    head, sep, example = base.rpartition("Example item:")
     return head + fields.lstrip("\n") + sep + example
 
 
@@ -293,6 +311,9 @@ def insert_candidates(preds: list) -> list:
         if kind and kind not in INSERT_KINDS:
             continue
         if kind and (p.get("direction") or "").lower() not in ("bullish", "bearish"):
+            continue
+        # Stock only clear from context (rev 6): kept as a labelled remark, never inserted.
+        if p.get("ticker_named") is False:
             continue
         # A named guest's call would be filed under the channel's host: hold it.
         spk = (p.get("speaker") or "").strip().lower()

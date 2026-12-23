@@ -91,6 +91,9 @@ def rev_report(calls, outputs, usage, entries_by, texts, versions, n_videos) -> 
             "video_fields_set": {k: sum(1 for d in vf.values() if d.get(k) not in (None, "", []))
                                  for k in r.VIDEO_KEYS},
             "market_calls": sum(len(d.get("market_calls") or []) for d in vf.values()),
+            "context_ticker_items": sum(1 for _, p in items if p.get("ticker_named") is False),
+            "context_ticker_kinds": dict(Counter((p.get("kind") or "?") for _, p in items
+                                                 if p.get("ticker_named") is False)),
             "owns_set": sum(1 for _, p in items if p.get("owns") not in (None, "")),
             "owns_quote_found": "%d/%d" % (
                 sum(1 for vid, p in items if p.get("owns_quote")
