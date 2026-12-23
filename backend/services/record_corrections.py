@@ -48,6 +48,23 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
         "calls": 6574,
     },
+    {
+        "date": "2026-12-23",
+        "title": "Corrected the result of 6,374 Wall Street calls on stocks that split",
+        "what": (
+            "When a stock splits, its past prices are restated on the new scale, "
+            "but an analyst's price target stays in the money of its day. Our "
+            "checker compared old targets with restated prices, so some calls "
+            "were marked wrong or right by mistake. We checked these 6,374 calls "
+            "again with the price and the target on the same scale, and now show "
+            "the entry price as it was on the day of the call. Calls where the "
+            "split could not be read clearly were left as they were for review. "
+            "We also hid 15 X posts about a coin or a futures contract that had "
+            "been checked against a stock with the same letters."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 

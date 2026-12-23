@@ -796,17 +796,20 @@ def apply(run_dir, confirm, plan_name="plan.json.gz", approved_by=None):
     bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
     with gzip.open(bp, "wt") as fh:      # backup BEFORE the write: the plan's before-values, checked below
         json.dump({"plan_sha256": sha, "written_utc": ts, "changes": plan["changes"]}, fh, default=str)
+    # "applying" carries the time the write started, "applied" the time the
+    # commit returned, so the pair also shows how long the write took
+    at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     n = _write(conn, plan["changes"], "after")
     # log BEFORE the commit ("applying"), so a crash between commit and log can
     # never leave a written change unlogged; a short "applied" line confirms it
-    at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     lines = list(change_log_lines(plan["changes"], fix, at, approved_by))
     _append_block(clp, change_log_header(fix, sha, os.path.basename(bp), lines, "applying", at, approved_by), lines)
     conn.commit()
     done = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     _append_block(clp, change_log_header(fix, sha, os.path.basename(bp), lines, "applied", done, approved_by), [])
     log(f"applied {n} row updates from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)}); change log {clp}")
-    log("undo: python scripts/wallst_fix_2026_12_25.py --undo", bp, "--confirm-undo")
+    log("undo (needs its own typed approval): python scripts/wallst_fix_2026_12_25.py --undo", bp,
+        "--confirm-undo --approved-by <message id>")
 
 
 def undo(backup, really, approved_by=None):
@@ -822,15 +825,17 @@ def undo(backup, really, approved_by=None):
         ok = sum(1 for c in b["changes"] if now.get(c["id"]) == c["after"]["outcome"])
         log(f"dry run: {ok} of {len(ids)} rows hold the applied outcome and would be put back. Add --confirm-undo.")
         return
+    if not approved_by:
+        sys.exit("--undo --confirm-undo needs --approved-by <id of Nimrod's typed approval message>.")
+    at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     n = _write(conn, b["changes"], "before")
     # the undo is a change too: logged with old/new swapped, before the commit
     d = os.path.join(os.path.dirname(os.path.abspath(backup)), "change-log")
     os.makedirs(d, exist_ok=True)
     found = sorted(f for f in os.listdir(d) if f.endswith("_wallst-undo.jsonl"))
     clp = os.path.join(d, found[0] if found else f"{dt.date.today().isoformat()}_wallst-undo.jsonl")
-    at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     swapped = [dict(c, before=c["after"], after=c["before"]) for c in b["changes"]]
-    who = approved_by or "not given"
+    who = approved_by
     lines = list(change_log_lines(swapped, "wallst-undo", at, who))
     for line in lines:
         line["reason"] = f"Undo of plan {b['plan_sha256'][:12]}: " + line["reason"]
@@ -852,7 +857,7 @@ def main():
     ap.add_argument("--undo", metavar="BACKUP", help="put back the values in a backup file")
     ap.add_argument("--confirm-undo", action="store_true")
     ap.add_argument("--change-log", metavar="RUN_DIR", help="files only: write the pre-apply change log from RUN_DIR/--plan")
-    ap.add_argument("--approved-by", help="with --apply: id of Nimrod's typed approval message (goes into the change log)")
+    ap.add_argument("--approved-by", help="with --apply or --undo --confirm-undo: id of Nimrod's typed approval message (goes into the change log)")
     a = ap.parse_args()
     if a.change_log:
         write_change_log(os.path.expanduser(a.change_log), a.plan)
