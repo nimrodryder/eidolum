@@ -64,3 +64,34 @@ def test_fill_skips_coin_calls_without_crypto_sector():
     finally:
         db.close()
     assert got == {1, 4}
+
+
+@pytest.mark.skipif(not PG, reason="needs TEST_PG_URL (scratch PostgreSQL)")
+def test_investor_picks_skip_coin_calls_without_crypto_sector():
+    """The picks job reads calls and then prices tickers from price_bars, so a
+    BTC call without the Crypto sector would make 'BTC' a candidate priced as
+    the Grayscale fund. Same rule as the 13-week fill."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.orm import sessionmaker
+    from jobs import investor_picks_job as ip
+    eng = create_engine(PG)
+    with eng.begin() as c:
+        c.execute(text("DROP TABLE IF EXISTS predictions"))
+        c.execute(text("""CREATE TABLE predictions (id INT PRIMARY KEY, forecaster_id INT, ticker TEXT,
+            direction TEXT, prediction_date TIMESTAMP, sector TEXT, verified_by TEXT, window_days INT,
+            target_price NUMERIC, prediction_category TEXT, source_type TEXT, source_timestamp_seconds INT,
+            conviction_level TEXT, is_reported_speech BOOL, is_ambiguous_symbol BOOL, is_weak_basket_call BOOL,
+            is_holding_disclosure BOOL, is_no_claim BOOL, is_no_gradeable_claim BOOL)"""))
+        d0 = date(2025, 1, 2)
+        for pid, tk, sec, vb in ((1, "AAPL", None, "benzinga_web"), (2, "BTC", None, "x_scraper"),
+                                 (3, "BTC", "Crypto", "x_scraper"), (4, "LTC", "Real Estate", "fmp_grades"),
+                                 (5, "SOL", None, "x_scraper")):
+            c.execute(text("""INSERT INTO predictions (id, forecaster_id, ticker, direction, prediction_date,
+                sector, verified_by, source_type) VALUES (:i, 9, :t, 'bullish', :d, :s, :v, 'x')"""),
+                      {"i": pid, "t": tk, "d": d0, "s": sec, "v": vb})
+    db = sessionmaker(bind=eng)()
+    try:
+        calls, _ = ip.load_calls(db, date(2025, 1, 10))
+    finally:
+        db.close()
+    assert {c["prediction_id"] for c in calls} == {1, 4}

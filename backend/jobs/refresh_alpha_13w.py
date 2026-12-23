@@ -43,6 +43,16 @@ from services.alpha_rank import (
 RETRY_LOOKBACK_DAYS = 3 * 365
 _BATCH_DAYS = 92
 
+# A coin call (crypto_prices.CRYPTO_TICKERS) is skipped by its SYMBOL, unless it
+# is a collision symbol from an equity-analyst feed (then it is the stock, e.g.
+# LTC Properties). Same rule as crypto_prices.equity_route_for_row. Bind with
+# coin_params(). Shared with jobs/investor_picks_job.py.
+COIN_SKIP_SQL = (
+    "NOT (UPPER(p.ticker) = ANY(:coins) "
+    "AND NOT (UPPER(p.ticker) = ANY(:collisions) "
+    "AND COALESCE(p.verified_by, '') = ANY(:equity_sources)))"
+)
+
 _FILL_SQL = f"""
 INSERT INTO {ALPHA_TABLE}
     (prediction_id, forecaster_id, alpha_13w, stock_return, spy_return,
@@ -63,9 +73,7 @@ FROM (
       AND p.forecaster_id IS NOT NULL
       AND p.ticker IS NOT NULL
       AND COALESCE(p.sector, '') <> 'Crypto'
-      AND NOT (UPPER(p.ticker) = ANY(:coins)
-               AND NOT (UPPER(p.ticker) = ANY(:collisions)
-                        AND COALESCE(p.verified_by, '') = ANY(:equity_sources)))
+      AND {COIN_SKIP_SQL}
       AND p.prediction_date >= :lo
       AND p.prediction_date <  :hi
       AND NOT EXISTS (SELECT 1 FROM {ALPHA_TABLE} a WHERE a.prediction_id = p.id)

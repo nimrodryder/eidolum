@@ -37,6 +37,7 @@ from sqlalchemy import text as sql_text
 
 from routers._prediction_filters import hedged_filter_sql
 from services.alpha_rank import ALPHA_TABLE
+from jobs.refresh_alpha_13w import COIN_SKIP_SQL, coin_params
 from services.investor_picks import (
     DEFAULT_PARAMS, PickParams, analyst_percentiles, select, stock_scores,
 )
@@ -110,10 +111,12 @@ def load_calls(db, as_of: date, params: PickParams = DEFAULT_PARAMS) -> tuple:
           AND p.ticker IS NOT NULL
           AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
           AND COALESCE(p.sector, '') <> 'Crypto'
+          AND {COIN_SKIP_SQL}
           AND p.prediction_date >= :lo
           AND p.prediction_date <  :hi
           AND {_visible()}
-    """), {"lo": as_of - timedelta(days=look_back), "hi": as_of + timedelta(days=1)}).fetchall()
+    """), {"lo": as_of - timedelta(days=look_back), "hi": as_of + timedelta(days=1),
+          **coin_params()}).fetchall()
     calls, sector_votes = [], defaultdict(Counter)
     for r in rows:
         calls.append({
