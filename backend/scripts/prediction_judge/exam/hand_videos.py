@@ -13,12 +13,13 @@ Nothing here calls a model or the database. Text stays on the PC.
 
   # on the PC: freeze the hand-read videos (transcripts + full hand lists) into SNAP/hand_videos/
   python3 -m scripts.prediction_judge.exam.hand_videos build SNAP \\
-      --transcripts T1.jsonl --transcripts T2.jsonl --hand-list L1.csv:round1 --hand-list L2.csv
+      --transcripts T1.jsonl:round1 --transcripts T2.jsonl --hand-list L1.csv:round1 --hand-list L2.csv
   #   -> prints the lines for exam/hand_read_videos.csv (ids and hashes only)
   # score any reader output on those videos (exam.py reader --hand-videos writes one)
   python3 -m scripts.prediction_judge.exam.hand_videos score SNAP RUN_DIR
 
-A hand list is a CSV with video_id, label, ticker, locator (exact transcript
+Every video in the transcript files counts as read by hand in full (a video with
+no hand items is kept: all its reader items are extras). A hand list is a CSV with video_id, label, ticker, locator (exact transcript
 words) and char_offset (where the locator starts). Real price forecasts are the
 manual exam rows (origins reader_miss, hand_read_video); their place in the
 transcript is found from their quote.
@@ -92,15 +93,19 @@ def load_hand_csv(path: Path = HAND_CSV) -> list[dict]:
 
 def cmd_build(a) -> int:
     snap = Path(a.snap_dir)
-    texts = {}
-    for p in a.transcripts:
+    # Every video in the transcript files was read by hand in full, including
+    # those where the hand list found nothing: their reader items are all extras.
+    texts, groups = {}, {}
+    for spec in a.transcripts:
+        p, _, tgroup = spec.partition(":")
         for ln in open(p, encoding="utf-8"):
             if ln.strip():
                 t = json.loads(ln)
                 txt = t.get("text") or t.get("transcript")
                 if t.get("video_id") and txt:
                     texts[t["video_id"]] = txt
-    items, groups = [], {}
+                    groups[t["video_id"]] = t.get("group") or tgroup or ""
+    items = []
     for spec in a.hand_list:
         path, _, group = spec.partition(":")
         with open(path, newline="", encoding="utf-8") as f:
@@ -112,7 +117,7 @@ def cmd_build(a) -> int:
                 off = int(r["char_offset"])
                 if text[off:off + len(r["locator"])] != r["locator"]:
                     raise SystemExit(f"{vid}: locator not at char_offset {off}")
-                groups[vid] = r.get("group") or group or ""
+                groups[vid] = r.get("group") or group or groups.get(vid, "")
                 items.append({"video_id": vid, "label": r["label"].strip().upper(),
                               "ticker": r.get("ticker", ""), "start": off,
                               "end": off + len(r["locator"])})
@@ -257,7 +262,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("build"); s.add_argument("snap_dir")
-    s.add_argument("--transcripts", action="append", required=True)
+    s.add_argument("--transcripts", action="append", required=True, help="JSONL[:group]")
     s.add_argument("--hand-list", action="append", required=True, help="CSV[:group]")
     s.set_defaults(fn=cmd_build)
     s = sub.add_parser("score"); s.add_argument("snap_dir"); s.add_argument("run_dir")
