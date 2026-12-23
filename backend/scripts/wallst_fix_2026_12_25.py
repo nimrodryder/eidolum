@@ -558,6 +558,14 @@ def dry_run(out):
     # Not in it: the copies (stage B) and the old-rule no-target rows.
     stage_a = [c for c in changes if not c["kind"].startswith("copy_") and c["kind"] != "verdict_stale_no_target"]
     imp_a = impact(stage_a, "_stage_a")
+    # stage B = the copies only (needs migration 0030 + HIDE_DUPLICATE_COPIES).
+    # Stage A is already applied (2026-12-23 12:00 UTC) and its entry prices
+    # were put back at 12:44, so a fresh run proposes those entry changes
+    # again; they are NOT part of stage B and are counted apart below.
+    stage_b = [c for c in changes if c["kind"].startswith("copy_")]
+    imp_b = impact(stage_b, "_stage_b")
+    entry_only = sum(1 for c in changes if c["kind"].startswith("verdict_")
+                     and _norm(c["before"]["outcome"]) == _norm(c["after"]["outcome"]))
 
     # ---- files
     counts = Counter(c["kind"] for c in changes)
@@ -571,6 +579,10 @@ def dry_run(out):
     with gzip.open(ppa, "wt") as fh:
         json.dump({**plan, "stage": "A (no copies)", "counts": Counter(c["kind"] for c in stage_a),
                    "changes": stage_a}, fh, default=str)
+    ppb = os.path.join(out, "plan_stage_b.json.gz")
+    with gzip.open(ppb, "wt") as fh:
+        json.dump({**plan, "stage": "B (copies only)", "counts": Counter(c["kind"] for c in stage_b),
+                   "changes": stage_b}, fh, default=str)
     write_csv(os.path.join(out, "needs_review.csv"), ["id", "ticker", "reasons", "why"], review)
     write_csv(os.path.join(out, "x_instrument_candidates.csv"),
               ["id", "ticker", "outcome", "entry", "why", "quote", "decision", "note"],
@@ -613,6 +625,10 @@ def dry_run(out):
         "stage_a_plan_sha256": sha256_file(ppa),
         "stage_a_rows_changed_by_kind": Counter(c["kind"] for c in stage_a),
         "stage_a_impact": imp_a,
+        "stage_b_plan_sha256": sha256_file(ppb),
+        "stage_b_rows_changed_by_kind": Counter(c["kind"] for c in stage_b),
+        "stage_b_impact": imp_b,
+        "verdict_rows_same_outcome_entry_or_return_only": entry_only,
     }
     with open(os.path.join(out, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -725,7 +741,8 @@ def change_log_header(fix, plan_sha, backup_file, lines, stage, at=None, approve
 
 
 def change_log_path(run_dir, plan_name):
-    fix = "wallst-stage-a" if "stage_a" in plan_name else "wallst-full"
+    fix = ("wallst-stage-a" if "stage_a" in plan_name
+           else "wallst-stage-b" if "stage_b" in plan_name else "wallst-full")
     d = os.path.join(run_dir, "change-log")
     os.makedirs(d, exist_ok=True)
     # one log per fix and run folder, whatever day the apply happens on
