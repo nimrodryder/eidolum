@@ -410,3 +410,17 @@ def test_hand_videos_fresh_set_uses_hand_items_as_rows(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(SystemExit):
         hv.set_paths("../x")
+
+
+def test_hand_videos_fresh_rows_keep_every_ticker_of_one_sentence():
+    """Five tickers named in one sentence are five real rows, not one: the row id
+    carries the ticker, and a true duplicate (same video, start and ticker) stops."""
+    from scripts.prediction_judge.exam import hand_videos as hv
+    items = [{"video_id": "v1", "start": 100, "end": 160, "ticker": t, "label": "P", "direction": "bullish"}
+             for t in ("AMD", "NVDA", "TSM", "AVGO", "MU")]
+    items.append({"video_id": "v1", "start": 100, "end": 160, "ticker": "INTC", "label": "O"})
+    rows = hv.item_rows(items)
+    assert len(rows) == 5 and len({r["exam_id"] for r in rows}) == 5
+    import pytest
+    with pytest.raises(SystemExit):
+        hv.item_rows(items[:1] * 2)

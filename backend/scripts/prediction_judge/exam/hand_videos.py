@@ -191,12 +191,18 @@ def exam_rows_on(snap: Path, vids: set) -> list[dict]:
 
 
 def item_rows(items: list) -> list[dict]:
-    """Rows for a fresh hand-read set: every P/C item of the hand list is one real row."""
-    return [{"exam_id": f'{it["video_id"]}@{it["start"]}', "video_id": it["video_id"],
+    """Rows for a fresh hand-read set: every P/C item of the hand list is one real row.
+    One sentence can hold calls on several tickers, so the id carries the ticker too
+    (video@start alone let five tickers in one sentence collapse into one row)."""
+    rows = [{"exam_id": f'{it["video_id"]}@{it["start"]}@{it["ticker"]}', "video_id": it["video_id"],
              "ticker": it["ticker"], "label": it["label"], "section": "fresh",
              "stored_direction": it.get("direction") if it.get("direction") in ("bullish", "bearish") else None,
              "span": (it["start"], it["end"])}
             for it in items if it["label"] in REAL]
+    dup = [k for k, n in Counter(r["exam_id"] for r in rows).items() if n > 1]
+    if dup:
+        raise SystemExit(f"duplicate fresh exam ids (same video, start and ticker): {dup[:5]}")
+    return rows
 
 
 def score(texts: dict, items: list, rows: list, outputs: dict, candidates_fn) -> dict:
