@@ -165,6 +165,58 @@ def write_hand_check(path, sample, rows):
                         x["before"]["alpha"], x["after"]["alpha"]])
 
 
+FIX_NAME = "spy_return_refill"
+CHANGE_REASON = {
+    "refill": "S&P 500 return for the call's window recomputed from real SPY closes (was a fixed ~10%/yr "
+              "estimate or a stale value); alpha recomputed from it.",
+    "no_spy_price": "No SPY close covers the call's window, so the S&P 500 return and alpha are set empty "
+                    "instead of a fixed estimate.",
+}
+
+
+def _commit():
+    try:
+        import subprocess
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                              cwd=os.path.dirname(os.path.abspath(__file__)), timeout=5).stdout.strip() or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def change_log_lines(changes, at=None, approved_by="not applied", commit=None):
+    """One line per changed field, in the shared change-log format
+    (/mnt/project-files/data-collection/keep_gaps_2026-12-23/CHANGE_LOG_FORMAT.md)."""
+    for x in changes:
+        for field, key in (("sp500_return", "sp500_return"), ("alpha", "alpha")):
+            old, new = x["before"][key], x["after"][key]
+            if old == new:
+                continue
+            yield {"at": at, "fix": FIX_NAME, "table": "predictions", "id": x["id"], "field": field,
+                   "old": old, "new": new, "reason": CHANGE_REASON[x["kind"]],
+                   "script": "backend/scripts/spy_return_refill.py", "commit": commit,
+                   "approved_by": approved_by}
+
+
+def append_change_log(path, lines):
+    with open(path, "a") as fh:
+        for ln in lines:
+            fh.write(json.dumps(ln, default=str) + "\n")
+
+
+def count_change_log(path):
+    """The numbers shown to the owner, counted from the change-log file itself."""
+    ids, fields, flips = set(), Counter(), 0
+    for ln in open(path):
+        r = json.loads(ln)
+        if r["approved_by"] != "not applied":
+            continue
+        ids.add(r["id"])
+        fields[r["field"]] += 1
+        if r["field"] == "alpha" and r["old"] is not None and r["new"] is not None and (r["old"] > 0) != (r["new"] > 0):
+            flips += 1
+    return {"calls_changed": len(ids), "fields_changed": dict(fields), "beat_trail_flips": flips}
+
+
 def load_spy(cur):
     cur.execute("SELECT bar_date, close FROM price_bars WHERE ticker = 'SPY' AND close IS NOT NULL")
     return {r[0].strftime("%Y-%m-%d"): float(r[1]) for r in cur.fetchall()}
@@ -212,6 +264,18 @@ def dry_run(out):
     rnd = random.Random(SEED)
     sample = rnd.sample(changes, min(20, len(changes)))
     write_hand_check(os.path.join(out, "check_by_hand_20.csv"), sample, rows)
+    # written BEFORE any apply; the numbers for the owner come from this file
+    day = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    clp = os.path.join(out, f"{day}_{FIX_NAME}.jsonl")
+    if os.path.exists(clp):
+        os.remove(clp)          # a re-run of the dry run in the same folder replaces its own draft
+    append_change_log(clp, change_log_lines(changes, commit=_commit()))
+    counted = count_change_log(clp)
+    summary["counted_from_change_log"] = counted
+    with open(os.path.join(out, "summary.json"), "w") as fh:
+        json.dump(summary, fh, indent=1, default=str)
+    print(f"change log (draft, copy to /mnt/project-files/change-log/): {clp}")
+    print(json.dumps(counted))
     print(json.dumps(summary, indent=1, default=str))
     print(f"plan: {pp}\napply only after approval: --apply {out} --confirm {summary['plan_sha256']}")
 
@@ -243,11 +307,16 @@ def _write(conn, changes, side):
     return len(changes)
 
 
-def apply(run_dir, confirm):
+def apply(run_dir, confirm, approved_by=None):
     pp = os.path.join(run_dir, "plan.json.gz")
     sha = sha256_file(pp)
     if confirm != sha:
         sys.exit(f"--confirm must be the plan's sha256 ({sha}); it is what the owner approved.")
+    if not approved_by:
+        sys.exit("--approved-by must name the owner's approval message (it goes into the change log).")
+    logs = sorted(f for f in os.listdir(run_dir) if f.endswith(f"_{FIX_NAME}.jsonl"))
+    if not logs:
+        sys.exit("No change log in the run folder: re-run the dry run first. Nothing written.")
     with gzip.open(pp, "rt") as fh:
         plan = json.load(fh)
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -257,6 +326,9 @@ def apply(run_dir, confirm):
     conn = connect(readonly=False)
     n = _write(conn, plan["changes"], "after")
     conn.commit()
+    at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    append_change_log(os.path.join(run_dir, logs[-1]),
+                      change_log_lines(plan["changes"], at=at, approved_by=approved_by, commit=_commit()))
     print(f"applied {n} row updates from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)})")
     print(f"undo: python scripts/spy_return_refill.py --undo {bp} --confirm-undo")
 
@@ -285,11 +357,12 @@ def main():
     ap.add_argument("--out", help="dry run: folder for the plan and reports")
     ap.add_argument("--apply", metavar="RUN_DIR")
     ap.add_argument("--confirm")
+    ap.add_argument("--approved-by", help="id of the owner's approval message, for the change log")
     ap.add_argument("--undo", metavar="BACKUP")
     ap.add_argument("--confirm-undo", action="store_true")
     a = ap.parse_args()
     if a.apply:
-        apply(a.apply, a.confirm)
+        apply(a.apply, a.confirm, a.approved_by)
     elif a.undo:
         undo(a.undo, a.confirm_undo)
     elif a.out:

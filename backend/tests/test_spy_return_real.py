@@ -6,6 +6,7 @@ Until 2026-12 jobs.historical_evaluator._calc_spy_return returned a fixed
 forecasters.alpha compared calls with a made-up index. These tests fail if
 the index return goes back to being a function of the number of days only.
 """
+import json
 import os
 import re
 from datetime import date, datetime
@@ -165,3 +166,40 @@ def test_hand_check_file_carries_the_dates_to_look_up(tmp_path):
     assert got == [{"id": "7", "kind": "refill", "ticker": "AAPL", "direction": "bullish", "call_date": "2024-01-02",
                     "check_date": "2024-04-02", "actual_return": "5.5", "sp500_before": "3.8", "sp500_after": "9.1",
                     "alpha_before": "1.7", "alpha_after": "-3.6"}]
+
+
+def test_change_log_is_written_in_the_shared_format_and_counts_come_from_it(tmp_path):
+    """Before/after of every changed field, one JSON line each, in the
+    project's change-log format; the owner's numbers are counted from it."""
+    from scripts import spy_return_refill as sr
+    changes = [{"id": 1, "kind": "refill", "before": {"sp500_return": 14.87, "alpha": 3.0},
+                "after": {"sp500_return": 20.0, "alpha": -2.13}},
+               {"id": 2, "kind": "no_spy_price", "before": {"sp500_return": 14.87, "alpha": 1.0},
+                "after": {"sp500_return": None, "alpha": None}},
+               {"id": 3, "kind": "refill", "before": {"sp500_return": 5.0, "alpha": 7.0},
+                "after": {"sp500_return": 5.5, "alpha": 7.0}}]
+    p = tmp_path / "2026-12-23_spy_return_refill.jsonl"
+    sr.append_change_log(str(p), sr.change_log_lines(changes, commit="abc123"))
+    lines = [json.loads(x) for x in open(p)]
+    assert len(lines) == 5                                   # id 3's alpha did not change: no line
+    assert set(lines[0]) == {"at", "fix", "table", "id", "field", "old", "new", "reason", "script", "commit",
+                             "approved_by"}
+    assert lines[0]["at"] is None and lines[0]["approved_by"] == "not applied" and lines[0]["table"] == "predictions"
+    assert sr.count_change_log(str(p)) == {"calls_changed": 3, "fields_changed": {"sp500_return": 3, "alpha": 2},
+                                           "beat_trail_flips": 1}
+    # after an apply the same lines are appended with time + approval; the draft counts do not move
+    sr.append_change_log(str(p), sr.change_log_lines(changes, at="2026-12-25T10:00:00Z", approved_by="cmsg_x"))
+    assert sr.count_change_log(str(p))["calls_changed"] == 3 and len(open(p).readlines()) == 10
+
+
+def test_apply_refuses_without_the_approval_id(tmp_path):
+    import gzip
+    from scripts import spy_return_refill as sr
+    pp = tmp_path / "plan.json.gz"
+    with gzip.open(pp, "wt") as fh:
+        json.dump({"changes": []}, fh)
+    sha = sr.sha256_file(str(pp))
+    with pytest.raises(SystemExit, match="approved-by"):
+        sr.apply(str(tmp_path), sha)
+    with pytest.raises(SystemExit, match="change log"):
+        sr.apply(str(tmp_path), sha, "cmsg_x")
