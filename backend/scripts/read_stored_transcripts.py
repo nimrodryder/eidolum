@@ -261,7 +261,8 @@ _REV6_DROP_LINE = (
     "passing mentions with no view at all.")
 
 
-# rev 7 (opt-in until tested): rev 6 plus the stated time as said. "time_words" keeps
+# rev 7 (opt-in until tested): rev 4 plus the stated time as said (rev 6's context
+# rule lost real calls on the label gate, 4-5/8 vs 6-7/8, so it is not carried over). "time_words" keeps
 # the speaker's own words (or "none said"), "time_kind" says whether it is a point/end
 # or "sometime" inside a period, so a default horizon is never stored as if said.
 _TIME_LINE = '"explicit_timeframe": true if the speaker stated the horizon, false if you inferred timeframe_days.'
@@ -283,7 +284,7 @@ def labelled_rules(rev: int | None = None) -> str:
     rev = PROMPT_REV if rev is None else rev
     if rev < 4:
         return _LABELLED_RULES
-    base = _LABELLED_RULES.replace(_DROP_LINE, _REV6_DROP_LINE) if rev >= 6 else _LABELLED_RULES
+    base = _LABELLED_RULES.replace(_DROP_LINE, _REV6_DROP_LINE) if rev == 6 else _LABELLED_RULES
     if rev >= 7:
         base = base.replace(_TIME_LINE, _REV7_TIME_LINE).replace(
             '"explicit_timeframe": false, "timeframe_days": 90',
