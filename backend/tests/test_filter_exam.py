@@ -427,3 +427,19 @@ def test_hand_videos_fresh_rows_keep_every_ticker_of_one_sentence():
     import pytest
     with pytest.raises(SystemExit):
         hv.item_rows(items[:1] * 2)
+
+
+def test_speech_run_refuses_a_file_that_is_not_the_pinned_one(tmp_path):
+    (tmp_path / "speech_v3.jsonl").write_text('{"exam_id": 1, "text": "quote: x"}\n', encoding="utf-8")
+    (tmp_path / "x_sample250_rows.jsonl").write_text("", encoding="utf-8")
+    with pytest.raises(SystemExit, match="not the pinned"):
+        e.load_speech(tmp_path, {})
+
+
+def test_speech_rows_are_rendered_whole_with_the_readers_note():
+    long = "quote: AAPL to 300 by June\n" + "x" * 5000 + " [[the quoted place]]"
+    row = {"exam_id": 7, "ticker": "AAPL", "source": "youtube", "stored_direction": "bullish",
+           "quote": "AAPL to 300", "context": "summary", "speech": long}
+    out = e.render([row], True, 1200)
+    assert out.startswith(e.SPEECH_NOTE)
+    assert "[[the quoted place]]" in out and "Extracted quote" not in out and "summary" not in out

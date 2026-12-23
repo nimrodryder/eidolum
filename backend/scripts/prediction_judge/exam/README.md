@@ -262,3 +262,9 @@ LIM floor/ceiling, CMP comparison, SCN scenarios, FV fair value, HU held undecid
 Labels are by Claude, not by the owner; the passes agreed on 92.4%. P is rare (9 holdout, 10
 sealed), so a bar on P alone is noise: score P + ND + C together, with the group matrix beside it.
 Before a filter is examined on these labels it must get the same speech the readers saw.
+Speech text (pinned in exam.py SPEECH_PINS): `exam.py run SNAP PIPELINE OUT --speech` reads
+SNAP/speech_v3.jsonl (1,362 blocks, the exact text the readers got, quoted place in [[ ]]) and
+SNAP/x_sample250_rows.jsonl (the 250 new X rows), refuses either file if its sha256 differs,
+sends each block whole (no 1,200-character cut; the longest is about 6,100) and puts the
+readers' note above the candidates: the text is only part of the video, a time, "if" or speaker
+not in it counts as not said, and the speech wins over a tidied quote.

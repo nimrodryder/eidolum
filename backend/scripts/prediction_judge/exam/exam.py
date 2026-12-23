@@ -55,6 +55,15 @@ BARS = HERE / "bars.json"
 RESULTS_LOG = HERE / "results_log.jsonl"
 RELABELLED = HERE / "relabelled_after_filter.csv"
 MANIFEST = HERE / "snapshot_manifest.json"
+# Speech text the relabel readers saw (7299e1b), written on the PC; only the
+# hashes live here. `run --speech` refuses any other file.
+SPEECH_PINS = {
+    "speech_v3.jsonl": "7b1465c90171b6d80001c9cd8ec93bf300afa689e216ea34a6b693fcc3f24682",
+    "x_sample250_rows.jsonl": "258de85dcacaaf02bcaa205859aa60cce1ee239d2acef106bfb51de6a3379079",
+}
+SPEECH_NOTE = ("Each text below is only part of the video or the whole post. A time, an \"if\" or a "
+               "speaker that is not in it counts as not said. Where the speech and the extracted "
+               "quote differ, the speech wins.")
 EXAM_REV = 1
 
 # Labels. P real forecast, C conditional forecast ("if X then Y", explicit),
@@ -337,6 +346,34 @@ def load_snapshot(snap_dir: Path) -> dict[int, dict]:
     return rows
 
 
+def _file_sha(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_speech(snap_dir: Path, snap: dict[int, dict]) -> dict[int, str]:
+    """Add the 250 X rows and return exam_id -> speech block; both files must match their pins."""
+    snap_dir = Path(snap_dir)
+    for name, pin in SPEECH_PINS.items():
+        got = _file_sha(snap_dir / name)
+        if got != pin:
+            raise SystemExit(f"{name}: sha256 {got} is not the pinned {pin}")
+    for ln in open(snap_dir / "x_sample250_rows.jsonl", encoding="utf-8"):
+        if ln.strip():
+            r = json.loads(ln)
+            snap.setdefault(int(r["exam_id"]), r)
+    speech = {}
+    for ln in open(snap_dir / "speech_v3.jsonl", encoding="utf-8"):
+        if ln.strip():
+            r = json.loads(ln)
+            speech[int(r["exam_id"])] = r["text"]
+    return speech
+
+
 def check_snapshot(snap: dict[int, dict], manifest: dict[str, str]) -> list[str]:
     errs = []
     for eid, h in manifest.items():
@@ -524,8 +561,18 @@ def cmd_draw(a) -> int:
 
 # ── run a pipeline on the frozen text ──────────────────────────────────────
 def render(rows: list[dict], with_direction: bool, context_chars: int) -> str:
-    """Same layout as judge.render_candidates / run_variant / judge_held_calls."""
+    """Same layout as judge.render_candidates / run_variant / judge_held_calls.
+
+    Rows that carry `speech` (run --speech) get the readers' whole block, uncut:
+    it already starts with the quote line, so the quote is not repeated."""
     parts = []
+    if any(r.get("speech") is not None for r in rows):
+        for r in rows:
+            platform = "YouTube transcript" if r["source"] == "youtube" else "X post"
+            extra = f"Stored direction: {r['stored_direction']}\n" if with_direction else ""
+            parts.append(f"### Candidate id={r['exam_id']}\nTicker: {r['ticker']}\n{extra}"
+                         f"Platform: {platform}\n{r['speech']}\n")
+        return SPEECH_NOTE + "\n\nCANDIDATES:\n\n" + "\n".join(parts)
     for r in rows:
         platform = "YouTube transcript" if r["source"] == "youtube" else "X post"
         extra = f"Stored direction: {r['stored_direction']}\n" if with_direction else ""
@@ -629,7 +676,15 @@ def cmd_run(a) -> int:
     # Every exam row is run, labelled or not (sealed rows may be labelled
     # after the run); scoring uses only labelled rows.
     exam = load_exam_set()
+    speech = load_speech(Path(a.snap_dir), snap) if a.speech else {}
     rows = [dict(snap[r["exam_id"]]) for r in exam if r["exam_id"] in snap]
+    if speech:
+        missing = [r["exam_id"] for r in rows if r["exam_id"] not in speech]
+        if missing or len(rows) != len(exam):
+            raise SystemExit(f"--speech: {len(exam) - len(rows)} exam rows not in the snapshot, "
+                             f"{len(missing)} rows without speech")
+        for r in rows:
+            r["speech"] = speech[r["exam_id"]]
     pipe = load_pipeline(Path(a.pipeline))
     out = Path(a.run_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -638,6 +693,7 @@ def cmd_run(a) -> int:
                        for st in pipe["stages"]],
             "fingerprints": {n: f["sha"] for n, f in guarded_filters().items() if n in pipe.get("covers", [])},
             "exam_rev": EXAM_REV,
+            "speech": dict(SPEECH_PINS) if speech else None,
             "rows": len(rows), "started": datetime.now(timezone.utc).isoformat(),
             "model_env": {k: os.environ.get(k) for k in
                           ("PREDICTION_JUDGE_MODEL", "HELD_JUDGE_MODEL", "STORED_READER_MODEL")}}
@@ -1008,7 +1064,10 @@ def main(argv=None) -> int:
     s.add_argument("--cap", type=float, default=0.1); s.add_argument("--seed", type=int, default=20261223)
     s.set_defaults(fn=cmd_draw)
     s = sub.add_parser("run"); s.add_argument("snap_dir"); s.add_argument("pipeline"); s.add_argument("run_dir")
-    s.add_argument("--allow-changed", action="store_true"); s.set_defaults(fn=cmd_run)
+    s.add_argument("--allow-changed", action="store_true")
+    s.add_argument("--speech", action="store_true",
+                   help="give the filter the pinned speech text the relabel readers saw (uncut)")
+    s.set_defaults(fn=cmd_run)
     s = sub.add_parser("score"); s.add_argument("run_dir")
     s.add_argument("--baseline"); s.add_argument("--baseline-name"); s.add_argument("--record", action="store_true")
     s.set_defaults(fn=cmd_score)
