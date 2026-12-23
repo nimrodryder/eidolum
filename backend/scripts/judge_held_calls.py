@@ -134,6 +134,10 @@ def render(batch: list[dict]) -> str:
     return "CANDIDATES:\n\n" + "\n".join(parts)
 
 
+SYSTEM_PROMPT = ("You check extracted stock predictions. Follow the user's instructions "
+                 "exactly and answer with the JSON they ask for, nothing else.")
+
+
 def call_model(prompt: str) -> tuple[str, dict]:
     """One lean `claude -p` call on the subscription (no tools, short system
     prompt). Waits and retries on a usage-limit answer."""
@@ -141,9 +145,7 @@ def call_model(prompt: str) -> tuple[str, dict]:
     from scripts import cc_recover_classifier_errors as cc
     cmd = [cc._claude_bin(), "-p", "--output-format", "json", "--model", MODEL,
            "--strict-mcp-config", "--no-session-persistence",
-           "--tools", "", "--disable-slash-commands", "--system-prompt",
-           "You check extracted stock predictions. Follow the user's instructions "
-           "exactly and answer with the JSON they ask for, nothing else."]
+           "--tools", "", "--disable-slash-commands", "--system-prompt", SYSTEM_PROMPT]
     os.makedirs(cc.CC_CWD, exist_ok=True)
     while True:
         t0 = time.time()

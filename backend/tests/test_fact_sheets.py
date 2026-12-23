@@ -135,3 +135,50 @@ def test_fuzzy_context_places_inexact_quote_and_is_opt_in():
     fs.add_context(rows, {"v1": text}, 600, None, fuzzy=True)
     assert [r["context_match"] for r in rows] == ["fuzzy", "fallback", "exact"]
     assert [r["context_found"] for r in rows] == [True, False, True]
+
+
+def test_prompts_match_run_and_ingest_checks_counts(tmp_path, monkeypatch):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text("\n".join(json.dumps({"n": i, "exam_id": 100 + i, "quote": f"q{i}", "stored_ticker": "X",
+                                          "key": f"x#{i}", "context_fallback": f"around q{i}"})
+                              for i in range(1, 6)))
+    g = tmp_path / "g.md"
+    g.write_text("head\n---\nFill a sheet.\n")
+    sent = []
+    monkeypatch.setattr(fs.hj, "call_model", lambda p: (sent.append(p) or "[]", {}))
+    fs.main(["run", str(rows), str(tmp_path / "run.jsonl"), "--guide", str(g), "--batch", "2"])
+    kit = tmp_path / "kit"
+    assert fs.main(["prompts", str(rows), str(kit), "--guide", str(g), "--batch", "2"]) == 0
+    files = sorted((kit / "inputs").glob("batch_*.txt"))
+    assert [f.read_text() for f in files] == sent                    # byte-for-byte what run sends
+    man = json.loads((kit / "MANIFEST.json").read_text())
+    assert man["rows"] == 5 and man["batches"] == 3 and "inputs/batch_0001.txt" in man["files"]
+    assert (kit / "SYSTEM.txt").read_text().strip() == fs.hj.SYSTEM_PROMPT
+    ids = json.loads((kit / "inputs" / "batch_0001.ids.json").read_text())
+    assert ids == [{"n": 1, "exam_id": 101, "key": "x#1"}, {"n": 2, "exam_id": 102, "key": "x#2"}]
+    # answers: batch 1 good, batch 2 one sheet short (rejected whole), batch 3 not yet answered
+    (kit / "answers" / "batch_0001.txt").write_text(json.dumps([dict(SHEET, n=1), dict(SHEET, n=2)]))
+    (kit / "answers" / "batch_0002.txt").write_text("```json\n" + json.dumps([dict(SHEET, n=3)]) + "\n```")
+    out = tmp_path / "duet.jsonl"
+    fs.main(["ingest", str(kit), str(out)])
+    recs = [json.loads(l) for l in out.read_text().splitlines()]
+    assert [r["n"] for r in recs] == [1, 2, 3, 4]
+    assert [r["parse_ok"] for r in recs] == [True, True, False, False]
+    assert recs[2]["error"].startswith("sheet_count_mismatch") and recs[0]["exam_id"] == 101
+    (kit / "answers" / "batch_0003.txt").write_text(json.dumps([dict(SHEET, n=5)]))
+    fs.main(["ingest", str(kit), str(out)])                          # resumes: only batch 3 added
+    assert [json.loads(l)["n"] for l in out.read_text().splitlines()] == [1, 2, 3, 4, 5]
+    assert fs.main(["check", str(out)]) == 0                         # no usage file is fine
+
+
+def test_prompts_sample_is_seeded(tmp_path):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text("\n".join(json.dumps({"n": i, "quote": f"q{i}", "key": f"x#{i}"}) for i in range(1, 51)))
+    g = tmp_path / "g.md"
+    g.write_text("Fill.\n")
+    got = []
+    for k in ("a", "b"):
+        fs.main(["prompts", str(rows), str(tmp_path / k), "--guide", str(g), "--sample", "10", "--seed", "7"])
+        got.append([r["n"] for f in sorted((tmp_path / k / "inputs").glob("*.ids.json"))
+                    for r in json.loads(f.read_text())])
+    assert got[0] == got[1] and len(got[0]) == 10 and got[0] == sorted(got[0])

@@ -22,6 +22,20 @@ is not word-exact in the stored text by its 4-word runs; each output line says
 how its text was found (context_match: exact, fuzzy, fallback, none, speech).
 context-check counts that per source without calling a model; read-only.
   python3 scripts/fact_sheets.py export-live ROWS.jsonl [--sources youtube,x]
+  python3 scripts/fact_sheets.py prompts ROWS.jsonl KIT_DIR --guide GUIDE.md [--batch 10] \
+      [--sample N --seed S] [same context option]
+  python3 scripts/fact_sheets.py ingest KIT_DIR OUT.jsonl [--model NAME]
+
+prompts writes the exact prompts `run` would send, without calling a model, so
+another chat tool can fill the sheets by hand: KIT_DIR/SYSTEM.txt (the system
+prompt run sends), KIT_DIR/inputs/batch_NNNN.txt (one user prompt per batch),
+KIT_DIR/inputs/batch_NNNN.ids.json (n, exam_id, key per statement) and
+KIT_DIR/MANIFEST.json (sha256 of every file, mode, guide hash). The inputs hold
+stored transcript text: keep KIT_DIR private. ingest reads the answers saved as
+KIT_DIR/answers/batch_NNNN.txt, applies the same parse and count check as run
+(a missing or extra sheet rejects the whole batch) and writes OUT in run's
+format, so check and the exam scorer read it unchanged. Batches without an
+answer file are listed, not written, so ingest can be re-run as answers arrive.
 
 export-live writes the YouTube and X calls that the site shows today (the same
 visibility filters as the boards) as statement rows keyed "p#<prediction id>",
@@ -37,7 +51,9 @@ the tokens and API-equivalent cost of every call. Resumable by n.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import random
 import os
 import re
 import sys
@@ -371,7 +387,8 @@ def cmd_check(args) -> int:
                 found += 1
             elif r["n"] in ctx:
                 misses.append({"n": r["n"], "w": w})
-    use = [json.loads(l) for l in open(args.out + ".usage.jsonl", encoding="utf-8") if l.strip()]
+    up = Path(args.out + ".usage.jsonl")
+    use = [json.loads(l) for l in open(up, encoding="utf-8") if l.strip()] if up.exists() else []
     n = max(1, sum(u.get("rows", 0) for u in use))
     tot = {k: sum(u.get(k, 0) or 0 for u in use) for k in
            ("input_tokens", "cache_write_tokens", "cache_read_tokens", "output_tokens", "api_equiv_usd")}
@@ -415,6 +432,90 @@ def cmd_context_check(args) -> int:
     return 0
 
 
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def cmd_prompts(args) -> int:
+    """Write run's prompts to files (no model call)."""
+    rows = load_rows(args.rows, args.keys)
+    if args.sample:
+        rows = sorted(random.Random(args.seed).sample(rows, min(args.sample, len(rows))),
+                      key=lambda r: int(r["n"]))
+    width, speech = context_args(args, rows)
+    vids = [] if speech is not None else sorted({row_video(r) for r in rows} - {""})
+    texts = {}
+    if vids:
+        engine = hj.rsr._engine()
+        db = hj.rsr._session(engine)
+        texts = hj.rsr.fetch_texts(db, vids)
+        db.rollback()
+    fuzzy = bool(getattr(args, "fuzzy_context", False))
+    add_context(rows, texts, width, speech, fuzzy)
+    mode = "speech" if speech is not None else f"window{width}" + ("_fuzzy" if fuzzy else "")
+    guide = guide_text(args.guide)
+    kit = Path(args.kit)
+    inp = kit / "inputs"
+    inp.mkdir(parents=True, exist_ok=True)
+    (kit / "answers").mkdir(exist_ok=True)
+    (kit / "SYSTEM.txt").write_text(hj.SYSTEM_PROMPT + "\n", encoding="utf-8")
+    files = {"SYSTEM.txt": _sha(kit / "SYSTEM.txt")}
+    for b, i in enumerate(range(0, len(rows), args.batch), start=1):
+        batch = rows[i:i + args.batch]
+        name = f"batch_{b:04d}"
+        (inp / f"{name}.txt").write_text(build_prompt(guide, batch).replace("\x00", ""), encoding="utf-8")
+        (inp / f"{name}.ids.json").write_text(json.dumps(
+            [{"n": r["n"], "exam_id": r.get("exam_id"), "key": r.get("key", "")} for r in batch]), encoding="utf-8")
+        files[f"inputs/{name}.txt"] = _sha(inp / f"{name}.txt")
+    manifest = {"rows": len(rows), "batches": len(files) - 1, "batch_size": args.batch, "context": mode,
+                "context_found": sum(1 for r in rows if r.get("context_found")),
+                "guide_sha256": _sha(Path(args.guide)), "sample": args.sample or None,
+                "seed": args.seed if args.sample else None, "files": files}
+    (kit / "MANIFEST.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in manifest.items() if k != "files"}))
+    return 0
+
+
+def cmd_ingest(args) -> int:
+    """Answers saved by hand -> run's output format, same parse and count check."""
+    kit = Path(args.kit)
+    out = Path(args.out)
+    done = set()
+    if out.exists():
+        done = {json.loads(l)["n"] for l in open(out, encoding="utf-8") if l.strip()}
+    mode = json.loads((kit / "MANIFEST.json").read_text(encoding="utf-8")).get("context", "")
+    written = rejected = 0
+    waiting = []
+    for idf in sorted((kit / "inputs").glob("batch_*.ids.json")):
+        name = idf.name[:-len(".ids.json")]
+        ids = json.loads(idf.read_text(encoding="utf-8"))
+        if all(r["n"] in done for r in ids):
+            continue
+        ans = kit / "answers" / f"{name}.txt"
+        if not ans.exists():
+            waiting.append(name)
+            continue
+        sheets = parse_sheets(ans.read_text(encoding="utf-8"))
+        want = {int(r["n"]) for r in ids}
+        err = ""
+        if not sheets:
+            err = "no_json_array"
+        elif set(sheets) != want:
+            err = f"sheet_count_mismatch: got {sorted(sheets)} want {sorted(want)}"[:200]
+            sheets = {}
+        rejected += bool(err)
+        with open(out, "a", encoding="utf-8") as f:
+            for r in ids:
+                s = sheets.get(int(r["n"]))
+                written += 1
+                f.write(json.dumps({"n": r["n"], "key": r.get("key", ""), "exam_id": r.get("exam_id"),
+                                    "model": args.model, "context": mode, "parse_ok": s is not None,
+                                    "error": err if s is None else "", "sheet": s}) + "\n")
+    print(json.dumps({"lines_written": written, "batches_rejected": rejected,
+                      "batches_waiting": len(waiting), "first_waiting": waiting[:5]}))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -440,12 +541,28 @@ def main(argv=None) -> int:
                         help=f"whole window around the quote (default {hj.CONTEXT_CHARS})")
         p_.add_argument("--speech", help="exam mode: JSONL of {exam_id, text}; each row's exam_id "
                         "block is sent whole instead of a window")
+    pr = sub.add_parser("prompts")
+    pr.add_argument("rows")
+    pr.add_argument("kit")
+    pr.add_argument("--guide", required=True)
+    pr.add_argument("--keys")
+    pr.add_argument("--batch", type=int, default=10)
+    pr.add_argument("--sample", type=int, default=0, help="draw this many rows at random (with --seed)")
+    pr.add_argument("--seed", type=int, default=0)
+    pr.add_argument("--fuzzy-context", action="store_true")
+    pr.add_argument("--context-chars", type=int, default=0)
+    pr.add_argument("--speech")
+    ig = sub.add_parser("ingest")
+    ig.add_argument("kit")
+    ig.add_argument("out")
+    ig.add_argument("--model", default="duet")
     e = sub.add_parser("export-live")
     e.add_argument("rows")
     e.add_argument("--sources", default="youtube,x")
     args = ap.parse_args(argv)
     return {"run": cmd_run, "check": cmd_check, "export-live": cmd_export_live,
-            "context-check": cmd_context_check}[args.cmd](args)
+            "context-check": cmd_context_check, "prompts": cmd_prompts,
+            "ingest": cmd_ingest}[args.cmd](args)
 
 
 if __name__ == "__main__":
