@@ -1088,3 +1088,5 @@ exam_id,ref,section,origin,label,labeller,label_rev
 782497,782497,sealed,x_random,P,claude-exam-thread,2026-12-22
 900000195,fRiQyzUtOps#r2#6,sealed,held_random,C,claude-exam-thread,2026-12-22
 613799,613799,sealed,old_random,P,claude-exam-thread,2026-12-22
+910000001,manual:4SNGbskAUXo#1,tune,reader_miss,P,claude-exam-thread-pc,2026-12-23
+910000002,manual:4SNGbskAUXo#2,tune,reader_miss,C,claude-exam-thread-pc,2026-12-23

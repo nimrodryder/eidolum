@@ -200,3 +200,15 @@ before switching a model there, run the exam with that model and record it.
   for it before changing the filter.
 - Every run's folder keeps `meta.json`, the per-stage verdicts, `usage.jsonl`
   and `report.json`, so any recorded result can be re-scored.
+
+## Reader misses as exam rows (2026-12-23)
+
+Passages that a blind hand read found and the reader missed can join the reader
+exam as tune rows: origin `reader_miss`, ref `manual:VIDEO#N`, labelled by the
+hand reader. Their text goes into the snapshot with
+`exam.py add-manual SNAP rows.jsonl --transcripts T.jsonl` (kept in
+SNAP/manual_rows.jsonl, outside the repo), then the new manifest is copied here.
+A range call over days has no up/down direction: store `stored_direction` null,
+and any reader item on that ticker in that video counts as found.
+First two: 910000001 (AVGO two-day range, P) and 910000002 (AVGO conditional on
+a gap, C), from the 10-video miss check.

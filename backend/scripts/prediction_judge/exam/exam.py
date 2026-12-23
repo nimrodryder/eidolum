@@ -86,9 +86,15 @@ def load_exam_set(path: Path = EXAM_SET) -> list[dict]:
     return rows
 
 
+def is_manual(r: dict) -> bool:
+    """A passage found by a hand read that no reader or DB row holds: ref is
+    manual:VIDEO#N. Its text lives in SNAP/manual_rows.jsonl (outside the repo)."""
+    return str(r["ref"]).startswith("manual:")
+
+
 def is_held(r: dict) -> bool:
     """A held call (no prediction id): ref is video#rREV#idx."""
-    return "#" in str(r["ref"])
+    return "#" in str(r["ref"]) and not is_manual(r)
 
 
 def check_exam_set(rows: list[dict]) -> list[str]:
@@ -389,8 +395,13 @@ def cmd_snapshot(a) -> int:
     errs = check_exam_set(exam)
     if errs:
         raise SystemExit("exam_set.csv problems:\n" + "\n".join(errs[:20]))
-    db_ids = [int(r["ref"]) for r in exam if not is_held(r)]
+    db_ids = [int(r["ref"]) for r in exam if not is_held(r) and not is_manual(r)]
     out = _db_rows(db_ids)
+    man_path = snap_dir / "manual_rows.jsonl"
+    if man_path.exists():
+        want = {r["exam_id"] for r in exam if is_manual(r)}
+        out += [m for m in map(json.loads, filter(str.strip, open(man_path, encoding="utf-8")))
+                if m["exam_id"] in want]
     held_refs = {r["ref"]: r["exam_id"] for r in exam if is_held(r)}
     if held_refs:
         if not a.held:
@@ -725,7 +736,7 @@ def cmd_score(a) -> int:
 
 
 # ── reader exam: the reader prompt on the exam's own frozen transcripts ────
-READER_ORIGINS = ("labels_689:proven3", "labels_689:sample160", "old_random")
+READER_ORIGINS = ("labels_689:proven3", "labels_689:sample160", "old_random", "reader_miss")
 
 
 def _norm_ticker(t: str) -> str:
@@ -752,6 +763,52 @@ def reader_verdicts(rows: list[dict], outputs: dict[str, list], candidates_fn) -
             out[r["exam_id"]] = {"valid": True, "reason": "extracted_other_direction",
                                  "direction": other[0] if other else None}
     return out
+
+
+def cmd_add_manual(a) -> int:
+    """Add hand-found passages (reader misses) to the snapshot. Each JSON line:
+    exam_id, ref (manual:VIDEO#N), ticker, stored_direction (bullish/bearish or
+    null for a range call), quote, context, channel, video_id. The rows must
+    already be in exam_set.csv (origin reader_miss, section tune)."""
+    snap_dir = Path(a.snap_dir)
+    exam = {r["exam_id"]: r for r in load_exam_set()}
+    new = [json.loads(ln) for ln in open(a.rows, encoding="utf-8") if ln.strip()]
+    for m in new:
+        m["exam_id"] = int(m["exam_id"])
+        m.setdefault("source", "youtube")
+        r = exam.get(m["exam_id"])
+        if not r or not is_manual(r) or r["ref"] != m["ref"]:
+            raise SystemExit(f"{m['exam_id']}: not a manual row of exam_set.csv with ref {m['ref']}")
+    snap = load_snapshot(snap_dir)
+    clash = [m["exam_id"] for m in new if m["exam_id"] in snap and row_hash(snap[m["exam_id"]]) != row_hash(m)]
+    if clash:
+        raise SystemExit(f"already in the snapshot with other text: {clash}")
+    with open(snap_dir / "manual_rows.jsonl", "a", encoding="utf-8") as f:
+        for m in new:
+            if m["exam_id"] not in snap:
+                f.write(json.dumps(m, ensure_ascii=False) + "\n")
+    snap.update({m["exam_id"]: m for m in new})
+    with open(snap_dir / "rows.jsonl", "w", encoding="utf-8") as f:
+        for eid in sorted(snap):
+            f.write(json.dumps(snap[eid], ensure_ascii=False) + "\n")
+    manifest = {str(eid): row_hash(snap[eid]) for eid in sorted(snap)}
+    (snap_dir / "manifest.json").write_text(json.dumps(manifest, indent=0), encoding="utf-8")
+    tpath = snap_dir / "transcripts.jsonl"
+    have = set()
+    if tpath.exists():
+        have = {json.loads(ln)["video_id"] for ln in open(tpath, encoding="utf-8") if ln.strip()}
+    need = {m["video_id"] for m in new} - have
+    if need and a.transcripts:
+        with open(tpath, "a", encoding="utf-8") as f:
+            for ln in open(a.transcripts, encoding="utf-8"):
+                if ln.strip():
+                    t = json.loads(ln)
+                    if t.get("video_id") in need and t.get("text"):
+                        f.write(json.dumps({"video_id": t["video_id"], "text": t["text"]}, ensure_ascii=False) + "\n")
+                        need.discard(t["video_id"])
+    print(json.dumps({"added": len(new), "rows": len(snap), "videos_without_text": sorted(need),
+                      "note": "copy manifest.json to exam/snapshot_manifest.json to freeze it"}, indent=1))
+    return 0 if not need else 2
 
 
 def cmd_reader(a) -> int:
@@ -915,6 +972,9 @@ def main(argv=None) -> int:
     s.set_defaults(fn=cmd_reader)
     s = sub.add_parser("misses"); s.add_argument("run_dir"); s.add_argument("snap_dir")
     s.add_argument("--section", choices=("tune", "holdout", "sealed"), default="tune"); s.set_defaults(fn=cmd_misses)
+    s = sub.add_parser("add-manual"); s.add_argument("snap_dir"); s.add_argument("rows")
+    s.add_argument("--transcripts", help="jsonl with video_id + text for videos not yet in the snapshot")
+    s.set_defaults(fn=cmd_add_manual)
     s = sub.add_parser("fingerprint"); s.set_defaults(fn=cmd_fingerprint)
     s = sub.add_parser("blind"); s.add_argument("snap_dir"); s.add_argument("out")
     s.add_argument("--n", type=int, default=20); s.add_argument("--seed", type=int, default=20261224)

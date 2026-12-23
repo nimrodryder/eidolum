@@ -257,3 +257,28 @@ def test_second_opinion_prompt_and_score(tmp_path, monkeypatch):
     # refuses a run that needs more requests than the daily quota
     a.out_dir, a.batch, a.daily_limit = str(tmp_path / "out2"), 1, 2
     assert so.cmd_run(a, call=fake) == 2
+
+
+def test_add_manual_reader_miss_rows(tmp_path):
+    from types import SimpleNamespace
+    from scripts.prediction_judge.exam import exam as ex
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "rows.jsonl").write_text("", encoding="utf-8")
+    rows = tmp_path / "manual.jsonl"
+    m = {"exam_id": 910000001, "ref": "manual:4SNGbskAUXo#1", "ticker": "AVGO", "stored_direction": None,
+         "quote": "q", "context": "c", "channel": "x", "video_id": "4SNGbskAUXo"}
+    rows.write_text(json.dumps(m) + "\n", encoding="utf-8")
+    tr = tmp_path / "t.jsonl"
+    tr.write_text(json.dumps({"video_id": "4SNGbskAUXo", "text": "c q"}) + "\n", encoding="utf-8")
+    assert ex.cmd_add_manual(SimpleNamespace(snap_dir=str(snap), rows=str(rows), transcripts=str(tr))) == 0
+    s = ex.load_snapshot(snap)
+    assert 910000001 in s and ex.check_snapshot(s, json.loads((snap / "manifest.json").read_text())) == []
+    assert "reader_miss" in ex.READER_ORIGINS
+    assert ex.is_manual({"ref": "manual:4SNGbskAUXo#1"}) and not ex.is_held({"ref": "manual:4SNGbskAUXo#1"})
+    # a ref that does not match exam_set.csv is refused
+    bad = dict(m, ref="manual:other#1")
+    rows.write_text(json.dumps(bad) + "\n", encoding="utf-8")
+    import pytest
+    with pytest.raises(SystemExit):
+        ex.cmd_add_manual(SimpleNamespace(snap_dir=str(snap), rows=str(rows), transcripts=None))
