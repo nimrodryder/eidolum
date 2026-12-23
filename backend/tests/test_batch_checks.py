@@ -346,3 +346,64 @@ def test_range_scored_at_middle_and_very_wide_kept_off_site():
     assert d["target_low"] == 240 and d["target_high"] == 260
     d = one(call("2", price_target=None, target_low=210, target_high=1000), cfg)
     assert "range_very_wide" in d["doubts"] and not d["site_candidate"]
+
+
+def test_publish_date_from_sources_and_unknown_window():
+    c = call("1", prediction_date="", publish_date="", explicit_timeframe=None)
+    d = one(c)
+    assert d["prediction_date"] == "2026-12-01"
+    assert "window_unknown" in d["marks"] and "window_not_stated" not in d["marks"]
+
+
+def test_long_transcript_csv_cell(tmp_path):
+    p = tmp_path / "s.csv"
+    with open(p, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["source_id", "text", "title", "publish_date"])
+        w.writerow(["v", "x" * 300000, "t", "2026-12-01"])
+    ctx2 = gate.Context.from_files(sources=str(p))
+    assert len(ctx2.sources["v"]["text"]) == 300000
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_PG_DSN"), reason="needs TEST_PG_DSN")
+def test_db_context_export_on_postgres(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, text
+    from scripts.batch_checks import prepare
+    base = os.environ["TEST_PG_DSN"]
+    with create_engine(base).begin() as c:   # own schema: other tests share this database
+        c.execute(text("DROP SCHEMA IF EXISTS batch_checks_t CASCADE"))
+        c.execute(text("CREATE SCHEMA batch_checks_t"))
+    dsn = base + ("&" if "?" in base else "?") + "options=-csearch_path%3Dbatch_checks_t"
+    eng = create_engine(dsn)
+    with eng.begin() as c:
+        for t in ("price_bars", "fmp_splits", "fmp_crypto_prices", "youtube_videos",
+                  "video_transcripts", "predictions"):
+            c.execute(text(f"DROP TABLE IF EXISTS {t}"))
+        c.execute(text("CREATE TABLE price_bars (ticker TEXT, bar_date DATE, close FLOAT)"))
+        c.execute(text("CREATE TABLE fmp_splits (symbol TEXT, date DATE, numerator FLOAT, denominator FLOAT)"))
+        c.execute(text("CREATE TABLE fmp_crypto_prices (symbol TEXT, date DATE, close FLOAT)"))
+        c.execute(text("CREATE TABLE youtube_videos (youtube_video_id TEXT, title TEXT, publish_date TIMESTAMP)"))
+        c.execute(text("CREATE TABLE video_transcripts (video_id TEXT, transcript_text TEXT)"))
+        c.execute(text("CREATE TABLE predictions (id INT, transcript_video_id TEXT, ticker TEXT, direction TEXT)"))
+        c.execute(text("INSERT INTO price_bars VALUES ('NVDA','2026-03-02',10),('NVDA','2026-03-06',12),"
+                       "('AAPL','2026-01-01',100)"))
+        c.execute(text("INSERT INTO fmp_splits VALUES ('NVDA','2026-06-10',10,1)"))
+        c.execute(text("INSERT INTO fmp_crypto_prices VALUES ('BTCUSD','2026-03-04',90000)"))
+        c.execute(text("INSERT INTO youtube_videos VALUES ('abcdefghijk','t','2026-03-04 15:00')"))
+        c.execute(text("INSERT INTO video_transcripts VALUES ('abcdefghijk','some text')"))
+        c.execute(text("INSERT INTO predictions VALUES (7,'abcdefghijk','NVDA','bullish')"))
+    calls = tmp_path / "calls.jsonl"
+    rows = [{"key": "a", "source_id": "abcdefghijk", "ticker": "NVDA", "publish_date": "2026-03-04"},
+            {"key": "b", "source_id": "abcdefghijk", "ticker": "BTC", "publish_date": "2026-03-04"},
+            {"key": "c", "source_id": "abcdefghijk", "ticker": "AAPL", "publish_date": "2026-03-04"}]
+    calls.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    n = prepare.db_context(str(calls), str(tmp_path))
+    prices = {(r["ticker"], r["date"]): float(r["close"])
+              for r in csv.DictReader(open(tmp_path / "prices.csv"))}
+    assert prices[("NVDA", "2026-03-04")] == 100.0     # 10 on 03-02, times the later 10:1 split
+    assert prices[("BTC", "2026-03-04")] == 90000.0
+    assert ("AAPL", "2026-03-04") not in prices         # last close is more than 7 days old
+    assert n["sources"] == 1 and n["on_site"] == 1 and n["coins"] == 1
+    src = list(csv.DictReader(open(tmp_path / "sources.csv")))
+    assert src[0]["publish_date"] == "2026-03-04"

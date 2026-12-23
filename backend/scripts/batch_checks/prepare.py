@@ -54,7 +54,8 @@ def from_typed(typed: str, details: str, out: str, scope: str = "quote_window") 
                     "source_id": r.get("video_id") or key.split("#")[0],
                     "ticker": r.get("ticker", ""), "direction": r.get("stored_direction", ""),
                     "price_target": target, "timeframe_days": days,
-                    "explicit_timeframe": stated is not None,
+                    # None = no window data (no details row), not "not stated".
+                    "explicit_timeframe": (stated is not None) if d else None,
                     "verbatim_quote": r.get("quote", ""),
                     # The stored-transcript insert dates a call on the publish day.
                     "prediction_date": pub, "publish_date": pub}
@@ -78,7 +79,6 @@ def db_context(calls_path: str, out: str) -> dict:
     """Read-only DB export of what the gate needs for these calls."""
     from sqlalchemy import text as sql
     from scripts import read_stored_transcripts as rsr
-    from scripts.preinsert_checks import close_on
     from crypto_prices import is_crypto
     calls = read_jsonl(calls_path)
     db = rsr._session(rsr._engine())
@@ -95,26 +95,54 @@ def db_context(calls_path: str, out: str) -> dict:
                     {"v": vids[i:i + 500]}).fetchall():
                 w.writerow([vid, text or "", title or "", str(to_day(pub) or "")])
                 n["sources"] += 1
-    seen, coins = set(), set()
+    # Prices: one query per ticker for all its days (one lookup per call was
+    # 32 minutes for ~9.8k calls). Same rule as preinsert_checks.close_on:
+    # last close on or up to 7 days before the day, in that day's units.
+    from datetime import timedelta
+    from bisect import bisect_right
+    days_by: dict[str, set] = {}
+    for c in calls:
+        t, day = (c.get("ticker") or "").upper(), to_day(c.get("publish_date"))
+        if t and day:
+            days_by.setdefault(t, set()).add(day)
+    coins = set()
     with open(os.path.join(out, "prices.csv"), "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["ticker", "date", "close"])
-        for c in calls:
-            t, day = (c.get("ticker") or "").upper(), to_day(c.get("publish_date"))
-            if not t or not day or (t, day) in seen:
-                continue
-            seen.add((t, day))
-            crypto = is_crypto(t)
-            if crypto:
-                coins.add(t)
+        for t, days in sorted(days_by.items()):
+            lo, hi = min(days) - timedelta(days=7), max(days)
             try:
-                p = close_on(db, t, day, crypto)
+                crypto = is_crypto(t)
+                if crypto:
+                    coins.add(t)
+                    from services.price_fetch import crypto_table_symbol
+                    bars = db.execute(sql(
+                        "SELECT date, close FROM fmp_crypto_prices WHERE symbol = :s "
+                        "AND date BETWEEN :a AND :b AND close > 0 ORDER BY date"),
+                        {"s": crypto_table_symbol(t), "a": lo, "b": hi}).fetchall()
+                    splits = []
+                else:
+                    bars = db.execute(sql(
+                        "SELECT bar_date, close FROM price_bars WHERE ticker = :t "
+                        "AND bar_date BETWEEN :a AND :b AND close > 0 ORDER BY bar_date"),
+                        {"t": t, "a": lo, "b": hi}).fetchall()
+                    splits = [(to_day(d), float(nu) / float(de)) for d, nu, de in db.execute(sql(
+                        "SELECT date, numerator, denominator FROM fmp_splits WHERE symbol = :t "
+                        "AND date > :a"), {"t": t, "a": lo}).fetchall() if nu and de]
             except Exception as e:  # a missing table must not stop the export
                 print(f"price lookup failed for {t}: {e}", flush=True)
                 db.rollback()
-                p = None
-            if p:
-                w.writerow([t, day.isoformat(), p])
+                continue
+            bd = [to_day(x[0]) for x in bars]
+            for day in sorted(days):
+                i = bisect_right(bd, day) - 1
+                if i < 0 or bd[i] < day - timedelta(days=7):
+                    continue
+                factor = 1.0
+                for sd, r in splits:
+                    if sd > day:
+                        factor *= r
+                w.writerow([t, day.isoformat(), float(bars[i][1]) * factor])
                 n["prices"] += 1
     with open(os.path.join(out, "coins.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(sorted(coins)) + "\n")

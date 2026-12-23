@@ -59,6 +59,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from scripts import preinsert_checks as pic  # noqa: E402
 
+# Whole transcripts in one CSV cell are far over the default 128 KB limit.
+csv.field_size_limit(min(sys.maxsize, 2 ** 31 - 1))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.join(HERE, "gate_config.json")
 STATUS_HELD, STATUS_PASSED = "held", "passed"
@@ -238,7 +241,10 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
 
     shaped = dict(call)
     shaped["direction"] = norm_dir(call.get("direction"))
-    shaped["explicit_timeframe"] = to_bool(call.get("explicit_timeframe"))
+    unknown_window = call.get("explicit_timeframe") in (None, "")
+    shaped["explicit_timeframe"] = True if unknown_window else to_bool(call.get("explicit_timeframe"))
+    if unknown_window:
+        flags.append(pic._flag("window_unknown", "mark", "no window data for this call"))
     shaped["timeframe_days"] = to_float(call.get("timeframe_days"))
     is_crypto = (lambda t: ctx.is_crypto(t)) if ctx.coins is not None else None
     for f in pic.check_call(shaped, transcript=text, title=title, price=price,
@@ -352,7 +358,10 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
         d = {"key": str(c.get("key")), "source": c.get("source", ""),
              "channel": c.get("channel", ""), "source_id": str(c.get("source_id") or ""),
              "ticker": (c.get("ticker") or "").upper(), "direction": norm_dir(c.get("direction")),
-             "prediction_date": str(to_day(c.get("prediction_date")) or ""),
+             "prediction_date": str(to_day(c.get("prediction_date"))
+                                    or to_day(c.get("publish_date"))
+                                    or to_day(ctx.sources.get(str(c.get("source_id") or ""), {})
+                                              .get("publish_date")) or ""),
              "price_target": c.get("price_target"),
              "target_low": c.get("target_low"), "target_high": c.get("target_high"),
              "group": cfg.get("start_group", "passed"),

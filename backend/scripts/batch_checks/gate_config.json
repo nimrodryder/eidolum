@@ -23,7 +23,8 @@
     "window_not_stated": "mark",
     "no_real_move": "block",
     "range_target": "mark",
-    "range_very_wide": "mark"
+    "range_very_wide": "mark",
+    "window_unknown": "mark"
   },
   "stages": [
     {
@@ -288,7 +289,8 @@
     "opposite_of_site_call",
     "rescue",
     "second_opinion",
-    "range_very_wide"
+    "range_very_wide",
+    "window_unknown"
   ],
   "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
   "full_read_first_batch": true,
