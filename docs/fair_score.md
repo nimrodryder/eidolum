@@ -31,7 +31,7 @@ the price then, the share of the way to the target, the stock and the index over
 the target" if it went the other way. There is no right / wrong mark, and none of it feeds the points, the percent
 or a ranking. Before the year is up, the row reads "less than a year". The person's page shows two separate lines,
 for example "With a date: of what they said, 61% happened · 142 checked calls" and
-"No date: 12 forecasts. After a year 4 reached the target and 5 moved away." Code: `no_date_check`,
+"No date: 12 forecasts. After a year 4 reached the target, 3 got part of the way and 5 moved away." Code: `no_date_check`,
 `no_date_summary`, `no_date_line`, `no_date_row_line` in `services/fair_score.py`; the job is `jobs/no_date_check.py`
 (switch-gated and not scheduled); the table is `prediction_no_date_check`.
 

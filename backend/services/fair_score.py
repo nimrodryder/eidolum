@@ -447,12 +447,18 @@ def no_date_summary(checks: Iterable[NoDateCheck]) -> NoDateSummary:
 
 
 def no_date_line(sm: NoDateSummary) -> str | None:
-    """'No date: 12 forecasts. After a year 4 reached the target and 5 moved away.'"""
+    """'No date: 12 forecasts. After a year 4 reached the target, 3 got part of the way and 5 moved away.'
+
+    Every checked call falls in one of the three counts (a reading of the
+    drawn page on 2026-12-23 found "0 reached and 0 moved away" hiding a call
+    that got 62% of the way)."""
     if sm.forecasts == 0:
         return None
     line = f"No date: {sm.forecasts} forecast{'s' if sm.forecasts != 1 else ''}."
     if sm.checked:
-        line += f" After a year {sm.reached} reached the target and {sm.moved_away} moved away."
+        part = sm.checked - sm.reached - sm.moved_away
+        line += (f" After a year {sm.reached} reached the target, {part} got part of the way"
+                 f" and {sm.moved_away} moved away.")
     if sm.less_than_a_year:
         line += f" {sm.less_than_a_year} less than a year old."
     return line
@@ -567,7 +573,7 @@ def call_line(sc: FairScore) -> str:
     if sc.kind == "hold":
         return f"{'Stayed close' if sc.direction_right else 'Moved too far'} · {pts}"
     head = "Right direction" if sc.direction_right else "Wrong direction"
-    if sc.kind == "number":
+    if sc.kind == "number" and sc.direction_right:  # a wrong-way call got none of the way: no need to say it twice
         head += f", {way_words(sc.share_of_way)}"
     return f"{head} · {pts}"
 

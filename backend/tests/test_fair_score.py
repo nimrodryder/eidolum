@@ -307,8 +307,16 @@ def test_no_date_person_line():
     checks.append(no_date_check(300, None, None, "2024-01-01", "2026-01-01"))  # held: not counted
     sm = no_date_summary(checks)
     assert (sm.forecasts, sm.checked, sm.reached, sm.moved_away, sm.less_than_a_year) == (5, 4, 2, 1, 1)
-    assert no_date_line(sm) == ("No date: 5 forecasts. After a year 2 reached the target and 1 moved away. "
-                                "1 less than a year old.")
+    assert no_date_line(sm) == ("No date: 5 forecasts. After a year 2 reached the target, 1 got part of the way "
+                                "and 1 moved away. 1 less than a year old.")
+    # every checked call is in one of the three counts
+    one = no_date_summary([no_date_check(41.2, 60, None, "2025-03-04", "2026-12-23", price_then=52.9)])
+    assert no_date_line(one) == "No date: 1 forecast. After a year 0 reached the target, 1 got part of the way and 0 moved away."
+
+
+def test_wrong_direction_number_call_line_says_it_once():
+    sc = score_call("bullish", 100.0, 90.0, 120.0, None, 365)
+    assert call_line(sc).startswith("Wrong direction · 0 of ")
 
 
 def test_evaluator_holds_undated_calls_out_of_the_score():
