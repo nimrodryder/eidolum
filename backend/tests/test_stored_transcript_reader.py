@@ -303,6 +303,14 @@ def test_rev5_changes_only_market_calls_paragraph():
     r4, r5 = rsr.labelled_rules(4), rsr.labelled_rules(5)
     assert '"subject_class"' in r5 and '"subject_class"' not in r4
     cut4, cut5 = r4.index('"market_calls":'), r5.index('"market_calls":')
-    assert r4[:cut4] == r5[:cut5]          # everything before the paragraph is identical
+    assert r4[:cut4].replace(rsr._REV4_OWNS, rsr._REV5_OWNS) == r5[:cut5]  # only owns differs before it
     assert r5[r5.index("Example item:"):] == r4[r4.index("Example item:"):]
     assert "Firm words with no number, level or time" in r5
+
+
+def test_rev5_owns_line_needs_its_own_quote():
+    from scripts import read_stored_transcripts as rsr
+    r4, r5 = rsr.labelled_rules(4), rsr.labelled_rules(5)
+    assert '"owns_quote"' in r5 and '"owns_quote"' not in r4
+    assert '"options_income"' in r5
+    assert rsr._REV4_OWNS in r4 and rsr._REV4_OWNS not in r5

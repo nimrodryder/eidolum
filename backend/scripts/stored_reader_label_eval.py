@@ -91,6 +91,11 @@ def rev_report(calls, outputs, usage, entries_by, texts, versions, n_videos) -> 
             "video_fields_set": {k: sum(1 for d in vf.values() if d.get(k) not in (None, "", []))
                                  for k in r.VIDEO_KEYS},
             "market_calls": sum(len(d.get("market_calls") or []) for d in vf.values()),
+            "owns_set": sum(1 for _, p in items if p.get("owns") not in (None, "")),
+            "owns_quote_found": "%d/%d" % (
+                sum(1 for vid, p in items if p.get("owns_quote")
+                    and _squash(p["owns_quote"]) in _squash(texts.get(vid, ""))),
+                sum(1 for _, p in items if p.get("owns") not in (None, ""))),
         }
     return rep
 
@@ -129,7 +134,8 @@ def main() -> int:
         versions = ["live", "labelled"]
     for version in versions:
         if version.startswith("rev"):
-            r.PROMPT_VERSION, r.PROMPT_REV = "labelled", int(version[3:])
+            # "4", "4b": the same revision run twice gets its own label (run-to-run spread)
+            r.PROMPT_VERSION, r.PROMPT_REV = "labelled", int("".join(ch for ch in version[3:] if ch.isdigit()))
         else:
             r.PROMPT_VERSION = version
         outputs[version], tot, entries_by[version] = {}, Counter(), []
