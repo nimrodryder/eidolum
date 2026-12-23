@@ -113,13 +113,16 @@ def plan_changes(rows, spy_series):
     he._history_cache["SPY"] = spy_series   # _calc_spy_return reads SPY through this cache
     c = Counter()
     changes = []
+    spy_by_window = {}   # many calls share (call date, check date): one lookup each
     for r in rows:
         c["rows_read"] += 1
         d1, d2 = _d(r["prediction_date"]), _d(r["evaluation_date"])
         old_s, old_a = f(r["sp500_return"]), f(r["alpha"])
         if old_s is not None and abs(old_s - fixed_estimate((d2 - d1).days)) < 0.011:
             c["stored_is_fixed_estimate"] += 1
-        new_s = he._calc_spy_return(d1, d2)
+        if (d1, d2) not in spy_by_window:
+            spy_by_window[(d1, d2)] = he._calc_spy_return(d1, d2)
+        new_s = spy_by_window[(d1, d2)]
         new_a = call_alpha(r["direction"], f(r["actual_return"]), new_s) if new_s is not None else None
         same_s = (old_s is None and new_s is None) or (old_s is not None and new_s is not None and abs(old_s - new_s) < MIN_CHANGE)
         same_a = (old_a is None and new_a is None) or (old_a is not None and new_a is not None and abs(old_a - new_a) < MIN_CHANGE)
@@ -134,6 +137,13 @@ def plan_changes(rows, spy_series):
                         "before": {"sp500_return": old_s, "alpha": old_a},
                         "after": {"sp500_return": new_s, "alpha": new_a}})
     return changes, c
+
+
+def changed_by_source(rows, changes):
+    """Count changed rows by source. The id set is built ONCE (building it
+    inside the generator made the 475k-row dry run take ~15 hours)."""
+    ids = {x["id"] for x in changes}
+    return Counter(r["source_type"] for r in rows if r["id"] in ids)
 
 
 def load_spy(cur):
@@ -155,7 +165,7 @@ def dry_run(out):
     conn.close()
 
     changes, c = plan_changes(rows, spy)
-    by_src = Counter(r["source_type"] for r in rows if r["id"] in {x["id"] for x in changes})
+    by_src = changed_by_source(rows, changes)
     # forecasters.alpha = mean of per-call alpha (utils refresh); before/after per person
     per = defaultdict(lambda: [[], []])
     chg = {x["id"]: x for x in changes}

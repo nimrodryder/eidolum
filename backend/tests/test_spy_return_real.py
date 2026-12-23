@@ -114,3 +114,36 @@ def test_refill_plan_uses_real_spy_and_the_shared_alpha():
     assert by_id[3]["after"] == {"sp500_return": None, "alpha": None} and by_id[3]["kind"] == "no_spy_price"
     assert c["beat_trail_flips"] == 1 and c["unchanged"] == 1 and c["stored_is_fixed_estimate"] == 2
     he._history_cache.pop("SPY", None)
+
+
+def test_refill_dry_run_path_is_fast_enough_for_the_live_table():
+    """The PC dry run reads ~475k rows. A set rebuilt for every row (2026-12-23)
+    made it a ~15-hour job; this times the whole plan + summary path on 100k
+    made-up rows and fails if it is anywhere near that slow."""
+    import importlib.util
+    import random
+    import time
+    from datetime import timedelta
+    path = os.path.join(_BACKEND, "scripts", "spy_return_refill.py")
+    spec = importlib.util.spec_from_file_location("spy_refill_t", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    d0 = date(2015, 1, 2)
+    spy = {(d0 + timedelta(days=i)).strftime("%Y-%m-%d"): 200 + i * 0.05 for i in range(3650)}
+    rnd = random.Random(1)
+    rows = []
+    for i in range(100_000):
+        d1 = d0 + timedelta(days=rnd.randrange(3000))
+        d2 = d1 + timedelta(days=rnd.choice((30, 90, 180, 365)))
+        rows.append({"id": i, "forecaster_id": i % 900, "direction": "bullish", "prediction_date": d1,
+                     "evaluation_date": d2, "actual_return": 5.0, "sp500_return": 1.0, "alpha": 4.0,
+                     "source_type": rnd.choice(("benzinga", "fmp", "youtube", "x"))})
+    t = time.perf_counter()
+    try:
+        changes, _ = mod.plan_changes(rows, spy)
+        by_src = mod.changed_by_source(rows, changes)
+    finally:
+        he._history_cache.pop("SPY", None)
+    took = time.perf_counter() - t
+    assert len(changes) > 50_000 and sum(by_src.values()) == len(changes)
+    assert took < 60, f"dry-run path took {took:.1f}s on 100k rows"
