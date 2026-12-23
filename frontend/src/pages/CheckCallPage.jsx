@@ -95,7 +95,7 @@ export default function CheckCallPage() {
                   <div><dt className="text-xs text-muted">Check day</dt><dd>{formatDate(c.check_day) || '—'}</dd></div>
                   <div><dt className="text-xs text-muted">Result</dt><dd>{RESULT[call.outcome] || '—'}</dd></div>
                 </dl>
-                {c.status !== 'deleted' && <Link to={`/prediction/${id}`} className="inline-block mt-3 text-xs underline">Open the call</Link>}
+                {c.status !== 'deleted' && <Link to={`/prediction/${id}?source=analyst`} className="inline-block mt-3 text-xs underline">Open the call</Link>}
               </section>
             )}
 
