@@ -95,3 +95,44 @@ def test_investor_picks_skip_coin_calls_without_crypto_sector():
     finally:
         db.close()
     assert {c["prediction_id"] for c in calls} == {1, 4}
+
+
+@pytest.mark.skipif(not PG, reason="needs TEST_PG_URL (scratch PostgreSQL)")
+def test_coin_readonly_checks_run_and_write_nothing():
+    """The PC runner: every query runs on a read-only session and is rolled back."""
+    import importlib.util
+    import psycopg2
+    from sqlalchemy import create_engine, text
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "scripts", "coin_series_readonly_checks.py")
+    spec = importlib.util.spec_from_file_location("coin_ro", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    eng = create_engine(PG)
+    with eng.begin() as c:
+        for t in ("prediction_alpha_13w", "predictions", "price_bars"):
+            c.execute(text(f"DROP TABLE IF EXISTS {t}"))
+        c.execute(text("""CREATE TABLE predictions (id INT PRIMARY KEY, forecaster_id INT, ticker TEXT,
+            direction TEXT, prediction_date TIMESTAMP, sector TEXT, verified_by TEXT, source_type TEXT,
+            outcome TEXT, entry_price NUMERIC, target_price NUMERIC, actual_return NUMERIC)"""))
+        c.execute(text("CREATE TABLE price_bars (ticker TEXT, bar_date DATE, close NUMERIC, PRIMARY KEY (ticker, bar_date))"))
+        c.execute(text("""CREATE TABLE prediction_alpha_13w (prediction_id INT PRIMARY KEY, forecaster_id INT,
+            alpha_13w NUMERIC, stock_return NUMERIC, spy_return NUMERIC, entry_date DATE, window_close DATE)"""))
+        c.execute(text("INSERT INTO price_bars VALUES ('BTC', '2025-01-02', 40)"))
+        c.execute(text("""INSERT INTO predictions VALUES
+            (630005, 9, 'BTC', 'bullish', '2025-01-02', NULL, 'youtube_haiku', 'youtube', 'hit', 95000, 120000, 10),
+            (2, 9, 'BTC', 'bullish', '2025-01-02', NULL, 'x_scraper', 'x', 'miss', 41, 50, -3)"""))
+        c.execute(text("INSERT INTO prediction_alpha_13w VALUES (2, 9, -5, -3, 2, '2025-01-02', '2025-04-03')"))
+    url = eng.url.render_as_string(hide_password=False).replace("postgresql+psycopg2", "postgresql")
+    conn = psycopg2.connect(url)
+    conn.set_session(readonly=True, autocommit=False)
+    try:
+        res = mod.run(conn)
+        with pytest.raises(psycopg2.errors.ReadOnlySqlTransaction):
+            conn.cursor().execute("DELETE FROM predictions")
+    finally:
+        conn.close()
+    q1 = {(r["tk"], r["src"]): r for r in res["q1_coin_calls_by_symbol_sector_source"]["rows"]}
+    assert q1[("BTC", "x")]["entry_on_stock_scale"] == 1 and q1[("BTC", "youtube")]["entry_on_stock_scale"] == 0
+    assert res["q2_coin_rows_in_alpha_13w"]["rows"][0]["rows"] == 1
+    assert [r["id"] for r in res["q3_named_calls"]["rows"]] == [630005]
