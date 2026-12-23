@@ -146,6 +146,25 @@ def changed_by_source(rows, changes):
     return Counter(r["source_type"] for r in rows if r["id"] in ids)
 
 
+HAND_CHECK_COLS = ["id", "kind", "ticker", "direction", "call_date", "check_date", "actual_return",
+                   "sp500_before", "sp500_after", "alpha_before", "alpha_after"]
+
+
+def write_hand_check(path, sample, rows):
+    """The 20 random changed rows, with the dates a person needs to look the
+    S&P move up on a public chart (call date -> check date)."""
+    by_id = {r["id"]: r for r in rows if r["id"] in {x["id"] for x in sample}}
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(HAND_CHECK_COLS)
+        for x in sample:
+            r = by_id[x["id"]]
+            w.writerow([x["id"], x["kind"], r["ticker"], r["direction"], _d(r["prediction_date"]).isoformat(),
+                        _d(r["evaluation_date"]).isoformat(), f(r["actual_return"]),
+                        x["before"]["sp500_return"], x["after"]["sp500_return"],
+                        x["before"]["alpha"], x["after"]["alpha"]])
+
+
 def load_spy(cur):
     cur.execute("SELECT bar_date, close FROM price_bars WHERE ticker = 'SPY' AND close IS NOT NULL")
     return {r[0].strftime("%Y-%m-%d"): float(r[1]) for r in cur.fetchall()}
@@ -192,12 +211,7 @@ def dry_run(out):
         json.dump(summary, fh, indent=1, default=str)
     rnd = random.Random(SEED)
     sample = rnd.sample(changes, min(20, len(changes)))
-    with open(os.path.join(out, "check_by_hand_20.csv"), "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["id", "kind", "sp500_before", "sp500_after", "alpha_before", "alpha_after"])
-        for x in sample:
-            w.writerow([x["id"], x["kind"], x["before"]["sp500_return"], x["after"]["sp500_return"],
-                        x["before"]["alpha"], x["after"]["alpha"]])
+    write_hand_check(os.path.join(out, "check_by_hand_20.csv"), sample, rows)
     print(json.dumps(summary, indent=1, default=str))
     print(f"plan: {pp}\napply only after approval: --apply {out} --confirm {summary['plan_sha256']}")
 

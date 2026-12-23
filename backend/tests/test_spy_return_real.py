@@ -147,3 +147,21 @@ def test_refill_dry_run_path_is_fast_enough_for_the_live_table():
     took = time.perf_counter() - t
     assert len(changes) > 50_000 and sum(by_src.values()) == len(changes)
     assert took < 60, f"dry-run path took {took:.1f}s on 100k rows"
+
+
+def test_hand_check_file_carries_the_dates_to_look_up(tmp_path):
+    """The 20-row hand check must say which window to look up; the first prod
+    run listed only before/after numbers, which nobody can check."""
+    import csv
+    import datetime as dt
+    from scripts import spy_return_refill as sr
+    rows = [{"id": 7, "ticker": "AAPL", "direction": "bullish", "prediction_date": dt.datetime(2024, 1, 2, 15, 0),
+             "evaluation_date": dt.date(2024, 4, 2), "actual_return": 5.5}]
+    sample = [{"id": 7, "kind": "refill", "before": {"sp500_return": 3.8, "alpha": 1.7},
+               "after": {"sp500_return": 9.1, "alpha": -3.6}}]
+    path = tmp_path / "h.csv"
+    sr.write_hand_check(str(path), sample, rows)
+    got = list(csv.DictReader(open(path)))
+    assert got == [{"id": "7", "kind": "refill", "ticker": "AAPL", "direction": "bullish", "call_date": "2024-01-02",
+                    "check_date": "2024-04-02", "actual_return": "5.5", "sp500_before": "3.8", "sp500_after": "9.1",
+                    "alpha_before": "1.7", "alpha_after": "-3.6"}]
