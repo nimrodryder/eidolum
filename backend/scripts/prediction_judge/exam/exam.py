@@ -66,8 +66,13 @@ EXAM_REV = 1
 # there: its own group, not a forecast (Nimrod's rule 2026-12-22, restated 2026-12-23).
 # "probably"/"likely" are soft (S); "I think"/"I expect" are firm; a call needs a
 # number or a time (his rules 2026-12-23). Rows changed by these rules: relabelled_by_rule.csv.
+# Label rev def_v1.16 (label_guide_v3.md, owner's definition v1.16 + word list v11) adds groups
+# that are kept apart with a label and never scored as regular forecasts: ND target with no
+# date, SP "said probably", SM direction "sometime" in a period, LIM floor/ceiling, CMP
+# comparison, SCN scenarios, HU held undecided. P is a dated firm call; C keeps its own line.
 REAL = {"P", "C"}
-NOT_REAL = {"S", "O", "B", "R", "FV"}
+KEPT_APART = {"ND", "SP", "SM", "LIM", "CMP", "SCN", "HU", "FV"}
+NOT_REAL = {"S", "O", "B", "R"} | KEPT_APART
 ALL_LABELS = REAL | NOT_REAL | {"W"}
 
 # Sections. tune: the filter was tuned on these rows (open, never a gate).

@@ -43,7 +43,10 @@ def test_exam_set_matches_the_label_file():
     import csv
     src = {int(r["prediction_id"]): r["label"]
            for r in csv.DictReader(open(e.HERE.parent / "tuning" / "labels_689.csv"))}
-    mine = {r["exam_id"]: r["label"] for r in e.load_exam_set() if r["origin"].startswith("labels_689")}
+    # After the relabel on the owner's definition v1.16 the exam keeps the earlier label in
+    # old_label; that one must still match the label file.
+    mine = {r["exam_id"]: (r.get("old_label") or r["label"]).strip().upper()
+            for r in e.load_exam_set() if r["origin"].startswith("labels_689")}
     assert mine == src
 
 

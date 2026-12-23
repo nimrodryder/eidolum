@@ -246,3 +246,19 @@ separate rule-only check both applied one of these rules (29 rows). Rows where
 the reads differ, or a change rests on a point the owner has not settled yet
 (what counts as a condition, a target, a period), keep their label. Sealed rows
 are re-read once, later, when those points are settled.
+
+## Relabel on the owner's definition v1.16 (2026-12-23)
+
+All 1,112 rows were labelled again, and 250 X rows were added (origin x_sample250_old/new/hid, ids
+920000001 up, section holdout; the X sample of the "which X posts are real forecasts" check).
+Guide: label_guide_v3.md (definition v1.16 plus the owner's rulings C23-C25, word list v15).
+Two blind Opus passes that saw neither old labels nor filter output, a third read on the 103
+disagreements, and a targeted re-read for C23-C25. YouTube rows were read on 1,200 characters of
+real transcript on each side of the quote plus the video opening (the snapshot "context" of most
+YouTube rows is a stored summary, not speech); 73 rows had no transcript (no_transcript=yes).
+New columns: old_label (the label before this relabel), rests_on_proposed, unsure, no_transcript.
+Groups: P dated firm call, ND no date, C conditional, SP said probably, S soft, SM sometime,
+LIM floor/ceiling, CMP comparison, SCN scenarios, FV fair value, HU held undecided, O, B, R.
+Labels are by Claude, not by the owner; the passes agreed on 92.4%. P is rare (9 holdout, 10
+sealed), so a bar on P alone is noise: score P + ND + C together, with the group matrix beside it.
+Before a filter is examined on these labels it must get the same speech the readers saw.
