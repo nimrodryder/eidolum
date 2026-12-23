@@ -73,6 +73,27 @@ def stock_record_filter_sql(alias: str = "p") -> str:
     return f" AND {yt_visible_filter(alias)}" + hedged_filter_sql(alias)
 
 
+def visible_where_sql(alias: str = "p", include_alt_sources: bool = False) -> str:
+    """The full user-visibility rule as a standalone WHERE expression (no
+    leading ``AND``): yt_visible_filter plus every hide flag in
+    hedged_filter_sql. Use it where a query has no other condition, or in
+    an ORM ``.filter(text(...))`` with ``alias="predictions"``.
+
+    2026-12-23: several list, count and detail endpoints filtered only some
+    of the hide flags (or none), so rows hidden by the judge still showed
+    or counted there. Every user-facing query must use this rule, or
+    stock_record_filter_sql, which is the same rule with a leading AND.
+    """
+    from routers._prediction_filters import hedged_filter_sql
+    return f"({yt_visible_filter(alias)}{hedged_filter_sql(alias, include_alt_sources)})"
+
+
+def visible_clause(include_alt_sources: bool = False):
+    """ORM form of visible_where_sql for ``db.query(Prediction)`` chains."""
+    from sqlalchemy import text as sql_text
+    return sql_text(visible_where_sql("predictions", include_alt_sources))
+
+
 def not_excluded_filter(alias: str = "p") -> str:
     """TRAINING-DATA ONLY. Drop rows flagged `excluded_from_training`.
 

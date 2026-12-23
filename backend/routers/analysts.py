@@ -13,6 +13,11 @@ from models import Forecaster, Prediction, AnalystSubscription, User
 from utils import append_youtube_timestamp
 from rate_limit import limiter
 from services.ticker_display import resolve_ticker_display_sector
+from services.prediction_visibility import visible_where_sql, visible_clause
+
+# Hidden rows never count or show on these lists (2026-12-23 leak fix).
+# Profiles include insider/congress rows, so the lists count them too.
+_VIS = visible_where_sql("p", include_alt_sources=True)
 from services.limits import MAX_FOLLOWS_PER_USER, FOLLOW_LIMIT_MESSAGE
 from auth import get_current_user as _decode_token
 
@@ -148,6 +153,7 @@ def list_analysts(
             LEFT JOIN LATERAL (
                 SELECT MAX(p.prediction_date) AS last_pred
                 FROM predictions p WHERE p.forecaster_id = page.id
+                  AND {_VIS}
             ) lp ON true
             LEFT JOIN LATERAL (
                 -- Counts only matter for rows WITHOUT cached stats (the
@@ -160,6 +166,7 @@ def list_analysts(
                 FROM predictions p
                 WHERE p.forecaster_id = page.id
                   AND COALESCE(page.total_predictions, 0) = 0
+                  AND {_VIS}
             ) ag ON true
             ORDER BY {relevance.format(a="page.")}page.total_predictions DESC NULLS LAST, page.id ASC
         """), params).fetchall()
@@ -180,14 +187,15 @@ def list_analysts(
                    f.accuracy_score, f.firm, f.last_prediction_at
             FROM forecasters f
             LEFT JOIN (
-                SELECT forecaster_id,
+                SELECT p.forecaster_id,
                        COUNT(*) AS total_all,
-                       COUNT(*) FILTER (WHERE outcome IN ('hit','near','miss','correct','incorrect')) AS scored,
-                       COUNT(*) FILTER (WHERE outcome IN ('hit','correct')) AS correct,
-                       COUNT(*) FILTER (WHERE outcome = 'near') AS near,
-                       MAX(prediction_date) AS last_pred
-                FROM predictions
-                GROUP BY forecaster_id
+                       COUNT(*) FILTER (WHERE p.outcome IN ('hit','near','miss','correct','incorrect')) AS scored,
+                       COUNT(*) FILTER (WHERE p.outcome IN ('hit','correct')) AS correct,
+                       COUNT(*) FILTER (WHERE p.outcome = 'near') AS near,
+                       MAX(p.prediction_date) AS last_pred
+                FROM predictions p
+                WHERE {_VIS}
+                GROUP BY p.forecaster_id
             ) agg ON agg.forecaster_id = f.id
             {where}
             ORDER BY {relevance.format(a="f.")}{order_by}
@@ -289,7 +297,9 @@ def analyst_profile(request: Request, name: str, db: Session = Depends(get_db)):
     if not f:
         raise HTTPException(status_code=404, detail="Analyst not found")
 
-    all_preds = db.query(Prediction).filter(Prediction.forecaster_id == f.id).all()
+    all_preds = db.query(Prediction).filter(
+        Prediction.forecaster_id == f.id, visible_clause(include_alt_sources=True),
+    ).all()
     scored = [p for p in all_preds if p.outcome in ("hit", "near", "miss", "correct", "incorrect")]
     correct = [p for p in scored if p.outcome in ("hit", "correct")]
     near = [p for p in scored if p.outcome == "near"]
@@ -451,7 +461,10 @@ def analyst_predictions(
     if not f:
         raise HTTPException(status_code=404, detail="Analyst not found")
 
-    query = db.query(Prediction).filter(Prediction.forecaster_id == f.id)
+    query = db.query(Prediction).filter(
+        Prediction.forecaster_id == f.id,
+        visible_clause(include_alt_sources=True),
+    )
 
     if outcome and outcome in ("correct", "incorrect", "pending"):
         query = query.filter(Prediction.outcome == outcome)

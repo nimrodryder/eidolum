@@ -275,13 +275,22 @@ export default function ForecasterProfile() {
     return ld;
   })() : undefined;
 
+  // 2026-12-23: a forecaster with no checked calls showed a red "0% Right"
+  // and the title "right on 0% of 0 checked calls", which reads as a bad
+  // record. With nothing checked there is no score to show.
+  const noChecked = !!data && !(data.total_predictions > 0);
+
   useSEO({
     title: data
       ? (SIMPLE_MODE
-        ? `${data.name}: right on ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% of ${data.total_predictions || 0} checked calls | Eidolum`
+        ? (noChecked
+          ? `${data.name}: no checked calls yet | Eidolum`
+          : `${data.name}: right on ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% of ${data.total_predictions || 0} checked calls | Eidolum`)
         : `${data.name}'s Vault — ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% on ${data.total_predictions || 0} predictions | Eidolum`)
       : (SIMPLE_MODE ? 'Expert | Eidolum' : 'The Vault | Eidolum'),
-    description: data ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.` : undefined,
+    description: data ? (noChecked
+      ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: no calls checked against market data yet.`
+      : `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.`) : undefined,
     url: `https://www.eidolum.com/forecaster/${id}`,
     image: data ? `${import.meta.env.VITE_API_BASE}/api/og-image/forecaster/${id}` : undefined,
     jsonLd: forecasterJsonLd,
@@ -431,11 +440,15 @@ export default function ForecasterProfile() {
                       />
                     </div>
                   )}
-                  <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
-                    {data.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
-                  </div>
+                  {noChecked ? (
+                    <div className="font-mono text-xl sm:text-2xl font-bold text-muted">—</div>
+                  ) : (
+                    <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
+                      {data.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
+                    </div>
+                  )}
                 </div>
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{noChecked ? 'No checked calls yet' : (SIMPLE_MODE ? 'Right' : 'Accuracy')} <InfoTip term="accuracy" /></div>
                 {/* Mobile-only inline disclaimer. Desktop reads the
                     same line once in the card footer below — keeps
                     the per-tile chrome to a minimum on the wider
@@ -446,7 +459,7 @@ export default function ForecasterProfile() {
               </div>
               <div className="text-center p-3 sm:p-0">
                 {(() => {
-                  const r = formatReturn(data.avg_return ?? 0, { decimals: 2, capLabel: false });
+                  const r = noChecked ? null : formatReturn(data.avg_return ?? 0, { decimals: 2, capLabel: false });
                   return (
                     <div className={`font-mono text-xl sm:text-2xl font-bold ${r && r.positive ? 'text-positive' : r ? 'text-negative' : 'text-muted'}`}>
                       {r ? r.text : '—'}

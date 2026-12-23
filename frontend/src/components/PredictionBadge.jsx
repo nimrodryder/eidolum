@@ -31,6 +31,19 @@ export default function PredictionBadge({
   // (e.g. "Tesla hits $5000 by 2030"). Replace the outcome badge with
   // a muted label so the card doesn't claim PENDING / N/A — both are
   // misleading for predictions we won't score for years.
+  // 2026-12-23: old calls held back while they are checked again against
+  // the whole video. They carry no right/wrong mark and count nowhere
+  // until they pass (reason starts with "rechecking").
+  if (evaluationDeferred && (evaluationDeferredReason || '').startsWith('rechecking')) {
+    return (
+      <span
+        className="text-muted text-[10px] italic font-mono whitespace-nowrap"
+        title="We are checking this call again against the full video. It is not counted in any score until it passes."
+      >
+        Being re-checked
+      </span>
+    );
+  }
   if (evaluationDeferred) {
     return (
       <span
