@@ -99,3 +99,24 @@ def test_clean_call_has_no_block():
     fl = check_call(call(price_target=2.2, verbatim_quote="to 2.2 next month"),
                     transcript="we go to 2.2 next month", price=1.95, is_crypto=COINS)
     assert not blocking(fl)
+
+
+def test_comma_numbers_found_nearby():
+    q = "we rally back to 100,000 by summer"
+    c = call(ticker="BTC", price_target=100000, verbatim_quote=q)
+    assert "target_not_in_text" not in codes(call=c, transcript=q, price=90000.0)
+
+
+def test_big_number_said_with_comma_is_not_held():
+    q = "SOL to over $10,000 per SOL by 2030"
+    c = call(ticker="SOL", price_target=10000, verbatim_quote=q)
+    fl = check_call(c, transcript=q, price=150.0, is_crypto=COINS)
+    assert not blocking(fl) and "target_far" in {f["code"] for f in fl}
+
+
+def test_suggestion_follows_direction():
+    q = "75 touch, then into the dollar"
+    c = call(ticker="XRP", price_target=75, verbatim_quote=q)
+    fl = check_call(c, transcript=q, price=0.227, is_crypto=COINS)
+    f = [x for x in fl if x["code"] == "target_scale"][0]
+    assert abs(f["suggested"] - 0.75) < 1e-9

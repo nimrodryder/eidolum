@@ -58,6 +58,7 @@ _MULT = {"k": 1e3, "thousand": 1e3, "grand": 1e3, "m": 1e6, "mm": 1e6,
 
 def norm_text(s: str | None) -> str:
     s = html.unescape(s or "").lower()
+    s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)   # "100,000" -> "100000"
     s = re.sub(r"[^\w$%.]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
@@ -72,6 +73,36 @@ def numbers_in(text: str) -> list[float]:
         unit = (m.group(2) or "").lower()
         out.append(v * _MULT.get(unit, 1.0))
     return out
+
+
+def said_with_magnitude(text: str, target: float) -> bool:
+    """True if the target appears written with a thousands comma or a unit
+    word ("10,000", "100k", "a million"), which captions do not invent."""
+    raw = html.unescape(text or "")
+    for m in re.finditer(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", raw):
+        if abs(float(m.group(0).replace(",", "")) - target) <= 0.011 * target:
+            return True
+    for m in _NUM.finditer(raw):
+        if m.group(2) and abs(numbers_in(m.group(0))[0] - target) <= 0.011 * target:
+            return True
+    return target >= 1e6 and re.search(r"\bmillion\b", raw, re.I) is not None
+
+
+def suggest_scale(target: float, price: float, direction: str) -> float | None:
+    """The power-of-ten rescale closest to the price, on the side the
+    direction points to (0.75 rather than 0.075 for a bullish call at 0.227)."""
+    best = None
+    for k in range(-6, 7):
+        if k == 0:
+            continue
+        v = target / (10 ** k)
+        r = v / price
+        if direction == "bullish" and r < 0.97 or direction == "bearish" and r > 1.03:
+            continue
+        d = abs(math.log10(r))
+        if best is None or d < best[0]:
+            best = (d, v)
+    return round(best[1], 6) if best and best[0] < 1 else None
 
 
 def _flag(code: str, severity: str, detail: str = "", **extra) -> dict:
@@ -125,12 +156,14 @@ def check_call(call: dict, *, transcript: str | None, title: str | None = None,
                                f"{ticker} target {target:g} looks like the index level",
                                suggested=round(target / etf, 2)))
         elif ratio >= 50 or ratio <= 0.02:
-            k = round(math.log10(ratio))
-            sug = target / (10 ** k) if k else None
-            flags.append(_flag("target_scale", "block",
-                               f"target {target:g} vs price {price:g} (x{ratio:.3g}); "
-                               "decimal point or thousands probably lost",
-                               suggested=round(sug, 6) if sug else None))
+            if said_with_magnitude(quote + " " + near, target):
+                # "$10,000 per SOL", "a million": the speaker said that number.
+                flags.append(_flag("target_far", "warn", f"x{ratio:.3g} the price, said as such"))
+            else:
+                flags.append(_flag("target_scale", "block",
+                                   f"target {target:g} vs price {price:g} (x{ratio:.3g}); "
+                                   "decimal point or thousands probably lost",
+                                   suggested=suggest_scale(target, price, direction)))
         elif ratio >= 5 or ratio <= 0.2:
             flags.append(_flag("target_far", "warn", f"x{ratio:.3g} the price"))
         if direction == "bullish" and ratio < 0.97 or direction == "bearish" and ratio > 1.03:
