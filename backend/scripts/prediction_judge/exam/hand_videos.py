@@ -18,6 +18,12 @@ Nothing here calls a model or the database. Text stays on the PC.
   # score any reader output on those videos (exam.py reader --hand-videos writes one)
   python3 -m scripts.prediction_judge.exam.hand_videos score SNAP RUN_DIR
 
+  # a FRESH hand-read set (videos no prompt was tuned on): --set NAME keeps it apart
+  # (SNAP/hand_videos_NAME/, exam/hand_read_videos_NAME.csv), and its real rows are
+  # the hand list's own P/C items, one row per item, not exam rows
+  ... build SNAP --set fresh1 --transcripts T.jsonl --hand-list L.csv
+  ... score SNAP RUN_DIR --set fresh1
+
 Every video in the transcript files counts as read by hand in full (a video with
 no hand items is kept: all its reader items are extras). A hand list is a CSV with video_id, label, ticker, locator (exact transcript
 words) and char_offset (where the locator starts). Real price forecasts are the
@@ -84,6 +90,15 @@ def locate(text: str, quote: str) -> tuple[int, int] | None:
     return None
 
 
+def set_paths(name: str = "") -> tuple[str, Path]:
+    """Snapshot subfolder and pinned hash file of a hand-read set ("" = the first set)."""
+    if not name:
+        return "hand_videos", HAND_CSV
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        raise SystemExit(f"bad set name {name!r}")
+    return f"hand_videos_{name}", HERE / f"hand_read_videos_{name}.csv"
+
+
 def load_hand_csv(path: Path = HAND_CSV) -> list[dict]:
     if not path.exists():
         return []
@@ -120,9 +135,10 @@ def cmd_build(a) -> int:
                 groups[vid] = r.get("group") or group or groups.get(vid, "")
                 items.append({"video_id": vid, "label": r["label"].strip().upper(),
                               "ticker": r.get("ticker", ""), "start": off,
-                              "end": off + len(r["locator"])})
+                              "end": off + len(r["locator"]),
+                              "direction": (r.get("direction") or "").strip().lower()})
     vids = sorted(groups)
-    out = snap / "hand_videos"
+    out = snap / set_paths(getattr(a, "set", "") or "")[0]
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "transcripts.jsonl", "w", encoding="utf-8") as f:
         for v in vids:
@@ -139,20 +155,21 @@ def cmd_build(a) -> int:
     return 0
 
 
-def load_frozen(snap: Path, check: bool = True):
+def load_frozen(snap: Path, check: bool = True, name: str = ""):
     """Texts and hand items of the frozen hand-read videos, checked against the
-    hashes in exam/hand_read_videos.csv."""
-    hv = snap / "hand_videos"
+    hashes in exam/hand_read_videos[_NAME].csv."""
+    sub, pins = set_paths(name)
+    hv = snap / sub
     texts = {}
     for ln in open(hv / "transcripts.jsonl", encoding="utf-8"):
         if ln.strip():
             t = json.loads(ln)
             texts[t["video_id"]] = t["text"]
     items = [json.loads(ln) for ln in open(hv / "items.jsonl", encoding="utf-8") if ln.strip()]
-    pinned = load_hand_csv()
+    pinned = load_hand_csv(pins)
     if check:
         if {p["video_id"] for p in pinned} != set(texts):
-            raise SystemExit("hand_videos in the snapshot differ from exam/hand_read_videos.csv")
+            raise SystemExit(f"{sub} in the snapshot differ from exam/{pins.name}")
         for p in pinned:
             its = [it for it in items if it["video_id"] == p["video_id"]]
             blob = json.dumps(sorted((it["start"], it["label"], it["ticker"]) for it in its))
@@ -173,11 +190,20 @@ def exam_rows_on(snap: Path, vids: set) -> list[dict]:
     return out
 
 
+def item_rows(items: list) -> list[dict]:
+    """Rows for a fresh hand-read set: every P/C item of the hand list is one real row."""
+    return [{"exam_id": f'{it["video_id"]}@{it["start"]}', "video_id": it["video_id"],
+             "ticker": it["ticker"], "label": it["label"], "section": "fresh",
+             "stored_direction": it.get("direction") if it.get("direction") in ("bullish", "bearish") else None,
+             "span": (it["start"], it["end"])}
+            for it in items if it["label"] in REAL]
+
+
 def score(texts: dict, items: list, rows: list, outputs: dict, candidates_fn) -> dict:
     tk = ex._norm_ticker
     placed = []
     for r in rows:
-        span = locate(texts[r["video_id"]], r.get("quote", ""))
+        span = r["span"] if r.get("span") else locate(texts[r["video_id"]], r.get("quote", ""))
         placed.append((r, span))
     cands = []
     unplaced = 0
@@ -245,13 +271,13 @@ def score(texts: dict, items: list, rows: list, outputs: dict, candidates_fn) ->
 def cmd_score(a) -> int:
     from scripts import read_stored_transcripts as rsr
     snap, run = Path(a.snap_dir), Path(a.run_dir)
-    texts, items = load_frozen(snap, check=not a.no_check)
+    texts, items = load_frozen(snap, check=not a.no_check, name=a.set)
     outputs = {}
     for ln in open(run / "reader_outputs.jsonl", encoding="utf-8"):
         if ln.strip():
             o = json.loads(ln)
             outputs[o["video_id"]] = o["predictions"]
-    rows = exam_rows_on(snap, set(texts))
+    rows = item_rows(items) if a.set else exam_rows_on(snap, set(texts))
     rep = score(texts, items, rows, outputs, rsr.insert_candidates)
     (run / "hand_report.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in rep.items() if k != "rows"}, indent=1))
@@ -264,9 +290,11 @@ def main(argv=None) -> int:
     s = sub.add_parser("build"); s.add_argument("snap_dir")
     s.add_argument("--transcripts", action="append", required=True, help="JSONL[:group]")
     s.add_argument("--hand-list", action="append", required=True, help="CSV[:group]")
+    s.add_argument("--set", default="", help="name of a fresh hand-read set (kept apart)")
     s.set_defaults(fn=cmd_build)
     s = sub.add_parser("score"); s.add_argument("snap_dir"); s.add_argument("run_dir")
     s.add_argument("--no-check", action="store_true", help="skip the hash check (tests only)")
+    s.add_argument("--set", default="", help="name of a fresh hand-read set: rows = its P/C items")
     s.set_defaults(fn=cmd_score)
     a = p.parse_args(argv)
     return a.fn(a)

@@ -839,10 +839,10 @@ def cmd_reader(a) -> int:
     snap = load_snapshot(Path(a.snap_dir))
     texts = {}
     hand = None
-    if a.hand_videos:
+    if a.hand_videos or a.hand_set:
         # Whole videos read by hand (hand_videos.py): read exactly those, score item by item.
         from scripts.prediction_judge.exam import hand_videos as hvid
-        texts, hand_items = hvid.load_frozen(Path(a.snap_dir))
+        texts, hand_items = hvid.load_frozen(Path(a.snap_dir), name=a.hand_set or "")
         hand = (hvid, hand_items)
     else:
         for ln in open(Path(a.snap_dir) / "transcripts.jsonl", encoding="utf-8"):
@@ -876,7 +876,7 @@ def cmd_reader(a) -> int:
             "stages": [{"n": 1, "prompt": f"read_stored_transcripts.build_prompt ({rsr.PROMPT_VERSION} rev {rsr.PROMPT_REV})",
                         "model": rsr.MODEL, "lean": rsr.LEAN,
                         "extra_rules_sha256": extra[1] if extra else None}],
-            "set": "hand_videos" if hand else ("same_as" if a.same_as else "draw"),
+            "set": (f"hand_videos_{a.hand_set}" if a.hand_set else "hand_videos") if hand else ("same_as" if a.same_as else "draw"),
             "fingerprints": {n: f["sha"] for n, f in guarded_filters().items() if n == f"reader_{rsr.PROMPT_VERSION}"},
             "exam_rev": EXAM_REV, "videos": len(vids), "rows": len(rows), "seed": a.seed,
             "started": datetime.now(timezone.utc).isoformat()}
@@ -923,8 +923,8 @@ def cmd_reader(a) -> int:
     meta.update({"finished": datetime.now(timezone.utc).isoformat(), "insert_candidates": found,
                  "videos_read": len(outputs)})
     if hand:
-        rep = hand[0].score(texts, hand[1], hand[0].exam_rows_on(Path(a.snap_dir), set(texts)),
-                            outputs, rsr.insert_candidates)
+        hrows = hand[0].item_rows(hand[1]) if a.hand_set else hand[0].exam_rows_on(Path(a.snap_dir), set(texts))
+        rep = hand[0].score(texts, hand[1], hrows, outputs, rsr.insert_candidates)
         (out / "hand_report.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
         meta["hand"] = {k: v for k, v in rep.items() if k != "rows"}
     (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
@@ -1008,6 +1008,8 @@ def main(argv=None) -> int:
     s.add_argument("--same-as", help="read the same rows as this earlier reader run dir (for a paired comparison)")
     s.add_argument("--hand-videos", action="store_true",
                    help="read the frozen whole hand-read videos (hand_videos.py) and score item by item")
+    s.add_argument("--hand-set", default="",
+                   help="like --hand-videos, for a fresh named hand-read set; real rows = its P/C items")
     s.set_defaults(fn=cmd_reader)
     s = sub.add_parser("misses"); s.add_argument("run_dir"); s.add_argument("snap_dir")
     s.add_argument("--section", choices=("tune", "holdout", "sealed"), default="tune"); s.set_defaults(fn=cmd_misses)

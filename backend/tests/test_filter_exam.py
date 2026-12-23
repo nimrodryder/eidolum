@@ -377,3 +377,36 @@ def test_hand_videos_build_keeps_videos_with_no_hand_items(tmp_path, capsys):
     lines = capsys.readouterr().out.strip().splitlines()
     assert [ln.split(",")[0] for ln in lines[1:]] == ["v1", "v2"]
     assert lines[2].split(",")[1] == "g1" and lines[2].split(",")[4:] == ["0", "0"]
+
+
+def test_hand_videos_fresh_set_uses_hand_items_as_rows(tmp_path, monkeypatch):
+    """A fresh hand-read set has no exam rows: each P/C item of the hand list is one
+    real row, and its pins live in their own file so the first set is untouched."""
+    from scripts.prediction_judge.exam import hand_videos as hv
+    monkeypatch.setattr(hv, "HERE", tmp_path)
+    text = "intro " + "x " * 300 + "NVDA goes to 200 by June " + "x " * 300 + "NVDA is a nice company"
+    t = tmp_path / "t.jsonl"
+    t.write_text(json.dumps({"video_id": "v1", "text": text}) + "\n", encoding="utf-8")
+    h = tmp_path / "h.csv"
+    o1, o2 = text.index("NVDA goes"), text.index("NVDA is")
+    h.write_text("video_id,label,ticker,direction,locator,char_offset\n"
+                 f"v1,P,NVDA,bullish,NVDA goes to 200,{o1}\nv1,O,NVDA,,NVDA is a nice,{o2}\n", encoding="utf-8")
+    snap = tmp_path / "snap"
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert hv.main(["build", str(snap), "--set", "fresh1", "--transcripts", str(t), "--hand-list", str(h)]) == 0
+    (tmp_path / "hand_read_videos_fresh1.csv").write_text(buf.getvalue(), encoding="utf-8")
+    assert (snap / "hand_videos_fresh1" / "items.jsonl").exists()
+    assert not (snap / "hand_videos").exists()
+    texts, items = hv.load_frozen(snap, name="fresh1")
+    rows = hv.item_rows(items)
+    assert [r["label"] for r in rows] == ["P"] and rows[0]["stored_direction"] == "bullish"
+    preds = [{"ticker": "NVDA", "kind": "forecast", "direction": "bullish", "verbatim_quote": "NVDA goes to 200 by June"},
+             {"ticker": "NVDA", "kind": "forecast", "direction": "bullish", "verbatim_quote": "NVDA is a nice company"}]
+    rep = hv.score(texts, items, rows, {"v1": preds}, lambda ps: ps)
+    assert rep["real_rows"] == 1 and rep["real_found"] == 1
+    assert rep["extras"] == 1 and rep["extras_by_hand_label"] == {"hand_O": 1}
+    import pytest
+    with pytest.raises(SystemExit):
+        hv.set_paths("../x")
