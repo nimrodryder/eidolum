@@ -56,6 +56,12 @@ FROM (
       AND p.forecaster_id IS NOT NULL
       AND p.ticker IS NOT NULL
       AND COALESCE(p.sector, '') <> 'Crypto'
+      -- Calls held back while they are checked again (2026-12-23) get no
+      -- 13-week row, so they count on no board and in no "proven" verdict.
+      -- The data change that labels them also deletes their existing rows;
+      -- once the label is cleared the next refresh adds them back.
+      AND NOT (COALESCE(p.evaluation_deferred, FALSE)
+               AND COALESCE(p.evaluation_deferred_reason, '') LIKE 'rechecking%')
       AND p.prediction_date >= :lo
       AND p.prediction_date <  :hi
       AND NOT EXISTS (SELECT 1 FROM {ALPHA_TABLE} a WHERE a.prediction_id = p.id)

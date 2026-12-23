@@ -150,3 +150,11 @@ def test_endpoints_that_leaked_now_use_the_rule():
     for rel, fn in cases:
         body = (BACKEND / rel).read_text() if fn is None else _func_source(rel, fn)
         assert any(k in body for k in ("visible_clause", "visible_where_sql", "_VIS")), (rel, fn)
+
+
+def test_rechecked_calls_get_no_13_week_row():
+    """Labelled "being re-checked" rows must count on no board and in no
+    "proven" verdict; every board reads the 13-week table, so the refresh
+    job is the one place that keeps them out."""
+    src = (BACKEND / "jobs/refresh_alpha_13w.py").read_text()
+    assert "evaluation_deferred_reason, '') LIKE 'rechecking%'" in src
