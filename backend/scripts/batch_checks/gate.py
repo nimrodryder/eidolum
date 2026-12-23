@@ -234,6 +234,9 @@ CLEAR_TIME = re.compile(
     r"\b(?:into|by|this|next) (?:the )?(?:summer|winter|spring|fall|christmas)\b|"
     r"\bq[1-4]\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|"
     r"\byear[- ]end\b|\btomorrow\b", re.I)
+SCENARIO_WORDS = re.compile(
+    r"\b(?:bear|bull|base|worst|best|downside|upside)[- ](?:case|scenario)\b|"
+    r"\bif (?:it|things|everything) goes? (?:badly|well|wrong|right)\b|\b(?:pessimistic|optimistic)\b", re.I)
 SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
@@ -347,6 +350,12 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
         flags.append(pic._flag("window_from_vague_words", "mark",
                                f"stored {call.get('timeframe_days')} days, quote says "
                                f"{VAGUE_TIME.search(quote).group(0)!r}"))
+    # Owner's rule (definition v1.10 C14, 12:28 UTC): several scenarios with
+    # different numbers get no points, the "most likely" one included. A word
+    # flags; a reader says whether one number or several were given.
+    m = SCENARIO_WORDS.search(quote)
+    if m:
+        flags.append(pic._flag("scenario_words", "mark", f"quote says {m.group(0)!r}"))
     # Owner's rule (definition v1.8 C12, 12:16 UTC): a direction for "sometime"
     # inside a period, with no price, is its own group "sometime", with us only.
     # A word check flags; a reader confirms there is no target.
@@ -604,6 +613,18 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
         if probably_mark in d["marks"] and "_probably" not in d["group"]:
             base, nd = (d["group"][:-8], "_no_date") if d["group"].endswith("_no_date") else (d["group"], "")
             d["group"] = base + "_probably" + nd
+    # C14: two or more targets for one source and stock, where scenario words
+    # are said, are a "scenarios" group: none of them is a site candidate.
+    by_src: dict[tuple, list[dict]] = defaultdict(list)
+    for d in out:
+        by_src[(d["source_id"], d["ticker"])].append(d)
+    for members in by_src.values():
+        targets = {to_float(m["price_target"]) for m in members if to_float(m["price_target"])}
+        if len(targets) >= 2 and any("scenario_words" in m["marks"] for m in members):
+            for m in members:
+                if not m["group"].endswith("_scenarios"):
+                    m["group"] = m["group"] + "_scenarios"
+                    m["marks"].append("scenarios_several_targets")
     # His undecided words win over "probably": never counted with that group.
     for d in out:
         if "undecided_word_in_quote" in d["marks"] and "_undecided" not in d["group"]:

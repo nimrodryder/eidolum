@@ -586,3 +586,12 @@ def test_period_from_a_soft_sentence_does_not_date_a_firm_call():
     d2 = one(call("2", verbatim_quote=q, source_text="a " + q + " b",
                   date_words="we will see 250 by the end of the year"), cfg)
     assert "window_from_soft_sentence" not in d2["marks"]
+
+
+def test_several_scenarios_get_no_site_row():
+    # His C14 (12:28 UTC): "80 if it goes badly, 150 most likely, 250 if it goes well".
+    q = "bear case 200, base case 250, bull case 300 for apple"
+    rows = [call(k, price_target=t, verbatim_quote=q, source_text="a " + q + " b")
+            for k, t in (("a", 200), ("b", 250), ("c", 300))]
+    ds = gate.decide(rows, ctx(), dict(CFG, doubt_marks=["scenario_words"]))
+    assert all(d["group"].endswith("_scenarios") and not d["site_candidate"] for d in ds)

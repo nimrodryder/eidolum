@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23n",
+  "version": "proposed-2026-12-23o",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -36,7 +36,9 @@
     "out_word_in_quote": "mark",
     "sometime_in_period": "mark",
     "undecided_word_in_quote": "mark",
-    "window_from_soft_sentence": "mark"
+    "window_from_soft_sentence": "mark",
+    "scenario_words": "mark",
+    "scenarios_several_targets": "mark"
   },
   "stages": [
     {
@@ -307,7 +309,8 @@
     "same_quote_other_direction",
     "one_quote_many_tickers",
     "no_period_no_target",
-    "out_word_in_quote"
+    "out_word_in_quote",
+    "scenario_words"
   ],
   "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
   "full_read_first_batch": true,
@@ -331,5 +334,6 @@
     "his"
   ],
   "out_word_check": true,
-  "_sometime": "Definition v1.8 C12 (his): 'sometime / at some point' + a period, no target = own group '<g>_sometime', with us only (not a site or percent group); checked once at the end of the period. With a target the word changes nothing."
+  "_sometime": "Definition v1.8 C12 (his): 'sometime / at some point' + a period, no target = own group '<g>_sometime', with us only (not a site or percent group); checked once at the end of the period. With a target the word changes nothing.",
+  "_scenarios": "Definition v1.10 C14 (his): several scenarios with different numbers = no points on any, with us only. 2+ targets for one source+stock with scenario words -> '<g>_scenarios' (off site). Scenario words alone = doubt until a reader says one number or several (one stated base case = regular is a proposal)."
 }
