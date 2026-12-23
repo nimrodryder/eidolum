@@ -67,6 +67,16 @@ HIDE_NO_CLAIM = (
     in ("on", "true", "1", "yes")
 )
 
+# 2026-12-23 duplicate copies — hide rows that copy another row (the same Wall
+# St action stored twice, or again on a foreign listing; services/wallst_copies.py).
+# Default OFF until migration 0030 has run on prod (the column must exist);
+# then set HIDE_DUPLICATE_COPIES=on. The copies are off the accuracy board
+# either way (outcome='unresolved').
+HIDE_DUPLICATE_COPIES = (
+    os.environ.get("HIDE_DUPLICATE_COPIES", "off").lower()
+    in ("on", "true", "1", "yes")
+)
+
 # 2026-06-21 no-gradeable-claim — hide NOT_GRADEABLE rows
 # (is_no_gradeable_claim: vague preference / buy-wishlist / hedged non-call
 # with no number AND no stock-direction stance). The gold-anchor root cause
@@ -224,6 +234,10 @@ def hedged_filter_sql(table_alias: str = "p", include_alt_sources: bool = False)
     if HIDE_NO_GRADEABLE_CLAIM:
         parts.append(
             f" AND COALESCE({table_alias}.is_no_gradeable_claim, FALSE) = FALSE"
+        )
+    if HIDE_DUPLICATE_COPIES:
+        parts.append(
+            f" AND COALESCE({table_alias}.is_duplicate_copy, FALSE) = FALSE"
         )
     if not include_alt_sources:
         parts.append(alt_source_exclusion_sql(table_alias))

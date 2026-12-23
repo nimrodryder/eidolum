@@ -226,6 +226,12 @@ def _process_ticker(ticker: str, db: Session) -> tuple[int, int]:
                          else "new_coverage" if "init" in action
                          else "rating")
 
+            from services.wallst_copies import copy_reason
+            if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                           prediction_date=grade_date, context=context, target_price=None):
+                skipped += 1
+                continue
+
             db.add(Prediction(
                 forecaster_id=forecaster.id, ticker=ticker, direction=direction,
                 prediction_date=grade_date, evaluation_date=grade_date + timedelta(days=90),

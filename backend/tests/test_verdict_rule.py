@@ -1,0 +1,110 @@
+"""Rebuilding verdicts at the call's price scale (services/verdict_rule.py, 2026-12-23).
+
+The two cases are the wrong live verdicts of the 2026-12-23 outcome check
+(project folder outcome-check/): MNST 225166 shown "miss" (right: hit) and
+ISRG 248534 shown "hit" (right: miss). Prices are built so that the as-traded
+closes match Yahoo's (MNST 155.81 -> 159.30 at call scale, ISRG 373.93 ->
+512.77), stored the way price_bars stores them: adjusted for every split up to
+the May 2026 harvest, as traded after it.
+"""
+from datetime import date, timedelta
+
+from services import verdict_rule as vr
+
+HARVEST = date(2026, 5, 27)
+
+
+def stored_series(nominal_points, splits):
+    """Daily bars from as-traded anchor prices: splits up to HARVEST are
+    adjusted in (old bars divided), later splits show as a jump."""
+    bars = {}
+    pts = sorted(nominal_points.items())
+    for (d0, p0), (d1, p1) in zip(pts, pts[1:]):
+        n = (d1 - d0).days
+        for k in range(n):
+            d = d0 + timedelta(days=k)
+            bars[d] = p0 + (p1 - p0) * k / n
+    bars[pts[-1][0]] = pts[-1][1]
+    out = {}
+    for d, p in bars.items():
+        adj = 1.0
+        for ex, r in splits.items():
+            if ex <= HARVEST and d < ex:
+                adj *= r          # adjusted-in: old bars divided by later splits
+        out[d] = p / adj
+    return out
+
+
+def mnst():
+    splits = {date(2016, 11, 10): 3.0, date(2023, 3, 28): 2.0, date(2026, 8, 11): 2.0}
+    # as-traded prices (post-split levels after each split day)
+    nominal = {date(2015, 7, 20): 155.0, date(2015, 8, 3): 155.81, date(2016, 8, 2): 159.30,
+               date(2016, 8, 20): 160.0, date(2016, 11, 9): 150.0, date(2016, 11, 10): 50.0,
+               date(2023, 3, 27): 105.0, date(2023, 3, 28): 52.5, date(2026, 8, 10): 120.0,
+               date(2026, 8, 11): 60.0, date(2026, 9, 1): 61.0}
+    return vr.Series(stored_series(nominal, splits)), splits
+
+
+def test_rule_matches_the_evaluator_tables():
+    assert vr.verdict("bullish", 100, 104, 105, 365)[0] == "hit"      # within 10% tolerance, moved up
+    assert vr.verdict("bullish", 100, 106, 130, 365)[0] == "near"     # moved 6%, over the 4% min move
+    assert vr.verdict("bullish", 100, 101, 130, 365)[0] == "miss"     # under the 4% min move
+    assert vr.verdict("neutral", 100, 105, None, 90)[0] == "hit"
+    assert vr.verdict("neutral", 100, 110.5, None, 90)[0] == "miss"
+
+
+def test_split_kinds_are_read_from_the_bars():
+    s, splits = mnst()
+    assert vr.classify_split(s, date(2016, 11, 10), 3.0) == "adjusted"
+    assert vr.classify_split(s, date(2023, 3, 28), 2.0) == "adjusted"
+    assert vr.classify_split(s, date(2026, 8, 11), 2.0) == "raw"
+
+
+def test_mnst_pre_split_call_is_a_hit_at_call_scale():
+    s, splits = mnst()
+    res = vr.rescore_from_bars(direction="bullish", call_date=date(2015, 8, 3), eval_date=date(2016, 8, 2),
+                               target=170.0, window_days=365, series=s, splits=splits)
+    assert res["status"] == "ok" and res["outcome"] == "hit"
+    assert abs(res["entry"] - 155.81) < 0.05 and abs(res["exit"] - 159.30) < 0.05
+
+
+def test_isrg_bearish_target_already_passed_only_on_the_adjusted_scale():
+    splits = {date(2017, 10, 6): 3.0, date(2021, 10, 5): 3.0}
+    nominal = {date(2014, 4, 1): 380.0, date(2014, 4, 23): 373.93, date(2015, 4, 23): 512.77,
+               date(2015, 5, 10): 515.0, date(2017, 10, 5): 1050.0, date(2017, 10, 6): 350.0,
+               date(2021, 10, 4): 1020.0, date(2021, 10, 5): 340.0, date(2021, 11, 1): 345.0}
+    s = vr.Series(stored_series(nominal, splits))
+    res = vr.rescore_from_bars(direction="bearish", call_date=date(2014, 4, 23), eval_date=date(2015, 4, 23),
+                               target=500.0, window_days=365, series=s, splits=splits)
+    assert res["status"] == "ok" and res["outcome"] == "miss"
+    # the old (Phase 5) way compared the adjusted exit with the nominal target
+    # and skipped target_sanity: 512.77 / 9 = 56.97 <= 500 -> the false "hit"
+    assert 512.77 / 9 <= 500.0
+
+
+def test_a_jump_no_split_explains_goes_to_a_person():
+    bars = {date(2020, 1, 1) + timedelta(days=k): (100.0 if k < 50 else 30.0) for k in range(120)}
+    res = vr.rescore_from_bars(direction="bullish", call_date=date(2020, 1, 5), eval_date=date(2020, 4, 1),
+                               target=None, window_days=90, series=vr.Series(bars), splits={})
+    assert res["status"] == "needs_review" and res["reason"].startswith("unexplained_jump")
+
+
+def test_an_unclear_split_goes_to_a_person():
+    bars = {date(2020, 1, 1) + timedelta(days=k): (100.0 if k < 50 else 70.0) for k in range(120)}
+    res = vr.rescore_from_bars(direction="bullish", call_date=date(2020, 1, 5), eval_date=date(2020, 4, 1),
+                               target=None, window_days=90, series=vr.Series(bars),
+                               splits={date(2020, 2, 20): 2.0})
+    assert res["status"] == "needs_review" and res["reason"].startswith("split_unclear")
+
+
+def test_replay_from_stored_finds_a_stale_neutral_verdict():
+    # HD 605983: stored neutral/hit, stock fell 8%, return stored as if bearish (+8.15)
+    assert vr.replay_from_stored("neutral", 278.0, 8.15, None, 365) == "near"
+
+
+def test_split_tables_are_checked_against_each_other():
+    a = {"AAA": {date(2020, 1, 10): 2.0}, "BBB": {date(2020, 1, 10): 3.0}}
+    b = {"AAA": {date(2020, 1, 12): 2.0}, "BBB": {date(2020, 1, 10): 15.0}}
+    agreed, disputed = vr.merge_split_tables(a, b)
+    assert agreed == {"AAA": {date(2020, 1, 10): 2.0}}
+    assert set(disputed) == {"BBB"}

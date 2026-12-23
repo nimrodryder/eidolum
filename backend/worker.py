@@ -356,6 +356,19 @@ def _health_alert():
     except Exception as e:
         log.error(f"[health_alert] {e}", exc_info=True)
 
+def _replay_check():
+    """Nightly read-only replay of verdicts + copy sweep (jobs/replay_check.py).
+    REPLAY_CHECK_ENABLED=on turns it on (default off)."""
+    try:
+        from jobs.replay_check import enabled, run
+        if not enabled():
+            return
+        db = BgSessionLocal()
+        try: log.info(f"[replay_check] alerts={run(db).get('alerts')}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[replay_check] {e}", exc_info=True)
+
 def _plugin_video_pickup():
     """Requested videos (plug-in / site check) -> YouTube queue (jobs/plugin_demand_pickup.py)."""
     try:
@@ -2952,6 +2965,11 @@ def main():
     sched.add_job(_weekly_digest, "cron", day_of_week="mon", hour=13, minute=0, id="site_weekly_digest", executor='default')
     # Daily data-health email (read-only). 05:30 UTC, after the 02:00 price job.
     sched.add_job(_health_alert, "cron", hour=5, minute=30, timezone="UTC", id="health_alert",
+                  misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
+    # Nightly replay check (read-only): verdicts follow from stored numbers,
+    # no Wall St copies got in. 04:40 UTC, before the health email. Off unless
+    # REPLAY_CHECK_ENABLED=on.
+    sched.add_job(_replay_check, "cron", hour=4, minute=40, timezone="UTC", id="replay_check",
                   misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
     # Most-asked videos from the plug-in / site check -> YouTube queue, capped
     # per day (PLUGIN_VIDEO_PICKUP=off stops it). 05:00 UTC, before the health email.
