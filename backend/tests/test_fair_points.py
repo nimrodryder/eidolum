@@ -83,3 +83,47 @@ def test_no_skill_expectation_is_flat_across_sizes_by_construction():
     # w(r) * E0(r) is constant up to 2 typical moves
     for i in (0, 20, 40, 59):
         assert fp._w(fp.R_GRID[i]) * fp.E0_GRID[i] == pytest.approx(1.0)
+
+
+# ── No date, no points (owner, 2026-12-23 11:59 UTC) ──────────────────────
+
+def test_youtube_or_x_call_with_no_time_gets_no_points_even_with_a_filled_in_window():
+    for src in ("youtube", "x"):
+        for tgt in (None, 130.0):   # bare and priced
+            p = fp.forecast_points("bullish", 100, 140, tgt, None, 90,
+                                   timeframe_source="category_default", source_type=src)
+            assert p.held_reason == "no_date" and not p.scored and p.exactness is None
+
+
+def test_dated_youtube_call_and_undated_wallst_call_keep_todays_scoring():
+    base = fp.forecast_points("bullish", 175, 182, 180, None, 365)
+    dated_yt = fp.forecast_points("bullish", 175, 182, 180, None, 365,
+                                  timeframe_source="explicit", source_type="youtube")
+    wallst = fp.forecast_points("bullish", 175, 182, 180, None, 365,
+                                timeframe_source="category_default", source_type="article")
+    assert dated_yt == base and wallst == base and base.exactness == pytest.approx(33.2, abs=0.1)
+
+
+def test_undated_calls_change_neither_list_nor_the_price_count():
+    dated = [fp.forecast_points("bullish", 100, 110, None, None, 90, timeframe_source="explicit",
+                                source_type="youtube") for _ in range(3)]
+    undated = [fp.forecast_points("bearish", 100, 120, 90, None, 90, timeframe_source="vague",
+                                  source_type="x") for _ in range(5)]
+    a, b = fp.person_points(dated), fp.person_points(dated + undated)
+    assert a == b and b.forecasts == 3 and b.priced == 0 and b.direction == 50.0
+
+
+def test_no_date_line_shows_a_fact_only_for_calls_without_a_price():
+    up = fp.no_date_fact(100, "2025-01-02", "2026-12-23", price_then=117, index_start=50, index_then=54.5)
+    assert up.state == "checked" and up.stock_return_pct == pytest.approx(17.0)
+    assert up.reached is None and up.moved_away is None and up.share_of_way is None
+    assert fp.no_date_fact_row_line("AAPL", up) == "Gave no date. A year later AAPL was up 17.0% (S&P 500 up 9.0%)."
+    young = fp.no_date_fact(100, "2026-06-01", "2026-12-23")
+    assert young.state == "less_than_a_year"
+    assert fp.no_date_fact_row_line("AAPL", young) == "Gave no date. Our one-year look is on 2027-06-01."
+    priced = [fp.no_date_check(100, 130, None, "2025-01-02", "2026-12-23", price_then=135),
+              fp.no_date_check(100, 130, None, "2026-06-01", "2026-12-23")]
+    assert fp.no_date_line_all(priced, [up, young]) == (
+        "No date: 4 forecasts, not scored (2 with a price). After a year 1 reached the target, "
+        "0 got part of the way and 0 moved away. 1 with a price less than a year old.")
+    assert fp.no_date_line_all([], []) is None

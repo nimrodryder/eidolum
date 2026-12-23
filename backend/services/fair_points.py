@@ -20,6 +20,13 @@ size alone does not move the score (no free ticket), an easy target that came
 true earns less than a bold one that came true (175->180: 33 of 50;
 175->260: 50), and targets bolder than 2 typical moves earn nothing extra.
 
+No date, no points (Nimrod 2026-12-23 11:59 UTC, "כן"): on YouTube and X a
+forecast whose speaker gave no time ("Apple will rise") is on neither list,
+with or without a price. It sits on the person's separate "no date" line,
+which shows our one-year check as a fact only ("a year later Apple was up
+17%"), never right or wrong. Wall St is a separate open question and keeps
+today's handling (scored on its stored window).
+
 Pure functions. Uses services.fair_score.score_call for the share of the way,
 the minimum move, the hold rule and every reason to hold a call aside.
 """
@@ -31,7 +38,10 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Iterable
 
-from services.fair_score import DEFAULT_SETTINGS, score_call, typ_pct
+from services.fair_score import (
+    DEFAULT_SETTINGS, NO_DATE_CHECK_MONTHS, NoDateCheck, _as_date, _num, add_months,
+    is_undated, no_date_check, no_date_summary, score_call, typ_pct,
+)
 
 POINTS_VERSION = "P-1"
 MIN_PRICED = 20
@@ -74,8 +84,26 @@ class ForecastPoints:
         return asdict(self)
 
 
+# source_type of Wall St rows (analyst feeds). Undated rows from these keep
+# today's handling until the owner decides the Wall St question.
+WALLST_SOURCE_TYPES = frozenset({"article"})
+
+
+def off_lists_no_date(timeframe_source, source_type) -> bool:
+    """True when the speaker gave no time and the call is not a Wall St row:
+    it goes on the "no date" line and on neither list."""
+    st = str(source_type or "").strip().lower()
+    return is_undated(timeframe_source) and st not in WALLST_SOURCE_TYPES
+
+
 def forecast_points(direction, start, end, target_low=None, target_high=None, days=None,
-                    source_flags: Iterable[str] = ()) -> ForecastPoints:
+                    source_flags: Iterable[str] = (), timeframe_source=None,
+                    source_type=None) -> ForecastPoints:
+    """timeframe_source / source_type: the stored row's fields. A YouTube or X
+    call whose speaker gave no time is held 'no_date' (no points either way),
+    even when the row carries a window the reader filled in."""
+    if off_lists_no_date(timeframe_source, source_type):
+        return ForecastPoints(held_reason="no_date")
     sc = score_call(direction, start, end, target_low, target_high, days, source_flags)
     if not sc.scored:
         return ForecastPoints(held_reason=sc.held_reason)
@@ -142,6 +170,65 @@ def person_line(pp: PersonPoints, guesser: float | None = None) -> str | None:
     if guesser is not None:
         parts.append(f"always saying up would have scored {round(guesser)} of 50")
     return " · ".join(parts)
+
+
+# ── The "no date" line ────────────────────────────────────────────────────
+# Calls with a price use fair_score.no_date_check (share of the way after a
+# year). Calls without a price get the move only: a fact, no right / wrong.
+
+def no_date_fact(start, said_on, today, price_then=None, index_start=None,
+                 index_then=None) -> NoDateCheck:
+    """One-year check for a call with no time and no price."""
+    d0, now = _as_date(said_on), _as_date(today)
+    st = _num(start)
+    if d0 is None or st is None or st <= 0:
+        return NoDateCheck(state="held", held_reason="no_prices")
+    out = NoDateCheck(checked_on=add_months(d0, NO_DATE_CHECK_MONTHS), price_said=st)
+    if now is None or now < out.checked_on:
+        return out
+    pt = _num(price_then)
+    if pt is None or pt <= 0:
+        out.state, out.held_reason = "held", "no_prices"
+        return out
+    out.state, out.price_then = "checked", pt
+    out.stock_return_pct = (pt - st) / st * 100.0
+    i0, i1 = _num(index_start), _num(index_then)
+    if i0 and i1 and i0 > 0:
+        out.index_return_pct = (i1 - i0) / i0 * 100.0
+    return out
+
+
+def no_date_fact_row_line(ticker: str, c: NoDateCheck) -> str:
+    """'Gave no date. A year later AAPL was up 17.0% (S&P 500 up 9.0%).'"""
+    if c.state == "held":
+        return "Gave no date. Not checked: no prices."
+    if c.state != "checked":
+        return f"Gave no date. Our one-year look is on {c.checked_on.isoformat()}."
+    def _mv(x):
+        return f"{'up' if x >= 0 else 'down'} {abs(x):.1f}%"
+    line = f"Gave no date. A year later {ticker} was {_mv(c.stock_return_pct)}"
+    if c.index_return_pct is not None:
+        line += f" (S&P 500 {_mv(c.index_return_pct)})"
+    return line + "."
+
+
+def no_date_line_all(priced: Iterable[NoDateCheck], bare: Iterable[NoDateCheck]) -> str | None:
+    """The person's "no date" line: every undated forecast, apart from both lists.
+    'No date: 12 forecasts, not scored (5 with a price). After a year 2 reached
+    the target, 1 got part of the way and 1 moved away. 1 less than a year old.'"""
+    sm = no_date_summary(priced)
+    bare_n = sum(1 for c in bare if c.state != "held")
+    total = sm.forecasts + bare_n
+    if total == 0:
+        return None
+    line = f"No date: {total} forecast{'s' if total != 1 else ''}, not scored ({sm.forecasts} with a price)."
+    if sm.checked:
+        part = sm.checked - sm.reached - sm.moved_away
+        line += (f" After a year {sm.reached} reached the target, {part} got part of the way"
+                 f" and {sm.moved_away} moved away.")
+    if sm.less_than_a_year:
+        line += f" {sm.less_than_a_year} with a price less than a year old."
+    return line
 
 
 def points_fingerprint() -> str:
