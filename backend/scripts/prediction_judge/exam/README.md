@@ -147,6 +147,20 @@ not pass against the live judge v2: it loses 6 more real forecasts net than
 it wins back, while 5 are allowed, though it lets in 22 fewer wrong rows. The
 fix for that is planned on the tune rows only (see "Recall plan").
 
+### Run-to-run noise (to do before any bar is approved)
+
+The same prompt and model do not give the same answers on every run. The
+reader thread ran labelled rev 4 twice on the same 40 videos and the counts
+moved by about 3 non-forecasts let in and 1 real forecast kept (tool-run,
+2026-12-23 05:29 UTC). That is as large as the paired allowance above. So,
+before Nimrod approves a bar: run the approved filter and the approved reader
+twice each on the same rows (`reader --same-as`), score the second run with
+`--baseline` the first, and write the spread per measure into the results log.
+Set the paired allowance wider than that spread, or score each candidate as the
+mean of two runs. Until then, a "pass" or "fail" within that spread is not a
+finding. The two runs use plan time, so they wait until the weekly plan has
+room.
+
 ### Recall plan (tune rows only)
 
 1. List the real forecasts that v3 + v3.2 dropped in the tune section
