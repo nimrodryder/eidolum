@@ -30,6 +30,27 @@ def _rank_name(scored: int) -> str:
     return "Unranked"
 
 
+def _kept_row_of_copy(db: Session, prediction_id: int):
+    """The id of the row a hidden duplicate copy points to, or None.
+
+    Only once migration 0030 is in and HIDE_DUPLICATE_COPIES is on: before
+    that no copy is hidden, and the column may not exist. The caller opens
+    the kept row through the full visibility rule, so a hidden row is never
+    shown through this path."""
+    from routers import _prediction_filters as pf
+    if not (pf.HIDE_DUPLICATE_COPIES and pf._duplicate_column_ready()):
+        return None
+    from sqlalchemy import text as sql_text
+    try:
+        return db.execute(sql_text(
+            "SELECT duplicate_of_id FROM predictions "
+            "WHERE id = :i AND is_duplicate_copy = TRUE"
+        ), {"i": prediction_id}).scalar()
+    except Exception:
+        db.rollback()
+        return None
+
+
 @router.get("/predictions/detail/{prediction_id}")
 @limiter.limit("60/minute")
 def get_prediction_detail(
@@ -99,6 +120,19 @@ def get_prediction_detail(
             Prediction.id == prediction_id,
             visible_clause(include_alt_sources=True),
         ).first()
+        # A hidden duplicate copy (Wall St stage B, 2026-12-23) still has old
+        # links, sealed-record links and shares pointing at it: open the row it
+        # copies instead of "not found", and say so on the page.
+        shown_instead_of = None
+        if not pred:
+            kept_id = _kept_row_of_copy(db, prediction_id)
+            if kept_id:
+                pred = db.query(Prediction).filter(
+                    Prediction.id == kept_id,
+                    visible_clause(include_alt_sources=True),
+                ).first()
+                if pred:
+                    shown_instead_of = prediction_id
         if not pred:
             raise HTTPException(status_code=404, detail="Prediction not found")
 
@@ -152,6 +186,7 @@ def get_prediction_detail(
             "evaluation_deferred": getattr(pred, "evaluation_deferred", None),
             "evaluation_deferred_reason": getattr(pred, "evaluation_deferred_reason", None),
             "archive_url": pred.archive_url,
+            "shown_instead_of": shown_instead_of,
         }
     else:
         raise HTTPException(status_code=400, detail="source must be 'user' or 'analyst'")
