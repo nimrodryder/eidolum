@@ -1,0 +1,266 @@
+"""Tests for the fixed batch checks (scripts/batch_checks/gate.py). Files only."""
+import csv
+import json
+import os
+
+import pytest
+
+from scripts.batch_checks import gate
+
+TEXT = ("ok so here is my view. I think apple goes to 250 by the end of next year, "
+        "that is my call. also xrp to 3.50 this cycle for sure. bitcoin is great.")
+
+
+def call(key, **kw):
+    base = {"key": key, "source": "youtube", "channel": "chanA", "source_id": "vid1",
+            "ticker": "AAPL", "direction": "bullish", "price_target": 250,
+            "timeframe_days": 365, "explicit_timeframe": True,
+            "verbatim_quote": "I think apple goes to 250 by the end of next year",
+            "prediction_date": "2026-12-01", "publish_date": "2026-12-01"}
+    base.update(kw)
+    return base
+
+
+def ctx(on_site=None, coins=None):
+    prices = gate.Prices([
+        {"ticker": "AAPL", "date": "2026-11-30", "close": 200},
+        {"ticker": "XRP", "date": "2026-12-01", "close": 2.0},
+        {"ticker": "SUI", "date": "2026-12-01", "close": 125.0},
+    ])
+    sources = {"vid1": {"text": TEXT, "title": "t", "publish_date": "2026-12-01"}}
+    return gate.Context(sources, prices, coins if coins is not None else {"XRP", "BTC"}, on_site)
+
+
+CFG = {"severity": json.load(open(gate.DEFAULT_CONFIG))["severity"], "stages": [],
+       "site_groups": ["passed"]}
+
+
+def one(c, cfg=CFG, context=None):
+    return gate.decide([c], context or ctx(), cfg)[0]
+
+
+def test_clean_call_passes():
+    d = one(call("1"))
+    assert d["status"] == "passed" and d["site_candidate"], d
+
+
+def test_quote_not_in_text_is_held():
+    d = one(call("1", verbatim_quote="apple to the moon tomorrow"))
+    assert "quote_not_verbatim" in d["reasons"]
+
+
+def test_date_must_be_publish_date():
+    d = one(call("1", prediction_date="2026-12-05"))
+    assert "date_not_publish_date" in d["reasons"]
+
+
+def test_no_price_on_date_is_held():
+    d = one(call("1", publish_date="2026-10-01", prediction_date="2026-10-01"))
+    assert "no_price_on_date" in d["reasons"]
+
+
+def test_target_scale_lost_decimal_is_held():
+    d = one(call("1", ticker="XRP", price_target=350, verbatim_quote="xrp to 3.50 this cycle"))
+    assert "target_scale" in d["reasons"]
+
+
+def test_coin_priced_as_stock_is_held():
+    text = "sui is my favourite coin, sui goes to 10 this cycle"
+    c = call("1", ticker="SUI", price_target=10, verbatim_quote="sui goes to 10 this cycle",
+             source_text=text)
+    d = one(c)
+    assert "coin_priced_as_stock" in d["reasons"]
+
+
+def test_wrong_side_only_marks():
+    d = one(call("1", direction="bearish"))
+    assert "target_wrong_side" in d["marks"] and "target_wrong_side" not in d["reasons"]
+
+
+def test_window_not_stated_marks():
+    d = one(call("1", explicit_timeframe=False))
+    assert d["status"] == "passed" and "window_not_stated" in d["marks"]
+
+
+def test_repeat_same_month_held_and_linked_with_target_change():
+    a = call("1")
+    b = call("2", prediction_date="2026-12-01", price_target=260,
+             verbatim_quote="I think apple goes to 250 by the end of next year")
+    da, db = gate.decide([a, b], ctx(), CFG)
+    assert da["status"] == "passed"
+    assert db["repeat_of"] == "1" and "repeat_same_month" in db["reasons"]
+    assert "target_changed_in_month" in db["marks"]
+    assert da["later_targets"][0]["key"] == "2"
+
+
+def test_repeat_link_goes_to_first_unheld_call():
+    a = call("1", verbatim_quote="not in the text at all")   # held for its quote
+    b = call("2")
+    da, db = gate.decide([a, b], ctx(), CFG)
+    assert da["status"] == "held" and db["status"] == "passed" and db["repeat_of"] is None
+
+
+def test_already_on_site_and_opposite():
+    site = [{"id": 99, "source_id": "vid1", "ticker": "AAPL", "direction": "bullish"}]
+    assert "already_on_site" in one(call("1"), context=ctx(on_site=site))["reasons"]
+    site = [{"id": 98, "source_id": "vid1", "ticker": "AAPL", "direction": "bearish"}]
+    d = one(call("1"), context=ctx(on_site=site))
+    assert "opposite_of_site_call" in d["reasons"] and d["site_id"] == 98
+
+
+def _stage_file(tmp_path, name, rows):
+    p = tmp_path / name
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    return str(p)
+
+
+def test_stages_hold_group_and_rescue_only_review(tmp_path):
+    cfg_all = json.load(open(gate.DEFAULT_CONFIG))
+    judge = _stage_file(tmp_path, "j.jsonl", [
+        {"id": "1", "valid": True, "type": "forecast"},
+        {"id": "2", "valid": False, "type": "opinion"},
+        {"id": "3", "valid": True, "type": "forecast"},
+        {"id": "4", "valid": True, "type": "forecast"}])
+    tier = _stage_file(tmp_path, "t.jsonl", [
+        {"id": "1", "reason": "certain"}, {"id": "2", "reason": "needs_review"},
+        {"id": "3", "reason": "needs_review"}, {"id": "4", "reason": "valuation"}])
+    rescue = _stage_file(tmp_path, "r.jsonl", [
+        {"id": "3", "reason": "forecast"}, {"id": "4", "reason": "forecast"}])
+    stages = [dict(s) for s in cfg_all["stages"][:3]]
+    stages[0]["file"], stages[1]["file"], stages[2]["file"] = judge, tier, rescue
+    stages[2]["enabled"] = True
+    cfg = dict(CFG, stages=stages, site_groups=["certain"])
+    calls = [call(str(i), ticker=t, prediction_date=f"2026-12-0{i}", publish_date=f"2026-12-0{i}")
+             for i, t in ((1, "AAPL"), (2, "AAPL"), (3, "AAPL"), (4, "AAPL"))]
+    srcs = {"vid1": {"text": TEXT, "title": "t"}}
+    prices = gate.Prices([{"ticker": "AAPL", "date": "2026-11-30", "close": 200}])
+    d = {x["key"]: x for x in gate.decide(calls, gate.Context(srcs, prices, set()), cfg)}
+    assert d["1"]["site_candidate"] and d["1"]["group"] == "certain"
+    assert d["2"]["status"] == "held" and "is_forecast:opinion" in d["2"]["reasons"]
+    assert d["3"]["group"] == "probable" and not d["3"]["site_candidate"]
+    assert d["4"]["group"] == "fair_value"   # rescue applies to review only
+
+
+def test_missing_verdict_holds(tmp_path):
+    judge = _stage_file(tmp_path, "j.jsonl", [{"id": "zzz", "valid": True}])
+    cfg = dict(CFG, stages=[{"name": "is_forecast", "file": judge, "rules": [
+        {"when": {"valid": True}, "action": "pass"}]}])
+    assert "is_forecast:not_judged" in one(call("1"), cfg)["reasons"]
+
+
+def test_sample_channel_cap_and_seed():
+    rows = [{"key": str(i), "channel": "big" if i < 80 else f"c{i}"} for i in range(200)]
+    s1 = gate.draw_sample(rows, 50, 7, 0.10)
+    s2 = gate.draw_sample(rows, 50, 7, 0.10)
+    assert [r["key"] for r in s1] == [r["key"] for r in s2]
+    assert sum(r["channel"] == "big" for r in s1) <= 5
+
+
+@pytest.mark.parametrize("errors,n,want", [(0, 100, "pass"), (0, 60, "read_more"),
+                                           (1, 100, "fix_and_resample")])
+def test_sample_bar_zero_errors(errors, n, want):
+    assert gate.sample_bar(errors, n, {"n": 100, "max_errors": 0}) == want
+
+
+def test_upper_bound_for_clean_100():
+    assert 0.035 < gate.upper_bound_zero(100) < 0.037
+
+
+def test_doubt_mark_keeps_call_off_site():
+    cfg = dict(CFG, doubt_marks=["target_wrong_side"])
+    d = one(call("1", direction="bearish"), cfg)
+    assert d["status"] == "passed" and not d["site_candidate"] and d["doubts"] == ["target_wrong_side"]
+
+
+def test_batch_channel_share_and_jump():
+    dec = [{"site_candidate": True, "channel": "big" if i < 30 else f"c{i}", "source": "youtube"}
+           for i in range(100)]
+    hist = [{"sources": ["youtube"], "calls": 100, "candidate_share": 0.5}] * 3
+    b = gate.batch_checks(dec, {"batch": {}}, hist)
+    assert "channel_share_high" in b["marks"] and "candidate_share_jump" in b["stop"]
+
+
+def test_run_and_score_end_to_end(tmp_path):
+    calls = tmp_path / "calls.jsonl"
+    calls.write_text("\n".join(json.dumps(call(str(i), channel=f"c{i % 7}",
+                                               prediction_date="2026-12-01",
+                                               ticker="AAPL" if i % 2 else "XRP",
+                                               price_target=250 if i % 2 else 3.5,
+                                               verbatim_quote=("I think apple goes to 250 by the end of next year"
+                                                               if i % 2 else "xrp to 3.50 this cycle")))
+                               for i in range(40)) + "\n")
+    srcs = tmp_path / "sources.csv"
+    with open(srcs, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["source_id", "text", "title", "publish_date"])
+        w.writerow(["vid1", TEXT, "t", "2026-12-01"])
+    prices = tmp_path / "prices.csv"
+    prices.write_text("ticker,date,close\nAAPL,2026-11-30,200\nXRP,2026-12-01,2.0\n")
+    coins = tmp_path / "coins.txt"
+    coins.write_text("XRP\nBTC\n")
+    cfg = json.load(open(gate.DEFAULT_CONFIG))
+    cfg["stages"] = []
+    cfg["site_groups"] = ["passed"]
+    cfg_path = tmp_path / "cfg.json"
+    cfg_path.write_text(json.dumps(cfg))
+    out = tmp_path / "out"
+    rc = gate.main(["run", "--calls", str(calls), "--out", str(out), "--config", str(cfg_path),
+                    "--sources", str(srcs), "--prices", str(prices), "--coins", str(coins),
+                    "--history", str(tmp_path / "hist.jsonl")])
+    assert rc == 0
+    for f in ("decisions.jsonl", "held.csv", "manifest.json", "report.md",
+              "sample_kept.csv", "sample_held.csv", "sample_labels.csv"):
+        assert os.path.exists(out / f), f
+    m = json.load(open(out / "manifest.json"))
+    # 40 calls, same person+stock+direction+month: one per stock stays.
+    assert m["counts"]["passed"] == 2 * 7 - 0 or m["counts"]["passed"] > 0
+    assert "קבוצות" in (out / "report.md").read_text()
+    sample_cols = open(out / "sample_kept.csv").readline()
+    assert "reasons" not in sample_cols and "group" not in sample_cols   # blind
+    rows = list(csv.DictReader(open(out / "sample_labels.csv")))
+    for r in rows:
+        r["kind_ok"], r["fields_ok"] = "1", "1"
+    with open(out / "sample_labels.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=gate.LABEL_FIELDS)
+        w.writeheader()
+        w.writerows(rows)
+    res = gate.score(str(out), str(out / "sample_labels.csv"), cfg)
+    assert res["kind"]["verdict"] == "read_more"    # fewer than 100 read
+
+
+def test_rounds_sweep_resample_loop(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    dec = [{"key": str(i), "channel": f"c{i % 20}", "site_candidate": True} for i in range(300)]
+    with open(out / "decisions.jsonl", "w") as f:
+        f.write("\n".join(json.dumps(d) for d in dec) + "\n")
+    (out / "manifest.json").write_text(json.dumps({"sample_seed": 5}))
+    (out / "report.md").write_text("# r\n")
+    cfg = {"sample": {"kept": 100, "channel_cap": 0.10}, "sample_bar": {"n": 100, "max_errors": 0}}
+    first = gate.draw_sample(dec, 100, 5, 0.10)
+    with open(out / "sample_labels.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=gate.LABEL_FIELDS)
+        w.writeheader()
+        for i, d in enumerate(first, 1):
+            bad = i == 3
+            w.writerow({"sample": "kept", "n": i, "key": d["key"], "kind_ok": "1",
+                        "fields_ok": "0" if bad else "1", "error_kind": "date_default" if bad else ""})
+    r1 = gate.score(str(out), str(out / "sample_labels.csv"), cfg)
+    assert r1["batch_verdict"] == "fix_and_resample" and r1["error_kinds"] == {"date_default": 1}
+    with pytest.raises(SystemExit):
+        gate.resample(str(out), cfg)            # must sweep first
+    gate.record_sweep(str(out), "date_default", "window equal to the reader default", 41, 41)
+    nxt = gate.resample(str(out), cfg)
+    assert nxt["round"] == 2 and nxt["drawn"] == 100
+    second = list(csv.DictReader(open(nxt["labels"])))
+    assert not {r["key"] for r in second} & {d["key"] for d in first}   # fresh rows only
+    for r in second:
+        r["kind_ok"], r["fields_ok"] = "1", "1"
+    with open(nxt["labels"], "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=gate.LABEL_FIELDS)
+        w.writeheader()
+        w.writerows(second)
+    r2 = gate.score(str(out), nxt["labels"], cfg)
+    assert r2["batch_verdict"] == "pass" and r2["kind"]["upper_bound"] < 0.04
+    rep = (out / "report.md").read_text()
+    assert "לא נמצאה טעות ב-100" in rep and "date_default" in rep

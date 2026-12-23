@@ -1,0 +1,217 @@
+{
+  "version": "proposed-2026-12-23b",
+  "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
+  "start_group": "passed",
+  "site_groups": [
+    "certain"
+  ],
+  "severity": {
+    "no_transcript": "block",
+    "quote_not_verbatim": "block",
+    "no_publish_date": "block",
+    "date_not_publish_date": "block",
+    "coin_priced_as_stock": "block",
+    "target_scale": "block",
+    "index_level_as_etf": "block",
+    "no_price_on_date": "block",
+    "no_direction": "block",
+    "opposite_of_site_call": "block",
+    "target_wrong_side": "mark",
+    "target_far": "mark",
+    "target_not_in_text": "mark",
+    "window_capped": "mark",
+    "window_not_stated": "mark"
+  },
+  "stages": [
+    {
+      "name": "is_forecast",
+      "_what": "Is it a forecast at all (judge v3.2 guideline, Sonnet). Non-forecasts are held with their type, never deleted.",
+      "file": "judge_v32/verdicts.jsonl",
+      "key": "id",
+      "missing": "hold",
+      "rules": [
+        {
+          "when": {
+            "valid": true
+          },
+          "action": "pass",
+          "label_from": "type"
+        },
+        {
+          "when": {
+            "valid": false
+          },
+          "action": "hold",
+          "reason_from": "type",
+          "label_from": "type"
+        }
+      ],
+      "default_action": "hold"
+    },
+    {
+      "name": "tier",
+      "_what": "Which group (verify_v3, Sonnet). Only 'certain' is a site candidate.",
+      "file": "verify_v3/verdicts.jsonl",
+      "key": "id",
+      "missing": "hold",
+      "rules": [
+        {
+          "when": {
+            "reason": "certain"
+          },
+          "action": "group",
+          "group": "certain"
+        },
+        {
+          "when": {
+            "reason": "conditional"
+          },
+          "action": "group",
+          "group": "conditional"
+        },
+        {
+          "when": {
+            "reason": "valuation"
+          },
+          "action": "group",
+          "group": "fair_value"
+        },
+        {
+          "when": {
+            "reason": "needs_review"
+          },
+          "action": "group",
+          "group": "review"
+        }
+      ],
+      "default_action": "hold"
+    },
+    {
+      "name": "rescue",
+      "_what": "Second read of the review group (rescue_v2). Its own group 'probable', never merged with certain. Still being measured.",
+      "enabled": false,
+      "file": "rescue_v2/verdicts.jsonl",
+      "key": "id",
+      "apply_to_groups": [
+        "review"
+      ],
+      "missing": "skip",
+      "rules": [
+        {
+          "when": {
+            "reason": "forecast"
+          },
+          "action": "group",
+          "group": "probable"
+        },
+        {
+          "when": {
+            "reason": "valuation"
+          },
+          "action": "group",
+          "group": "probable_fair_value"
+        },
+        {
+          "when": {
+            "reason": "conditional"
+          },
+          "action": "group",
+          "group": "probable_conditional"
+        }
+      ],
+      "default_action": "mark"
+    },
+    {
+      "name": "fields",
+      "_what": "Full-context field check (field_check_v1): stock, target, window, speaker, retraction. Still being measured; set the rules to its final output format before enabling.",
+      "enabled": false,
+      "file": "field_check_v1/verdicts.jsonl",
+      "key": "id",
+      "apply_to_groups": [
+        "certain"
+      ],
+      "missing": "hold",
+      "rules": [
+        {
+          "when": {
+            "fields_ok": true
+          },
+          "action": "pass",
+          "copy": [
+            "target_said",
+            "window_said_days"
+          ]
+        },
+        {
+          "when": {
+            "fields_ok": false
+          },
+          "action": "hold",
+          "reason_from": "problem",
+          "copy": [
+            "fix"
+          ]
+        }
+      ],
+      "default_action": "hold"
+    },
+    {
+      "name": "second_opinion",
+      "_what": "A model from another company (e.g. Gemini) reads the same quote and context. Claude and it must agree, otherwise the call is held. Enable once the exam thread has measured it.",
+      "enabled": false,
+      "file": "second_opinion/verdicts.jsonl",
+      "key": "id",
+      "apply_to_groups": [
+        "certain"
+      ],
+      "missing": "hold",
+      "rules": [
+        {
+          "when": {
+            "valid": true
+          },
+          "action": "pass"
+        },
+        {
+          "when": {
+            "valid": false
+          },
+          "action": "hold",
+          "reason_from": "reason"
+        }
+      ],
+      "default_action": "hold"
+    }
+  ],
+  "batch": {
+    "max_channel_share": 0.2,
+    "max_share_jump": 0.15,
+    "jump_window": 5,
+    "min_calls_for_jump": 50
+  },
+  "sample": {
+    "kept": 100,
+    "held": 30,
+    "channel_cap": 0.1,
+    "seed": 0,
+    "_seed": "0 = derived from the calls file hash, so the same batch always draws the same sample"
+  },
+  "sample_bar": {
+    "_rule": "Zero errors. Any error: name its kind, sweep the whole batch for it, draw a fresh sample. Pass only when a round of 100 has no error and every earlier kind was swept. Report a clean round as 'no error found in 100 (up to about 3.6% possible)'.",
+    "n": 100,
+    "max_errors": 0
+  },
+  "doubt_marks": [
+    "target_wrong_side",
+    "target_far",
+    "target_not_in_text",
+    "window_capped",
+    "target_changed_in_month",
+    "opposite_of_site_call",
+    "rescue",
+    "second_opinion"
+  ],
+  "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
+  "full_read_first_batch": true,
+  "_full_read_first_batch": "The first batch for the site is read in full, row by row, and the owner reviews it last."
+}
