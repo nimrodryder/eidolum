@@ -226,3 +226,31 @@ def test_guard_holds_rows_the_boot_reclassify_would_flip():
     assert fix.guard(r, res, "split", {}, None) == "boot_reclassify_would_flip"
     res2 = dict(res, entry=80.0, exit=84.0)
     assert fix.guard(r, res2, "split", {}, None) != "boot_reclassify_would_flip"
+
+
+def test_change_log_has_one_line_per_changed_field(tmp_path):
+    import gzip as _gz
+    import json as _json
+    fix = _load_fix()
+    plan = {"changes": [
+        {"id": 1, "kind": "verdict_split", "reasons": ["split"],
+         "before": {"outcome": "near", "entry_price": 12.41, "actual_return": 13.22, "alpha": 1.0},
+         "after": {"outcome": "hit", "entry_price": 248.2, "actual_return": 13.22, "alpha": 1.0}},
+        {"id": 2, "kind": "x_wrong_instrument", "note": "coin",
+         "before": {"outcome": "hit", "is_ambiguous_symbol": False},
+         "after": {"outcome": "unresolved", "is_ambiguous_symbol": True}},
+    ]}
+    with _gz.open(tmp_path / "plan_stage_a.json.gz", "wt") as fh:
+        _json.dump(plan, fh)
+    path = fix.write_change_log(str(tmp_path), "plan_stage_a.json.gz")
+    lines = [_json.loads(x) for x in open(path, encoding="utf-8")]
+    # unchanged return and alpha are not logged; every line carries the format's keys
+    assert [(x["id"], x["field"], x["old"], x["new"]) for x in lines] == [
+        (1, "outcome", "near", "hit"), (1, "entry_price", 12.41, 248.2),
+        (2, "outcome", "hit", "unresolved"), (2, "is_ambiguous_symbol", False, True)]
+    assert all(x["at"] is None and x["approved_by"] == "not applied" and x["fix"] == "wallst-stage-a"
+               and x["table"] == "predictions" and x["reason"] and x["commit"] for x in lines)
+    # append-only: a second pre-apply write refuses instead of overwriting
+    import pytest
+    with pytest.raises(SystemExit):
+        fix.write_change_log(str(tmp_path), "plan_stage_a.json.gz")

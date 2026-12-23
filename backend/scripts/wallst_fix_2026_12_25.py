@@ -36,9 +36,13 @@ Usage (on the PC, from backend/ of a checkout of this branch):
 
   # 1. dry run (read-only)
   railway run --service Postgres -- python scripts/wallst_fix_2026_12_25.py --out ~/wallst-fix/run1
-  # 2. apply (only after his typed "כן" for run1/plan.json.gz; migration 0030 first)
-  railway run --service Postgres -- python scripts/wallst_fix_2026_12_25.py --apply ~/wallst-fix/run1 --confirm <plan sha256>
-  # 3. undo (puts back every old value from the backup the apply wrote)
+  # 2. change log, files only: one JSON line per changed field, BEFORE the apply;
+  #    the numbers shown to Nimrod are counted from this file
+  python scripts/wallst_fix_2026_12_25.py --change-log ~/wallst-fix/run1 --plan plan_stage_a.json.gz
+  # 3. apply (only after his typed "כן" for that plan; migration 0030 first if it hides copies)
+  railway run --service Postgres -- python scripts/wallst_fix_2026_12_25.py --apply ~/wallst-fix/run1 \
+      --plan plan_stage_a.json.gz --confirm <plan sha256> --approved-by <id of his message>
+  # 4. undo (puts back every old value from the backup the apply wrote; logged too)
   railway run --service Postgres -- python scripts/wallst_fix_2026_12_25.py --undo ~/wallst-fix/run1/backup_<ts>.json.gz [--confirm-undo]
 
 Environment: DATABASE_PUBLIC_URL (else DATABASE_URL; never printed). Optional
@@ -670,7 +674,83 @@ def _write(conn, changes, side):
     return len(changes)
 
 
-def apply(run_dir, confirm, plan_name="plan.json.gz"):
+# ---- shared change log (format: project file data-collection/keep_gaps_2026-12-23/
+# CHANGE_LOG_FORMAT.md): one JSON line per changed field, appended, never edited.
+# Written from the plan BEFORE the apply (at null, approved_by "not applied"), and
+# appended again by the apply with the time and Nimrod's message id.
+CHANGE_REASONS = {
+    "verdict_split": "Verdict rebuilt at the call-day price scale: a stock split after the call had put the stored entry and the target on different scales.",
+    "verdict_stale": "Stored verdict did not follow from the row's own numbers under today's rule; rebuilt from stored prices.",
+    "verdict_stale_no_target": "Stored verdict did not follow from the row's own numbers under today's no-target rule; rebuilt from stored prices.",
+    "x_wrong_instrument": "X call on a coin, token or futures symbol was priced as a stock with the same letters; hidden and taken off the scores.",
+    "copy_same_action": "Same analyst action stored twice; this row is the copy, hidden and taken off the scores.",
+    "copy_other_listing": "Same analyst action stored again on another listing of the same company; this row is the copy, hidden and taken off the scores.",
+}
+
+
+def _git_commit():
+    try:
+        import subprocess
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                              cwd=os.path.dirname(os.path.abspath(__file__)), timeout=5).stdout.strip() or None
+    except Exception:
+        return None
+
+
+def change_log_lines(changes, fix, at, approved_by):
+    commit = _git_commit() or ("script-sha256:" + sha256_file(__file__)[:12])
+    for c in changes:
+        reason = CHANGE_REASONS.get(c["kind"], c["kind"])
+        extra = c.get("reasons") or c.get("note") or c.get("kept_id")
+        if isinstance(extra, (list, tuple)):
+            extra = ", ".join(str(x) for x in extra)
+        if extra:
+            reason += f" ({'copy of row ' + str(extra) if c.get('kept_id') else extra})"
+        for field, new in c["after"].items():
+            old = c["before"].get(field)
+            if _norm(old) == _norm(new):
+                continue
+            yield {"at": at, "fix": fix, "table": "predictions", "id": c["id"], "field": field,
+                   "old": old, "new": new, "reason": reason,
+                   "script": "backend/scripts/wallst_fix_2026_12_25.py " + SCRIPT_VERSION,
+                   "commit": commit, "approved_by": approved_by}
+
+
+def change_log_path(run_dir, plan_name):
+    fix = "wallst-stage-a" if "stage_a" in plan_name else "wallst-full"
+    d = os.path.join(run_dir, "change-log")
+    os.makedirs(d, exist_ok=True)
+    return fix, os.path.join(d, f"{dt.date.today().isoformat()}_{fix}.jsonl")
+
+
+def write_change_log(run_dir, plan_name="plan.json.gz"):
+    """Files only, no DB: the pre-apply change log from a plan, plus the counts
+    that go to Nimrod (counted from the log file itself, not from the plan)."""
+    with gzip.open(os.path.join(run_dir, plan_name), "rt") as fh:
+        plan = json.load(fh)
+    fix, path = change_log_path(run_dir, plan_name)
+    if os.path.exists(path):
+        sys.exit(f"{path} exists; the log is append-only. Move it aside only if no apply was logged in it.")
+    with open(path, "w", encoding="utf-8") as fh:
+        for line in change_log_lines(plan["changes"], fix, None, "not applied"):
+            fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
+    rows, fields, outcome = set(), Counter(), Counter()
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            x = json.loads(raw)
+            rows.add(x["id"])
+            fields[x["field"]] += 1
+            if x["field"] == "outcome":
+                outcome[f"{x['old']}->{x['new']}"] += 1
+    log(f"change log {path} (sha256 {sha256_file(path)}): {len(rows)} rows, {sum(fields.values())} field changes")
+    log("by field:", dict(fields))
+    log("outcome:", dict(outcome.most_common()))
+    return path
+
+
+def apply(run_dir, confirm, plan_name="plan.json.gz", approved_by=None):
+    if not approved_by:
+        sys.exit("--approved-by <id of Nimrod's typed approval message> is required; it goes into the change log.")
     pp = os.path.join(run_dir, plan_name)
     sha = sha256_file(pp)
     if confirm != sha:
@@ -686,13 +766,21 @@ def apply(run_dir, confirm, plan_name="plan.json.gz"):
     bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
     with gzip.open(bp, "wt") as fh:      # backup BEFORE the write: the plan's before-values, checked below
         json.dump({"plan_sha256": sha, "written_utc": ts, "changes": plan["changes"]}, fh, default=str)
+    fix, clp = change_log_path(run_dir, plan_name)
+    if not os.path.exists(clp):
+        sys.exit(f"No pre-apply change log at {clp}: run --change-log {run_dir} --plan {plan_name} first "
+                 "(the numbers shown to Nimrod are counted from it).")
     n = _write(conn, plan["changes"], "after")
     conn.commit()
-    log(f"applied {n} row updates from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)})")
+    at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+    with open(clp, "a", encoding="utf-8") as fh:      # append, never rewrite
+        for line in change_log_lines(plan["changes"], fix, at, approved_by):
+            fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
+    log(f"applied {n} row updates from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)}); change log {clp}")
     log("undo: python scripts/wallst_fix_2026_12_25.py --undo", bp, "--confirm-undo")
 
 
-def undo(backup, really):
+def undo(backup, really, approved_by=None):
     with gzip.open(backup, "rt") as fh:
         b = json.load(fh)
     log(f"backup holds {len(b['changes'])} changes from plan {b['plan_sha256'][:12]}")
@@ -707,7 +795,17 @@ def undo(backup, really):
         return
     n = _write(conn, b["changes"], "before")
     conn.commit()
-    log(f"undone: {n} row updates put back")
+    # the undo is a change too: append it to the log with old/new swapped
+    d = os.path.join(os.path.dirname(os.path.abspath(backup)), "change-log")
+    os.makedirs(d, exist_ok=True)
+    clp = os.path.join(d, f"{dt.date.today().isoformat()}_wallst-undo.jsonl")
+    at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+    swapped = [dict(c, before=c["after"], after=c["before"]) for c in b["changes"]]
+    with open(clp, "a", encoding="utf-8") as fh:
+        for line in change_log_lines(swapped, "wallst-undo", at, approved_by or "not given"):
+            line["reason"] = f"Undo of plan {b['plan_sha256'][:12]}: " + line["reason"]
+            fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
+    log(f"undone: {n} row updates put back; change log {clp}")
 
 
 def main():
@@ -719,11 +817,15 @@ def main():
                     help="plan file inside RUN_DIR (plan_stage_a.json.gz = everything but the copies)")
     ap.add_argument("--undo", metavar="BACKUP", help="put back the values in a backup file")
     ap.add_argument("--confirm-undo", action="store_true")
+    ap.add_argument("--change-log", metavar="RUN_DIR", help="files only: write the pre-apply change log from RUN_DIR/--plan")
+    ap.add_argument("--approved-by", help="with --apply: id of Nimrod's typed approval message (goes into the change log)")
     a = ap.parse_args()
-    if a.apply:
-        apply(a.apply, a.confirm, a.plan)
+    if a.change_log:
+        write_change_log(os.path.expanduser(a.change_log), a.plan)
+    elif a.apply:
+        apply(a.apply, a.confirm, a.plan, a.approved_by)
     elif a.undo:
-        undo(a.undo, a.confirm_undo)
+        undo(a.undo, a.confirm_undo, a.approved_by)
     elif a.out:
         dry_run(os.path.expanduser(a.out))
     else:
