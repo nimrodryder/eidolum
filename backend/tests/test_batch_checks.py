@@ -654,3 +654,14 @@ def test_coin_target_far_from_price_is_held():
     q2 = "xrp goes to 50 dollars, a 25x, maybe a thousand percent"
     d2 = one(call("2", ticker="XRP", price_target=50, verbatim_quote=q2, source_text="a " + q2 + " b"))
     assert "target_extreme_coin" in d2["reasons"] and "target_scale" not in d2["reasons"], d2
+
+
+def test_label_in_place_of_the_spoken_sentence_is_held():
+    # His rule 2026-12-23 15:01: no call without the exact sentence from the transcript.
+    q = "Everything Money: Bullish on RCL"
+    d = one(call("1", ticker="AAPL", verbatim_quote=q, source_text="intro " + q + " outro"))
+    assert "quote_is_label" in d["reasons"] and d["status"] == "held"
+    d = one(call("2", verbatim_quote=q))                       # label not in the text either
+    assert {"quote_is_label", "quote_not_verbatim"} <= set(d["reasons"])
+    d = one(call("3", verbatim_quote=q, source_id="none"))     # no stored transcript
+    assert "no_transcript" in d["reasons"]

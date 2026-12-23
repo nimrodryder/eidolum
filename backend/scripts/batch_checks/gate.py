@@ -252,6 +252,9 @@ COMPARISON = re.compile(
     r"\b(?:out|under)perform(?:s|ing)?\b|\b(?:more|less) than (?:the\s+)?(?:market|s&p|nasdaq|index|spy|qqq)\b", re.I)
 MAGNITUDE = re.compile(r"\b(?:million|billion|trillion|thousand|grand)\b|\b\d+(?:\.\d+)?\s?[kKmM]\b|"
                        r"\d{1,3}(?:,\d{3})+", re.I)
+# A generated label in place of the spoken sentence ("Chip Stock Investor:
+# Bullish on QCOM"), as the April-June readers stored 5,159 live rows.
+LABEL_QUOTE = re.compile(r"^\s*[^:\n]{1,80}:\s*(?:bullish|bearish|neutral|long|short)\s+on\s+\S+", re.I)
 SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
@@ -338,6 +341,10 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     ticker = (call.get("ticker") or "").upper()
     flags: list[dict] = []
 
+    # Owner's rule (2026-12-23 15:01, "מסכים"): no YouTube call goes on the site
+    # without the exact sentence from the transcript; a label is never a quote.
+    if LABEL_QUOTE.search(str(call.get("verbatim_quote") or call.get("quote") or "")):
+        flags.append(pic._flag("quote_is_label", "block", "quote is a generated label, not spoken words"))
     if not publish:
         flags.append(pic._flag("no_publish_date", "block", "source has no publish date"))
     elif pred_day and pred_day != publish:

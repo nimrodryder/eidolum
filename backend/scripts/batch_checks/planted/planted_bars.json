@@ -8,7 +8,8 @@
       "date_wrong": 1.0,
       "coin_stock_mixup": 1.0,
       "duplicate": 1.0,
-      "coin_spoken_scale": 1.0
+      "coin_spoken_scale": 1.0,
+      "quote_is_label": 1.0
     },
     "max_false_alarms": 0
   },

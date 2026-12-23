@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23s",
+  "version": "proposed-2026-12-23t",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -41,7 +41,8 @@
     "scenarios_several_targets": "mark",
     "hype_going_to_zero": "mark",
     "comparison_words": "mark",
-    "target_extreme_coin": "block"
+    "target_extreme_coin": "block",
+    "quote_is_label": "block"
   },
   "stages": [
     {
