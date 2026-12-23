@@ -1,0 +1,18 @@
+{
+  "_what": "Minimum share caught per planted error kind. The free layer must catch every kind it is built for, with no false alarm on clean calls. Window, speaker, dropped condition or hedge, and soft wording need the model stages (whole video); their bars go under 'all' once those stages are final and measured.",
+  "free": {
+    "min_caught_share": {
+      "target_wrong": 1.0,
+      "scale": 1.0,
+      "direction_flipped": 1.0,
+      "date_wrong": 1.0,
+      "coin_stock_mixup": 1.0,
+      "duplicate": 1.0
+    },
+    "max_false_alarms": 0
+  },
+  "all": {
+    "min_caught_share": {},
+    "max_false_alarms": 0
+  }
+}

@@ -445,3 +445,15 @@ def test_prepare_rescued_rows_go_to_likely_group(tmp_path):
     assert j[0]["valid"] is True
     v = gate.read_jsonl(str(tmp_path / "in" / "verify_v3" / "verdicts.jsonl"))
     assert v[0]["reason"] == "needs_review"
+
+
+def test_current_checks_have_a_passing_planted_error_record():
+    """Any change to gate.py, gate_config.json or preinsert_checks.py must be run
+    against the private planted-error set again and recorded (see
+    scripts/batch_checks/planted/planted_test.py --record)."""
+    from scripts.batch_checks.planted import planted_test as pt
+    h = pt.code_hash()
+    recs = gate.read_jsonl(pt.RESULTS) if os.path.exists(pt.RESULTS) else []
+    ok = [r for r in recs if r.get("code_hash") == h and r.get("pass") and r.get("layer") == "free"]
+    assert ok, (f"no passing planted-error record for check code {h}; run "
+                "python3 -m scripts.batch_checks.planted.planted_test --record")

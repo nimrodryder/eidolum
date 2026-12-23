@@ -79,3 +79,13 @@ after scoring, `rounds.jsonl` and `sweeps.jsonl`.
 
 The bars and the block-or-mark choices in `gate_config.json` are proposals
 until the owner approves them.
+
+## Planted-error test (permanent)
+
+`planted/planted_test.py` runs the checks on a private set of 100 calls in which
+a fresh agent, that had not seen this code, planted 50 errors and kept the key.
+The set holds quotes, so it stays in the project's private files; this repo keeps
+only the runner, `planted_bars.json` and `planted_results.jsonl` (counts only).
+A CI test fails unless the current `gate.py`, `gate_config.json` and
+`preinsert_checks.py` have a passing record, so every change to the checks has
+to be run against the planted set again (`--record`).
