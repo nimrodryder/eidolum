@@ -24,7 +24,8 @@
     "no_real_move": "block",
     "range_target": "mark",
     "range_very_wide": "mark",
-    "window_unknown": "mark"
+    "window_unknown": "mark",
+    "target_extreme_stock": "block"
   },
   "stages": [
     {
@@ -122,8 +123,8 @@
     },
     {
       "name": "rescue",
-      "_what": "Second read of the review group (rescue_v2). Its own group 'probable', never merged with certain. Still being measured.",
-      "enabled": false,
+      "_what": "Second read of the review group (rescue_v2). Its own 'likely' groups (probable*), never site candidates, never merged with certain.",
+      "enabled": true,
       "file": "rescue_v2/verdicts.jsonl",
       "key": "id",
       "apply_to_groups": [

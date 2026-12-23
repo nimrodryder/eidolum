@@ -29,6 +29,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from scripts.batch_checks.gate import read_csv, read_jsonl, to_day, to_float  # noqa: E402
 
+RESCUE_REASON = {"forecast": "forecast", "certain": "forecast", "valuation": "valuation",
+                 "conditional": "conditional"}
 TIER_REASON = {"certain": "certain", "conditional": "conditional",
                "valuation": "valuation", "needs_review": "needs_review"}
 
@@ -39,6 +41,9 @@ def from_typed(typed: str, details: str, out: str, scope: str = "quote_window") 
     n = {"calls": 0, "judged": 0, "tiered": 0}
     os.makedirs(os.path.join(out, "judge_v32"), exist_ok=True)
     os.makedirs(os.path.join(out, "verify_v3"), exist_ok=True)
+    os.makedirs(os.path.join(out, "rescue_v2"), exist_ok=True)
+    fr = open(os.path.join(out, "rescue_v2", "verdicts.jsonl"), "w", encoding="utf-8")
+    n["rescued"] = 0
     with open(os.path.join(out, "calls.jsonl"), "w", encoding="utf-8") as fc, \
             open(os.path.join(out, "judge_v32", "verdicts.jsonl"), "w", encoding="utf-8") as fj, \
             open(os.path.join(out, "verify_v3", "verdicts.jsonl"), "w", encoding="utf-8") as fv:
@@ -51,6 +56,7 @@ def from_typed(typed: str, details: str, out: str, scope: str = "quote_window") 
             days = stated if stated is not None else to_float(d.get("reader_default_window_days"))
             pub = d.get("publish_date") or r.get("publish_date") or ""
             call = {"key": key, "source": "youtube", "channel": r.get("channel", ""),
+                    "prediction_id": r.get("prediction_id") or None,
                     "source_id": r.get("video_id") or key.split("#")[0],
                     "ticker": r.get("ticker", ""), "direction": r.get("stored_direction", ""),
                     "price_target": target, "timeframe_days": days,
@@ -62,16 +68,27 @@ def from_typed(typed: str, details: str, out: str, scope: str = "quote_window") 
             fc.write(json.dumps(call, ensure_ascii=False) + "\n")
             n["calls"] += 1
             status = (r.get("final_status") or "").strip()
+            ftype = (r.get("final_type") or "").strip()
+            tier = (r.get("verify_tier") or d.get("verify_tier") or "").strip()
+            rescued = status.startswith("rescued") or ftype.startswith("rescued_")
+            if rescued:
+                # The "likely" group: passed the forecast filter, sat in review,
+                # then the rescue read passed it. Its own group, never certain.
+                why = ftype.replace("rescued_", "") if ftype.startswith("rescued_") else tier
+                fr.write(json.dumps({"id": key, "reason": RESCUE_REASON.get(why, why),
+                                     "context_scope": scope}) + "\n")
+                n["rescued"] += 1
+                tier = "needs_review"
             if status and status != "not_judged":
-                fj.write(json.dumps({"id": key, "valid": status in ("passed", "needs_review"),
+                fj.write(json.dumps({"id": key, "valid": rescued or status in ("passed", "needs_review"),
                                      "type": r.get("final_type") or "", "reason": r.get("reason", ""),
                                      "context_scope": scope}) + "\n")
                 n["judged"] += 1
-            tier = (r.get("verify_tier") or d.get("verify_tier") or "").strip()
             if tier in TIER_REASON:
                 fv.write(json.dumps({"id": key, "reason": TIER_REASON[tier],
                                      "context_scope": scope}) + "\n")
                 n["tiered"] += 1
+    fr.close()
     return n
 
 

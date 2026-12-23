@@ -304,7 +304,7 @@ def test_prepare_from_typed(tmp_path):
         "target_fixed,fix_note\n"
         "abc#r1#0,certain,AAPL,bullish,250,,,365,2026-10-09,no,,,,\n")
     n = prepare.from_typed(str(typed), str(details), str(tmp_path / "in"))
-    assert n == {"calls": 2, "judged": 2, "tiered": 1}
+    assert n == {"calls": 2, "judged": 2, "tiered": 1, "rescued": 0}
     calls = gate.read_jsonl(str(tmp_path / "in" / "calls.jsonl"))
     assert calls[0]["publish_date"] == "2026-10-09" and calls[0]["explicit_timeframe"] is False
     assert calls[0]["timeframe_days"] == 365 and calls[0]["price_target"] == 250
@@ -407,3 +407,41 @@ def test_db_context_export_on_postgres(tmp_path, monkeypatch):
     assert n["sources"] == 1 and n["on_site"] == 1 and n["coins"] == 1
     src = list(csv.DictReader(open(tmp_path / "sources.csv")))
     assert src[0]["publish_date"] == "2026-03-04"
+
+
+def test_extreme_stock_target_held_but_coin_only_marked():
+    text = "visa goes down to 44 dollars this year. bitcoin to 1,000,000 dollars this cycle"
+    prices = gate.Prices([{"ticker": "V", "date": "2026-12-01", "close": 371},
+                          {"ticker": "BTC", "date": "2026-12-01", "close": 90000}])
+    cx = gate.Context({"vid1": {"text": text, "title": "t", "publish_date": "2026-12-01"}},
+                      prices, {"BTC"})
+    d = one(call("1", ticker="V", direction="bearish", price_target=44,
+                 verbatim_quote="visa goes down to 44 dollars this year"), context=cx)
+    assert "target_extreme_stock" in d["reasons"]
+    d = one(call("2", ticker="BTC", price_target=1000000,
+                 verbatim_quote="bitcoin to 1,000,000 dollars this cycle"), context=cx)
+    assert "target_extreme_stock" not in d["reasons"] and "target_far" in d["marks"]
+
+
+def test_site_row_itself_is_not_already_on_site():
+    site = [{"id": 555, "source_id": "vid1", "ticker": "AAPL", "direction": "bullish"}]
+    d = one(call("1", prediction_id=555), context=ctx(on_site=site))
+    assert "already_on_site" not in d["reasons"]
+    d = one(call("2"), context=ctx(on_site=site))
+    assert "already_on_site" in d["reasons"]
+
+
+def test_prepare_rescued_rows_go_to_likely_group(tmp_path):
+    from scripts.batch_checks import prepare
+    typed = tmp_path / "typed.csv"
+    typed.write_text(
+        "key,video_id,channel,ticker,stored_direction,final_status,final_type,reason,verify_tier,quote\n"
+        "abc#r1#0,abc,chanA,AAPL,bullish,rescued,rescued_forecast,,needs_review,apple to 250\n")
+    n = prepare.from_typed(str(typed), "", str(tmp_path / "in"))
+    assert n["rescued"] == 1
+    r = gate.read_jsonl(str(tmp_path / "in" / "rescue_v2" / "verdicts.jsonl"))
+    assert r[0]["reason"] == "forecast"
+    j = gate.read_jsonl(str(tmp_path / "in" / "judge_v32" / "verdicts.jsonl"))
+    assert j[0]["valid"] is True
+    v = gate.read_jsonl(str(tmp_path / "in" / "verify_v3" / "verdicts.jsonl"))
+    assert v[0]["reason"] == "needs_review"

@@ -247,10 +247,16 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
         flags.append(pic._flag("window_unknown", "mark", "no window data for this call"))
     shaped["timeframe_days"] = to_float(call.get("timeframe_days"))
     is_crypto = (lambda t: ctx.is_crypto(t)) if ctx.coins is not None else None
+    crypto = ctx.is_crypto(ticker)
     for f in pic.check_call(shaped, transcript=text, title=title, price=price,
                             is_crypto=is_crypto):
         if f["code"] == "no_price":
             continue  # covered by no_price_on_date above
+        if f["code"] == "target_far" and not crypto:
+            # A stock target over 5x or under 0.2x the price is held until it is
+            # checked (NIO 653 at 4.03, V 44 at 371, a year read as a target).
+            # Coins keep the mark only: real "BTC to 1M" calls are common.
+            f = pic._flag("target_extreme_stock", "block", f["detail"])
         flags.append(f)
     # A target within 3% of the price, or already passed, is no real move.
     target = to_float(call.get("price_target"))
@@ -364,6 +370,7 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
                                               .get("publish_date")) or ""),
              "price_target": c.get("price_target"),
              "target_low": c.get("target_low"), "target_high": c.get("target_high"),
+             "prediction_id": c.get("prediction_id"),
              "group": cfg.get("start_group", "passed"),
              "flags": [], "reasons": [], "marks": [], "stages": {}, "repeat_of": None}
         for f in range_flags + free_checks(c, ctx):
@@ -380,7 +387,9 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
 
     # Layer 3a: already on the site (same source, stock and direction).
     for d in out:
-        hits = ctx.on_site.get((d["source_id"], d["ticker"]), [])
+        own = str(d.get("prediction_id") or "")
+        hits = [h for h in ctx.on_site.get((d["source_id"], d["ticker"]), [])
+                if not own or str(h.get("id")) != own]   # the call IS this site row
         same = [h for h in hits if norm_dir(h.get("direction")) == d["direction"]]
         opp = [h for h in hits if norm_dir(h.get("direction")) not in ("", d["direction"])]
         if same:
