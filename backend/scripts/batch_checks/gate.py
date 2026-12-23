@@ -234,6 +234,46 @@ CLEAR_TIME = re.compile(
     r"\bq[1-4]\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|"
     r"\byear[- ]end\b|\btomorrow\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
+OUT_WORDS = None          # set from the words file; None = no "out" word check
+WORDS_INFO: dict = {}
+WORDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "words.json")
+
+
+def _phrase_regex(phrases: list[str]):
+    alts = []
+    for ph in phrases:
+        ph = re.sub(r"\(.*?\)", "", ph)
+        for part in ph.split("/"):
+            part = part.strip()
+            if part:
+                alts.append(r"\s+".join(re.escape(w).replace("'", "['’]?") for w in part.split()))
+    if not alts:
+        return None
+    return re.compile(r"\b(?:most |very |more than |quite )?(?:" + "|".join(sorted(set(alts), key=len, reverse=True)) + r")\b", re.I)
+
+
+def load_words(cfg: dict, base_dir: str = "") -> dict:
+    """Word classes from the versioned word list (the definition thread keeps the
+    master copy; `gate.py words --from WORDS.json` refreshes the copy here). Only
+    the statuses in cfg word_statuses are used (default: his rulings only)."""
+    global SOFT_WORDS, OUT_WORDS, WORDS_INFO
+    path = cfg.get("words_file") or WORDS_FILE
+    if not os.path.isabs(path):
+        path = os.path.join(base_dir or os.path.dirname(WORDS_FILE), path)
+    if not os.path.exists(path):
+        WORDS_INFO = {"version": None}
+        return WORDS_INFO
+    data = json.load(open(path, encoding="utf-8"))
+    use = set(cfg.get("word_statuses", ["his"]))
+    by = defaultdict(list)
+    for w in data.get("words", []):
+        if w.get("status") in use:
+            by[w.get("class")].append(w["phrase"])
+    SOFT_WORDS = _phrase_regex(by["said_probably"]) or SOFT_WORDS
+    OUT_WORDS = _phrase_regex(by["out"]) if cfg.get("out_word_check", True) else None
+    WORDS_INFO = {"version": data.get("version"), "source_sha256": data.get("source_sha256"),
+                  "statuses": sorted(use)}
+    return WORDS_INFO
 
 
 def free_checks(call: dict, ctx: Context) -> list[dict]:
@@ -286,6 +326,11 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     m = SOFT_WORDS.search(quote)
     if m:
         flags.append(pic._flag("soft_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
+    # His June rule: could / maybe / wouldn't be surprised = soft, not a forecast.
+    # A word only flags (it may sit on a side remark): a doubt until a reader places it.
+    m = OUT_WORDS.search(quote) if OUT_WORDS is not None else None
+    if m:
+        flags.append(pic._flag("out_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
     # Owner's rule (2026-12-23 08:36): a period counts only if said. A stored
     # period whose quote has only a vague time word ("long term" stored as 2000
     # days) is an invented date: a doubt until a whole-video check finds it.
@@ -399,6 +444,7 @@ class Stage:
 
 def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> list[dict]:
     severity = cfg.get("severity", {})
+    load_words(cfg)
     stages = [Stage(s, base_dir) for s in cfg.get("stages", []) if s.get("enabled", True)]
     out = []
     quotes: dict[str, str] = {}
@@ -676,7 +722,10 @@ def render_report(dec: list[dict], batch: dict, manifest: dict) -> str:
     lines = [f"# דוח סט: {manifest.get('batch_name', '')}", "",
              f"- נבדקו {c['calls']} קריאות (מקור: {', '.join(manifest.get('sources', []))}).",
              f"- עברו את כל הבדיקות: {c['passed']}. מתוכן מועמדות לאתר: {c['site_candidates']}.",
-             f"- נשמרו בצד: {c['held']}. שום דבר לא נמחק.", ""]
+             f"- נשמרו בצד: {c['held']}. שום דבר לא נמחק.",
+             f"- גרסת הגדרות: {manifest.get('config_version')}; רשימת מילים: גרסה "
+             f"{(manifest.get('words') or {}).get('version')} "
+             f"({', '.join((manifest.get('words') or {}).get('statuses') or [])}).", ""]
     if batch.get("stop"):
         lines += ["**עצירה: " + ", ".join(batch["stop"]) + ". לבדוק לפני שממשיכים.**", ""]
     lines.append("## קבוצות (מה שעבר)")
@@ -902,6 +951,7 @@ def cmd_run(a) -> int:
         "stages": [{"name": s["name"], "file": s["file"]} for s in cfg.get("stages", [])
                    if s.get("enabled", True)],
         "config_version": cfg.get("version"),
+        "words": WORDS_INFO,
         "reader": a.reader, "note": a.note,
     }
     m = write_outputs(a.out, calls, dec, batch, cfg, manifest)
@@ -929,6 +979,21 @@ def cmd_sweep(a) -> int:
 
 def cmd_resample(a) -> int:
     print(json.dumps(resample(a.out, load_config(a.config), a.decisions), indent=1))
+    return 0
+
+
+def cmd_words(a) -> int:
+    """Keep only phrase / class / status / ruled (examples hold quote text,
+    which stays out of the public repo) and the source version + hash."""
+    data = json.load(open(a.src, encoding="utf-8"))
+    words = [{k: w[k] for k in ("phrase", "class", "status", "ruled") if k in w}
+             for w in data.get("words", [])]
+    out = {"version": data.get("version"), "source_sha256": sha256_file(a.src),
+           "source_page": data.get("source_page"), "words": words}
+    with open(WORDS_FILE, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    print(f"words v{out['version']}: {len(words)} phrases -> {WORDS_FILE}")
     return 0
 
 
@@ -967,6 +1032,9 @@ def main(argv=None) -> int:
     m.add_argument("--config", default="")
     m.add_argument("--decisions", default="", help="decisions.jsonl of the re-run after fixes")
     m.set_defaults(fn=cmd_resample)
+    wd = sub.add_parser("words", help="copy the versioned word list here (phrase, class, status only)")
+    wd.add_argument("--from", dest="src", required=True)
+    wd.set_defaults(fn=cmd_words)
     a = ap.parse_args(argv)
     return a.fn(a)
 

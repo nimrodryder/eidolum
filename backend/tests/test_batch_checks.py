@@ -517,3 +517,20 @@ def test_one_quote_on_three_tickers_goes_to_hand_review():
     assert all("one_quote_many_tickers" in d["marks"] and not d["site_candidate"] for d in ds)
     two = gate.decide(rows[:2], ctx(), cfg)
     assert not any("one_quote_many_tickers" in d["marks"] for d in two)
+
+
+def test_word_classes_come_from_the_versioned_word_list():
+    info = gate.load_words({})
+    assert info["version"] and info["statuses"] == ["his"]
+    assert gate.SOFT_WORDS.search("this should crack 30 this year")       # his 12:08
+    assert gate.OUT_WORDS.search("meta could potentially go back to 800")  # his June rule
+    assert not gate.SOFT_WORDS.search("it is unlikely to stay low")
+    cfg = dict(CFG, doubt_marks=["out_word_in_quote"])
+    q = "amazon could maybe push up to 250 by next year"
+    d = one(call("1", verbatim_quote=q, source_text="a " + q + " b"), cfg)
+    assert "out_word_in_quote" in d["marks"] and not d["site_candidate"]
+
+
+def test_words_copy_in_repo_holds_no_example_quotes():
+    data = json.load(open(gate.WORDS_FILE, encoding="utf-8"))
+    assert all(set(w) <= {"phrase", "class", "status", "ruled"} for w in data["words"])

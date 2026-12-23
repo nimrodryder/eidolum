@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 from scripts.batch_checks import gate  # noqa: E402
 
 CODE_FILES = [os.path.join(HERE, "..", "gate.py"), os.path.join(HERE, "..", "gate_config.json"),
+              os.path.join(HERE, "..", "words.json"),
               os.path.join(HERE, "..", "..", "preinsert_checks.py")]
 BARS = os.path.join(HERE, "planted_bars.json")
 RESULTS = os.path.join(HERE, "planted_results.jsonl")
@@ -71,18 +72,24 @@ def run(planted: str, key: str, coins: str, layer: str = "free",
     # Holds and doubts that follow a standing rule about the call itself (no
     # window data; "probably" / "likely" in the quote) are not counted as
     # catching a planted error, nor as false alarms. They are reported apart.
-    policy = set(json.load(open(BARS, encoding="utf-8")).get("policy_reasons", []))
+    bars = json.load(open(BARS, encoding="utf-8"))
+    policy = set(bars.get("policy_reasons", []))
+    # A rule flag still counts as a catch for the error kinds it is meant to
+    # find (a soft word in a quote planted as firm), never for other kinds.
+    kind_catchers = {k: set(v) for k, v in bars.get("kind_catchers", {}).items()}
 
-    def real_catch(d):
+    def real_catch(d, kind=None):
         if d["site_candidate"]:
             return False
-        other = [r for r in d["reasons"] + d["doubts"] if r not in policy]
+        mine = kind_catchers.get(kind, set())
+        other = [r for r in d["reasons"] + d["doubts"] + d["marks"] if r in mine] + \
+                [r for r in d["reasons"] + d["doubts"] if r not in policy]
         group = d["group"]
         if "soft_word_in_quote" in policy:      # the "said probably" group is a rule, not a catch
             group = group.replace("_probably", "")
         return bool(other) or group not in set(cfg.get("site_groups", ["certain"]))
 
-    caught = {k: real_catch(d) for k, d in dec.items()}
+    caught = {k: real_catch(d, answers.get(k, {}).get("kind")) for k, d in dec.items()}
     policy_only = [k for k, d in dec.items() if not d["site_candidate"] and not caught[k]]
     # Pair each duplicate copy with its source row (same channel, ticker, direction, month).
     by_sig = defaultdict(list)

@@ -1,0 +1,160 @@
+{
+ "version": "1",
+ "source_sha256": "101e3b58d150089904523a9f30ca5d46ece1075c94ca5ec53e4d49e5cc64ace4",
+ "source_page": "DEFINITION_100_v1.5.md line 3",
+ "words": [
+  {
+   "phrase": "I think",
+   "class": "firm",
+   "status": "his",
+   "ruled": "10:15"
+  },
+  {
+   "phrase": "I expect",
+   "class": "firm",
+   "status": "his",
+   "ruled": "10:15"
+  },
+  {
+   "phrase": "probably",
+   "class": "said_probably",
+   "status": "his",
+   "ruled": "11:50"
+  },
+  {
+   "phrase": "likely / most likely",
+   "class": "said_probably",
+   "status": "his",
+   "ruled": "11:50"
+  },
+  {
+   "phrase": "should (on the price)",
+   "class": "said_probably",
+   "status": "his",
+   "ruled": "12:08"
+  },
+  {
+   "phrase": "could / could see",
+   "class": "out",
+   "status": "his",
+   "ruled": "2026-06-17, again 2026-12-22"
+  },
+  {
+   "phrase": "maybe / very possible",
+   "class": "out",
+   "status": "his",
+   "ruled": "2026-06-17, again 2026-12-22"
+  },
+  {
+   "phrase": "wouldn't be surprised",
+   "class": "out",
+   "status": "his",
+   "ruled": "2026-06-17, again 2026-12-22"
+  },
+  {
+   "phrase": "should help push (a factor, not a claim)",
+   "class": "out",
+   "status": "proposed"
+  },
+  {
+   "phrase": "should they / should it (inversion)",
+   "class": "condition_word",
+   "status": "proposed"
+  },
+  {
+   "phrase": "my price target is / I see the target at",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I'm pretty sure",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I personally feel",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I estimate",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "it's just a matter of time",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "my base case",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I'll submit to you",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "that's going to bring us at least to",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "a chance said as a number, above half",
+   "class": "said_probably",
+   "status": "proposed"
+  },
+  {
+   "phrase": "high probability",
+   "class": "said_probably",
+   "status": "proposed"
+  },
+  {
+   "phrase": "looks like it's heading to / on the way to",
+   "class": "said_probably",
+   "status": "proposed"
+  },
+  {
+   "phrase": "feels like",
+   "class": "said_probably",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I'm watching for",
+   "class": "out",
+   "status": "proposed"
+  },
+  {
+   "phrase": "my guess / I guesstimate",
+   "class": "out",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I can see a strong case for",
+   "class": "out",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I understand the stock will",
+   "class": "out",
+   "status": "proposed"
+  },
+  {
+   "phrase": "I could be wrong / I've been wrong before / we'll find out if I'm right or wrong / no guarantees / who knows / we'll see / time will tell / that's a theory",
+   "class": "no_effect",
+   "status": "proposed"
+  },
+  {
+   "phrase": "unless the market completely craters",
+   "class": "no_effect",
+   "status": "proposed"
+  },
+  {
+   "phrase": "going to zero / worth absolutely nothing",
+   "class": "hype_direction_down",
+   "status": "proposed"
+  }
+ ]
+}
