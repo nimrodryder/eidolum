@@ -21,11 +21,13 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from jobs.refresh_alpha_13w import coin_params  # noqa: E402
+from jobs.refresh_alpha_13w import COIN_SKIP_SQL, coin_params  # noqa: E402
 from services.alpha_rank import ALPHA_TABLE      # noqa: E402
 
-COIN_CALL = """UPPER(p.ticker) = ANY(%(coins)s)
-  AND NOT (UPPER(p.ticker) = ANY(%(collisions)s) AND COALESCE(p.verified_by, '') = ANY(%(equity_sources)s))"""
+# The fill's own rule (jobs.refresh_alpha_13w.COIN_SKIP_SQL), turned round and
+# in psycopg2 placeholder style, so the counts are exactly the rows it skips.
+COIN_CALL = "NOT (" + COIN_SKIP_SQL.replace(":coins", "%(coins)s").replace(
+    ":collisions", "%(collisions)s").replace(":equity_sources", "%(equity_sources)s") + ")"
 
 QUERIES = {
     # entry_price / bar close near 1 = priced as the stock-exchange instrument (wrong);

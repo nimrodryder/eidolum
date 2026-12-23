@@ -26,8 +26,9 @@ Properties, ...). Until 2026-12 only rows with sector 'Crypto' were skipped,
 so a coin call stored without that sector was priced off the stock-exchange
 instrument. Now a row is skipped when its symbol is on the coin list
 (crypto_prices.CRYPTO_TICKERS), unless it is a collision symbol from an
-equity source, an analyst feed or a stock-trade filing (then it really is the
-stock: LTC Properties, an Emeren insider trade). Same rule as
+equity source (analyst feed or stock-trade filing) or carries a stock sector
+(then it really is the stock: LTC Properties, an Emeren insider trade, a
+Sandstorm Gold call tagged Basic Materials). Same rule as
 crypto_prices.is_crypto_for_source / equity_route_for_row.
 """
 from __future__ import annotations
@@ -44,14 +45,18 @@ from services.alpha_rank import (
 RETRY_LOOKBACK_DAYS = 3 * 365
 _BATCH_DAYS = 92
 
-# A coin call (crypto_prices.CRYPTO_TICKERS) is skipped by its SYMBOL, unless it
-# is a collision symbol from an equity source (analyst feed or insider/congress
-# filing: then it is the stock, e.g. LTC Properties). Same rule as crypto_prices.equity_route_for_row. Bind with
-# coin_params(). Shared with jobs/investor_picks_job.py.
+# A coin call (crypto_prices.CRYPTO_TICKERS) is skipped by its SYMBOL. A
+# collision symbol (SAND = Sandstorm Gold, LTC = LTC Properties ...) is the
+# stock when the row comes from an equity source (analyst feed or insider /
+# congress filing, crypto_prices.EQUITY_SOURCES) OR carries a stock sector (set
+# and not 'Crypto'): production 2026-12-23 had 6 YouTube SAND calls with sector
+# Basic Materials and entries on the Sandstorm scale. Bind with coin_params().
+# Shared with jobs/investor_picks_job.py and scripts/coin_series_readonly_checks.py.
 COIN_SKIP_SQL = (
     "NOT (UPPER(p.ticker) = ANY(:coins) "
     "AND NOT (UPPER(p.ticker) = ANY(:collisions) "
-    "AND COALESCE(p.verified_by, '') = ANY(:equity_sources)))"
+    "AND (COALESCE(p.verified_by, '') = ANY(:equity_sources) "
+    "OR COALESCE(p.sector, '') NOT IN ('', 'Crypto'))))"
 )
 
 _FILL_SQL = f"""

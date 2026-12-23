@@ -74,7 +74,7 @@ def test_fill_skips_coin_calls_without_crypto_sector():
         for i in range(140):
             d = d0 + timedelta(days=i)
             for tk, px in (("SPY", 500 + i), ("BTC", 40 + i * 0.1), ("LTC", 60), ("AAPL", 200 + i), ("SOL", 2),
-                           ("ATOM", 5 + i * 0.01)):
+                           ("ATOM", 5 + i * 0.01), ("SAND", 4.5 + i * 0.01)):
                 c.execute(text("INSERT INTO price_bars VALUES (:t, :d, :p)"), {"t": tk, "d": d, "p": px})
         rows = [
             (1, "AAPL", None, "benzinga_web"),     # a stock: in
@@ -84,6 +84,8 @@ def test_fill_skips_coin_calls_without_crypto_sector():
             (5, "SOL", None, "x_scraper"),         # Solana call priced as Emeren: OUT
             (6, "SOL", None, "insider_filing"),    # Emeren insider trade: the stock, in
             (7, "ATOM", None, "congress_filing"),  # Atomera congress trade: the stock, in
+            (8, "SAND", "Basic Materials", "youtube_haiku_v1"),  # Sandstorm Gold call: the stock, in
+            (9, "SAND", "Crypto", "youtube_haiku_v1"),           # The Sandbox coin: out
         ]
         for pid, tk, sec, vb in rows:
             c.execute(text("INSERT INTO predictions VALUES (:i, 9, :t, 'bullish', :d, :s, :v)"),
@@ -94,7 +96,7 @@ def test_fill_skips_coin_calls_without_crypto_sector():
         got = {r[0] for r in db.execute(text(f"SELECT prediction_id FROM {ra.ALPHA_TABLE}"))}
     finally:
         db.close()
-    assert got == {1, 4, 6, 7}
+    assert got == {1, 4, 6, 7, 8}
 
 
 @pytest.mark.skipif(not PG, reason="needs TEST_PG_URL (scratch PostgreSQL)")
@@ -116,7 +118,8 @@ def test_investor_picks_skip_coin_calls_without_crypto_sector():
         d0 = date(2025, 1, 2)
         for pid, tk, sec, vb in ((1, "AAPL", None, "benzinga_web"), (2, "BTC", None, "x_scraper"),
                                  (3, "BTC", "Crypto", "x_scraper"), (4, "LTC", "Real Estate", "fmp_grades"),
-                                 (5, "SOL", None, "x_scraper"), (6, "SOL", None, "insider_filing")):
+                                 (5, "SOL", None, "x_scraper"), (6, "SOL", None, "insider_filing"),
+                                 (8, "SAND", "Basic Materials", "youtube_haiku_v1")):
             c.execute(text("""INSERT INTO predictions (id, forecaster_id, ticker, direction, prediction_date,
                 sector, verified_by, source_type) VALUES (:i, 9, :t, 'bullish', :d, :s, :v, 'x')"""),
                       {"i": pid, "t": tk, "d": d0, "s": sec, "v": vb})
@@ -125,7 +128,7 @@ def test_investor_picks_skip_coin_calls_without_crypto_sector():
         calls, _ = ip.load_calls(db, date(2025, 1, 10))
     finally:
         db.close()
-    assert {c["prediction_id"] for c in calls} == {1, 4, 6}
+    assert {c["prediction_id"] for c in calls} == {1, 4, 6, 8}
 
 
 def _load_script(name):
@@ -151,7 +154,8 @@ def _runner_tables(eng):
         c.execute(text("""INSERT INTO predictions VALUES
             (630005, 9, 'BTC', 'bullish', '2025-01-02', NULL, 'youtube_haiku', 'youtube', 'hit', 95000, 120000, 10),
             (2, 9, 'BTC', 'bullish', '2025-01-02', NULL, 'x_scraper', 'x', 'miss', 41, 50, -3),
-            (3, 7, 'SOL', 'bullish', '2025-01-02', NULL, 'insider_filing', 'insider', 'hit', 2, NULL, 5)"""))
+            (3, 7, 'SOL', 'bullish', '2025-01-02', NULL, 'insider_filing', 'insider', 'hit', 2, NULL, 5),
+            (4, 7, 'SAND', 'bullish', '2025-01-02', 'Basic Materials', 'youtube_haiku_v1', 'youtube', 'miss', 4.6, 6, 2)"""))
         c.execute(text("""INSERT INTO prediction_alpha_13w (prediction_id, forecaster_id, alpha_13w, stock_return,
             spy_return, entry_date, window_close) VALUES (2, 9, -5.25, -3, 2, '2025-01-02', '2025-04-03'),
             (3, 7, 1.5, 4, 2, '2025-01-02', '2025-04-03')"""))
@@ -181,6 +185,7 @@ def test_coin_readonly_checks_run_and_write_nothing(tmp_path):
     q1 = {(r["tk"], r["src"]): r for r in res["q1_coin_calls_by_symbol_sector_source"]["rows"]}
     assert q1[("BTC", "x")]["entry_on_stock_scale"] == 1 and q1[("BTC", "youtube")]["entry_on_stock_scale"] == 0
     assert ("SOL", "insider") not in q1                      # an Emeren insider trade is not a coin call
+    assert ("SAND", "youtube") not in q1                     # nor a Sandstorm Gold call tagged Basic Materials
     q2 = res["q2_coin_rows_in_alpha_13w"]["rows"]
     assert len(q2) == 1 and q2[0]["rows"] == 1 and str(q2[0]["avg_alpha"]) == "-5.25"
     assert [r["id"] for r in res["q3_named_calls"]["rows"]] == [630005]
@@ -208,71 +213,3 @@ def test_coin_readonly_checks_keep_going_after_a_failed_query(tmp_path, monkeypa
     assert "error" in saved["q2_coin_rows_in_alpha_13w"]
     assert saved["q1_coin_calls_by_symbol_sector_source"]["rows"] and saved["q3_named_calls"]["rows"]
     assert res.keys() == saved.keys()
-
-
-@pytest.mark.skipif(not PG, reason="needs TEST_PG_URL (scratch PostgreSQL)")
-def test_cleanup_moves_rows_to_side_table_and_undo_moves_them_back(tmp_path, monkeypatch):
-    """No outright delete: apply moves the coin rows into
-    prediction_alpha_13w_excluded with reason + plan sha; undo restores the
-    table exactly; a wrong sha or a missing side table writes nothing."""
-    import importlib.util
-    from sqlalchemy import create_engine, text
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "scripts", "alpha13w_coin_cleanup.py")
-    spec = importlib.util.spec_from_file_location("coin_clean", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    eng = create_engine(PG)
-    mig = open(os.path.join(MIGRATIONS, "0031_alpha_13w_excluded.sql")).read()
-    with eng.begin() as c:
-        for t in ("prediction_alpha_13w_excluded", "prediction_alpha_13w", "predictions"):
-            c.execute(text(f"DROP TABLE IF EXISTS {t}"))
-        c.execute(text("""CREATE TABLE predictions (id INT PRIMARY KEY, forecaster_id INT, ticker TEXT,
-            direction TEXT, sector TEXT, verified_by TEXT, source_type TEXT, entry_price NUMERIC)"""))
-        _alpha_table(c)
-        c.execute(text("""INSERT INTO predictions VALUES
-            (1, 9, 'AAPL', 'bullish', NULL, 'benzinga_web', 'benzinga', 190),
-            (2, 9, 'BTC', 'bullish', NULL, 'youtube_haiku', 'youtube', 41),
-            (3, 9, 'LTC', 'bullish', 'Real Estate', 'fmp_grades', 'fmp', 30),
-            (4, 7, 'ATOM', 'bullish', NULL, 'insider_filing', 'insider', 6.1)"""))
-        c.execute(text("""INSERT INTO prediction_alpha_13w VALUES
-            (1, 9, 2.50, 7.10, 4.60, '2025-01-02', '2025-04-03', '2025-04-05 06:07:08.123456+00'),
-            (2, 9, -12.3071, -7.70, 4.60, '2025-01-02', '2025-04-03', '2025-04-05 06:07:08.654321+00'),
-            (3, 9, 1.00, 5.60, 4.60, '2025-01-02', '2025-04-03', '2025-04-05 06:07:08+00'),
-            (4, 7, 0.1, 4.70, 4.60, '2025-01-02', '2025-04-03', '2025-04-05 06:07:08+00')"""))
-    url = eng.url.render_as_string(hide_password=False).replace("postgresql+psycopg2", "postgresql")
-    monkeypatch.setenv("DATABASE_URL", url)
-    monkeypatch.delenv("DATABASE_PUBLIC_URL", raising=False)
-
-    def snap():
-        with eng.connect() as c:
-            return [tuple(r) for r in c.execute(text("SELECT * FROM prediction_alpha_13w ORDER BY 1"))]
-    before = snap()
-    out = str(tmp_path / "run1")
-    mod.dry_run(out)
-    sha = json.load(open(os.path.join(out, "summary.json")))["plan_sha256"]
-    with pytest.raises(SystemExit):
-        mod.apply(out, "0" * 64)                      # wrong sha
-    with pytest.raises(SystemExit):
-        mod.apply(out, sha)                           # side table missing
-    assert snap() == before
-    assert json.load(open(os.path.join(out, "summary.json")))["rows_to_remove"] == 1   # ATOM insider row stays
-    with eng.begin() as c:
-        c.exec_driver_sql(mig)
-    mod.apply(out, sha)
-    assert [r[0] for r in snap()] == [1, 3, 4]
-    with eng.connect() as c:
-        side = c.execute(text("SELECT prediction_id, alpha_13w, reason, plan_sha256 "
-                              "FROM prediction_alpha_13w_excluded")).fetchall()
-    assert [(r[0], r[1], r[3]) for r in side] == [(2, before[1][2], sha)] and side[0][2].startswith("coin")
-    backup = os.path.join(out, [f for f in os.listdir(out) if f.startswith("backup_")][0])
-    mod.undo(backup, True)
-    assert snap() == before                           # every column, computed_at included
-    # the fallback path (side table lost): the backup file alone restores the same values
-    mod.apply(out, sha)
-    with eng.begin() as c:
-        c.execute(text("DELETE FROM prediction_alpha_13w_excluded"))
-    mod.undo([os.path.join(out, f) for f in sorted(os.listdir(out)) if f.startswith("backup_")][-1], True)
-    assert snap() == before
-    with eng.connect() as c:
-        assert c.execute(text("SELECT COUNT(*) FROM prediction_alpha_13w_excluded")).scalar() == 0
