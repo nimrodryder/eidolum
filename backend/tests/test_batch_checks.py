@@ -543,3 +543,11 @@ def test_dated_and_undated_calls_in_one_month_are_not_folded():
              source_text="x it hits 30 by the end of this year y")
     ds = {d["key"]: d for d in gate.decide([a, b], ctx(), CFG)}
     assert ds["a"]["repeat_of"] is None and ds["b"]["repeat_of"] is None
+
+
+def test_year_ranges_are_clear_times_not_vague():
+    # His C10 (12:12 UTC): "a year or two" is a time; only few/couple/several are vague.
+    for q in ["over the next year or two", "a year or two from now", "two to three years", "this year"]:
+        assert gate.CLEAR_TIME.search(q), q
+    for q in ["over the next few years", "in the next couple of years", "eventually"]:
+        assert gate.VAGUE_TIME.search(q) and not gate.CLEAR_TIME.search(q), q

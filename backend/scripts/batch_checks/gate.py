@@ -228,7 +228,8 @@ VAGUE_TIME = re.compile(
 _NUM = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|twenty)"
 CLEAR_TIME = re.compile(
     rf"\b{_NUM}(?:[- ]to[- ]{_NUM})?[- ](?:day|week|month|year|quarter)s?\b|\b20[0-4]\d\b|"
-    r"\b(?:this|next|(?:by )?(?:the )?end of (?:the |this |next )?)(?:year|quarter|month|week)\b|"
+    r"\b(?:this |next |(?:by )?(?:the )?end of (?:the |this |next )?)(?:year|quarter|month|week)\b|"
+    rf"\b(?:a|{_NUM}) (?:day|week|month|quarter|year)s? or (?:so|{_NUM})\b|"
     r"\b(?:first|second|third|fourth) quarter\b|\b(?:monday|tuesday|wednesday|thursday|friday)\b|"
     r"\b(?:into|by|this|next) (?:the )?(?:summer|winter|spring|fall|christmas)\b|"
     r"\bq[1-4]\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|"
