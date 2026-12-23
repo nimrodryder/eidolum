@@ -111,3 +111,30 @@ def test_duplicate_filter_is_off_until_the_migration_runs(monkeypatch):
     assert "COALESCE(p.is_duplicate_copy, FALSE) = FALSE" in pf.hedged_filter_sql("p")
     monkeypatch.delenv("HIDE_DUPLICATE_COPIES")
     importlib.reload(pf)
+
+
+def test_bulk_day_siblings_do_not_teach_a_wrong_listing():
+    # KO.BA matched BOLV in the first dry run: one firm repeated the same
+    # action on many stocks the same days, so every KO.BA event had many siblings
+    rows = []
+    i = 100
+    for d in ["2015-01-05", "2015-06-01", "2016-01-04", "2016-06-01"]:
+        rows.append(row(i, t="KO.BA", d=d, ctx="MS: Bullish \u2014 Maintains Overweight rating on {t}.")); i += 1
+        for t in ("BOLV", "AAA", "BBB"):
+            rows.append(row(i, t=t, d=d, ctx="MS: Bullish \u2014 Maintains Overweight rating on {t}.")); i += 1
+    assert wc.learn_listing_map(rows)[0] == {}
+
+
+def test_other_exchange_codes_are_listings_but_share_classes_are_not():
+    assert wc.is_listing_ticker("MGIC.TA") and wc.is_listing_ticker("OPK.TA")
+    assert not wc.is_listing_ticker("RDS.A") and not wc.is_listing_ticker("BRK.B")
+
+
+def test_direction_read_from_the_text():
+    assert wc.text_directions("Leerink: Bullish \u2014 Started coverage with Outperform rating on NTLA.") == {"bullish"}
+    assert wc.direction_contradicts_text("bearish", "Leerink: Bullish \u2014 Started coverage with Outperform rating on NTLA.")
+    # sentiment and final rating can differ: either one is accepted
+    assert not wc.direction_contradicts_text("bearish", "Argus: Bearish \u2014 Downgraded to Hold on X.")
+    assert not wc.direction_contradicts_text("neutral", "Argus: Bearish \u2014 Downgraded to Hold on X.")
+    assert wc.text_directions("Firm: Underperform \u2192 Sector Weight") == {"neutral"}
+    assert not wc.direction_contradicts_text("bullish", "")

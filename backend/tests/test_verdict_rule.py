@@ -108,3 +108,26 @@ def test_split_tables_are_checked_against_each_other():
     agreed, disputed = vr.merge_split_tables(a, b)
     assert agreed == {"AAA": {date(2020, 1, 10): 2.0}}
     assert set(disputed) == {"BBB"}
+
+
+def test_fix_script_guard_holds_suspect_changes():
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location(
+        "fix", os.path.join(os.path.dirname(__file__), "..", "scripts", "wallst_fix_2026_12_25.py"))
+    fix = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fix)
+    base = {"is_wallst": True, "window_days": 365, "target_price": 24.0,
+            "context": "Firm: Bullish \u2014 Upgraded to Buy on GE. Target: $24.00"}
+    # GE 270653: stored bearish, text bullish
+    r = dict(base, direction="bearish")
+    res = {"outcome": "hit", "raw_move": 35.0, "entry": 16.06, "exit": 21.7, "target_used": 24.0}
+    assert fix.guard(r, res, "split", {}, None) == "direction_contradicts_text"
+    # same numbers, no text: a bearish "hit" while the stock rose 35%
+    r = dict(base, direction="bearish", is_wallst=False)
+    assert fix.guard(r, res, "split", {}, None) == "hit_against_move"
+    # fragile: hit only because the target sits just under the exit
+    r = dict(base, direction="bullish", is_wallst=False, target_price=100.0)
+    res = {"outcome": "miss", "raw_move": 1.0, "entry": 90.0, "exit": 90.9, "target_used": 100.0}
+    assert fix.guard(r, res, "split", {}, None) == "fragile_to_unseen_spinoff"
+    res = {"outcome": "hit", "raw_move": 12.0, "entry": 90.0, "exit": 100.8, "target_used": 100.0}
+    assert fix.guard(r, res, "split", {}, None) is None

@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import wallst_copies as wc            # noqa: E402
 from services import verdict_rule as vr             # noqa: E402
 
-SCRIPT_VERSION = "2026-12-23.1"
+SCRIPT_VERSION = "2026-12-23.2"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 SEED = 20261225
 
@@ -221,6 +221,38 @@ def is_rescorable(r):
             and not is_crypto_for_source(r["ticker"], r["verified_by"]))
 
 
+HIT_AGAINST_MOVE_PCT = -5.0   # a new "hit" whose direction-aware move is worse than this goes to a person
+SPINOFF_SCALE = 0.8           # a split-scale change must survive a 20% error in the old price level
+
+
+def guard(r, res, kind, splits, series):
+    """Why a rebuilt verdict must NOT be applied (None = apply). Added after
+    the first PC dry run (12-23): its hand-read sample found verdict changes
+    built on a stored direction that contradicts the call's text (16 of 39),
+    a bearish call turned "hit" while the stock rose 35% (GE 270653), an
+    entry level likely bent by spin-offs (GE) and a target far off the price
+    scale (JMEI 228507)."""
+    d = r["direction"]
+    if r["is_wallst"] and wc.direction_contradicts_text(d, r["context"]):
+        return "direction_contradicts_text"
+    signed = -res["raw_move"] if d == "bearish" else res["raw_move"]
+    if res["outcome"] == "hit" and d in ("bullish", "bearish") and signed < HIT_AGAINST_MOVE_PCT:
+        return "hit_against_move"
+    tg = f(r["target_price"])
+    if tg and d in ("bullish", "bearish"):
+        if (d == "bullish" and tg < res["entry"] * 0.98) or (d == "bearish" and tg > res["entry"] * 1.02):
+            return "target_wrong_side"
+        if kind == "split" and res["target_used"] is None:
+            return "target_dropped_after_scale"
+        if kind == "split":
+            # bars can carry spin-off adjustments no split table lists (GE):
+            # the old price level would then be too low by an unknown factor
+            alt = vr.verdict(d, res["entry"], res["exit"], tg * SPINOFF_SCALE, r["window_days"])[0]
+            if alt != res["outcome"]:
+                return "fragile_to_unseen_spinoff"
+    return None
+
+
 def dry_run(out):
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
@@ -239,6 +271,9 @@ def dry_run(out):
     with open(os.path.join(out, "listing_map.json"), "w") as fh:
         json.dump({"learned_utc": started, "rule": "n>=3 events, main ticker in >=80%",
                    "map": dict(sorted(listing_map.items()))}, fh, indent=1)
+    ev = getattr(wc.learn_listing_map, "last_evidence", {})
+    write_csv(os.path.join(out, "listing_map_by_events.csv"), ["listing", "main", "events", "clear_events", "clear_with_main"],
+              [(t, listing_map[t], *ev.get(t, ("", "", ""))) for t in sorted(listing_map, key=lambda t: -ev.get(t, (0,))[0])])
     log("wallst rows", len(ws), "listings mapped", len(listing_map), "copies to hide", len(hide))
 
     # ---- 2. verdicts on rows that stay
@@ -248,7 +283,8 @@ def dry_run(out):
         second = load_massive_splits()
     except Exception as e:     # a second table is a check, not a must
         log("massive splits unavailable:", type(e).__name__)
-    agreed, disputed = vr.merge_split_tables(fmp, second)
+    second_start = min((d for sp in second.values() for d in sp), default=None) if second else None
+    agreed, disputed = vr.merge_split_tables(fmp, second, start=second_start)
     split_tickers = {t for t, s in agreed.items() if s}
 
     cand = {}
@@ -294,6 +330,11 @@ def dry_run(out):
             continue
         kind = "split" if "split" in reasons else "stale"
         if res["outcome"] != r["outcome"]:
+            why = guard(r, res, kind, agreed.get(r["ticker"], {}), s)
+            if why:
+                review.append((i, r["ticker"], ";".join(reasons), why))
+                kind_counts[(kind, "held:" + why)] += 1
+                continue
             rescore[i] = dict(res, kind=kind, reasons=reasons)
             kind_counts[(kind, r["outcome"], res["outcome"])] += 1
         else:
@@ -315,7 +356,9 @@ def dry_run(out):
         e = f(r["entry_price"])
         if e and nums and all(n < 0.2 * e or n > 5 * e for n in nums):
             why.append("price_levels_off_scale")
-        if why:
+        # the first run showed price levels alone flag real stock calls (options
+        # recaps, GLJ targets): a candidate needs a futures symbol or coin words
+        if why and ("futures_symbol" in why or "coin_words" in why):
             xcand.append((r["id"], r["ticker"], r["outcome"], e, ";".join(why), (r["quote"] or "")[:300]))
     reviewed = {}
     rp = os.path.join(out, "x_instrument_reviewed.csv")
@@ -325,6 +368,15 @@ def dry_run(out):
                 if row.get("decision", "").strip().lower() == "hide":
                     reviewed[int(row["id"])] = row.get("note", "")
     log("x instrument candidates", len(xcand), "marked hide", len(reviewed))
+
+    # ---- direction vs text over all Wall St rows that stay (count only, nothing changed)
+    contra = [r for r in ws if r["id"] not in hide and wc.direction_contradicts_text(r["direction"], r["context"])]
+    contra_scored = sum(1 for r in contra if r["outcome"] in SCORED)
+    rnd0 = random.Random(SEED + 1)
+    write_csv(os.path.join(out, "direction_contradicts_text_sample.csv"),
+              ["id", "ticker", "direction", "outcome", "feed", "context"],
+              [(r["id"], r["ticker"], r["direction"], r["outcome"], r["verified_by"], r["context"][:160])
+               for r in rnd0.sample(contra, min(60, len(contra)))])
 
     # ---- 4. open point: listing rows that stay, target vs price scale
     cur_rows = []
@@ -490,6 +542,9 @@ def dry_run(out):
         "listing_rows_target_off_scale_0.5_2x": off([x[2] for x in cur_rows]),
         "us_rows_target_off_scale_0.5_2x_share": round(off(us_ratio) / max(1, len(us_ratio)) * 100, 2),
         "listings_mapped": len(listing_map),
+        "wallst_rows_direction_contradicts_text": len(contra),
+        "of_them_scored": contra_scored,
+        "massive_split_table_from": str(second_start) if second else None,
         "impact": imp,
     }
     with open(os.path.join(out, "summary.json"), "w") as fh:

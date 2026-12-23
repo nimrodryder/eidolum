@@ -45,6 +45,9 @@ SUFFIX_RE = re.compile(
     r"HM|MU|SG|WA|LS|BA|SN|JO|TW|IL|BK|NS|BO|CN|XC|VX)$"
 )
 LONDON_LINE_RE = re.compile(r"^0[A-Z0-9]{3}\.L$")   # London "0XXX.L" lines of US stocks
+# Any other exchange code (.TA, .KL, ...): two or more letters after the dot.
+# US share classes have ONE letter (BRK.B, RDS.A), so they never match.
+OTHER_EXCHANGE_RE = re.compile(r"\.[A-Z]{2,}$")
 
 # Which copy of an action stays, best first. Benzinga rows carry the article id
 # and a dated source; the FMP backfill is where the copies came from.
@@ -58,7 +61,7 @@ LISTING_MAP_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dat
 def is_listing_ticker(ticker: str | None) -> bool:
     """True for an exchange-suffixed or London 0XXX.L ticker."""
     t = (ticker or "").upper()
-    return bool(SUFFIX_RE.search(t) or LONDON_LINE_RE.match(t))
+    return bool(SUFFIX_RE.search(t) or LONDON_LINE_RE.match(t) or OTHER_EXCHANGE_RE.search(t))
 
 
 def action_key(context: str | None) -> str:
@@ -155,7 +158,7 @@ def learn_listing_map(rows: Iterable[dict], window_days: int = COPY_WINDOW_DAYS,
         if not is_listing_ticker(r["ticker"]):
             sib[(r["forecaster_id"], r["direction"], action_key(r.get("context")),
                  target_key(r.get("target_price")))].append((_as_date(r["prediction_date"]), (r["ticker"] or "").upper()))
-    n_events, co = Counter(), defaultdict(Counter)
+    n_events, n_clear, co, co_clear = Counter(), Counter(), defaultdict(Counter), defaultdict(Counter)
     cand = {}
     for r in rows:
         t = (r["ticker"] or "").upper()
@@ -169,13 +172,20 @@ def learn_listing_map(rows: Iterable[dict], window_days: int = COPY_WINDOW_DAYS,
         n_events[t] += 1
         for t2 in c:
             co[t][t2] += 1
+        if len(c) == 1:              # one candidate only: not a bulk day of the same action on many stocks
+            n_clear[t] += 1
+            co_clear[t][next(iter(c))] += 1
     mapping = {}
-    for t, n in n_events.items():
-        if not co[t]:
+    for t, n in n_clear.items():
+        if not co_clear[t]:
             continue
-        main, k = co[t].most_common(1)[0]
-        if n >= min_events and k >= min_share * n:
+        main, k = co_clear[t].most_common(1)[0]
+        # n>=3 clear events, the main ticker in >=80% of them, and present in
+        # at least half of ALL the listing's events (KO.BA -> BOLV came from
+        # bulk days where one firm repeated an action on dozens of stocks)
+        if n >= min_events and k >= min_share * n and co[t][main] >= 0.5 * n_events[t]:
             mapping[t] = main
+    learn_listing_map.last_evidence = {t: (n_events[t], n_clear[t], co_clear[t][m]) for t, m in mapping.items()}
     return mapping, cand
 
 
@@ -223,6 +233,56 @@ def plan_copies(rows: list[dict], listing_map: dict | None = None) -> dict[int, 
         h["kept_id"] = k
     assert all(h["kept_id"] in by_id and h["kept_id"] not in hide for h in hide.values())
     return hide
+
+
+# ---------------------------------------------------------------- direction in the text
+
+_BULL = ("strong buy", "buy", "outperform", "overweight", "accumulate", "positive", "add", "conviction buy",
+         "top pick", "long-term buy", "speculative buy", "market outperform", "sector outperform", "bullish")
+_BEAR = ("strong sell", "sell", "underperform", "underweight", "reduce", "negative", "market underperform",
+         "sector underperform", "bearish")
+_NEUT = ("hold", "neutral", "equal weight", "equal-weight", "market perform", "sector perform", "in-line",
+         "in line", "peer perform", "sector weight", "mixed")
+
+
+def _word_direction(words: str) -> str | None:
+    for lst, d in ((_BEAR, "bearish"), (_NEUT, "neutral"), (_BULL, "bullish")):
+        if any(re.search(rf"\b{re.escape(w)}\b", words) for w in lst):
+            return d
+    return None
+
+
+def text_directions(context: str | None) -> set[str]:
+    """The directions a Wall St context line states (empty set if unclear).
+
+    Two readings: the sentiment word the context formatter writes after the
+    colon ("Bullish -", "Bearish -", "Neutral -"), and the rating the call ends
+    on ("... to Buy", "Maintains Underweight rating", "Hold -> Buy"). They can
+    differ ("Bearish - Downgraded to Hold"), so both are returned. A re-score
+    must not build a new verdict on a stored direction that is in NEITHER
+    reading (check 4 found 3 of 47 such rows; the 12-23 dry run sample found
+    16 of 39 verdict changes)."""
+    a = action_key(context)
+    out = set()
+    for word in ("bullish", "bearish", "neutral"):
+        if a.startswith(word):
+            out.add(word)
+            a = a[len(word):].lstrip(" -")
+            break
+    if "\u2192" in a or "->" in a:
+        words = re.split(r"\u2192|->", a)[-1]
+    else:
+        m = re.search(r"(?:\bto|\bwith|maintains|reaffirms|reiterates|initiates|resumed coverage with)\s+(.+?)(?: rating|$)", a)
+        words = m.group(1) if m else a
+    d = _word_direction(words.strip())
+    if d:
+        out.add(d)
+    return out
+
+
+def direction_contradicts_text(direction: str | None, context: str | None) -> bool:
+    ds = text_directions(context)
+    return bool(ds) and direction not in ds
 
 
 # ---------------------------------------------------------------- insert gate
