@@ -547,7 +547,9 @@ def test_dated_and_undated_calls_in_one_month_are_not_folded():
 
 def test_year_ranges_are_clear_times_not_vague():
     # His C10 (12:12 UTC): "a year or two" is a time; only few/couple/several are vague.
-    for q in ["over the next year or two", "a year or two from now", "two to three years", "this year"]:
+    # His C11 (12:14 UTC): "sometime this year" is a clear time ending at year end.
+    for q in ["over the next year or two", "a year or two from now", "two to three years", "this year",
+              "sometime this year apple will be lower", "at some point this year"]:
         assert gate.CLEAR_TIME.search(q), q
     for q in ["over the next few years", "in the next couple of years", "eventually"]:
         assert gate.VAGUE_TIME.search(q) and not gate.CLEAR_TIME.search(q), q
