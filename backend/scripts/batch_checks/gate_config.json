@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23k",
+  "version": "proposed-2026-12-23l",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -33,7 +33,8 @@
     "repeat_same_quote": "block",
     "same_quote_other_direction": "mark",
     "one_quote_many_tickers": "mark",
-    "out_word_in_quote": "mark"
+    "out_word_in_quote": "mark",
+    "sometime_in_period": "mark"
   },
   "stages": [
     {
@@ -327,5 +328,6 @@
   "word_statuses": [
     "his"
   ],
-  "out_word_check": true
+  "out_word_check": true,
+  "_sometime": "Definition v1.8 C12 (his): 'sometime / at some point' + a period, no target = own group '<g>_sometime', with us only (not a site or percent group); checked once at the end of the period. With a target the word changes nothing."
 }

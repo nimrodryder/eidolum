@@ -553,3 +553,14 @@ def test_year_ranges_are_clear_times_not_vague():
         assert gate.CLEAR_TIME.search(q), q
     for q in ["over the next few years", "in the next couple of years", "eventually"]:
         assert gate.VAGUE_TIME.search(q) and not gate.CLEAR_TIME.search(q), q
+
+
+def test_sometime_in_a_period_without_target_is_its_own_group():
+    # His C12 (12:16 UTC): "sometime this year Apple will be lower" = group "sometime", off the site.
+    q = "sometime this year apple will be lower"
+    d = one(call("1", direction="bearish", price_target=None, verbatim_quote=q,
+                 source_text="a " + q + " b"))
+    assert d["group"].endswith("_sometime") and not d["site_candidate"], d
+    q2 = "sometime this year apple will reach 250"
+    d2 = one(call("2", verbatim_quote=q2, source_text="a " + q2 + " b"))
+    assert "sometime_in_period" not in d2["marks"]

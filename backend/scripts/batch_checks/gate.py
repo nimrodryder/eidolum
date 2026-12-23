@@ -234,6 +234,7 @@ CLEAR_TIME = re.compile(
     r"\b(?:into|by|this|next) (?:the )?(?:summer|winter|spring|fall|christmas)\b|"
     r"\bq[1-4]\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|"
     r"\byear[- ]end\b|\btomorrow\b", re.I)
+SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
 WORDS_INFO: dict = {}
@@ -340,6 +341,12 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
         flags.append(pic._flag("window_from_vague_words", "mark",
                                f"stored {call.get('timeframe_days')} days, quote says "
                                f"{VAGUE_TIME.search(quote).group(0)!r}"))
+    # Owner's rule (definition v1.8 C12, 12:16 UTC): a direction for "sometime"
+    # inside a period, with no price, is its own group "sometime", with us only.
+    # A word check flags; a reader confirms there is no target.
+    if SOMETIME.search(quote) and CLEAR_TIME.search(quote) and not to_float(call.get("price_target")):
+        flags.append(pic._flag("sometime_in_period", "mark",
+                               f"quote says {SOMETIME.search(quote).group(0)!r} with a period, no target"))
     # Owner's rule (definition line 4): no stated period and no target = not a
     # forecast that can be checked ("Apple will rise").
     # Definition v1.3 C6 (his, 11:59): it now goes on the no-date line (a fact
@@ -580,6 +587,9 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
         if probably_mark in d["marks"] and "_probably" not in d["group"]:
             base, nd = (d["group"][:-8], "_no_date") if d["group"].endswith("_no_date") else (d["group"], "")
             d["group"] = base + "_probably" + nd
+    for d in out:
+        if "sometime_in_period" in d["marks"] and "_sometime" not in d["group"]:
+            d["group"] = d["group"] + "_sometime"
     site_groups = set(cfg.get("site_groups", ["certain"]))
     percent_groups = set(cfg.get("percent_groups", ["certain"]))
     doubt = set(cfg.get("doubt_marks", []))
