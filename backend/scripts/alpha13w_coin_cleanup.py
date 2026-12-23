@@ -40,7 +40,9 @@ from services.alpha_rank import ALPHA_TABLE      # noqa: E402
 
 EXCLUDED_TABLE = "prediction_alpha_13w_excluded"
 REASON = "coin_priced_as_stock_exchange_instrument"
-COLS = ["prediction_id", "forecaster_id", "alpha_13w", "stock_return", "spy_return", "entry_date", "window_close"]
+# Every column of prediction_alpha_13w (migration 0026), so a move and its undo are exact.
+COLS = ["prediction_id", "forecaster_id", "alpha_13w", "stock_return", "spy_return", "entry_date", "window_close",
+        "computed_at"]
 
 ROWS_SQL = f"""
 SELECT {', '.join('a.' + c for c in COLS)}, UPPER(p.ticker) AS ticker, COALESCE(p.sector, '') AS sector,
@@ -65,9 +67,10 @@ def connect(readonly: bool):
     url = os.environ.get("DATABASE_PUBLIC_URL") or os.environ.get("DATABASE_URL")
     if not url:
         sys.exit("DATABASE_URL / DATABASE_PUBLIC_URL not set")
-    conn = psycopg2.connect(url)
+    # The 60 s cap is a connection option, so it holds after a rollback too
+    # (a SET inside the transaction would be undone by the first rollback).
+    conn = psycopg2.connect(url, options="-c statement_timeout=60s")
     conn.set_session(readonly=readonly, autocommit=False)
-    conn.cursor().execute("SET statement_timeout = '60s'")
     return conn
 
 
@@ -117,7 +120,7 @@ def dry_run(out):
         c[f"{r['ticker']}|sector={r['sector'] or 'none'}|{r['source_type'] or r['verified_by']}"] += 1
     plan = {"made_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M"),
             # numbers kept as their exact text (Decimal -> str) so an undo puts back the same value
-            "rows": [{k: (str(v) if isinstance(v, dt.date) or hasattr(v, "as_tuple") else v)
+            "rows": [{k: (v.isoformat() if isinstance(v, dt.date) else str(v) if hasattr(v, "as_tuple") else v)
                       for k, v in r.items() if k in COLS} for r in rows]}
     pp = os.path.join(out, "plan.json.gz")
     with gzip.open(pp, "wt") as fh:
@@ -204,7 +207,7 @@ def undo(backup, really):
     else:
         execute_values(cur, f"INSERT INTO {ALPHA_TABLE} ({cols}) VALUES %s",
                        [tuple(r[c] for c in COLS) for r in b["rows"]],
-                       template="(%s, %s, %s::numeric, %s::numeric, %s::numeric, %s::date, %s::date)")
+                       template="(%s, %s, %s::real, %s::real, %s::real, %s::date, %s::date, %s::timestamptz)")
         src = "the backup file"
     conn.commit()
     print(f"put back {len(ids)} rows from {src}")

@@ -26,8 +26,9 @@ Properties, ...). Until 2026-12 only rows with sector 'Crypto' were skipped,
 so a coin call stored without that sector was priced off the stock-exchange
 instrument. Now a row is skipped when its symbol is on the coin list
 (crypto_prices.CRYPTO_TICKERS), unless it is a collision symbol from an
-equity-analyst source (then it really is the stock: LTC Properties). Same
-rule as crypto_prices.is_crypto_for_source, which the live evaluator uses.
+equity source, an analyst feed or a stock-trade filing (then it really is the
+stock: LTC Properties, an Emeren insider trade). Same rule as
+crypto_prices.is_crypto_for_source / equity_route_for_row.
 """
 from __future__ import annotations
 
@@ -44,8 +45,8 @@ RETRY_LOOKBACK_DAYS = 3 * 365
 _BATCH_DAYS = 92
 
 # A coin call (crypto_prices.CRYPTO_TICKERS) is skipped by its SYMBOL, unless it
-# is a collision symbol from an equity-analyst feed (then it is the stock, e.g.
-# LTC Properties). Same rule as crypto_prices.equity_route_for_row. Bind with
+# is a collision symbol from an equity source (analyst feed or insider/congress
+# filing: then it is the stock, e.g. LTC Properties). Same rule as crypto_prices.equity_route_for_row. Bind with
 # coin_params(). Shared with jobs/investor_picks_job.py.
 COIN_SKIP_SQL = (
     "NOT (UPPER(p.ticker) = ANY(:coins) "
@@ -108,9 +109,9 @@ ON CONFLICT (prediction_id) DO NOTHING
 
 def coin_params() -> dict:
     """The coin rule's lists, from the one place the evaluator reads them."""
-    from crypto_prices import COLLISION_SYMBOLS, CRYPTO_TICKERS, EQUITY_ANALYST_SOURCES
+    from crypto_prices import COLLISION_SYMBOLS, CRYPTO_TICKERS, EQUITY_SOURCES
     return {"coins": sorted(CRYPTO_TICKERS), "collisions": sorted(COLLISION_SYMBOLS),
-            "equity_sources": sorted(EQUITY_ANALYST_SOURCES)}
+            "equity_sources": sorted(EQUITY_SOURCES)}
 
 
 def _table_exists(db) -> bool:

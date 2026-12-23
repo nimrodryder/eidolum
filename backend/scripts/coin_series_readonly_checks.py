@@ -43,7 +43,7 @@ FROM c LEFT JOIN price_bars b ON b.ticker = c.tk AND b.bar_date = c.d
 GROUP BY 1, 2, 3 ORDER BY calls DESC""",
     "q2_coin_rows_in_alpha_13w": f"""
 SELECT UPPER(p.ticker) AS tk, COALESCE(p.sector, '') AS sector, COALESCE(p.source_type, '') AS src,
-       COUNT(*) AS rows, COUNT(DISTINCT a.forecaster_id) AS people, ROUND(AVG(a.alpha_13w), 2) AS avg_alpha
+       COUNT(*) AS rows, COUNT(DISTINCT a.forecaster_id) AS people, ROUND(AVG(a.alpha_13w)::numeric, 2) AS avg_alpha
 FROM {ALPHA_TABLE} a JOIN predictions p ON p.id = a.prediction_id
 WHERE {COIN_CALL}
 GROUP BY 1, 2, 3 ORDER BY rows DESC""",
@@ -62,19 +62,36 @@ def connect():
     url = os.environ.get("DATABASE_PUBLIC_URL") or os.environ.get("DATABASE_URL")
     if not url:
         sys.exit("DATABASE_URL / DATABASE_PUBLIC_URL not set")
-    conn = psycopg2.connect(url)
+    # The 60 s cap is a connection option, so it holds after a rollback too
+    # (a SET inside the transaction would be undone by the first rollback).
+    conn = psycopg2.connect(url, options="-c statement_timeout=60s")
     conn.set_session(readonly=True, autocommit=False)
-    conn.cursor().execute("SET statement_timeout = '60s'")
     return conn
 
 
-def run(conn) -> dict:
+def _save(out, path):
+    if path:
+        with open(os.path.expanduser(path), "w") as fh:
+            json.dump(out, fh, indent=1, default=str)
+
+
+def run(conn, out_path=None) -> dict:
+    """Run the queries one at a time. The JSON file is rewritten after every
+    query, and a failed query is recorded and rolled back so the next one
+    still runs (a read-only session: nothing to undo)."""
     out, params = {}, coin_params()
     cur = conn.cursor()
     try:
         for name, sql in QUERIES.items():          # one at a time, never in parallel
             t = time.time()
-            cur.execute(sql, params)
+            try:
+                cur.execute(sql, params)
+            except Exception as e:                 # noqa: BLE001 - report and go on
+                conn.rollback()
+                out[name] = {"seconds": round(time.time() - t, 1), "error": str(e).strip()}
+                print(f"\n== {name} FAILED: {out[name]['error']}")
+                _save(out, out_path)
+                continue
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]
             out[name] = {"seconds": round(time.time() - t, 1), "rows": rows}
@@ -82,6 +99,7 @@ def run(conn) -> dict:
             print(" | ".join(cols))
             for r in rows:
                 print(" | ".join("" if v is None else str(v) for v in r.values()))
+            _save(out, out_path)
     finally:
         conn.rollback()
     return out
@@ -89,17 +107,17 @@ def run(conn) -> dict:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", help="also write the results to this JSON file")
+    ap.add_argument("--out", help="also write the results to this JSON file (rewritten after each query)")
     a = ap.parse_args(argv)
     conn = connect()
     try:
-        res = run(conn)
+        res = run(conn, a.out)
     finally:
         conn.close()
     if a.out:
-        with open(os.path.expanduser(a.out), "w") as fh:
-            json.dump(res, fh, indent=1, default=str)
         print(f"\nwritten: {a.out}")
+    if any("error" in v for v in res.values()):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
