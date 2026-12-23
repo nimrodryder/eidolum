@@ -12,8 +12,7 @@ from services.ticker_display import (
 )
 from routers._prediction_filters import (
     hedged_filter_sql, ambiguous_symbol_filter_sql,
-    ambiguous_symbol_filter_clause,
-    weak_basket_filter_sql, weak_basket_filter_clause,
+    weak_basket_filter_sql,
 )
 
 _HEDGED_P = hedged_filter_sql("p")
@@ -31,7 +30,7 @@ _WEAK_NA = weak_basket_filter_sql("predictions")
 # The per-forecaster ranking ("who was right most on this stock") is not a
 # transparency list: it is each forecaster's record there, so it counts the
 # same rows as their profile and /forecaster/{id}/on-ticker/{ticker}.
-from services.prediction_visibility import stock_record_filter_sql  # noqa: E402
+from services.prediction_visibility import stock_record_filter_sql, visible_clause  # noqa: E402
 _RECORD_NA = stock_record_filter_sql("predictions")
 
 router = APIRouter()
@@ -438,7 +437,7 @@ def get_asset_consensus(
                COUNT(*) FILTER (WHERE direction = 'neutral') AS neutral,
                COUNT(*) FILTER (WHERE outcome = 'pending') AS pending
         FROM predictions
-        WHERE ticker = :t{_AMBIG_NA}{_WEAK_NA}
+        WHERE ticker = :t{_RECORD_NA}
     """), {"t": ticker}).first()
     total = int(cnt[0] or 0)
     bull_count = int(cnt[1] or 0)
@@ -479,8 +478,7 @@ def get_asset_consensus(
     recent_scored_preds = (
         db.query(Prediction)
         .filter(Prediction.ticker == ticker, Prediction.outcome.in_(scored_outcomes),
-                ambiguous_symbol_filter_clause(Prediction.is_ambiguous_symbol),
-                weak_basket_filter_clause(Prediction.is_weak_basket_call))
+                visible_clause())
         .order_by(Prediction.prediction_date.desc())
         .limit(20)
         .all()
@@ -488,8 +486,7 @@ def get_asset_consensus(
     pending_preds = (
         db.query(Prediction)
         .filter(Prediction.ticker == ticker, Prediction.outcome == "pending",
-                ambiguous_symbol_filter_clause(Prediction.is_ambiguous_symbol),
-                weak_basket_filter_clause(Prediction.is_weak_basket_call))
+                visible_clause())
         .order_by(Prediction.prediction_date.desc())
         .limit(50)
         .all()

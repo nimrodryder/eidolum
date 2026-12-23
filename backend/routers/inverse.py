@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Forecaster, Prediction
+from services.prediction_visibility import visible_clause
 from utils import compute_forecaster_stats
 from rate_limit import limiter
 
@@ -31,6 +32,7 @@ def get_inverse_portfolio(
             Prediction.forecaster_id == forecaster_id,
             Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
             Prediction.actual_return.isnot(None),
+            visible_clause(include_alt_sources=True),
         )
         .order_by(Prediction.prediction_date.asc())
         .all()
