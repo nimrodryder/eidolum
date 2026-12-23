@@ -98,6 +98,22 @@ def get_prediction_detail(
 
         forecaster = db.query(Forecaster).filter(Forecaster.id == pred.forecaster_id).first()
 
+        # The call's return, signed by direction, from the same helper as the
+        # profile list (services.return_display), so one call never shows two
+        # numbers. None ("—") when the stored entry can't be confirmed against
+        # price_bars. actual_return is NOT used: its meaning depends on the
+        # call type (raw move, error to target, spread, capped return).
+        call_return = None
+        if pred.outcome and pred.outcome != "pending":
+            try:
+                from services.return_display import verified_true_return
+                call_return = verified_true_return(
+                    db, pred.ticker, pred.direction, pred.entry_price,
+                    pred.prediction_date, pred.evaluation_date, pred.window_days,
+                )
+            except Exception:
+                call_return = None
+
         result = {
             "id": pred.id,
             "source": "analyst",
@@ -107,7 +123,8 @@ def get_prediction_detail(
             "price_target": str(pred.target_price) if pred.target_price else None,
             "price_at_call": pred.entry_price,
             "current_price": None,
-            "pct_change": pred.actual_return,
+            "pct_change": None,
+            "call_return": call_return,
             "evaluation_window_days": pred.window_days,
             "reasoning": pred.context,
             "template": None,

@@ -14,10 +14,22 @@ import { getPredictionDetail } from '../api';
 import { formatDate } from '../utils/formatDate';
 import { DIRECTION_PLAIN, pw, wp } from '../constants/plainWords';
 
+// Wall St / YouTube / X calls are scored hit / near / miss (user calls use
+// correct / incorrect, drawn below). Without this the status card was empty
+// on every forecaster call page (live re-check 2026-12-23).
+const SCORED_LABEL = {
+  hit: { text: 'RIGHT', cls: 'bg-positive/10 text-positive border-positive/20' },
+  near: { text: 'CLOSE', cls: 'bg-accent/10 text-accent border-accent/20' },
+  miss: { text: 'WRONG', cls: 'bg-negative/10 text-negative border-negative/20' },
+};
+
 export default function PredictionView() {
   const { predictionId } = useParams();
   const [searchParams] = useSearchParams();
-  const source = searchParams.get('source') || 'user';
+  // Every public link to a call (home, activity, stock, forecaster pages) is to
+  // a forecaster call and carries no ?source; links to a member's own call pass
+  // ?source=user. Defaulting to 'user' sent those links to the wrong table.
+  const source = searchParams.get('source') || 'analyst';
   const { isAuthenticated } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -105,6 +117,20 @@ export default function PredictionView() {
 
         {/* ── STATUS ──────────────────────────────────────────────────── */}
         <div className="card mb-4">
+          {SCORED_LABEL[data.outcome] && (
+            <div className="text-center">
+              <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-bold text-lg mb-2 border ${SCORED_LABEL[data.outcome].cls}`}>
+                {data.outcome === 'hit' ? <Check className="w-5 h-5" /> : data.outcome === 'miss' ? <X className="w-5 h-5" /> : null}
+                {SCORED_LABEL[data.outcome].text}
+              </div>
+              {data.call_return != null && (
+                <div className={`font-mono text-sm font-bold ${data.call_return >= 0 ? 'text-positive' : 'text-negative'}`}>
+                  {data.call_return >= 0 ? '+' : ''}{wp(data.call_return)}% for this call
+                </div>
+              )}
+              {data.evaluated_at && <div className="text-xs text-muted mt-1">{pw('Checked', 'Scored')} {formatDate(data.evaluated_at)}</div>}
+            </div>
+          )}
           {data.outcome === 'pending' && data.expires_at && (
             <div className="text-center">
               <div className="text-[10px] text-muted uppercase mb-1">Scoring in</div>
