@@ -17,7 +17,7 @@
   "range_max_ratio": 2.0,
   "shrink_points": 1500.0
  },
- "run_at_utc": "2026-12-23 08:21",
+ "run_at_utc": "2026-12-23 08:24",
  "dump_sha256_16": "cd6cd796e5886444",
  "split_date": "2021-01-01",
  "all_pass": true,
@@ -79,6 +79,7 @@
    "bar_value": -0.167,
    "margin_to_bar": 0.005,
    "standard_error": 0.046,
+   "inside_noise": true,
    "pass": true,
    "bar": "older-half vs newer-half rank corr not worse than today's by more than 0.05"
   },

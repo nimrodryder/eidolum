@@ -262,6 +262,7 @@ def run(calls_path, split_date="2021-01-01", out_dir=None):
     bar5 = h_old - 0.05
     checks["R5"] = {"today": r3(h_old), "G": r3(h_g), "people": len(both),
                     "bar_value": r3(bar5), "margin_to_bar": r3(h_g - bar5), "standard_error": r3(se),
+                    "inside_noise": bool(abs(h_g - bar5) < se),
                     "pass": (not math.isnan(h_g)) and h_g >= bar5}
 
     # R6 typical-number forecaster by volatility third, horizon, up/down, year
@@ -370,7 +371,7 @@ def main():
         print(f"wrote {os.path.relpath(LAST_RUN)}", file=sys.stderr)
     c5 = res["checks"]["R5"]
     print(f"R5: G {c5['G']} vs today {c5['today']}, bar {c5['bar_value']}, margin {c5['margin_to_bar']}, "
-          f"standard error {c5['standard_error']} (margins inside one standard error cannot tell rules apart)",
+          f"standard error {c5['standard_error']}" + (" -> INSIDE NOISE: this pass/fail cannot tell rules apart" if c5["inside_noise"] else ""),
           file=sys.stderr)
     print("ALL PASS" if res["all_pass"] else f"FAILED: {', '.join(res['failed'])}", file=sys.stderr)
     sys.exit(0 if res["all_pass"] else 1)
