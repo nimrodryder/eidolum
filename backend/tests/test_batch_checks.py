@@ -619,3 +619,11 @@ def test_comparison_with_the_market_is_its_own_group():
     for t in ["in the next two quarters", "next two quarters"]:
         assert gate.CLEAR_TIME.search(t), t            # his C17: a date
     assert gate.VAGUE_TIME.search("in the next few quarters") and not gate.CLEAR_TIME.search("in the next few quarters")
+
+
+def test_looks_like_heading_is_probably_but_flat_heading_is_not():
+    # His 12:22 ruling (word list v11): only "LOOKS LIKE it's heading to" is "said probably".
+    gate.load_words({})
+    assert gate.SOFT_WORDS.search("looks like it is heading to 16")
+    assert gate.SOFT_WORDS.search("looks like it's on the way to 16")
+    assert not gate.SOFT_WORDS.search("it is on the way to 16")

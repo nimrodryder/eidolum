@@ -1,6 +1,6 @@
 {
- "version": "10",
- "source_sha256": "eabc336808f29310455b344dbb4705922c6b4c8c325f97f33c073dbeae6703cb",
+ "version": "11",
+ "source_sha256": "e47ffd5c2ec4bf1123b6049da8f684292a321d8dc8977ae0a18cee8e24cdb08d",
  "source_page": "DEFINITION_100_v1.5.md line 3",
  "words": [
   {
@@ -130,7 +130,7 @@
    "status": "proposed"
   },
   {
-   "phrase": "looks like it's heading to / on the way to",
+   "phrase": "looks like it's heading to / looks like it's on the way to",
    "class": "said_probably",
    "status": "his",
    "ruled": "12:22"
@@ -197,6 +197,21 @@
    "class": "hype_direction_down",
    "status": "his",
    "ruled": "12:30"
+  },
+  {
+   "phrase": "I believe / I anticipate / I bet / I'm projecting",
+   "class": "firm",
+   "status": "proposed"
+  },
+  {
+   "phrase": "can / has the potential to / upside potential",
+   "class": "out",
+   "status": "proposed"
+  },
+  {
+   "phrase": "is going to / is heading to / is on the way to (without 'looks like')",
+   "class": "firm",
+   "status": "proposed"
   }
  ]
 }

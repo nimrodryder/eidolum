@@ -260,7 +260,11 @@ def _phrase_regex(phrases: list[str]):
         for part in ph.split("/"):
             part = part.strip()
             if part:
-                alts.append(r"\s+".join(re.escape(w).replace("'", "['’]?") for w in part.split()))
+                rx = r"\s+".join(re.escape(w).replace("'", "['’]?") for w in part.split())
+                # spoken forms: "it's" / "it is", "I'm" / "I am", "that's" / "that is"
+                rx = re.sub(r"\b(it|that)\['’\]\?s\b", r"\1(?:['’]?s|\\s+is)", rx, flags=re.I)
+                rx = re.sub(r"\bI\['’\]\?m\b", r"I(?:['’]?m|\\s+am)", rx)
+                alts.append(rx)
     if not alts:
         return None
     return re.compile(r"\b(?:most |very |more than |quite )?(?:" + "|".join(sorted(set(alts), key=len, reverse=True)) + r")(?!\w)", re.I)
