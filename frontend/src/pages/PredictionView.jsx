@@ -93,6 +93,9 @@ export default function PredictionView() {
         </div>
 
         {/* ── PRICE SECTION ───────────────────────────────────────────── */}
+        {/* Only when there is a price to show: calls with no entry price and no
+            target (delisted, no data) drew an empty box (re-check 12-23). */}
+        {(data.price_at_call != null || data.current_price != null || data.price_target) && (
         <div className="card mb-4">
           <div className="flex items-center justify-between">
             {data.price_at_call != null && (
@@ -124,6 +127,7 @@ export default function PredictionView() {
             </div>
           )}
         </div>
+        )}
 
         {/* ── STATUS ──────────────────────────────────────────────────── */}
         <div className="card mb-4">
