@@ -498,10 +498,16 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
     # In each group the first call not held for another reason stays (else the
     # first call); every other call is held and linked to it, with a mark when
     # the target changed. Calls already held still get the link.
+    # A dated call and an undated one are different calls ("30 this year" vs
+    # "a $100 stock" with no time): they are never folded into each other.
+    undated_marks = {cfg.get("no_date_mark", "window_not_stated"),
+                     cfg.get("vague_time_mark", "window_from_vague_words"), "no_period_no_target"}
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for d in sorted(out, key=lambda x: (x["prediction_date"], x["key"])):
         if d["prediction_date"]:
-            groups[(d["channel"], d["ticker"], d["direction"], d["prediction_date"][:7])].append(d)
+            undated = bool(undated_marks & set(d["marks"]))
+            groups[(d["channel"], d["ticker"], d["direction"], d["prediction_date"][:7],
+                    undated)].append(d)
     for members in groups.values():
         if len(members) < 2:
             continue

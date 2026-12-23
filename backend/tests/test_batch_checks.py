@@ -534,3 +534,12 @@ def test_word_classes_come_from_the_versioned_word_list():
 def test_words_copy_in_repo_holds_no_example_quotes():
     data = json.load(open(gate.WORDS_FILE, encoding="utf-8"))
     assert all(set(w) <= {"phrase", "class", "status", "ruled"} for w in data["words"])
+
+
+def test_dated_and_undated_calls_in_one_month_are_not_folded():
+    # "this will be a $100 stock" (no time) and "should crack 30 this year" are two calls.
+    a = call("a", price_target=100, explicit_timeframe=False)
+    b = call("b", price_target=30, verbatim_quote="it hits 30 by the end of this year",
+             source_text="x it hits 30 by the end of this year y")
+    ds = {d["key"]: d for d in gate.decide([a, b], ctx(), CFG)}
+    assert ds["a"]["repeat_of"] is None and ds["b"]["repeat_of"] is None
