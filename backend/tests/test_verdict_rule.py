@@ -60,6 +60,20 @@ def test_split_kinds_are_read_from_the_bars():
     assert vr.classify_split(s, date(2026, 8, 11), 2.0) == "raw"
 
 
+def test_a_small_split_that_fits_both_readings_is_unclear():
+    # GGB 2024-04-18 6:5: stored closes 3.58 -> 3.57 (move 0.997). Already
+    # adjusted, but 0.997 * 1.2 is also within the raw tolerance, so the old
+    # code called it raw and changed a right verdict (run 4, 25 rows like it).
+    ggb = vr.Series({date(2024, 4, 17): 3.58, date(2024, 4, 18): 3.57})
+    assert vr.classify_split(ggb, date(2024, 4, 18), 1.2) == "unclear"
+    # FDX 2026-06-01, ratio 1.241, move 0.822: only the raw reading fits.
+    fdx = vr.Series({date(2026, 5, 29): 100.0, date(2026, 6, 1): 82.2})
+    assert vr.classify_split(fdx, date(2026, 6, 1), 1.241) == "raw"
+    # the same small split with no jump and a ratio outside the raw band
+    assert vr.classify_split(vr.Series({date(2024, 4, 17): 3.58, date(2024, 4, 18): 3.57}),
+                             date(2024, 4, 18), 2.0) == "adjusted"
+
+
 def test_mnst_pre_split_call_is_a_hit_at_call_scale():
     s, splits = mnst()
     res = vr.rescore_from_bars(direction="bullish", call_date=date(2015, 8, 3), eval_date=date(2016, 8, 2),

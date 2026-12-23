@@ -128,9 +128,17 @@ def classify_split(series: Series, ex_date: date, ratio: float) -> str:
     if not a or not b or (b[0] - a[0]).days > MAX_GAP_DAYS:
         return "unclear"
     move = b[1] / a[1]
-    if abs(move * ratio - 1) <= JUMP_TOLERANCE:
+    looks_raw = abs(move * ratio - 1) <= JUMP_TOLERANCE
+    looks_adjusted = abs(move - 1) <= NO_JUMP_TOLERANCE
+    if looks_raw and looks_adjusted:
+        # A small ratio (about 0.8-1.25, e.g. 6:5 or a spin-off) sits inside
+        # both tolerances, so one day's move cannot tell the two apart
+        # (GGB 2024-04-18 6:5, move 0.997, was called raw). Any doubt goes to
+        # a person, never to a verdict change.
+        return "unclear"
+    if looks_raw:
         return "raw"
-    if abs(move - 1) <= NO_JUMP_TOLERANCE:
+    if looks_adjusted:
         return "adjusted"
     return "unclear"
 

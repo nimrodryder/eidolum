@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import wallst_copies as wc            # noqa: E402
 from services import verdict_rule as vr             # noqa: E402
 
-SCRIPT_VERSION = "2026-12-23.6"
+SCRIPT_VERSION = "2026-12-23.7"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 SEED = 20261225
 
