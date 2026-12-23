@@ -220,3 +220,36 @@ def test_reader_run_is_scored_on_the_videos_it_read():
     exam = [{"exam_id": 1}, {"exam_id": 2}, {"exam_id": 3}]
     assert e.rows_for_run(exam, {"kind": "reader"}, {1: "bullish"}) == [{"exam_id": 1}]
     assert e.rows_for_run(exam, {"pipeline": "x"}, {1: "bullish"}) == exam
+
+
+def test_second_opinion_prompt_and_score(tmp_path, monkeypatch):
+    from scripts.prediction_judge.exam import second_opinion as so
+    exam = [{"exam_id": i, "ref": str(i), "section": "sealed", "origin": "t", "label": lab,
+             "labeller": "x", "label_rev": "x"} for i, lab in enumerate(["P", "O", "C", "B", "S"], start=1)]
+    monkeypatch.setattr(e, "load_exam_set", lambda path=None: [dict(r) for r in exam])
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    with open(snap / "rows.jsonl", "w") as f:
+        for r in exam:
+            f.write(json.dumps({"exam_id": r["exam_id"], "ref": r["ref"], "source": "youtube", "ticker": "NVDA",
+                                "stored_direction": "bullish", "quote": f"q{r['exam_id']}", "context": "c"}) + "\n")
+    prompts = []
+
+    def fake(prompt):
+        prompts.append(prompt)
+        import re
+        ids = [int(x) for x in re.findall(r"id=(\d+)", prompt)]
+        return json.dumps([{"id": i, "label": "P" if i in (1, 2) else "O", "direction": "bullish"} for i in ids])
+
+    out = tmp_path / "out"
+    a = so.main.__globals__["argparse"].Namespace(snap_dir=str(snap), out_dir=str(out), section="sealed",
+                                                  model="m", key_file=None, batch=2, pause=0, prereg=None)
+    assert so.cmd_run(a, call=fake) == 0
+    # the model never sees our labels
+    assert all("label_rev" not in p and "labeller" not in p for p in prompts)
+    assert so.main(["score", str(out), "--snap-dir", str(snap)]) == 0
+    rep = json.loads((out / "score.json").read_text())
+    # ours real: 1,3 ; gemini real: 1,2 -> disagree on 2 and 3
+    assert rep["real_agreement"]["k"] == 3 and rep["disagreements_real"] == 2
+    assert len((out / "disagreements.jsonl").read_text().splitlines()) == 2
+    assert so.kappa([("a", "a"), ("b", "b")]) == 1.0
