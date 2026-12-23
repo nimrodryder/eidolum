@@ -165,7 +165,13 @@ def check_call(call: dict, *, transcript: str | None, title: str | None = None,
                                    "decimal point or thousands probably lost",
                                    suggested=suggest_scale(target, price, direction)))
         elif ratio >= 5 or ratio <= 0.2:
-            flags.append(_flag("target_far", "warn", f"x{ratio:.3g} the price"))
+            if on_coin_list:
+                flags.append(_flag("target_far", "warn", f"x{ratio:.3g} the price"))
+            else:
+                # Same rule as the batch-checks gate (target_extreme_stock): a stock
+                # target this far from the price is held until checked by hand.
+                flags.append(_flag("target_extreme_stock", "block",
+                                   f"stock target x{ratio:.3g} the price"))
         if direction == "bullish" and ratio < 0.97 or direction == "bearish" and ratio > 1.03:
             flags.append(_flag("target_wrong_side", "warn",
                                f"{direction} target {target:g} vs price {price:g}"))

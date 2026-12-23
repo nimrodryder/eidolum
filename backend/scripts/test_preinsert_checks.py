@@ -120,3 +120,10 @@ def test_suggestion_follows_direction():
     fl = check_call(c, transcript=q, price=0.227, is_crypto=COINS)
     f = [x for x in fl if x["code"] == "target_scale"][0]
     assert abs(f["suggested"] - 0.75) < 1e-9
+
+
+def test_extreme_stock_target_blocks():
+    q = "Tesla is a 3000 dollar stock in five years"
+    c = call(ticker="TSLA", price_target=3000, verbatim_quote=q)
+    fl = check_call(c, transcript=q, price=336.0, is_crypto=COINS)
+    assert "target_extreme_stock" in {f["code"] for f in fl} and blocking(fl)
