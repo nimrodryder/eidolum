@@ -68,6 +68,16 @@ class TestWarmBoard(unittest.TestCase):
 
 
 class TestWarmList(unittest.TestCase):
+    def test_the_sites_default_boards_are_built_first(self):
+        # Live 2026-12-23: the first visitor to the site's accuracy board after
+        # a restart got 503 because it was near the end of the list.
+        first = [lb.board_key(lb.board_args(**b)) for b in bw.warm_list(TODAY)[:2]]
+        self.assertEqual(first, [lb.board_key(lb.board_args(min_predictions=30)),
+                                 lb.board_key(lb.board_args(sort="accuracy"))])
+        site_sector = lb.board_key(lb.board_args(sort="accuracy", sector="Technology"))
+        keys = [lb.board_key(lb.board_args(**b)) for b in bw.warm_list(TODAY)]
+        self.assertLess(keys.index(site_sector), 2 + 2 * len(bw.SECTORS))
+
     def test_every_board_is_a_valid_filter_set_and_unique(self):
         boards = bw.warm_list(TODAY)
         keys = {lb.board_key(lb.board_args(**b)) for b in boards}
