@@ -1,0 +1,237 @@
+"""Fact sheets for stored statements (rule-replay method, no DB writes).
+
+Instead of a verdict, a model fills one "fact sheet" per statement: who speaks,
+what the claim is about, every doubt word and time expression exactly as said
+and what each sits on. A separate program (no model) applies the rules to the
+sheets, so a later rule change needs no new model run. Spec and prompt text:
+the rule-replay METHOD.md and FACT_SHEET_GUIDE_v1.md (the guide is passed in
+with --guide; only the part after its first "---" line is sent).
+
+  python3 scripts/fact_sheets.py run ROWS.jsonl OUT.jsonl --guide GUIDE.md \
+      [--keys KEYS.jsonl] [--model haiku] [--batch 10]
+  python3 scripts/fact_sheets.py check OUT.jsonl [--rows ROWS.jsonl]
+
+ROWS: one statement per line with n, quote, stored_ticker, channel,
+publish_date, and either key ("<video_id>#r<rev>#<idx>") or a KEYS file that
+maps n -> key (only "n" and "key" are read from it). The text around the quote
+comes from the stored transcript (read-only DB), cut the same way as for the
+held-calls judge. OUT gets one line per statement plus OUT.usage.jsonl with
+the tokens and API-equivalent cost of every call. Resumable by n.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from scripts import judge_held_calls as hj  # noqa: E402
+
+SYSTEM = ("You describe statements about stocks exactly as worded. Follow the user's "
+          "instructions and answer with the JSON they ask for, nothing else.")
+WORD_FIELDS = ("spk_words",)                       # top-level exact-word fields
+CLAIM_WORD_FIELDS = ("about_words", "verb")        # per-claim exact-word fields
+
+
+def guide_text(path: str) -> str:
+    raw = Path(path).read_text(encoding="utf-8")
+    head, sep, body = raw.partition("\n---\n")
+    return (body if sep else raw).strip()
+
+
+def video_of(key: str) -> str:
+    return (key or "").split("#", 1)[0]
+
+
+def load_rows(rows_path: str, keys_path: str | None) -> list[dict]:
+    rows = [json.loads(l) for l in open(rows_path, encoding="utf-8") if l.strip()]
+    if keys_path:
+        keys = {}
+        for l in open(keys_path, encoding="utf-8"):
+            if l.strip():
+                k = json.loads(l)
+                keys[k["n"]] = k["key"]           # nothing else is read from the key file
+        for r in rows:
+            r.setdefault("key", keys.get(r["n"], ""))
+    return rows
+
+
+def add_context(rows: list[dict], texts: dict) -> None:
+    for r in rows:
+        ctx, found = hj.context_for(r.get("quote") or "", texts.get(video_of(r.get("key", "")), ""))
+        r["context"], r["context_found"] = ctx, found
+
+
+def render(batch: list[dict]) -> str:
+    parts = []
+    for r in batch:
+        parts.append(
+            f"### Statement n={r['n']}\nChannel: {r.get('channel') or ''}\n"
+            f"Publish date: {r.get('publish_date') or 'unknown'}\n"
+            f"Stored ticker: {r.get('stored_ticker') or r.get('ticker') or ''}\n"
+            f"Quote: {r.get('quote') or ''}\n"
+            f"Text around it: {(r.get('context') or '')[:hj.CONTEXT_CHARS]}\n")
+    return "\n".join(parts)
+
+
+def build_prompt(guide: str, batch: list[dict]) -> str:
+    return (guide + "\n\n---\n\nThere are " + str(len(batch)) + " statements below. Return ONE JSON "
+            "array with one object per statement, in the same order, each object the sheet above "
+            "plus \"n\" (the statement's number). No text outside the array.\n\n" + render(batch))
+
+
+def parse_sheets(text: str) -> dict:
+    """{n: sheet} from the model's answer (tolerates a code fence or prose)."""
+    t = text.strip()
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t)
+    a, b = t.find("["), t.rfind("]")
+    if a < 0 or b < a:
+        return {}
+    try:
+        arr = json.loads(t[a:b + 1])
+    except json.JSONDecodeError:
+        return {}
+    out = {}
+    for s in arr if isinstance(arr, list) else []:
+        if isinstance(s, dict) and "n" in s:
+            try:
+                out[int(s["n"])] = s
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def exact_word_fields(sheet: dict) -> list[str]:
+    """Every exact-word string on a sheet (empty ones left out)."""
+    vals = [sheet.get(f) for f in WORD_FIELDS]
+    for c in sheet.get("claims") or []:
+        if not isinstance(c, dict):
+            continue
+        vals += [c.get(f) for f in CLAIM_WORD_FIELDS]
+        vals += [e.get("w") for e in (c.get("cert") or []) + (c.get("tg") or []) + (c.get("tm") or [])
+                 if isinstance(e, dict)]
+        cond = c.get("cond")
+        if isinstance(cond, dict):
+            vals.append(cond.get("w"))
+    return [v for v in vals if isinstance(v, str) and v.strip()]
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+
+def word_found(w: str, hay: str) -> bool:
+    """Exact-word check; "..." in a field stands for skipped words, so each
+    piece must be found, in order."""
+    pos = 0
+    for piece in [p for p in re.split(r"\.\.\.|…", w) if _squash(p)]:
+        i = hay.find(_squash(piece), pos)
+        if i < 0:
+            return False
+        pos = i + len(_squash(piece))
+    return True
+
+
+def cmd_run(args) -> int:
+    hj.MODEL = args.model
+    rows = load_rows(args.rows, args.keys)
+    out = Path(args.out)
+    done = set()
+    if out.exists():
+        done = {json.loads(l)["n"] for l in open(out, encoding="utf-8") if l.strip()}
+    todo = [r for r in rows if r["n"] not in done]
+    vids = sorted({video_of(r.get("key", "")) for r in todo} - {""})
+    texts = {}
+    if vids:
+        engine = hj.rsr._engine()
+        db = hj.rsr._session(engine)
+        texts = hj.rsr.fetch_texts(db, vids)
+        db.rollback()
+    add_context(todo, texts)
+    guide = guide_text(args.guide)
+    usage_path = Path(str(out) + ".usage.jsonl")
+    for i in range(0, len(todo), args.batch):
+        batch = todo[i:i + args.batch]
+        try:
+            text, stats = hj.call_model(build_prompt(guide, batch).replace("\x00", ""))
+            err = ""
+        except Exception as e:  # noqa: BLE001 - one bad batch must not stop the run
+            text, stats, err = "", {}, str(e)[:200]
+        sheets = parse_sheets(text)
+        with open(out, "a", encoding="utf-8") as f:
+            for r in batch:
+                s = sheets.get(int(r["n"]))
+                f.write(json.dumps({"n": r["n"], "key": r.get("key", ""), "model": args.model,
+                                    "context_found": r["context_found"], "parse_ok": s is not None,
+                                    "error": err if s is None else "", "sheet": s}) + "\n")
+        with open(usage_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"rows": len(batch), "model": args.model, "error": err, **stats}) + "\n")
+        print(f"{min(i + args.batch, len(todo))}/{len(todo)} parsed {len(sheets)}/{len(batch)}", flush=True)
+    return 0
+
+
+def cmd_check(args) -> int:
+    """G1 form check and cost per 1,000 statements."""
+    recs = [json.loads(l) for l in open(args.out, encoding="utf-8") if l.strip()]
+    ctx = {}
+    if args.rows:
+        rows = load_rows(args.rows, args.keys)
+        vids = sorted({video_of(r.get("key", "")) for r in rows} - {""})
+        texts = {}
+        if vids:
+            engine = hj.rsr._engine()
+            db = hj.rsr._session(engine)
+            texts = hj.rsr.fetch_texts(db, vids)
+            db.rollback()
+        add_context(rows, texts)
+        ctx = {r["n"]: _squash((r.get("quote") or "") + " " + (r.get("context") or "")) for r in rows}
+    words = found = 0
+    misses = []
+    for r in recs:
+        for w in exact_word_fields(r.get("sheet") or {}):
+            words += 1
+            if r["n"] in ctx and word_found(w, ctx[r["n"]]):
+                found += 1
+            elif r["n"] in ctx:
+                misses.append({"n": r["n"], "w": w})
+    use = [json.loads(l) for l in open(args.out + ".usage.jsonl", encoding="utf-8") if l.strip()]
+    n = max(1, sum(u.get("rows", 0) for u in use))
+    tot = {k: sum(u.get(k, 0) or 0 for u in use) for k in
+           ("input_tokens", "cache_write_tokens", "cache_read_tokens", "output_tokens", "api_equiv_usd")}
+    print(json.dumps({
+        "statements": len(recs), "parsed": sum(1 for r in recs if r["parse_ok"]),
+        "context_found": sum(1 for r in recs if r.get("context_found")),
+        "exact_word_fields": words, "exact_words_found": found if ctx else None,
+        "exact_words_found_share": round(found / words, 4) if ctx and words else None,
+        "exact_word_misses": misses[:40],
+        "per_statement": {k: round(v / n, 1) for k, v in tot.items() if k != "api_equiv_usd"},
+        "api_equiv_usd_per_1000": round(tot["api_equiv_usd"] / n * 1000, 3),
+        "calls": len(use), "call_errors": sum(1 for u in use if u.get("error")),
+    }, indent=1))
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("rows")
+    r.add_argument("out")
+    r.add_argument("--guide", required=True)
+    r.add_argument("--keys")
+    r.add_argument("--model", default="haiku")
+    r.add_argument("--batch", type=int, default=10)
+    c = sub.add_parser("check")
+    c.add_argument("out")
+    c.add_argument("--rows")
+    c.add_argument("--keys")
+    args = ap.parse_args(argv)
+    return cmd_run(args) if args.cmd == "run" else cmd_check(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

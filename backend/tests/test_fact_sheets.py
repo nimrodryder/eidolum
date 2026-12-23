@@ -1,0 +1,52 @@
+import json
+
+from scripts import fact_sheets as fs
+
+SHEET = {"n": 1, "spk": "own", "spk_words": "", "claims": [{
+    "about": "price_move", "about_words": "the stock will double", "dir": "up",
+    "verb": "I'm very convinced ... will", "cert": [{"w": "very convinced", "on": "claim"}],
+    "tg": [{"w": "double", "kind": "multiple"}], "ts": "single",
+    "tm": [{"w": "within 12 to 36 months", "on": "claim"}], "cond": None}], "unsure": []}
+
+
+def test_parse_and_exact_words():
+    text = "```json\n" + json.dumps([SHEET, {"n": "2", "claims": []}]) + "\n```"
+    got = fs.parse_sheets(text)
+    assert set(got) == {1, 2}
+    words = fs.exact_word_fields(got[1])
+    assert "within 12 to 36 months" in words and "" not in words
+    hay = fs._squash("PayPal stock I'm very convinced the stock will double within 12 to 36 months")
+    assert all(fs.word_found(w, hay) for w in words)
+    assert not fs.word_found("will triple", hay)
+    assert not fs.word_found("will ... I'm very", hay)      # pieces must be in order
+    assert fs.parse_sheets("no json here") == {}
+
+
+def test_guide_body_and_prompt(tmp_path):
+    g = tmp_path / "g.md"
+    g.write_text("# header\nnot sent\n\n---\n\nYou get one STATEMENT.\n")
+    body = fs.guide_text(str(g))
+    assert body == "You get one STATEMENT." and "not sent" not in body
+    p = fs.build_prompt(body, [{"n": 7, "quote": "q", "stored_ticker": "PYPL", "context": "ctx"}])
+    assert "n=7" in p and "Stored ticker: PYPL" in p and "ONE JSON array" in p
+
+
+def test_run_resumable_with_fake_model(tmp_path, monkeypatch):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text("\n".join(json.dumps({"n": i, "quote": f"q{i}", "stored_ticker": "X"}) for i in (1, 2, 3)))
+    calls = []
+
+    def fake(prompt):
+        calls.append(prompt)
+        ns = [int(x) for x in __import__("re").findall(r"n=(\d+)", prompt)]
+        return json.dumps([{"n": n, "spk": "own", "claims": []} for n in ns if n != 3]), {
+            "input_tokens": 10, "output_tokens": 5, "api_equiv_usd": 0.001}
+    monkeypatch.setattr(fs.hj, "call_model", fake)
+    out = tmp_path / "out.jsonl"
+    args = fs.argparse.Namespace(rows=str(rows), keys=None, out=str(out), guide=str(rows),
+                                 model="haiku", batch=2)
+    fs.cmd_run(args)
+    recs = [json.loads(l) for l in open(out)]
+    assert [r["parse_ok"] for r in recs] == [True, True, False]
+    fs.cmd_run(args)                                   # resumable: nothing left to do
+    assert len(calls) == 2 and len(open(out).readlines()) == 3
