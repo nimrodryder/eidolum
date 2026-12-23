@@ -1,0 +1,150 @@
+"""Two-list points form of the fair score (Nimrod 2026-12-23). DRAFT, OFF.
+
+Every forecast is worth up to 100: 50 for the direction and up to 50 for how
+exact the price was. A person gets two numbers:
+
+* Direction (0-50) = 50 x the share of all his forecasts whose direction came
+  true (the direction he said; the market comparison is a separate line).
+  Everyone is on the direction list.
+* Full score (0-100) = direction + the mean exactness over his forecasts WITH
+  a price, for people with at least ``MIN_PRICED`` priced forecasts. A correct
+  bare direction never lowers it; it only counts in the direction part.
+
+Exactness of one priced forecast, 0-50 (0 when the direction is wrong):
+    50 x share_of_way x w(r) / w(2)
+r = target distance in typical moves (hype law: capped at 5 typical moves),
+w(r) = 1 / E0(r), E0 = what a forecaster with no skill expects of
+[direction right] x share at that size, fitted on half of the Wall St
+analysts (2026-12-23, test-50-50/PREREG_RECAL.md) and frozen below. So target
+size alone does not move the score (no free ticket), an easy target that came
+true earns less than a bold one that came true (175->180: 33 of 50;
+175->260: 50), and targets bolder than 2 typical moves earn nothing extra.
+
+Pure functions. Uses services.fair_score.score_call for the share of the way,
+the minimum move, the hold rule and every reason to hold a call aside.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import asdict, dataclass
+from typing import Iterable
+
+from services.fair_score import DEFAULT_SETTINGS, score_call, typ_pct
+
+POINTS_VERSION = "P-1"
+MIN_PRICED = 20
+DIRECTION_POINTS = 50.0
+EXACT_POINTS = 50.0
+FLAT_ABOVE = 2.0   # typical moves; bolder targets earn no more per share
+
+# Frozen calibration (fit half, 2,830 analysts, 102,238 forecast slots). Changing
+# these numbers changes the rule: tests/test_fair_points.py pins their hash.
+R_GRID = (0.02000, 0.02162, 0.02338, 0.02528, 0.02733, 0.02955, 0.03195, 0.03454, 0.03734, 0.04038, 0.04365, 0.04720, 0.05103, 0.05517, 0.05965, 0.06449, 0.06973, 0.07539, 0.08151, 0.08812, 0.09528, 0.10301, 0.11138, 0.12042, 0.13019, 0.14076, 0.15219, 0.16454, 0.17790, 0.19234, 0.20796, 0.22484, 0.24309, 0.26283, 0.28417, 0.30723, 0.33218, 0.35914, 0.38830, 0.41982, 0.45390, 0.49075, 0.53059, 0.57366, 0.62023, 0.67058, 0.72502, 0.78388, 0.84752, 0.91632, 0.99071, 1.07113, 1.15809, 1.25210, 1.35375, 1.46365, 1.58247, 1.71093, 1.84983, 2.00000)
+E0_GRID = (0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44839, 0.44837, 0.44822, 0.44790, 0.44735, 0.44649, 0.44532, 0.44381, 0.44197, 0.43979, 0.43726, 0.43438, 0.43114, 0.42752, 0.42352, 0.41911, 0.41430, 0.40905, 0.40332, 0.39715, 0.39051, 0.38339, 0.37579, 0.36766, 0.35902, 0.34991, 0.34031, 0.33026, 0.31978, 0.30892, 0.29770)
+
+
+def _w(r: float) -> float:
+    r = min(max(r, R_GRID[0]), FLAT_ABOVE)
+    lr = math.log(r)
+    lg = [math.log(x) for x in R_GRID]
+    for i in range(1, len(lg)):
+        if lr <= lg[i]:
+            t = (lr - lg[i - 1]) / (lg[i] - lg[i - 1])
+            e0 = E0_GRID[i - 1] + t * (E0_GRID[i] - E0_GRID[i - 1])
+            return 1.0 / e0
+    return 1.0 / E0_GRID[-1]
+
+
+_W_TOP = _w(FLAT_ABOVE)
+
+
+@dataclass
+class ForecastPoints:
+    direction: float = 0.0          # 0..1 credit (holds: the hold rule's fraction)
+    exactness: float | None = None  # 0..50 when the forecast named a price, else None
+    held_reason: str | None = None
+
+    @property
+    def scored(self) -> bool:
+        return self.held_reason is None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def forecast_points(direction, start, end, target_low=None, target_high=None, days=None,
+                    source_flags: Iterable[str] = ()) -> ForecastPoints:
+    sc = score_call(direction, start, end, target_low, target_high, days, source_flags)
+    if not sc.scored:
+        return ForecastPoints(held_reason=sc.held_reason)
+    if sc.kind == "hold":
+        return ForecastPoints(direction=sc.won / DEFAULT_SETTINGS.direction_points)
+    right = 1.0 if sc.direction_right else 0.0
+    if sc.kind != "number":
+        return ForecastPoints(direction=right)
+    if not sc.direction_right:
+        return ForecastPoints(direction=0.0, exactness=0.0)
+    d = (direction or "").strip().lower()
+    typ = typ_pct(float(days), d)
+    dist = (sc.number_used - float(start)) / float(start) * 100.0
+    dist = dist if d == "bullish" else -dist
+    dcap = min(dist, DEFAULT_SETTINGS.hype_multiple * typ)
+    share = sc.share_of_way or 0.0
+    ex = EXACT_POINTS * share * _w(dcap / typ) / _W_TOP
+    return ForecastPoints(direction=right, exactness=min(ex, EXACT_POINTS))
+
+
+@dataclass
+class PersonPoints:
+    forecasts: int = 0
+    priced: int = 0
+    direction: float | None = None   # 0..50
+    exactness: float | None = None   # 0..50, mean over priced forecasts
+    full: float | None = None        # 0..100, only with MIN_PRICED+ priced forecasts
+
+    @property
+    def on_full_list(self) -> bool:
+        return self.full is not None
+
+
+def person_points(points: Iterable[ForecastPoints], min_priced: int = MIN_PRICED) -> PersonPoints:
+    ps = [p for p in points if p.scored]
+    if not ps:
+        return PersonPoints()
+    priced = [p.exactness for p in ps if p.exactness is not None]
+    dirp = DIRECTION_POINTS * sum(p.direction for p in ps) / len(ps)
+    ex = sum(priced) / len(priced) if priced else None
+    full = dirp + ex if (ex is not None and len(priced) >= min_priced) else None
+    return PersonPoints(forecasts=len(ps), priced=len(priced), direction=dirp, exactness=ex, full=full)
+
+
+def always_up_direction(calls: Iterable[tuple]) -> float | None:
+    """The guesser line: 'always up, no price' on the person's own forecasts.
+    calls: (start, end, days) per direction forecast."""
+    pts = [forecast_points("bullish", s, e, None, None, d) for s, e, d in calls]
+    pts = [p for p in pts if p.scored]
+    if not pts:
+        return None
+    return DIRECTION_POINTS * sum(p.direction for p in pts) / len(pts)
+
+
+def person_line(pp: PersonPoints, guesser: float | None = None) -> str | None:
+    if pp.direction is None:
+        return None
+    parts = [f"Direction {round(pp.direction)} of 50"]
+    if pp.on_full_list:
+        parts.append(f"exactness {round(pp.exactness)} of 50 = {round(pp.full)} of 100")
+    elif pp.priced:
+        parts.append(f"too few forecasts with a price to judge exactness ({pp.priced} of {MIN_PRICED})")
+    parts.append(f"a price in {pp.priced} of {pp.forecasts}")
+    if guesser is not None:
+        parts.append(f"always saying up would have scored {round(guesser)} of 50")
+    return " · ".join(parts)
+
+
+def points_fingerprint() -> str:
+    blob = json.dumps({"v": POINTS_VERSION, "min": MIN_PRICED, "flat": FLAT_ABOVE,
+                       "r": R_GRID, "e0": E0_GRID}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
