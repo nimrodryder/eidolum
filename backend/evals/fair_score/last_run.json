@@ -1,0 +1,175 @@
+{
+ "rule_version": "G-1",
+ "rule_fingerprint": "fe295469c626e46a",
+ "settings": {
+  "direction_points": 50.0,
+  "number_points": 50.0,
+  "typ_up_per_year": 20.0,
+  "typ_down_per_year": 16.5,
+  "typ_hold_per_year": 16.5,
+  "typ_floor_pct": 2.0,
+  "hype_multiple": 5.0,
+  "hold_rule": "smooth",
+  "hold_today_full_pct": 5.0,
+  "hold_today_half_pct": 10.0,
+  "hold_width_k": 2.25,
+  "far_off_ratio": 20.0,
+  "range_max_ratio": 2.0,
+  "shrink_points": 1500.0
+ },
+ "run_at_utc": "2026-12-23 08:24",
+ "dump_sha256_16": "cd6cd796e5886444",
+ "split_date": "2021-01-01",
+ "all_pass": true,
+ "failed": [],
+ "checks": {
+  "R1": {
+   "value": 0.025,
+   "pass": true,
+   "bar": "abs(corr(person percent, share of calls with a number)) <= 0.15 (Wall St, 30+ calls)"
+  },
+  "R2": {
+   "value": {
+    "no number": {
+     "pct": 49.7,
+     "beats_share_of_analysts": 64.0
+    },
+    "+1%": {
+     "pct": 49.9,
+     "beats_share_of_analysts": 64.8
+    },
+    "+5%": {
+     "pct": 49.6,
+     "beats_share_of_analysts": 63.3
+    },
+    "typ": {
+     "pct": 47.3,
+     "beats_share_of_analysts": 53.7
+    },
+    "2 typ": {
+     "pct": 42.9,
+     "beats_share_of_analysts": 34.3
+    },
+    "5 typ": {
+     "pct": 35.2,
+     "beats_share_of_analysts": 11.6
+    }
+   },
+   "best_minus_no_number_pts": 0.2,
+   "pass": true,
+   "bar": "no made-up forecaster beats 75% of analysts; best minus 'no number' <= 3 points"
+  },
+  "R3": {
+   "value_pts_below_typ": 12.1,
+   "pass": true,
+   "bar": "the 5x-typical forecaster is at least 5 points below the typical one"
+  },
+  "R4": {
+   "twins": 132278,
+   "points_below_vague": 0,
+   "percent_below_vague_share": 19.8,
+   "percent_above_vague_share": 4.8,
+   "pass": true,
+   "bar": "0 calls with a number have fewer points than the same call without one"
+  },
+  "R5": {
+   "today": -0.117,
+   "G": -0.162,
+   "people": 463,
+   "bar_value": -0.167,
+   "margin_to_bar": 0.005,
+   "standard_error": 0.046,
+   "inside_noise": true,
+   "pass": true,
+   "bar": "older-half vs newer-half rank corr not worse than today's by more than 0.05"
+  },
+  "R6": {
+   "by_volatility_third": {
+    "calm": 49.4,
+    "mid": 49.1,
+    "wild": 43.5
+   },
+   "spread_pts": 5.9,
+   "pass": true,
+   "bar": "typical-number forecaster: spread between calmest and wildest third <= 8 points"
+  },
+  "R7": {
+   "by_source": {
+    "article": {
+     "people": 1593,
+     "rank_corr_today": 0.944,
+     "top20_kept": 15,
+     "style_corr": 0.025
+    },
+    "x": {
+     "people": 33,
+     "rank_corr_today": 0.924,
+     "top20_kept": 17,
+     "style_corr": -0.164
+    },
+    "youtube": {
+     "people": 41,
+     "rank_corr_today": 0.932,
+     "top20_kept": 19,
+     "style_corr": -0.109
+    },
+    "yt_judge": {
+     "people": 41,
+     "rank_corr_today": 0.923,
+     "top20_kept": 19,
+     "style_corr": -0.176
+    }
+   },
+   "pass": true,
+   "bar": "rank corr with today's accuracy <= 0.97 on at least one source (else not worth a change)"
+  },
+  "R8": {
+   "value": -0.051,
+   "hold_mean_pct": 44.1,
+   "plain_direction_mean_pct": 47.8,
+   "pass": true,
+   "bar": "abs(corr(person percent, share of hold calls)) <= 0.15"
+  }
+ },
+ "reports": {
+  "typ_forecaster_by_group": {
+   "dir:bearish": 40.1,
+   "dir:bullish": 48.4,
+   "horizon:181-365d": 48.8,
+   "horizon:31-90d": 45.3,
+   "year:2012": 62.6,
+   "year:2013": 56.4,
+   "year:2014": 46.6,
+   "year:2015": 35.5,
+   "year:2016": 54.4,
+   "year:2017": 48.7,
+   "year:2018": 41.7,
+   "year:2019": 46.0,
+   "year:2020": 56.6,
+   "year:2021": 35.5,
+   "year:2022": 39.9,
+   "year:2023": 52.8,
+   "year:2024": 47.4,
+   "year:2025": 49.7,
+   "year:2026": 43.7
+  },
+  "wall_st_analysts": 1593,
+  "calls_after_merge_by_source": {
+   "article": 328438,
+   "x": 1248,
+   "youtube": 2634,
+   "yt_judge": 2133
+  },
+  "held_aside": {
+   "number_wrong_side": 27677,
+   "number_far_off_price": 2168
+  },
+  "hype_share_of_number_calls": 5.8,
+  "always_up_no_number_pct": 50.9,
+  "always_up_beats_share": 68.4,
+  "proven_50_today": 531,
+  "proven_50_new": 553,
+  "new_bar_keeping_today_share": 50.3,
+  "median_new_pct": 46.6
+ }
+}

@@ -168,6 +168,10 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
         # is a follow-up ship. Until it lands, exclude event_type='earnings'
         # rows from the default scorer so they stay outcome='pending' and
         # don't get incorrectly scored as a 90-day window_days call.
+        # Fair score (services/fair_score.py) — DRAFT, off unless the
+        # FAIR_SCORE_STORE switch is on AND migration 0029 has run.
+        from services.fair_score_store import fair_store_ready
+        fair_on = fair_store_ready(db)
         rows = db.execute(sql_text(r"""
             SELECT p.id, p.ticker, p.direction, p.target_price, p.entry_price,
                    p.evaluation_date, p.prediction_date, p.forecaster_id, p.window_days,
@@ -195,6 +199,10 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
               AND evaluation_deferred IS NOT TRUE
               """ + x_filter_bare + r"""
         """), {"now": now}).scalar() or 0
+        fair_ranges = {}
+        if fair_on:
+            from services.fair_score_store import load_fair_inputs
+            fair_ranges = load_fair_inputs(db, [r[0] for r in rows])
     finally:
         db.close()
 
@@ -522,6 +530,8 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                 "id": p["id"], "outcome": outcome, "ret": ret, "ep": ref,
                 "fid": p["forecaster_id"], "direction": direction, "summary": summary,
                 "spy_return": spy_return, "alpha": pred_alpha,
+                "fair": (_fair_for(p, direction, ref, eval_price, prices, fair_ranges)
+                         if fair_on else None),
             })
             affected_forecasters.add(p["forecaster_id"])
             if outcome in ("hit", "correct"):
@@ -557,6 +567,16 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                         "spy": u.get("spy_return"), "alp": u.get("alpha"),
                         "eval_at": now, "id": u["id"],
                     })
+                fair_rows = [(u["id"],) + u["fair"] for u in updates if u.get("fair")]
+                if fair_rows:
+                    try:
+                        from services.fair_score_store import write_fair_scores
+                        # SAVEPOINT: a failed fair-score write must not
+                        # abort today's outcome writes in this transaction.
+                        with db.begin_nested():
+                            write_fair_scores(db, fair_rows)
+                    except Exception as _fe:
+                        print(f"[HistEval] fair score write skipped: {_fe}")
                 for pid in no_data_updates:
                     db.execute(sql_text(
                         "UPDATE predictions SET outcome='no_data', evaluated_at=:now WHERE id=:id"
@@ -595,6 +615,30 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
         "remaining_tickers": max(remaining, 0),
         "backlog": max(backlog, 0),
     }
+
+
+def _fair_for(p, direction, ref, eval_price, prices, fair_ranges):
+    """Fair score (rule G) for one main-path call, beside today's outcome.
+    Uses the RAW stored target (rule G has its own hype law instead of the
+    target_sanity cap). Returns (FairScore, touched_target_on) or None.
+    Never raises: a failure here must not stop today's scoring."""
+    try:
+        from services.fair_score import is_undated, score_call, touched_target_on
+        lo, hi, tf_source = fair_ranges.get(p["id"], (None, None, None))
+        if lo is None and hi is None:
+            lo = p.get("target_price")
+        # The speaker gave no date: the window is the classifier's, never a
+        # deadline. Held aside here; jobs/no_date_check.py does the one-year check.
+        days = None if is_undated(tf_source) else p.get("window_days")
+        sc = score_call(direction, ref, eval_price, lo, hi, days)
+        touched = None
+        if sc.number_used is not None:
+            touched = touched_target_on(direction, sc.number_used, prices,
+                                        p.get("prediction_date"), p.get("evaluation_date"))
+        return (sc, touched)
+    except Exception as e:
+        print(f"[HistEval] fair score skipped for id={p.get('id')}: {e}")
+        return None
 
 
 # ── Three-tier scoring thresholds ──────────────────────────────────────────
