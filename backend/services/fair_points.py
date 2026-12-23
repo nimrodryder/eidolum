@@ -157,6 +157,13 @@ def forecast_points(direction, start, end, target_low=None, target_high=None, da
         return ForecastPoints(held_reason=kind)
     target_low = None if _num(target_low) is not None and _num(target_low) <= 0 else target_low
     target_high = None if _num(target_high) is not None and _num(target_high) <= 0 else target_high
+    # Very wide range (C21, Nimrod 2026-12-23 12:57 UTC): points on the direction
+    # only, left out of the priced share. "Wide" = high above range_max_ratio x
+    # low (2x, the recommended line; exactly 2x is still scored by its middle).
+    lo, hi = _num(target_low), _num(target_high)
+    if lo is not None and hi is not None and min(lo, hi) > 0 and \
+            max(lo, hi) > DEFAULT_SETTINGS.range_max_ratio * min(lo, hi):
+        target_low = target_high = None
     why = date_hold_reason(timeframe_source, source_type) if source_type is not None else None
     if why:
         return ForecastPoints(held_reason=why)

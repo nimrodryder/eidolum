@@ -205,3 +205,16 @@ def test_bearish_on_the_stock_with_a_time_is_on_the_direction_list_without_one_i
                                  source_type="youtube")
     assert timed.scored and timed.direction == 1.0 and timed.exactness is None
     assert not untimed.scored and untimed.held_reason == "no_date"
+
+
+def test_a_very_wide_range_counts_on_the_direction_only():
+    # His C21, 2026-12-23 12:57 UTC: "100 to 500 within a year" = direction points only, not in
+    # the priced share. Exactly 2x is an ordinary range, still scored by its middle.
+    wide = fp.forecast_points("bullish", 80, 150, 100, 500, 365, timeframe_source="explicit",
+                              source_type="youtube")
+    bare = fp.forecast_points("bullish", 80, 150, None, None, 365, timeframe_source="explicit",
+                              source_type="youtube")
+    assert wide == bare and wide.scored and wide.exactness is None and wide.direction == 1.0
+    edge = fp.forecast_points("bullish", 80, 150, 100, 200, 365, timeframe_source="explicit",
+                              source_type="youtube")
+    assert edge.scored and edge.exactness is not None
