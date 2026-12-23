@@ -250,6 +250,8 @@ HYPE_ZERO = re.compile(r"\bgo(?:ing|es)? to zero\b|\bworth (?:absolutely )?nothi
 COMPARISON = re.compile(
     r"\b(?:beat|outperform|underperform|lag)s?\b(?:ing)?\s+(?:the\s+)?(?:market|s&p|s&p\s*500|spy|nasdaq|qqq|index|dow)\b|"
     r"\b(?:out|under)perform(?:s|ing)?\b|\b(?:more|less) than (?:the\s+)?(?:market|s&p|nasdaq|index|spy|qqq)\b", re.I)
+MAGNITUDE = re.compile(r"\b(?:million|billion|trillion|thousand|grand)\b|\b\d+(?:\.\d+)?\s?[kKmM]\b|"
+                       r"\d{1,3}(?:,\d{3})+", re.I)
 SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
@@ -334,6 +336,7 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     if unknown_window:
         flags.append(pic._flag("window_unknown", "mark", "no window data for this call"))
     shaped["timeframe_days"] = to_float(call.get("timeframe_days"))
+    quote_text = str(call.get("verbatim_quote") or call.get("quote") or "")
     is_crypto = (lambda t: ctx.is_crypto(t)) if ctx.coins is not None else None
     crypto = ctx.is_crypto(ticker)
     for f in pic.check_call(shaped, transcript=text, title=title, price=price,
@@ -343,8 +346,22 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
         if f["code"] == "target_far" and not crypto:
             # A stock target over 5x or under 0.2x the price is held until it is
             # checked (NIO 653 at 4.03, V 44 at 371, a year read as a target).
-            # Coins keep the mark only: real "BTC to 1M" calls are common.
             f = pic._flag("target_extreme_stock", "block", f["detail"])
+        elif f["code"] == "target_far" and crypto:
+            # Coins are held too (coordinator 2026-12-23 13:15): XRP "312" meaning
+            # $3.12 at 3.04 passed as said. Real "BTC to 1M" calls wait for a
+            # reader. At 50x or more with no magnitude word in the quote itself
+            # ("million", "100k", "10,000") it is a scale error with a suggestion.
+            tg, ratio = to_float(call.get("price_target")), None
+            if tg and price:
+                ratio = tg / price
+            if ratio and (ratio >= 50 or ratio <= 0.02) and not MAGNITUDE.search(quote_text):
+                f = pic._flag("target_scale", "block",
+                              f"coin target {tg:g} vs price {price:g} (x{ratio:.3g}), no magnitude "
+                              "word in the quote; decimal point probably lost",
+                              suggested=pic.suggest_scale(tg, price, shaped["direction"]))
+            else:
+                f = pic._flag("target_extreme_coin", "block", f["detail"])
         flags.append(f)
     # Owner's rule (2026-12-23 10:15): "probably" / "likely" stay out, even next
     # to a firm verb. A free word check on the quote, before any model stage.

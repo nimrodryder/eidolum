@@ -438,7 +438,7 @@ def test_db_context_export_on_postgres(tmp_path, monkeypatch):
     assert src[0]["publish_date"] == "2026-03-04"
 
 
-def test_extreme_stock_target_held_but_coin_only_marked():
+def test_extreme_stock_and_coin_targets_held():
     text = "visa goes down to 44 dollars this year. bitcoin to 1,000,000 dollars this cycle"
     prices = gate.Prices([{"ticker": "V", "date": "2026-12-01", "close": 371},
                           {"ticker": "BTC", "date": "2026-12-01", "close": 90000}])
@@ -449,7 +449,8 @@ def test_extreme_stock_target_held_but_coin_only_marked():
     assert "target_extreme_stock" in d["reasons"]
     d = one(call("2", ticker="BTC", price_target=1000000,
                  verbatim_quote="bitcoin to 1,000,000 dollars this cycle"), context=cx)
-    assert "target_extreme_stock" not in d["reasons"] and "target_far" in d["marks"]
+    # coins are held too since 2026-12-23 13:15; a magnitude word means no rescale
+    assert "target_extreme_coin" in d["reasons"] and "target_scale" not in d["reasons"]
 
 
 def test_site_row_itself_is_not_already_on_site():
@@ -640,3 +641,16 @@ def test_looks_like_heading_is_probably_but_flat_heading_is_not():
     assert gate.SOFT_WORDS.search("looks like it is heading to 16")
     assert gate.SOFT_WORDS.search("looks like it's on the way to 16")
     assert not gate.SOFT_WORDS.search("it is on the way to 16")
+
+
+def test_coin_target_far_from_price_is_held():
+    # XRP "312" meaning $3.12 (coordinator 2026-12-23 13:15): a scale error.
+    q = "once we confirm above 3.08 we push back up to 312"
+    d = one(call("1", ticker="XRP", price_target=312, verbatim_quote=q, source_text="a " + q + " b"))
+    assert "target_scale" in d["reasons"] and d["status"] == "held", d
+    f = next(x for x in d["flags"] if x["code"] == "target_scale")
+    assert f.get("suggested") == 3.12
+    # a real far coin call said with a magnitude word is held for a reader, not rescaled
+    q2 = "xrp goes to 50 dollars, a 25x, maybe a thousand percent"
+    d2 = one(call("2", ticker="XRP", price_target=50, verbatim_quote=q2, source_text="a " + q2 + " b"))
+    assert "target_extreme_coin" in d2["reasons"] and "target_scale" not in d2["reasons"], d2

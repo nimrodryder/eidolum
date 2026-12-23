@@ -8,7 +8,8 @@ so it lives in the project's private files, never in this public repo. This
 folder keeps only the runner, the bars and the results (counts, no text).
 
     python3 -m scripts.batch_checks.planted.planted_test \
-        --planted planted.jsonl --key answer_key.csv --coins coins.txt [--record]
+        --planted planted_v2.jsonl --key answer_key_v2.csv --coins coins.txt [--record]
+(v2 = v1 plus 3 coin targets with the decimal lost in the spoken words, 2026-12-23.)
 
 "Caught" = not a site candidate. A duplicate counts as caught when either copy
 of the pair is held (which one stays is arbitrary), and the kept source of a
