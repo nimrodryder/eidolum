@@ -111,3 +111,27 @@ def test_speech_mode_sends_pinned_block_whole(tmp_path, monkeypatch):
         fs.cmd_run(fs.argparse.Namespace(rows=str(bad), keys=None, out=str(tmp_path / "o2.jsonl"),
                                          guide=str(rows), model="haiku", batch=10, context_chars=0,
                                          speech=str(sp)))
+
+
+def test_fuzzy_context_places_inexact_quote_and_is_opt_in():
+    filler = " ".join(f"w{i}" for i in range(400))
+    said = "and honestly i think the stock is going to hit two hundred dollars by the end of next year folks"
+    text = filler + " " + said + " " + filler
+    # The stored call has a slightly different wording than the stored text.
+    quote = "I think the stock is going to hit 200 dollars by the end of next year"
+    ctx, how = fs.locate_context(quote, text, 600)
+    assert how == "none" and ctx == quote                     # default: exact only, unchanged
+    ctx, how = fs.locate_context(quote, text, 600, fuzzy=True)
+    assert how == "fuzzy" and "going to hit two hundred dollars" in ctx and len(ctx) <= 600
+    # An exact quote is still found the old way, also with fuzzy on.
+    assert fs.locate_context(said, text, 600, fuzzy=True)[1] == "exact"
+    # Unrelated words do not get placed by one stray 4-word run.
+    stray = "w10 w11 w12 w13 plus many other words that are nowhere in the text at all here"
+    assert fs.locate_context(stray, text, 600, fuzzy=True)[1] == "none"
+    # add_context records how each row was found; fallback only when nothing matched.
+    rows = [{"n": 1, "quote": quote, "video_id": "v1"},
+            {"n": 2, "quote": stray, "video_id": "v1", "context_fallback": "stored words"},
+            {"n": 3, "quote": said, "video_id": "v1"}]
+    fs.add_context(rows, {"v1": text}, 600, None, fuzzy=True)
+    assert [r["context_match"] for r in rows] == ["fuzzy", "fallback", "exact"]
+    assert [r["context_found"] for r in rows] == [True, False, True]

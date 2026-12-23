@@ -15,6 +15,12 @@ with --guide; only the part after its first "---" line is sent).
 is for the filter exam: rows carry exam_id and get the pinned block the label
 readers saw, whole; the file's sha256 is printed so it can be checked against
 the exam's pin.
+  python3 scripts/fact_sheets.py context-check ROWS.jsonl [--fuzzy-context] [--context-chars N]
+
+--fuzzy-context (run, check, context-check; off by default) places a quote that
+is not word-exact in the stored text by its 4-word runs; each output line says
+how its text was found (context_match: exact, fuzzy, fallback, none, speech).
+context-check counts that per source without calling a model; read-only.
   python3 scripts/fact_sheets.py export-live ROWS.jsonl [--sources youtube,x]
 
 export-live writes the YouTube and X calls that the site shows today (the same
@@ -77,16 +83,63 @@ def row_video(r: dict) -> str:
 CONTEXT_CHARS = hj.CONTEXT_CHARS     # whole window around the quote; --context-chars changes it
 
 
-def cut_context(quote: str, text: str, width: int) -> tuple[str, bool]:
-    """Same cut as the held-calls judge (normalised text), with a chosen window."""
+def cut_context(quote: str, text: str, width: int, fuzzy: bool = False) -> tuple[str, bool]:
+    """Same cut as the held-calls judge (normalised text), with a chosen window.
+    With fuzzy, a quote that is not word-exact in the text is placed by its
+    4-word runs instead (see fuzzy_locate)."""
+    ctx, how = locate_context(quote, text, width, fuzzy)
+    return ctx, how in ("exact", "fuzzy")
+
+
+def fuzzy_locate(q: str, t: str, k: int = 4) -> int:
+    """Start of the quote in t when it is not word-exact there (older live calls
+    were matched to timed captions, not to the stored text). Every k-word run of
+    the quote that occurs in t votes for a start; the start with the most votes
+    wins if at least 2 runs and a quarter of all runs agree on it. -1 if none."""
+    qw = q.split()
+    if len(qw) < k + 1:
+        return -1
+    offs, pos = [], 0
+    for w in qw:
+        offs.append(pos)
+        pos += len(w) + 1
+    pad = " " + t + " "
+    votes = []
+    for j in range(len(qw) - k + 1):
+        run = " " + " ".join(qw[j:j + k]) + " "
+        at = pad.find(run)
+        hits = 0
+        while at >= 0 and hits < 20:
+            votes.append(at - offs[j])
+            hits += 1
+            at = pad.find(run, at + 1)
+    if not votes:
+        return -1
+    votes.sort()
+    slack = max(40, len(q) // 2)
+    best, best_n, lo = -1, 0, 0
+    for hi, v in enumerate(votes):
+        while v - votes[lo] > slack:
+            lo += 1
+        if hi - lo + 1 > best_n:
+            best_n, best = hi - lo + 1, votes[(lo + hi) // 2]
+    need = max(2, (len(qw) - k + 1 + 3) // 4)
+    return max(0, best) if best_n >= need else -1
+
+
+def locate_context(quote: str, text: str, width: int, fuzzy: bool = False) -> tuple[str, str]:
+    """(window, how): how is exact, fuzzy or none (then the window is the quote alone)."""
     from jobs.youtube_classifier import _norm_for_quote
     q = _norm_for_quote(quote)
     t = _norm_for_quote(text or "")
+    how = "exact"
     i = t.find(q) if len(q.split()) >= 4 else -1
+    if i < 0 and fuzzy and t:
+        i, how = fuzzy_locate(q, t), "fuzzy"
     if i < 0:
-        return quote, False
+        return quote, "none"
     half = max(0, (width - len(q)) // 2)
-    return t[max(0, i - half):min(len(t), i + len(q) + half)], True
+    return t[max(0, i - half):min(len(t), i + len(q) + half)], how
 
 
 def load_speech(path: str) -> tuple[dict, str]:
@@ -102,17 +155,18 @@ def load_speech(path: str) -> tuple[dict, str]:
 
 
 def add_context(rows: list[dict], texts: dict, width: int | None = None,
-                speech: dict | None = None) -> None:
+                speech: dict | None = None, fuzzy: bool = False) -> None:
     width = width or CONTEXT_CHARS
     for r in rows:
         if speech is not None:
             # Exam mode: the pinned block, whole and uncut, so sheets and labels see the same text.
             r["context"], r["context_found"], r["context_whole"] = speech[int(r["exam_id"])], True, True
+            r["context_match"] = "speech"
             continue
-        ctx, found = cut_context(r.get("quote") or "", texts.get(row_video(r), ""), width)
-        if not found and r.get("context_fallback"):
-            ctx, found = r["context_fallback"], False
-        r["context"], r["context_found"] = ctx, found
+        ctx, how = locate_context(r.get("quote") or "", texts.get(row_video(r), ""), width, fuzzy)
+        if how == "none" and r.get("context_fallback"):
+            ctx, how = r["context_fallback"], "fallback"
+        r["context"], r["context_found"], r["context_match"] = ctx, how in ("exact", "fuzzy"), how
 
 
 LIVE_SQL = """
@@ -259,8 +313,9 @@ def cmd_run(args) -> int:
         db = hj.rsr._session(engine)
         texts = hj.rsr.fetch_texts(db, vids)
         db.rollback()
-    add_context(todo, texts, width, speech)
-    mode = "speech" if speech is not None else f"window{width}"
+    fuzzy = bool(getattr(args, "fuzzy_context", False))
+    add_context(todo, texts, width, speech, fuzzy)
+    mode = "speech" if speech is not None else f"window{width}" + ("_fuzzy" if fuzzy else "")
     guide = guide_text(args.guide)
     usage_path = Path(str(out) + ".usage.jsonl")
     for i in range(0, len(todo), args.batch):
@@ -281,7 +336,8 @@ def cmd_run(args) -> int:
                 s = sheets.get(int(r["n"]))
                 f.write(json.dumps({"n": r["n"], "key": r.get("key", ""), "model": args.model,
                                     "context": mode,
-                                    "context_found": r["context_found"], "parse_ok": s is not None,
+                                    "context_found": r["context_found"],
+                                    "context_match": r.get("context_match", ""), "parse_ok": s is not None,
                                     "error": err if s is None else "", "sheet": s}) + "\n")
         with open(usage_path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"rows": len(batch), "model": args.model, "context": mode,
@@ -304,7 +360,7 @@ def cmd_check(args) -> int:
             db = hj.rsr._session(engine)
             texts = hj.rsr.fetch_texts(db, vids)
             db.rollback()
-        add_context(rows, texts, width, speech)
+        add_context(rows, texts, width, speech, bool(getattr(args, "fuzzy_context", False)))
         ctx = {r["n"]: _squash((r.get("quote") or "") + " " + (r.get("context") or "")) for r in rows}
     words = found = 0
     misses = []
@@ -332,6 +388,33 @@ def cmd_check(args) -> int:
     return 0
 
 
+def cmd_context_check(args) -> int:
+    """How each row's text would be found (no model call): exact, fuzzy, stored fallback or none."""
+    from collections import Counter
+    rows = load_rows(args.rows, args.keys)
+    width, _ = context_args(args, rows)
+    vids = sorted({row_video(r) for r in rows} - {""})
+    texts = {}
+    if vids:
+        engine = hj.rsr._engine()
+        db = hj.rsr._session(engine)
+        texts = hj.rsr.fetch_texts(db, vids)
+        db.rollback()
+    add_context(rows, texts, width, None, args.fuzzy_context)
+    out = {}
+    for src in sorted({r.get("source", "youtube" if row_video(r) else "x") for r in rows}):
+        rs = [r for r in rows if r.get("source", "youtube" if row_video(r) else "x") == src]
+        lens = sorted(len(r["context"] or "") for r in rs if r["context_match"] == "fallback")
+        out[src] = {
+            "rows": len(rs),
+            "with_stored_text": sum(1 for r in rs if texts.get(row_video(r))),
+            "match": dict(Counter(r["context_match"] for r in rs)),
+            "fallback_chars_p10_p50_p90": [lens[int(len(lens) * q)] for q in (0.1, 0.5, 0.9)] if lens else None,
+        }
+    print(json.dumps({"window": width, "fuzzy": args.fuzzy_context, **out}, indent=1))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -346,7 +429,13 @@ def main(argv=None) -> int:
     c.add_argument("out")
     c.add_argument("--rows")
     c.add_argument("--keys")
-    for p_ in (r, c):
+    k = sub.add_parser("context-check")
+    k.add_argument("rows")
+    k.add_argument("--keys")
+    for p_ in (r, c, k):
+        p_.add_argument("--fuzzy-context", action="store_true",
+                        help="place quotes that are not word-exact in the stored text by their 4-word runs")
+    for p_ in (r, c, k):
         p_.add_argument("--context-chars", type=int, default=0,
                         help=f"whole window around the quote (default {hj.CONTEXT_CHARS})")
         p_.add_argument("--speech", help="exam mode: JSONL of {exam_id, text}; each row's exam_id "
@@ -355,7 +444,8 @@ def main(argv=None) -> int:
     e.add_argument("rows")
     e.add_argument("--sources", default="youtube,x")
     args = ap.parse_args(argv)
-    return {"run": cmd_run, "check": cmd_check, "export-live": cmd_export_live}[args.cmd](args)
+    return {"run": cmd_run, "check": cmd_check, "export-live": cmd_export_live,
+            "context-check": cmd_context_check}[args.cmd](args)
 
 
 if __name__ == "__main__":
