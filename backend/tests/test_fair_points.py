@@ -169,3 +169,39 @@ def test_sometime_call_without_a_price_is_kept_with_us_off_both_lists():
     priced = fp.forecast_points("bearish", 100, 90, 90, 90, 365, timeframe_source="explicit",
                                 source_type="youtube", said_sometime=True)
     assert priced.scored and priced.exactness is not None
+
+
+def test_comparison_scenarios_and_probably_calls_are_kept_with_us_off_both_lists():
+    # His C14/C15 and the "probably" words (definition page v1.11, 2026-12-23 12:28-12:31 UTC).
+    dated = fp.forecast_points("bullish", 100, 120, 120, 120, 365, timeframe_source="explicit",
+                               source_type="youtube")
+    for kind in ("comparison", "scenarios", "probably"):
+        held = fp.forecast_points("bullish", 100, 120, 120, 120, 365, timeframe_source="explicit",
+                                  source_type="youtube", kept_with_us=kind)
+        assert (held.held_reason, held.scored) == (kind, False)
+        assert fp.person_points([dated, held]) == fp.person_points([dated])
+    try:
+        fp.forecast_points("bullish", 100, 120, kept_with_us="maybe")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an unknown kind must not be scored silently")
+
+
+def test_going_to_zero_is_a_call_down_never_a_target_of_zero():
+    # His words rule: "going to zero" = direction down only. A stored target of 0 is dropped.
+    z = fp.forecast_points("bearish", 100, 60, 0, 0, 365, timeframe_source="explicit",
+                           source_type="youtube")
+    bare = fp.forecast_points("bearish", 100, 60, None, None, 365, timeframe_source="explicit",
+                              source_type="youtube")
+    assert z == bare and z.exactness is None and z.direction == 1.0
+
+
+def test_bearish_on_the_stock_with_a_time_is_on_the_direction_list_without_one_it_is_not():
+    # His C16: "I'm bearish on the stock" + a time = direction points; no time = none.
+    timed = fp.forecast_points("bearish", 100, 90, None, None, 180, timeframe_source="explicit",
+                               source_type="youtube")
+    untimed = fp.forecast_points("bearish", 100, 90, None, None, 180, timeframe_source="none",
+                                 source_type="youtube")
+    assert timed.scored and timed.direction == 1.0 and timed.exactness is None
+    assert not untimed.scored and untimed.held_reason == "no_date"

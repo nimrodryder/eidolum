@@ -111,6 +111,11 @@ WALLST_SOURCE_TYPES = frozenset({"article"})
 SAID_A_TIME = "explicit"
 # held_reason of a no-price "sometime within the period" call (C12).
 SOMETIME = "sometime"
+# Kinds of call the owner keeps with us only, on neither list and unpublished
+# (definition page v1.11): C15 "will beat the market", C14 several scenarios
+# with different numbers, and the "probably" group (a stated chance above 50%,
+# "my guess", "should" on the price). Decided where the call is stored.
+KEPT_WITH_US = frozenset({"comparison", "scenarios", "probably"})
 
 
 def date_hold_reason(timeframe_source, source_type) -> str | None:
@@ -134,13 +139,24 @@ def off_lists_no_date(timeframe_source, source_type) -> bool:
 
 def forecast_points(direction, start, end, target_low=None, target_high=None, days=None,
                     source_flags: Iterable[str] = (), timeframe_source=None,
-                    source_type=None, said_sometime: bool = False) -> ForecastPoints:
+                    source_type=None, said_sometime: bool = False,
+                    kept_with_us: str | None = None) -> ForecastPoints:
     """timeframe_source / source_type: the stored row's fields. A YouTube or X
     call is scored only when timeframe_source says the speaker gave a time;
     otherwise it is held ('no_date' or 'date_not_recorded'), even when the row
     carries a window the reader filled in. Anything that scores stored rows
     must pass source_type; leaving it out is only for the bare math (tests,
-    made-up forecasters)."""
+    made-up forecasters).
+    kept_with_us: one of KEPT_WITH_US -> held under that name, on neither list.
+    A target of 0 or below is never a target ("going to zero" is a call down,
+    direction only)."""
+    kind = str(kept_with_us or "").strip().lower()
+    if kind:
+        if kind not in KEPT_WITH_US:
+            raise ValueError(f"unknown kept_with_us kind: {kept_with_us!r}")
+        return ForecastPoints(held_reason=kind)
+    target_low = None if _num(target_low) is not None and _num(target_low) <= 0 else target_low
+    target_high = None if _num(target_high) is not None and _num(target_high) <= 0 else target_high
     why = date_hold_reason(timeframe_source, source_type) if source_type is not None else None
     if why:
         return ForecastPoints(held_reason=why)
