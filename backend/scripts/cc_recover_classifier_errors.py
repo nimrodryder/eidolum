@@ -1221,6 +1221,8 @@ def main() -> int:
                     continue
                 _TRANSCRIPT_CACHE[vid] = d
                 if vid in res and d.get("status") == "ok" and d.get("text"):
+                    from jobs.evidence_files import save_segments
+                    save_segments(vid, d)
                     try:
                         from jobs.video_transcript_store import persist_transcript
                         _m = meta.get(vid, {})
@@ -1272,6 +1274,10 @@ def main() -> int:
             # for it. Idempotent (first capture wins); never raises.
             _d = _TRANSCRIPT_CACHE.get(vid) or {}
             if _d.get("status") == "ok" and _d.get("text"):
+                # The caption lines with their times, kept the moment they
+                # are fetched (files only, off unless EVIDENCE_DIR is set).
+                from jobs.evidence_files import save_segments
+                save_segments(vid, _d)
                 try:
                     from jobs.video_transcript_store import persist_transcript
                     _m = meta.get(vid, {})

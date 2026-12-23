@@ -1512,6 +1512,10 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
     transcript_lang: str | None = None
     rich = fetch_transcript_with_timestamps(video_id)
     if rich.get("status") == "ok" and rich.get("text"):
+        # Keep the time of every caption line (files only, off unless
+        # EVIDENCE_DIR is set; never raises). See jobs/evidence_files.py.
+        from jobs.evidence_files import save_segments
+        save_segments(video_id, rich)
         transcript_data = rich
         text = rich["text"]
         transcript_status = rich.get("lang") or "ok"
@@ -1993,6 +1997,17 @@ def _record_processed_video(db, video_id, channel_name, title, description, publ
     Uses ON CONFLICT (youtube_video_id) DO UPDATE so V1 rows (without
     pipeline_version) get re-stamped with V2 once they're re-processed.
     """
+    # The upsert below replaces the old status and its date. Write both to
+    # the status log first (files only, off unless EVIDENCE_DIR is set).
+    from jobs import evidence_files
+    if evidence_files.evidence_dir() is not None:
+        _prev_status, _prev_at = evidence_files.previous_status(db, video_id)
+        evidence_files.log_status(
+            video_id, transcript_status, _prev_status, _prev_at,
+            seen_before=_prev_at is not None or _prev_status is not None,
+            transcript_chars=transcript_chars, predictions=prediction_count,
+            pipeline_version=PIPELINE_VERSION,
+        )
     try:
         db.execute(sql_text("""
             INSERT INTO youtube_videos
