@@ -23,6 +23,10 @@ const SCORED_LABEL = {
   miss: { text: 'WRONG', cls: 'bg-negative/10 text-negative border-negative/20' },
 };
 
+// Any other stored outcome (unresolved, needs_review, ...) gets a plain
+// "not scored" card; before, the status card was empty (re-check 12-23).
+const KNOWN_OUTCOMES = new Set(['hit', 'near', 'miss', 'pending', 'correct', 'incorrect']);
+
 export default function PredictionView() {
   const { predictionId } = useParams();
   const [searchParams] = useSearchParams();
@@ -138,6 +142,16 @@ export default function PredictionView() {
               <div className="text-xs text-muted mt-2">{data.evaluation_window_days} day window &middot; Expires {formatDate(data.expires_at)}</div>
             </div>
           )}
+          {data.outcome && !KNOWN_OUTCOMES.has(data.outcome) && (
+            <div className="text-center">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-bold text-lg mb-2 border border-border text-text-secondary">
+                NOT SCORED
+              </div>
+              <div className="text-xs text-muted max-w-sm mx-auto">
+                This call could not be checked, so it does not count toward any record.
+              </div>
+            </div>
+          )}
           {data.outcome === 'correct' && (
             <div className="text-center">
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-positive/10 text-positive border border-positive/20 font-mono font-bold text-lg mb-2">
@@ -166,7 +180,9 @@ export default function PredictionView() {
         </div>
 
         {/* ── REACTIONS ───────────────────────────────────────────────── */}
-        <div className="card mb-4">
+        {/* empty:hidden — ReactionBar draws nothing for a signed-out visitor
+            when no one has reacted; the card was an empty box (re-check 12-23). */}
+        <div className="card mb-4 empty:hidden">
           <ReactionBar predictionId={parseInt(predictionId)} source={source} outcome={data.outcome} />
         </div>
 
