@@ -362,3 +362,18 @@ def test_reader_extra_rules_go_before_the_videos(tmp_path, monkeypatch):
     monkeypatch.delenv("EXAM_READER_EXTRA_RULES")
     assert ex._extra_rules() is None
     assert ex._with_extra("P", None) == "P"
+
+
+def test_hand_videos_build_keeps_videos_with_no_hand_items(tmp_path, capsys):
+    """A whole video read by hand with nothing found is still a hand-read video:
+    its reader items must count as extras, so build must not drop it."""
+    from scripts.prediction_judge.exam import hand_videos as hv
+    t = tmp_path / "t.jsonl"
+    t.write_text(json.dumps({"video_id": "v1", "transcript": "abc NVDA to 200 next year"}) + "\n"
+                 + json.dumps({"video_id": "v2", "transcript": "nothing here"}) + "\n", encoding="utf-8")
+    h = tmp_path / "h.csv"
+    h.write_text("video_id,label,ticker,locator,char_offset\nv1,P,NVDA,NVDA to 200,4\n", encoding="utf-8")
+    assert hv.main(["build", str(tmp_path / "snap"), "--transcripts", f"{t}:g1", "--hand-list", str(h)]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert [ln.split(",")[0] for ln in lines[1:]] == ["v1", "v2"]
+    assert lines[2].split(",")[1] == "g1" and lines[2].split(",")[4:] == ["0", "0"]
