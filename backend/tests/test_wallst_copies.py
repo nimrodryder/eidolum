@@ -108,9 +108,32 @@ def test_duplicate_filter_is_off_until_the_migration_runs(monkeypatch):
     assert "is_duplicate_copy" not in pf.hedged_filter_sql("p")
     monkeypatch.setenv("HIDE_DUPLICATE_COPIES", "on")
     importlib.reload(pf)
+    monkeypatch.setattr(pf, "_duplicate_column_ready", lambda: True)
     assert "COALESCE(p.is_duplicate_copy, FALSE) = FALSE" in pf.hedged_filter_sql("p")
+    # switched on before the migration: no clause, so no query breaks
+    monkeypatch.setattr(pf, "_duplicate_column_ready", lambda: False)
+    assert "is_duplicate_copy" not in pf.hedged_filter_sql("p")
     monkeypatch.delenv("HIDE_DUPLICATE_COPIES")
     importlib.reload(pf)
+
+
+def test_duplicate_column_check_rechecks_a_missing_column(monkeypatch):
+    import routers._prediction_filters as pf
+    calls = []
+
+    class Insp:
+        def get_columns(self, table):
+            calls.append(table)
+            return [{"name": "id"}]
+    import sqlalchemy
+    monkeypatch.setattr(sqlalchemy, "inspect", lambda engine: Insp())
+    monkeypatch.setitem(pf._DUP_COLUMN, "ok", None)
+    assert pf._duplicate_column_ready() is False
+    assert pf._duplicate_column_ready() is False      # cached for 5 minutes
+    assert len(calls) == 1
+    monkeypatch.setitem(pf._DUP_COLUMN, "checked", 0.0)
+    assert pf._duplicate_column_ready() is False and len(calls) == 2
+    monkeypatch.setitem(pf._DUP_COLUMN, "ok", None)
 
 
 def test_bulk_day_siblings_do_not_teach_a_wrong_listing():

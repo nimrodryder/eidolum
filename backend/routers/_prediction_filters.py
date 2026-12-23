@@ -77,6 +77,34 @@ HIDE_DUPLICATE_COPIES = (
     in ("on", "true", "1", "yes")
 )
 
+# Switched on before the migration, the clause would break every query that
+# uses this filter (rehearsal 2026-12-23: ProgrammingError on the whole site).
+# So the clause is added only once the column is seen; a missing column is
+# looked for again every 5 minutes and logged.
+_DUP_COLUMN = {"ok": None, "checked": 0.0}
+
+
+def _duplicate_column_ready() -> bool:
+    import time
+    if _DUP_COLUMN["ok"]:
+        return True
+    if _DUP_COLUMN["ok"] is False and time.time() - _DUP_COLUMN["checked"] < 300:
+        return False
+    ok = False
+    try:
+        from sqlalchemy import inspect
+        from database import engine
+        ok = any(c["name"] == "is_duplicate_copy" for c in inspect(engine).get_columns("predictions"))
+    except Exception:
+        ok = False
+    if not ok:
+        import logging
+        logging.getLogger(__name__).warning(
+            "HIDE_DUPLICATE_COPIES is on but predictions.is_duplicate_copy is missing "
+            "(migration 0030 not run): copies stay visible until it is")
+    _DUP_COLUMN.update(ok=ok, checked=time.time())
+    return ok
+
 # 2026-06-21 no-gradeable-claim — hide NOT_GRADEABLE rows
 # (is_no_gradeable_claim: vague preference / buy-wishlist / hedged non-call
 # with no number AND no stock-direction stance). The gold-anchor root cause
@@ -235,7 +263,7 @@ def hedged_filter_sql(table_alias: str = "p", include_alt_sources: bool = False)
         parts.append(
             f" AND COALESCE({table_alias}.is_no_gradeable_claim, FALSE) = FALSE"
         )
-    if HIDE_DUPLICATE_COPIES:
+    if HIDE_DUPLICATE_COPIES and _duplicate_column_ready():
         parts.append(
             f" AND COALESCE({table_alias}.is_duplicate_copy, FALSE) = FALSE"
         )
