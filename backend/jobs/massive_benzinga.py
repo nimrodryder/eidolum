@@ -339,6 +339,13 @@ def _process_rating(rating: dict, db: Session) -> bool:
     if isinstance(result, dict):
         source_url = result.get("source_url", source_url)
 
+    # One action, one row: stop copies a few days apart and foreign-listing
+    # copies (services/wallst_copies.py, kill switch WALLST_COPY_GATE).
+    from services.wallst_copies import copy_reason
+    if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                   prediction_date=pred_date, context=context, target_price=target_price):
+        return False
+
     # Insert
     pred = Prediction(
         forecaster_id=forecaster.id, ticker=ticker, direction=direction,

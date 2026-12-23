@@ -493,6 +493,11 @@ def _insert_rating(rating: dict, db) -> bool:
     if isinstance(result, dict):
         source_url = result.get("source_url", source_url)
 
+    from services.wallst_copies import copy_reason
+    if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                   prediction_date=pred_date, context=context, target_price=target_price):
+        return False
+
     db.add(Prediction(
         forecaster_id=forecaster.id, ticker=ticker, direction=direction,
         prediction_date=pred_date,
