@@ -8,8 +8,13 @@ the rule-replay METHOD.md and FACT_SHEET_GUIDE_v1.md (the guide is passed in
 with --guide; only the part after its first "---" line is sent).
 
   python3 scripts/fact_sheets.py run ROWS.jsonl OUT.jsonl --guide GUIDE.md \
-      [--keys KEYS.jsonl] [--model haiku] [--batch 10]
-  python3 scripts/fact_sheets.py check OUT.jsonl [--rows ROWS.jsonl]
+      [--keys KEYS.jsonl] [--model haiku] [--batch 10] [--context-chars N | --speech BLOCKS.jsonl]
+  python3 scripts/fact_sheets.py check OUT.jsonl [--rows ROWS.jsonl] [same context option]
+
+--context-chars sets the window around the quote (default: the judge's). --speech
+is for the filter exam: rows carry exam_id and get the pinned block the label
+readers saw, whole; the file's sha256 is printed so it can be checked against
+the exam's pin.
   python3 scripts/fact_sheets.py export-live ROWS.jsonl [--sources youtube,x]
 
 export-live writes the YouTube and X calls that the site shows today (the same
@@ -69,9 +74,42 @@ def row_video(r: dict) -> str:
     return r.get("video_id") or ("" if (r.get("key") or "").startswith(("p#", "x#")) else video_of(r.get("key", "")))
 
 
-def add_context(rows: list[dict], texts: dict) -> None:
+CONTEXT_CHARS = hj.CONTEXT_CHARS     # whole window around the quote; --context-chars changes it
+
+
+def cut_context(quote: str, text: str, width: int) -> tuple[str, bool]:
+    """Same cut as the held-calls judge (normalised text), with a chosen window."""
+    from jobs.youtube_classifier import _norm_for_quote
+    q = _norm_for_quote(quote)
+    t = _norm_for_quote(text or "")
+    i = t.find(q) if len(q.split()) >= 4 else -1
+    if i < 0:
+        return quote, False
+    half = max(0, (width - len(q)) // 2)
+    return t[max(0, i - half):min(len(t), i + len(q) + half)], True
+
+
+def load_speech(path: str) -> tuple[dict, str]:
+    """exam_id -> the whole text block the exam's label readers saw, plus the file's sha256."""
+    import hashlib
+    raw = Path(path).read_bytes()
+    speech = {}
+    for ln in raw.decode("utf-8").splitlines():
+        if ln.strip():
+            b = json.loads(ln)
+            speech[int(b["exam_id"])] = b["text"]
+    return speech, hashlib.sha256(raw).hexdigest()
+
+
+def add_context(rows: list[dict], texts: dict, width: int | None = None,
+                speech: dict | None = None) -> None:
+    width = width or CONTEXT_CHARS
     for r in rows:
-        ctx, found = hj.context_for(r.get("quote") or "", texts.get(row_video(r), ""))
+        if speech is not None:
+            # Exam mode: the pinned block, whole and uncut, so sheets and labels see the same text.
+            r["context"], r["context_found"], r["context_whole"] = speech[int(r["exam_id"])], True, True
+            continue
+        ctx, found = cut_context(r.get("quote") or "", texts.get(row_video(r), ""), width)
         if not found and r.get("context_fallback"):
             ctx, found = r["context_fallback"], False
         r["context"], r["context_found"] = ctx, found
@@ -117,6 +155,11 @@ def cmd_export_live(args) -> int:
     return 0
 
 
+def ctx_for_prompt(r: dict) -> str:
+    c = r.get("context") or ""
+    return c if r.get("context_whole") else c[:CONTEXT_CHARS]
+
+
 def render(batch: list[dict]) -> str:
     parts = []
     for r in batch:
@@ -125,7 +168,7 @@ def render(batch: list[dict]) -> str:
             f"Publish date: {r.get('publish_date') or 'unknown'}\n"
             f"Stored ticker: {r.get('stored_ticker') or r.get('ticker') or ''}\n"
             f"Quote: {r.get('quote') or ''}\n"
-            f"Text around it: {(r.get('context') or '')[:hj.CONTEXT_CHARS]}\n")
+            f"Text around it: {ctx_for_prompt(r)}\n")
     return "\n".join(parts)
 
 
@@ -187,22 +230,37 @@ def word_found(w: str, hay: str) -> bool:
     return True
 
 
+def context_args(args, rows: list[dict]) -> tuple[int, dict | None]:
+    global CONTEXT_CHARS
+    CONTEXT_CHARS = getattr(args, "context_chars", 0) or hj.CONTEXT_CHARS
+    speech = None
+    if getattr(args, "speech", None):
+        speech, sha = load_speech(args.speech)
+        lacking = [r["n"] for r in rows if r.get("exam_id") is None or int(r["exam_id"]) not in speech]
+        if lacking:
+            raise SystemExit(f"--speech: {len(lacking)} rows have no exam_id in {args.speech} (first: {lacking[:5]})")
+        print(json.dumps({"speech_file": args.speech, "sha256": sha, "blocks": len(speech)}), flush=True)
+    return CONTEXT_CHARS, speech
+
+
 def cmd_run(args) -> int:
     hj.MODEL = args.model
     rows = load_rows(args.rows, args.keys)
+    width, speech = context_args(args, rows)
     out = Path(args.out)
     done = set()
     if out.exists():
         done = {json.loads(l)["n"] for l in open(out, encoding="utf-8") if l.strip()}
     todo = [r for r in rows if r["n"] not in done]
-    vids = sorted({row_video(r) for r in todo} - {""})
+    vids = [] if speech is not None else sorted({row_video(r) for r in todo} - {""})
     texts = {}
     if vids:
         engine = hj.rsr._engine()
         db = hj.rsr._session(engine)
         texts = hj.rsr.fetch_texts(db, vids)
         db.rollback()
-    add_context(todo, texts)
+    add_context(todo, texts, width, speech)
+    mode = "speech" if speech is not None else f"window{width}"
     guide = guide_text(args.guide)
     usage_path = Path(str(out) + ".usage.jsonl")
     for i in range(0, len(todo), args.batch):
@@ -222,10 +280,12 @@ def cmd_run(args) -> int:
             for r in batch:
                 s = sheets.get(int(r["n"]))
                 f.write(json.dumps({"n": r["n"], "key": r.get("key", ""), "model": args.model,
+                                    "context": mode,
                                     "context_found": r["context_found"], "parse_ok": s is not None,
                                     "error": err if s is None else "", "sheet": s}) + "\n")
         with open(usage_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"rows": len(batch), "model": args.model, "error": err, **stats}) + "\n")
+            f.write(json.dumps({"rows": len(batch), "model": args.model, "context": mode,
+                                "error": err, **stats}) + "\n")
         print(f"{min(i + args.batch, len(todo))}/{len(todo)} parsed {len(sheets)}/{len(batch)}", flush=True)
     return 0
 
@@ -236,14 +296,15 @@ def cmd_check(args) -> int:
     ctx = {}
     if args.rows:
         rows = load_rows(args.rows, args.keys)
-        vids = sorted({row_video(r) for r in rows} - {""})
+        width, speech = context_args(args, rows)
+        vids = [] if speech is not None else sorted({row_video(r) for r in rows} - {""})
         texts = {}
         if vids:
             engine = hj.rsr._engine()
             db = hj.rsr._session(engine)
             texts = hj.rsr.fetch_texts(db, vids)
             db.rollback()
-        add_context(rows, texts)
+        add_context(rows, texts, width, speech)
         ctx = {r["n"]: _squash((r.get("quote") or "") + " " + (r.get("context") or "")) for r in rows}
     words = found = 0
     misses = []
@@ -285,6 +346,11 @@ def main(argv=None) -> int:
     c.add_argument("out")
     c.add_argument("--rows")
     c.add_argument("--keys")
+    for p_ in (r, c):
+        p_.add_argument("--context-chars", type=int, default=0,
+                        help=f"whole window around the quote (default {hj.CONTEXT_CHARS})")
+        p_.add_argument("--speech", help="exam mode: JSONL of {exam_id, text}; each row's exam_id "
+                        "block is sent whole instead of a window")
     e = sub.add_parser("export-live")
     e.add_argument("rows")
     e.add_argument("--sources", default="youtube,x")

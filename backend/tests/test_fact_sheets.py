@@ -78,3 +78,36 @@ def test_live_keys_use_video_id_and_fallback():
     fs.add_context(rows, {"abc": "intro words. The stock will double soon, ok? more words"})
     assert rows[0]["context_found"] and "double" in rows[0]["context"]
     assert rows[1]["context"] == "tweet text" and rows[1]["context_found"] is False
+
+
+def test_window_width_and_default_cut_unchanged():
+    text = "a " * 2000 + "the stock will double soon ok " + "b " * 2000
+    q = "the stock will double soon ok"
+    narrow, f1 = fs.cut_context(q, text, fs.hj.CONTEXT_CHARS)
+    wide, f2 = fs.cut_context(q, text, 3600)
+    assert f1 and f2 and q in narrow and len(wide) > len(narrow) + 1000
+    assert (narrow, f1) == fs.hj.context_for(q, text)      # default window = the judge's cut
+
+
+def test_speech_mode_sends_pinned_block_whole(tmp_path, monkeypatch):
+    block = "VIDEO START words. " + "x " * 1500 + "I think it will double by June."
+    sp = tmp_path / "speech.jsonl"
+    sp.write_text(json.dumps({"exam_id": 42, "text": block}) + "\n")
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text(json.dumps({"n": 1, "exam_id": 42, "quote": "it will double", "key": "v#r4#0"}))
+    prompts = []
+    monkeypatch.setattr(fs.hj, "call_model", lambda p: (prompts.append(p), ("[]", {}))[1])
+    monkeypatch.setattr(fs.hj.rsr, "_engine", lambda: (_ for _ in ()).throw(AssertionError("no DB in speech mode")))
+    out = tmp_path / "out.jsonl"
+    fs.cmd_run(fs.argparse.Namespace(rows=str(rows), keys=None, out=str(out), guide=str(rows),
+                                     model="haiku", batch=10, context_chars=0, speech=str(sp)))
+    assert block in prompts[0]                              # whole, uncut
+    rec = json.loads(open(out).read())
+    assert rec["context"] == "speech" and rec["context_found"]
+    bad = tmp_path / "rows2.jsonl"
+    bad.write_text(json.dumps({"n": 1, "exam_id": 7, "quote": "q"}))
+    import pytest
+    with pytest.raises(SystemExit):
+        fs.cmd_run(fs.argparse.Namespace(rows=str(bad), keys=None, out=str(tmp_path / "o2.jsonl"),
+                                         guide=str(rows), model="haiku", batch=10, context_chars=0,
+                                         speech=str(sp)))
