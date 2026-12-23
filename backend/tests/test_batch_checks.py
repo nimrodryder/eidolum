@@ -310,3 +310,30 @@ def test_prepare_from_typed(tmp_path):
     assert calls[0]["timeframe_days"] == 365 and calls[0]["price_target"] == 250
     j = gate.read_jsonl(str(tmp_path / "in" / "judge_v32" / "verdicts.jsonl"))
     assert j[1]["valid"] is False and j[0]["context_scope"] == "quote_window"
+
+
+def test_insert_guard_needs_a_passing_round(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    dec = [{"key": "1", "source_id": "abcdefghijk", "ticker": "AAPL", "direction": "bullish",
+            "site_candidate": True},
+           {"key": "2", "source_id": "abcdefghijk", "ticker": "MSFT", "direction": "bullish",
+            "site_candidate": False}]
+    (out / "decisions.jsonl").write_text("\n".join(json.dumps(d) for d in dec) + "\n")
+    (out / "manifest.json").write_text(json.dumps(
+        {"decisions_sha256": gate.sha256_file(str(out / "decisions.jsonl")), "batch": {}}))
+    with pytest.raises(SystemExit):
+        gate.load_gate_pass(str(out))                      # no rounds yet
+    (out / "rounds.jsonl").write_text(json.dumps({"batch_verdict": "fix_and_resample",
+                                                  "error_kinds": {"x": 1}}) + "\n")
+    with pytest.raises(SystemExit):
+        gate.load_gate_pass(str(out))                      # last round failed
+    with open(out / "rounds.jsonl", "a") as f:
+        f.write(json.dumps({"batch_verdict": "pass", "error_kinds": {}}) + "\n")
+    with pytest.raises(SystemExit):
+        gate.load_gate_pass(str(out))                      # kind x never swept
+    gate.record_sweep(str(out), "x", "everything", 0, 0)
+    assert gate.load_gate_pass(str(out)) == {("abcdefghijk", "AAPL", "bullish")}
+    (out / "decisions.jsonl").write_text((out / "decisions.jsonl").read_text() + "\n")
+    with pytest.raises(SystemExit):
+        gate.load_gate_pass(str(out))                      # edited after the run

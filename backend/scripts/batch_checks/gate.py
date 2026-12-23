@@ -504,7 +504,8 @@ def write_outputs(out_dir: str, calls: list[dict], dec: list[dict], batch: dict,
                 w.writerow({"sample": name, "n": i, "key": d["key"]})
 
     manifest = dict(manifest, sample_seed=seed, sample_kept=len(kept_s), sample_held=len(held_s),
-                    counts=summary_counts(dec), batch=batch)
+                    counts=summary_counts(dec), batch=batch,
+                    decisions_sha256=sha256_file(os.path.join(out_dir, "decisions.jsonl")))
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=1, ensure_ascii=False, default=str)
     with open(os.path.join(out_dir, "report.md"), "w", encoding="utf-8") as f:
@@ -701,6 +702,33 @@ def _append_rounds_to_report(out_dir: str) -> None:
             lines.append("- הבא: מדגם חדש (resample).")
     with open(rp, "w", encoding="utf-8") as f:
         f.write(body + "\n".join(lines) + "\n")
+
+
+# ---- the insert guard ----------------------------------------------------------
+
+def load_gate_pass(out_dir: str) -> set[tuple[str, str, str]]:
+    """The calls a site insert may take from this gate run, as
+    (source_id[:11], TICKER, direction). Raises SystemExit unless the run passed:
+    decisions unchanged since the run, no stop, a last sample round with no
+    error, and every error kind found in earlier rounds swept."""
+    need = ["manifest.json", "decisions.jsonl", "rounds.jsonl"]
+    missing = [n for n in need if not os.path.exists(os.path.join(out_dir, n))]
+    if missing:
+        raise SystemExit(f"gate report incomplete in {out_dir}: missing {missing}")
+    man = json.load(open(os.path.join(out_dir, "manifest.json"), encoding="utf-8"))
+    dpath = os.path.join(out_dir, "decisions.jsonl")
+    if man.get("decisions_sha256") != sha256_file(dpath):
+        raise SystemExit("decisions.jsonl changed after the gate run; run the gate again")
+    if (man.get("batch") or {}).get("stop"):
+        raise SystemExit(f"gate run stopped: {man['batch']['stop']}")
+    rounds = read_jsonl(os.path.join(out_dir, "rounds.jsonl"))
+    if not rounds or rounds[-1].get("batch_verdict") != "pass":
+        raise SystemExit("no passing sample round in the gate report")
+    left = unswept_kinds(out_dir)
+    if left:
+        raise SystemExit(f"error kinds not swept across the batch: {left}")
+    return {(d["source_id"][:11], d["ticker"].upper(), d["direction"])
+            for d in read_jsonl(dpath) if d.get("site_candidate")}
 
 
 # ---- CLI --------------------------------------------------------------------

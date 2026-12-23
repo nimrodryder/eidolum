@@ -405,6 +405,14 @@ def cmd_insert(args) -> int:
     rows = _load_holding(args.holding)
     if args.limit:
         rows = rows[:args.limit]
+    # Insert guard: a real insert takes only calls that a passing run of the
+    # fixed batch checks (scripts/batch_checks) marked as site candidates.
+    args.gate_allowed = None
+    if args.gate:
+        from scripts.batch_checks.gate import load_gate_pass
+        args.gate_allowed = load_gate_pass(args.gate)
+    elif args.apply:
+        raise SystemExit("--apply needs --gate <batch_checks output folder> with a passing report")
     real_commit = Session.commit
     if not args.apply:
         # Dry run: every commit anywhere in this process only flushes; the
@@ -458,6 +466,13 @@ def _insert_rows(args, rows) -> int:
         }
         cands = insert_candidates(r.get("predictions"))
         totals["held_not_forecast"] += len(r.get("predictions") or []) - len(cands)
+        allowed = getattr(args, "gate_allowed", None)
+        if allowed is not None:
+            before = len(cands)
+            cands = [p for p in cands
+                     if (vid[:11], (p.get("ticker") or "").upper(),
+                         (p.get("direction") or "").lower()) in allowed]
+            totals["held_by_gate"] += before - len(cands)
         # Free field checks (scripts/preinsert_checks.py): hold calls whose
         # target scale, coin/stock pricing or quote match is almost surely wrong.
         kept = []
@@ -556,6 +571,8 @@ def main() -> int:
     i.add_argument("--limit", type=int, default=0)
     i.add_argument("--allow-flagged", action="store_true",
                    help="insert calls even when a field check says block")
+    i.add_argument("--gate", default="",
+                   help="batch_checks output folder; required with --apply")
     a = ap.parse_args()
     return {"count": cmd_count, "run": cmd_run, "usage": cmd_usage,
             "insert": cmd_insert}[a.cmd](a)

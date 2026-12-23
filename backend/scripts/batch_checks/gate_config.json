@@ -56,7 +56,10 @@
         "date_words",
         "date_pos",
         "frame_words",
-        "frame_pos"
+        "frame_pos",
+        "target_words",
+        "converted_target",
+        "hype"
       ]
     },
     {
@@ -104,7 +107,10 @@
         "date_words",
         "date_pos",
         "frame_words",
-        "frame_pos"
+        "frame_pos",
+        "target_words",
+        "converted_target",
+        "hype"
       ]
     },
     {
@@ -149,7 +155,10 @@
         "date_words",
         "date_pos",
         "frame_words",
-        "frame_pos"
+        "frame_pos",
+        "target_words",
+        "converted_target",
+        "hype"
       ]
     },
     {
@@ -193,7 +202,10 @@
         "date_words",
         "date_pos",
         "frame_words",
-        "frame_pos"
+        "frame_pos",
+        "target_words",
+        "converted_target",
+        "hype"
       ]
     },
     {
@@ -230,7 +242,10 @@
         "date_words",
         "date_pos",
         "frame_words",
-        "frame_pos"
+        "frame_pos",
+        "target_words",
+        "converted_target",
+        "hype"
       ]
     }
   ],
@@ -265,5 +280,6 @@
   "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
   "full_read_first_batch": true,
   "_full_read_first_batch": "The first batch for the site is read in full, row by row, and the owner reviews it last.",
-  "_whole_source_rule": "2026-12-23 owner's rule: every model stage and every hand read judges a call with the whole video (X: the whole post and its thread). Verdicts must carry context_scope; snippet verdicts are held. Today's v3.2 and verify_v3 verdicts were made on the quote and nearby text, so they do not meet this rule yet."
+  "_whole_source_rule": "2026-12-23 owner's rule: every model stage and every hand read judges a call with the whole video (X: the whole post and its thread). Verdicts must carry context_scope; snippet verdicts are held. Today's v3.2 and verify_v3 verdicts were made on the quote and nearby text, so they do not meet this rule yet.",
+  "_targets": "Converted targets (from a percent or multiple) and a 'hype' label are kept as separate fields; how such rows count waits for the owner's answer."
 }

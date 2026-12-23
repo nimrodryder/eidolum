@@ -123,10 +123,33 @@ class EndToEndPostgres(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
-    def _run(self, apply):
+    def _gate_dir(self):
+        """A passing batch_checks report that allows both held calls."""
+        from scripts.batch_checks import gate
+        d = tempfile.mkdtemp()
+        dec = [{"key": f"k{i}", "source_id": self.VID, "ticker": t, "direction": dr,
+                "site_candidate": True}
+               for i, (t, dr) in enumerate((("NVDA", "bullish"), ("AAPL", "bearish")))]
+        with open(os.path.join(d, "decisions.jsonl"), "w") as f:
+            f.write("\n".join(json.dumps(x) for x in dec) + "\n")
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            json.dump({"decisions_sha256": gate.sha256_file(os.path.join(d, "decisions.jsonl")),
+                       "batch": {}}, f)
+        with open(os.path.join(d, "rounds.jsonl"), "w") as f:
+            f.write(json.dumps({"batch_verdict": "pass", "error_kinds": {}}) + "\n")
+        return d
+
+    def _run(self, apply, gate_dir=None):
         from scripts import read_stored_transcripts as r
         with mock.patch.dict(os.environ, {"DATABASE_URL": os.environ["TEST_PG_DSN"]}):
-            r.cmd_insert(SimpleNamespace(holding=self.holding, apply=apply, limit=0))
+            r.cmd_insert(SimpleNamespace(holding=self.holding, apply=apply, limit=0,
+                                         allow_flagged=False,
+                                         gate=self._gate_dir() if gate_dir is None else gate_dir))
+
+    def test_apply_without_gate_report_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self._run(apply=True, gate_dir="")
+        self.assertEqual(self._rows(), [])
 
     def _rows(self):
         from sqlalchemy import text
