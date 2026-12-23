@@ -94,6 +94,11 @@ def rev_report(calls, outputs, usage, entries_by, texts, versions, n_videos) -> 
             "context_ticker_items": sum(1 for _, p in items if p.get("ticker_named") is False),
             "context_ticker_kinds": dict(Counter((p.get("kind") or "?") for _, p in items
                                                  if p.get("ticker_named") is False)),
+            "time_kinds": dict(Counter((p.get("time_kind") or "-") for _, p in items)),
+            "time_words_found": sum(1 for v, p in items
+                                    if p.get("time_words") not in (None, "", "none said")
+                                    and _squash(p["time_words"]) in _squash(texts.get(v, ""))),
+            "time_words_set": sum(1 for _, p in items if p.get("time_words") not in (None, "", "none said")),
             "owns_set": sum(1 for _, p in items if p.get("owns") not in (None, "")),
             "owns_quote_found": "%d/%d" % (
                 sum(1 for vid, p in items if p.get("owns_quote")

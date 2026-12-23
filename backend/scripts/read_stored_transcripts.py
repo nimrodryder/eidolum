@@ -261,11 +261,33 @@ _REV6_DROP_LINE = (
     "passing mentions with no view at all.")
 
 
+# rev 7 (opt-in until tested): rev 6 plus the stated time as said. "time_words" keeps
+# the speaker's own words (or "none said"), "time_kind" says whether it is a point/end
+# or "sometime" inside a period, so a default horizon is never stored as if said.
+_TIME_LINE = '"explicit_timeframe": true if the speaker stated the horizon, false if you inferred timeframe_days.'
+_REV7_TIME_LINE = (
+    "\"time_words\": the speaker's exact words for WHEN, copied from the transcript (\"by the end of "
+    "the year\", \"a year or two from now\", \"sometime this year\", \"next quarter\"), or \"none said\". "
+    "Take them only from the item's own sentence or from a firm restatement of the same call; never from a "
+    "softer sentence nearby (\"it can reach 130 by year end\" does not date a firm \"it will reach 130\"), "
+    "from the video title, or from your own default.\n"
+    "\"time_kind\": \"point\" when the time is a date or the end of a period (\"by June\", \"at the end of "
+    "the year\", \"a year from now\", \"in 5 years\"); \"sometime\" when the speaker says it happens at "
+    "some point inside a period (\"sometime this year\", \"at some point next year\", \"at one point in "
+    "2027\"); \"none\" when time_words is \"none said\".\n"
+    "\"explicit_timeframe\": true exactly when time_kind is not \"none\". timeframe_days is still filled "
+    "for the schema, but when time_kind is \"none\" it is only a guess and is never treated as said.")
+
+
 def labelled_rules(rev: int | None = None) -> str:
     rev = PROMPT_REV if rev is None else rev
     if rev < 4:
         return _LABELLED_RULES
-    base = _LABELLED_RULES.replace(_DROP_LINE, _REV6_DROP_LINE) if rev == 6 else _LABELLED_RULES
+    base = _LABELLED_RULES.replace(_DROP_LINE, _REV6_DROP_LINE) if rev >= 6 else _LABELLED_RULES
+    if rev >= 7:
+        base = base.replace(_TIME_LINE, _REV7_TIME_LINE).replace(
+            '"explicit_timeframe": false, "timeframe_days": 90',
+            '"time_words": "none said", "time_kind": "none", "explicit_timeframe": false, "timeframe_days": 90')
     fields = _REV5_FIELDS if rev == 5 else _REV4_FIELDS
     head, sep, example = base.rpartition("Example item:")
     return head + fields.lstrip("\n") + sep + example

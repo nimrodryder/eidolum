@@ -325,3 +325,13 @@ def test_rev6_context_ticker_kept_but_never_inserted():
     named = dict(ctx, ticker_named=True)
     old = {k: v for k, v in ctx.items() if k != "ticker_named"}
     assert rsr.insert_candidates([ctx, named, old]) == [named, old]
+
+
+def test_rev7_time_words_only_adds_time_fields():
+    from scripts import read_stored_transcripts as rsr
+    r6, r7 = rsr.labelled_rules(6), rsr.labelled_rules(7)
+    assert "time_words" in r7 and "time_kind" in r7 and "time_words" not in r6
+    assert rsr._REV6_DROP_LINE in r7 and rsr._TIME_LINE not in r7
+    back = r7.replace(rsr._REV7_TIME_LINE, rsr._TIME_LINE).replace(
+        '"time_words": "none said", "time_kind": "none", ', '')
+    assert back == r6
