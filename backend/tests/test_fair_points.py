@@ -175,7 +175,7 @@ def test_comparison_scenarios_and_probably_calls_are_kept_with_us_off_both_lists
     # His C14/C15 and the "probably" words (definition page v1.11, 2026-12-23 12:28-12:31 UTC).
     dated = fp.forecast_points("bullish", 100, 120, 120, 120, 365, timeframe_source="explicit",
                                source_type="youtube")
-    for kind in ("comparison", "scenarios", "probably"):
+    for kind in ("comparison", "scenarios", "probably", "floor", "ceiling"):
         held = fp.forecast_points("bullish", 100, 120, 120, 120, 365, timeframe_source="explicit",
                                   source_type="youtube", kept_with_us=kind)
         assert (held.held_reason, held.scored) == (kind, False)

@@ -114,8 +114,10 @@ SOMETIME = "sometime"
 # Kinds of call the owner keeps with us only, on neither list and unpublished
 # (definition page v1.11): C15 "will beat the market", C14 several scenarios
 # with different numbers, and the "probably" group (a stated chance above 50%,
-# "my guess", "should" on the price). Decided where the call is stored.
-KEPT_WITH_US = frozenset({"comparison", "scenarios", "probably"})
+# "my guess", "should" on the price), a floor ("won't fall below 57,000",
+# 11:53 UTC) and a ceiling ("won't go back to its high this year", C22 13:04
+# UTC). Decided where the call is stored.
+KEPT_WITH_US = frozenset({"comparison", "scenarios", "probably", "floor", "ceiling"})
 
 
 def date_hold_reason(timeframe_source, source_type) -> str | None:
