@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import wallst_copies as wc            # noqa: E402
 from services import verdict_rule as vr             # noqa: E402
 
-SCRIPT_VERSION = "2026-12-23.2"
+SCRIPT_VERSION = "2026-12-23.3"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 SEED = 20261225
 
@@ -424,57 +424,8 @@ def dry_run(out):
     changes.sort(key=lambda c: (c["kind"], c["id"]))
 
     # ---- impact (before vs after, all parts together)
-    final = {r["id"]: r["outcome"] for r in rows}
-    hidden_after = set()
-    for c in changes:
-        final[c["id"]] = c["after"]["outcome"]
-        if c["kind"].startswith("copy_") or c["kind"] == "x_wrong_instrument":
-            hidden_after.add(c["id"])
-    vis = [r for r in rows if r["visible"]]
-    imp = {
-        "total_visible_before": len(vis),
-        "total_visible_after_with_HIDE_DUPLICATE_COPIES_on": sum(1 for r in vis if r["id"] not in hidden_after),
-        "checked_before": sum(1 for r in vis if r["outcome"] in SCORED),
-        "checked_after": sum(1 for r in vis if final[r["id"]] in SCORED),
-        "site_accuracy_before": round(acc_of(r["outcome"] for r in vis)[0], 2),
-        "site_accuracy_after": round(acc_of(final[r["id"]] for r in vis)[0], 2),
-        "wallst_visible_before": sum(1 for r in vis if r["is_wallst"]),
-        "wallst_visible_after": sum(1 for r in vis if r["is_wallst"] and r["id"] not in hidden_after),
-        "wallst_checked_before": sum(1 for r in vis if r["is_wallst"] and r["outcome"] in SCORED),
-        "wallst_checked_after": sum(1 for r in vis if r["is_wallst"] and final[r["id"]] in SCORED),
-    }
-    byf = defaultdict(list)
-    for r in vis:
-        byf[r["forecaster_id"]].append(r)
     cur.execute("SELECT id, name, COALESCE(firm, '') FROM forecasters")
     names = {a: (b, c) for a, b, c in cur.fetchall()}
-    movers = []
-    for fid, rs in byf.items():
-        a0, n0 = acc_of(r["outcome"] for r in rs)
-        a1, n1 = acc_of(final[r["id"]] for r in rs)
-        if n0 >= 30 or n1 >= 30:
-            movers.append((fid, *names.get(fid, ("", "")), a0, n0, a1, n1))
-    el = [m for m in movers if m[4] >= 30]
-    both = [m for m in el if m[6] >= 30]
-    imp["forecasters_30plus_before"] = len(el)
-    imp["move_ge_1pt"] = sum(1 for m in both if abs(m[5] - m[3]) >= 1)
-    imp["move_ge_5pt"] = sum(1 for m in both if abs(m[5] - m[3]) >= 5)
-    imp["fall_below_30_checked"] = sum(1 for m in el if m[6] < 30)
-    imp["cross_50pct_up"] = sum(1 for m in both if m[3] < 50 <= m[5])
-    imp["cross_50pct_down"] = sum(1 for m in both if m[5] < 50 <= m[3])
-    top0 = [m[0] for m in sorted(el, key=lambda m: (-m[3], -m[4]))[:20]]
-    el1 = [m for m in movers if m[6] >= 30]
-    top1 = [m[0] for m in sorted(el1, key=lambda m: (-m[5], -m[6]))[:20]]
-    imp["accuracy_top20_kept"] = len(set(top0) & set(top1))
-    mv = sorted(both, key=lambda m: m[5] - m[3])
-    write_csv(os.path.join(out, "movers_accuracy.csv"),
-              ["forecaster_id", "name", "firm", "acc_before", "checked_before", "acc_after", "checked_after", "change_pts"],
-              [(m[0], m[1], m[2], round(m[3], 1), m[4], round(m[5], 1), m[6], round(m[5] - m[3], 1))
-               for m in mv[:40] + mv[-40:]])
-    write_csv(os.path.join(out, "fall_below_30.csv"),
-              ["forecaster_id", "name", "firm", "acc_before", "checked_before", "checked_after"],
-              [(m[0], m[1], m[2], round(m[3], 1), m[4], m[6]) for m in el if m[6] < 30])
-
     # alpha board (services/alpha_rank.py key mean*n/(n+20), n>=10, bullish, 13w windows closed in 2y)
     from routers._prediction_filters import hedged_filter_sql
     al = fetch_dicts(cur, f"""
@@ -485,22 +436,79 @@ def dry_run(out):
           AND NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)
           {hedged_filter_sql('p')}""")
 
-    def board(rs):
-        g = defaultdict(list)
-        for x in rs:
-            g[x["forecaster_id"]].append(float(x["alpha_13w"]))
-        b = [(fid, sum(v) / (len(v) + 20), len(v)) for fid, v in g.items() if len(v) >= 10]
-        b.sort(key=lambda t: (-t[1], -t[2], t[0]))
-        return b
-    b0 = board(al)
-    b1 = board([x for x in al if x["prediction_id"] not in hidden_after])
-    r1 = {fid: k for k, (fid, *_) in enumerate(b1)}
-    imp["alpha_board_size"] = [len(b0), len(b1)]
-    imp["alpha_top20_same_people"] = len({x[0] for x in b0[:20]} & {x[0] for x in b1[:20]})
-    imp["alpha_top100_same_people"] = len({x[0] for x in b0[:100]} & {x[0] for x in b1[:100]})
-    write_csv(os.path.join(out, "alpha_top20.csv"), ["rank_before", "name", "calls_before", "rank_after"],
-              [(k + 1, names.get(fid, ("?",))[0], n, (r1[fid] + 1) if fid in r1 else "off")
-               for k, (fid, _, n) in enumerate(b0[:20])])
+    def impact(chg, suffix=""):
+        final = {r["id"]: r["outcome"] for r in rows}
+        hidden_after = set()
+        for c in chg:
+            final[c["id"]] = c["after"]["outcome"]
+            if c["kind"].startswith("copy_") or c["kind"] == "x_wrong_instrument":
+                hidden_after.add(c["id"])
+        vis = [r for r in rows if r["visible"]]
+        imp = {
+            "total_visible_before": len(vis),
+            "total_visible_after_with_HIDE_DUPLICATE_COPIES_on": sum(1 for r in vis if r["id"] not in hidden_after),
+            "checked_before": sum(1 for r in vis if r["outcome"] in SCORED),
+            "checked_after": sum(1 for r in vis if final[r["id"]] in SCORED),
+            "site_accuracy_before": round(acc_of(r["outcome"] for r in vis)[0], 2),
+            "site_accuracy_after": round(acc_of(final[r["id"]] for r in vis)[0], 2),
+            "wallst_visible_before": sum(1 for r in vis if r["is_wallst"]),
+            "wallst_visible_after": sum(1 for r in vis if r["is_wallst"] and r["id"] not in hidden_after),
+            "wallst_checked_before": sum(1 for r in vis if r["is_wallst"] and r["outcome"] in SCORED),
+            "wallst_checked_after": sum(1 for r in vis if r["is_wallst"] and final[r["id"]] in SCORED),
+        }
+        byf = defaultdict(list)
+        for r in vis:
+            byf[r["forecaster_id"]].append(r)
+        movers = []
+        for fid, rs in byf.items():
+            a0, n0 = acc_of(r["outcome"] for r in rs)
+            a1, n1 = acc_of(final[r["id"]] for r in rs)
+            if n0 >= 30 or n1 >= 30:
+                movers.append((fid, *names.get(fid, ("", "")), a0, n0, a1, n1))
+        el = [m for m in movers if m[4] >= 30]
+        both = [m for m in el if m[6] >= 30]
+        imp["forecasters_30plus_before"] = len(el)
+        imp["move_ge_1pt"] = sum(1 for m in both if abs(m[5] - m[3]) >= 1)
+        imp["move_ge_5pt"] = sum(1 for m in both if abs(m[5] - m[3]) >= 5)
+        imp["fall_below_30_checked"] = sum(1 for m in el if m[6] < 30)
+        imp["cross_50pct_up"] = sum(1 for m in both if m[3] < 50 <= m[5])
+        imp["cross_50pct_down"] = sum(1 for m in both if m[5] < 50 <= m[3])
+        top0 = [m[0] for m in sorted(el, key=lambda m: (-m[3], -m[4]))[:20]]
+        el1 = [m for m in movers if m[6] >= 30]
+        top1 = [m[0] for m in sorted(el1, key=lambda m: (-m[5], -m[6]))[:20]]
+        imp["accuracy_top20_kept"] = len(set(top0) & set(top1))
+        mv = sorted(both, key=lambda m: m[5] - m[3])
+        write_csv(os.path.join(out, f"movers_accuracy{suffix}.csv"),
+                  ["forecaster_id", "name", "firm", "acc_before", "checked_before", "acc_after", "checked_after", "change_pts"],
+                  [(m[0], m[1], m[2], round(m[3], 1), m[4], round(m[5], 1), m[6], round(m[5] - m[3], 1))
+                   for m in mv[:40] + mv[-40:]])
+        write_csv(os.path.join(out, f"fall_below_30{suffix}.csv"),
+                  ["forecaster_id", "name", "firm", "acc_before", "checked_before", "checked_after"],
+                  [(m[0], m[1], m[2], round(m[3], 1), m[4], m[6]) for m in el if m[6] < 30])
+
+        def board(rs):
+            g = defaultdict(list)
+            for x in rs:
+                g[x["forecaster_id"]].append(float(x["alpha_13w"]))
+            b = [(fid, sum(v) / (len(v) + 20), len(v)) for fid, v in g.items() if len(v) >= 10]
+            b.sort(key=lambda t: (-t[1], -t[2], t[0]))
+            return b
+        b0 = board(al)
+        b1 = board([x for x in al if x["prediction_id"] not in hidden_after])
+        r1 = {fid: k for k, (fid, *_) in enumerate(b1)}
+        imp["alpha_board_size"] = [len(b0), len(b1)]
+        imp["alpha_top20_same_people"] = len({x[0] for x in b0[:20]} & {x[0] for x in b1[:20]})
+        imp["alpha_top100_same_people"] = len({x[0] for x in b0[:100]} & {x[0] for x in b1[:100]})
+        write_csv(os.path.join(out, f"alpha_top20{suffix}.csv"), ["rank_before", "name", "calls_before", "rank_after"],
+                  [(k + 1, names.get(fid, ("?",))[0], n, (r1[fid] + 1) if fid in r1 else "off")
+                   for k, (fid, _, n) in enumerate(b0[:20])])
+        return imp
+
+    imp = impact(changes)
+    # stage A = everything except the copies: needs no migration and no code
+    # deploy (verdict columns + is_ambiguous_symbol, already filtered live)
+    stage_a = [c for c in changes if not c["kind"].startswith("copy_")]
+    imp_a = impact(stage_a, "_stage_a")
 
     # ---- files
     counts = Counter(c["kind"] for c in changes)
@@ -510,6 +518,10 @@ def dry_run(out):
     pp = os.path.join(out, "plan.json.gz")
     with gzip.open(pp, "wt") as fh:
         json.dump(plan, fh, default=str)
+    ppa = os.path.join(out, "plan_stage_a.json.gz")
+    with gzip.open(ppa, "wt") as fh:
+        json.dump({**plan, "stage": "A (no copies)", "counts": Counter(c["kind"] for c in stage_a),
+                   "changes": stage_a}, fh, default=str)
     write_csv(os.path.join(out, "needs_review.csv"), ["id", "ticker", "reasons", "why"], review)
     write_csv(os.path.join(out, "x_instrument_candidates.csv"),
               ["id", "ticker", "outcome", "entry", "why", "quote", "decision", "note"],
@@ -549,6 +561,9 @@ def dry_run(out):
         "of_them_scored": contra_scored,
         "massive_split_table_from": str(second_start) if second else None,
         "impact": imp,
+        "stage_a_plan_sha256": sha256_file(ppa),
+        "stage_a_rows_changed_by_kind": Counter(c["kind"] for c in stage_a),
+        "stage_a_impact": imp_a,
     }
     with open(os.path.join(out, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -610,8 +625,8 @@ def _write(conn, changes, side):
     return len(changes)
 
 
-def apply(run_dir, confirm):
-    pp = os.path.join(run_dir, "plan.json.gz")
+def apply(run_dir, confirm, plan_name="plan.json.gz"):
+    pp = os.path.join(run_dir, plan_name)
     sha = sha256_file(pp)
     if confirm != sha:
         sys.exit(f"--confirm must be the plan's sha256 ({sha}); it is what Nimrod approved.")
@@ -619,7 +634,8 @@ def apply(run_dir, confirm):
         plan = json.load(fh)
     conn = connect(readonly=False)
     cur = conn.cursor()
-    if not has_column(cur, "predictions", "is_duplicate_copy"):
+    needs_col = any("is_duplicate_copy" in c["after"] for c in plan["changes"])
+    if needs_col and not has_column(cur, "predictions", "is_duplicate_copy"):
         sys.exit("Migration 0030_duplicate_copies.sql has not run yet. Run it first (its own approval).")
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
@@ -654,11 +670,13 @@ def main():
     ap.add_argument("--out", help="dry run: folder for the plan and reports")
     ap.add_argument("--apply", metavar="RUN_DIR", help="apply RUN_DIR/plan.json.gz")
     ap.add_argument("--confirm", help="sha256 of the plan file being applied")
+    ap.add_argument("--plan", default="plan.json.gz",
+                    help="plan file inside RUN_DIR (plan_stage_a.json.gz = everything but the copies)")
     ap.add_argument("--undo", metavar="BACKUP", help="put back the values in a backup file")
     ap.add_argument("--confirm-undo", action="store_true")
     a = ap.parse_args()
     if a.apply:
-        apply(a.apply, a.confirm)
+        apply(a.apply, a.confirm, a.plan)
     elif a.undo:
         undo(a.undo, a.confirm_undo)
     elif a.out:
