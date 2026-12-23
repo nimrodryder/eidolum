@@ -148,3 +148,24 @@ def test_direction_is_read_on_the_last_day_of_the_stated_time():
                               source_type="youtube").direction == 0.0
     assert fp.forecast_points("bearish", 100, 90, None, None, 365, timeframe_source="explicit",
                               source_type="youtube").direction == 1.0
+
+
+def test_sometime_call_without_a_price_is_kept_with_us_off_both_lists():
+    # His C12, 2026-12-23 12:16 UTC: "sometime this year Apple will be lower", no price, goes to
+    # its own category until he releases it. Still checked once at the end of the year, kept
+    # inside the category; not on the direction list, not in the price count.
+    wrong = fp.forecast_points("bearish", 100, 150, None, None, 365, timeframe_source="explicit",
+                               source_type="youtube", said_sometime=True)
+    right = fp.forecast_points("bearish", 100, 90, None, None, 365, timeframe_source="explicit",
+                               source_type="youtube", said_sometime=True)
+    assert (wrong.held_reason, wrong.sometime_right, wrong.scored) == ("sometime", False, False)
+    assert (right.held_reason, right.sometime_right, right.scored) == ("sometime", True, False)
+    dated = fp.forecast_points("bearish", 100, 90, None, None, 365, timeframe_source="explicit",
+                               source_type="youtube")
+    pp_with = fp.person_points([dated, right, wrong])
+    pp_without = fp.person_points([dated])
+    assert pp_with == pp_without
+    # A "sometime" call WITH a price is not in the category: scored as usual.
+    priced = fp.forecast_points("bearish", 100, 90, 90, 90, 365, timeframe_source="explicit",
+                                source_type="youtube", said_sometime=True)
+    assert priced.scored and priced.exactness is not None

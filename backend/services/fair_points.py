@@ -34,6 +34,16 @@ read before the classifier wrote it, so a NULL is "not known", not "dated".
 On YouTube and X such a call is held 'date_not_recorded' (on neither list)
 until a re-read records whether a time was said.
 
+"Sometime" calls (Nimrod 2026-12-23 12:16 UTC, C12 on the definition page
+v1.8): a direction said for "sometime" inside a period with no price
+("sometime this year Apple will be lower") goes to its own category, kept
+with us only, on neither list and not published, until he releases it. It is
+still checked once, on the last day of the period, and that result is kept
+inside the category (``sometime_right``). Whether a row is such a call is
+decided where the call is stored; the caller passes ``said_sometime``.
+A call with a price ("sometime this year Apple will reach 90") is not in the
+category and is scored as usual.
+
 Pure functions. Uses services.fair_score.score_call for the share of the way,
 the minimum move, the hold rule and every reason to hold a call aside.
 """
@@ -82,6 +92,8 @@ class ForecastPoints:
     direction: float = 0.0          # 0..1 credit (holds: the hold rule's fraction)
     exactness: float | None = None  # 0..50 when the forecast named a price, else None
     held_reason: str | None = None
+    # Only for held_reason 'sometime': the end-of-period check, kept with us.
+    sometime_right: bool | None = None
 
     @property
     def scored(self) -> bool:
@@ -97,6 +109,8 @@ WALLST_SOURCE_TYPES = frozenset({"article"})
 
 
 SAID_A_TIME = "explicit"
+# held_reason of a no-price "sometime within the period" call (C12).
+SOMETIME = "sometime"
 
 
 def date_hold_reason(timeframe_source, source_type) -> str | None:
@@ -120,7 +134,7 @@ def off_lists_no_date(timeframe_source, source_type) -> bool:
 
 def forecast_points(direction, start, end, target_low=None, target_high=None, days=None,
                     source_flags: Iterable[str] = (), timeframe_source=None,
-                    source_type=None) -> ForecastPoints:
+                    source_type=None, said_sometime: bool = False) -> ForecastPoints:
     """timeframe_source / source_type: the stored row's fields. A YouTube or X
     call is scored only when timeframe_source says the speaker gave a time;
     otherwise it is held ('no_date' or 'date_not_recorded'), even when the row
@@ -133,6 +147,9 @@ def forecast_points(direction, start, end, target_low=None, target_high=None, da
     sc = score_call(direction, start, end, target_low, target_high, days, source_flags)
     if not sc.scored:
         return ForecastPoints(held_reason=sc.held_reason)
+    if said_sometime and target_low is None and target_high is None:
+        return ForecastPoints(held_reason=SOMETIME,
+                              sometime_right=bool(sc.direction_right))
     if sc.kind == "hold":
         return ForecastPoints(direction=sc.won / DEFAULT_SETTINGS.direction_points)
     right = 1.0 if sc.direction_right else 0.0
