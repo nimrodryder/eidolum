@@ -182,3 +182,10 @@ def test_prompts_sample_is_seeded(tmp_path):
         got.append([r["n"] for f in sorted((tmp_path / k / "inputs").glob("*.ids.json"))
                     for r in json.loads(f.read_text())])
     assert got[0] == got[1] and len(got[0]) == 10 and got[0] == sorted(got[0])
+
+
+def test_live_quote_prefers_verbatim_like_the_site():
+    assert fs.live_quote("I think it goes to 300", "Joe: Bullish on TSLA") == "I think it goes to 300"
+    assert fs.live_quote("  ", "Joe: Bullish on TSLA") == "Joe: Bullish on TSLA"
+    assert fs.live_quote(None, None) == ""
+    assert "source_verbatim_quote" in fs.LIVE_SQL

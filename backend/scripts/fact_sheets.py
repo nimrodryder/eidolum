@@ -187,6 +187,7 @@ def add_context(rows: list[dict], texts: dict, width: int | None = None,
 
 LIVE_SQL = """
 SELECT p.id, p.source_type, p.ticker, p.direction, p.exact_quote, p.quote_context, p.context,
+       p.source_verbatim_quote,
        COALESCE(p.transcript_video_id,
                 CASE WHEN p.source_platform_id LIKE 'yt\\_%' THEN SUBSTRING(p.source_platform_id FROM 4 FOR 11) END),
        p.tweet_id, p.prediction_date, f.name
@@ -195,6 +196,12 @@ WHERE (p.source_type = 'youtube' OR p.source_type IN ('x', 'twitter') OR p.verif
   AND {visible} {hedged}
 ORDER BY (p.source_type = 'youtube') DESC, p.id
 """
+
+
+def live_quote(verbatim: str | None, exact: str | None) -> str:
+    """The quote the site shows for a call: source_verbatim_quote, else exact_quote."""
+    v = (verbatim or "").strip()
+    return v if v else (exact or "")
 
 
 def cmd_export_live(args) -> int:
@@ -209,7 +216,7 @@ def cmd_export_live(args) -> int:
     db.rollback()
     n = 0
     with open(args.rows, "w", encoding="utf-8") as f:
-        for (pid, st, tk, dr, quote, qctx, ctx, vid, tweet, pdate, name) in rows:
+        for (pid, st, tk, dr, quote, qctx, ctx, svq, vid, tweet, pdate, name) in rows:
             src = "youtube" if st == "youtube" else "x"
             if src not in want:
                 continue
@@ -217,7 +224,11 @@ def cmd_export_live(args) -> int:
             f.write(json.dumps({
                 "n": n, "key": f"p#{pid}", "source": src, "channel": name or "",
                 "publish_date": pdate.strftime("%Y-%m-%d") if pdate else "",
-                "stored_ticker": tk, "stored_direction": dr, "quote": quote or "",
+                "stored_ticker": tk, "stored_direction": dr,
+                # The site shows source_verbatim_quote first (the words matched to the
+                # transcript); exact_quote can be a generated label ("Name: Bullish on X").
+                "quote": live_quote(svq, quote), "exact_quote": quote or "",
+                "verbatim_quote": svq or "",
                 "video_id": (vid or "") if src == "youtube" else "",
                 "context_fallback": qctx or ctx or "", "tweet_id": str(tweet or "")}) + "\n")
     print(json.dumps({"rows": n, "youtube": sum(1 for r in rows if r[1] == "youtube"),
