@@ -1,6 +1,6 @@
 {
- "version": "2",
- "source_sha256": "a564088966dd5c553abf16ff4659c93aaa455998d0c8470d4b41d395f331abe9",
+ "version": "10",
+ "source_sha256": "eabc336808f29310455b344dbb4705922c6b4c8c325f97f33c073dbeae6703cb",
  "source_page": "DEFINITION_100_v1.5.md line 3",
  "words": [
   {
@@ -70,27 +70,32 @@
   {
    "phrase": "my price target is / I see the target at",
    "class": "firm",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:20"
   },
   {
    "phrase": "I'm pretty sure",
    "class": "firm",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:20"
   },
   {
-   "phrase": "I personally feel",
+   "phrase": "I feel / I personally feel",
    "class": "firm",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:20"
   },
   {
    "phrase": "I estimate",
    "class": "firm",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:20"
   },
   {
    "phrase": "it's just a matter of time",
    "class": "firm",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:23"
   },
   {
    "phrase": "my base case",
@@ -110,7 +115,14 @@
   {
    "phrase": "a chance said as a number, above half",
    "class": "said_probably",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:22"
+  },
+  {
+   "phrase": "a chance said as a number, 50% or less",
+   "class": "out",
+   "status": "his",
+   "ruled": "12:22"
   },
   {
    "phrase": "high probability",
@@ -120,7 +132,8 @@
   {
    "phrase": "looks like it's heading to / on the way to",
    "class": "said_probably",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:22"
   },
   {
    "phrase": "feels like",
@@ -130,37 +143,60 @@
   {
    "phrase": "I'm watching for",
    "class": "out",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:21"
   },
   {
    "phrase": "my guess / I guesstimate",
-   "class": "out",
-   "status": "proposed"
+   "class": "said_probably",
+   "status": "his",
+   "ruled": "12:21"
   },
   {
    "phrase": "I can see a strong case for",
    "class": "out",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:21"
   },
   {
    "phrase": "I understand the stock will",
    "class": "out",
+   "status": "his",
+   "ruled": "12:21"
+  },
+  {
+   "phrase": "I could be wrong",
+   "class": "no_effect",
+   "status": "his",
+   "ruled": "12:29"
+  },
+  {
+   "phrase": "I'm not sure about this (said about this very call)",
+   "class": "said_probably",
+   "status": "his",
+   "ruled": "12:29"
+  },
+  {
+   "phrase": "we'll see / no guarantees / I've been wrong before / we'll find out if I'm right or wrong / time will tell / that's a theory",
+   "class": "no_effect",
    "status": "proposed"
   },
   {
-   "phrase": "I could be wrong / I've been wrong before / we'll find out if I'm right or wrong / no guarantees / who knows / we'll see / time will tell / that's a theory",
+   "phrase": "who knows",
    "class": "no_effect",
    "status": "proposed"
   },
   {
    "phrase": "unless the market completely craters",
    "class": "no_effect",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:29"
   },
   {
    "phrase": "going to zero / worth absolutely nothing",
    "class": "hype_direction_down",
-   "status": "proposed"
+   "status": "his",
+   "ruled": "12:30"
   }
  ]
 }

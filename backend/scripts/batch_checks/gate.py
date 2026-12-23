@@ -223,7 +223,7 @@ VAGUE_TIME = re.compile(
     r"(?:days|weeks|months|quarters|years)\b|"
     r"\bat some point\b|\bone day\b|\bsooner or later\b|\bin a (?:few|couple)\b|\bthis cycle\b|"
     r"\bnext (?:bull|bear) (?:run|market|cycle)\b|\bbefore long\b|\bshortly\b|\bquick(?:ly)?\b|"
-    r"\bultimately\b|\blonger[- ]term\b|\bany day now\b|\bwho knows\b", re.I)
+    r"\bultimately\b|\blonger[- ]term\b|\bany day now\b|\bwho knows\b|\bmatter of time\b", re.I)
 # A period or date that gives an end date without guessing.
 _NUM = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|twenty)"
 CLEAR_TIME = re.compile(
@@ -237,6 +237,9 @@ CLEAR_TIME = re.compile(
 SCENARIO_WORDS = re.compile(
     r"\b(?:bear|bull|base|worst|best|downside|upside)[- ](?:case|scenario)\b|"
     r"\bif (?:it|things|everything) goes? (?:badly|well|wrong|right)\b|\b(?:pessimistic|optimistic)\b", re.I)
+# A stated chance: "70% chance", "80 percent probability", "90% sure".
+CHANCE = re.compile(r"\b(\d{1,3})\s?(?:%|percent)\s+(?:chance|probability|odds|likely|sure|certain)\b", re.I)
+HYPE_ZERO = re.compile(r"\bgo(?:ing|es)? to zero\b|\bworth (?:absolutely )?nothing\b", re.I)
 SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
@@ -249,6 +252,8 @@ def _phrase_regex(phrases: list[str]):
     alts = []
     for ph in phrases:
         ph = re.sub(r"\(.*?\)", "", ph)
+        if "said as a number" in ph:      # stated chances are matched by CHANCE below
+            continue
         for part in ph.split("/"):
             part = part.strip()
             if part:
@@ -333,6 +338,18 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     m = SOFT_WORDS.search(quote)
     if m:
         flags.append(pic._flag("soft_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
+    # His word list v10 (12:2x UTC): a stated chance above half = "said probably",
+    # 50% or less = out.
+    for m in CHANCE.finditer(quote):
+        pct = int(m.group(1))
+        if pct <= 100:
+            code = "soft_word_in_quote" if pct > 50 else "out_word_in_quote"
+            flags.append(pic._flag(code, "mark", f"stated chance {m.group(0)!r}"))
+            break
+    # "Going to zero" = a forecast down, direction only, with a hype label;
+    # never a target of 0.
+    if HYPE_ZERO.search(quote):
+        flags.append(pic._flag("hype_going_to_zero", "mark", "said 'going to zero': direction only"))
     # His "held_undecided" words ("I can almost guarantee"), 12:17 UTC: kept aside.
     m = UNDECIDED_WORDS.search(quote) if UNDECIDED_WORDS is not None else None
     if m:
@@ -476,6 +493,9 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
         mid, range_flags = range_target(c, wide)
         if mid is not None:
             c = dict(c, price_target=mid)
+        if HYPE_ZERO.search(str(c.get("verbatim_quote") or c.get("quote") or "")) and \
+                to_float(c.get("price_target")) is not None and to_float(c.get("price_target")) <= 0.01:
+            c = dict(c, price_target=None, target_dropped="going_to_zero")
         d = {"key": str(c.get("key")), "source": c.get("source", ""),
              "channel": c.get("channel", ""), "source_id": str(c.get("source_id") or ""),
              "ticker": (c.get("ticker") or "").upper(), "direction": norm_dir(c.get("direction")),

@@ -595,3 +595,17 @@ def test_several_scenarios_get_no_site_row():
             for k, t in (("a", 200), ("b", 250), ("c", 300))]
     ds = gate.decide(rows, ctx(), dict(CFG, doubt_marks=["scenario_words"]))
     assert all(d["group"].endswith("_scenarios") and not d["site_candidate"] for d in ds)
+
+
+def test_word_list_v10_chances_and_going_to_zero():
+    gate.load_words({})
+    for q, code in [("there is a 70% chance apple hits 250 by next year", "soft_word_in_quote"),
+                    ("maybe a 40 percent chance apple hits 250 by next year", "out_word_in_quote"),
+                    ("my guess is apple hits 250 by next year", "soft_word_in_quote"),
+                    ("i'm watching for apple at 250 by next year", "out_word_in_quote")]:
+        d = one(call("1", verbatim_quote=q, source_text="a " + q + " b"))
+        assert code in d["marks"], (q, d["marks"])
+    q = "this stock is going to zero by next year"
+    d = one(call("2", direction="bearish", price_target=0, verbatim_quote=q, source_text="a " + q + " b"))
+    assert "hype_going_to_zero" in d["marks"] and d["price_target"] is None
+    assert "target_scale" not in d["reasons"] and "no_real_move" not in d["reasons"]
