@@ -36,7 +36,7 @@ TYPE_OF = {
     "direction_mismatch": "wrong_direction",
     "reported_speech": "other_speaker",
     "operational_not_price": "business", "wrong_ticker": "business", "past_tense": "business", "soft_wording": "soft_forecast",
-    "certain": "forecast", "needs_review": "needs_review", "valuation": "valuation_call",
+    "certain": "forecast", "needs_review": "needs_review", "valuation": "valuation_call", "unclear": "needs_review",
 }  # every other reason -> "opinion"
 
 
