@@ -45,9 +45,14 @@ export default function Privacy() {
             browser's localStorage and sessionStorage. This is limited to: (1)
             authentication and session data (your sign-in token and basic account
             info, so you stay signed in); (2) interface preferences (your theme
-            choice, dismissed banners, and onboarding state); and (3) cached
+            choice, dismissed banners, and onboarding state); (3) cached
             application data (your follows, watchlist, and saved predictions, so
-            pages load faster). Third-party providers may set strictly-necessary
+            pages load faster); and (4) a random visitor id, with no name or email in
+            it, so we can count how many people are on the site right now. While a page
+            is open in a visible tab, it sends this id to our server about once a
+            minute. We keep only the id and when it was last seen (if you are signed
+            in, your username instead), and we delete records idle for more than an
+            hour the next time the live count is read. Third-party providers may set strictly-necessary
             cookies during sign-in (e.g., Google OAuth). We do not run advertising
             trackers, and we do not use cookies or device storage to track you across
             other sites.
