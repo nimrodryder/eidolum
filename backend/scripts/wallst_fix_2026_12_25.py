@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import wallst_copies as wc            # noqa: E402
 from services import verdict_rule as vr             # noqa: E402
 
-SCRIPT_VERSION = "2026-12-23.5"
+SCRIPT_VERSION = "2026-12-23.6"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 SEED = 20261225
 
@@ -263,6 +263,17 @@ def guard(r, res, kind, splits, series):
     if res["outcome"] == "hit" and d in ("bullish", "bearish") and signed < HIT_AGAINST_MOVE_PCT:
         return "hit_against_move"
     tg = f(r["target_price"])
+    # The API's boot block "Reclassify hold/neutral predictions", phase 3, sets
+    # direction = 'neutral' on every row whose context says Maintains/Reaffirms
+    # and whose target is within 3% of entry_price, on EVERY boot, without
+    # re-scoring. direction is in the record-lock fingerprint, so a new entry
+    # that lands within 3% of the target would flip a sealed row at the next
+    # restart and leave a verdict built for the old direction.
+    ctx = r.get("context") or ""
+    if (tg and d != "neutral" and res.get("entry") and res["entry"] > 0
+            and abs(tg - res["entry"]) / res["entry"] < 0.03
+            and ("Maintains" in ctx or "Reaffirms" in ctx)):
+        return "boot_reclassify_would_flip"
     if tg and d in ("bullish", "bearish"):
         if (d == "bullish" and tg < res["entry"] * 0.98) or (d == "bearish" and tg > res["entry"] * 1.02):
             return "target_wrong_side"

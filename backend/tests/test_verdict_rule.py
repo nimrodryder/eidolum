@@ -200,3 +200,15 @@ def test_guard_holds_a_dropped_target_for_stale_rows_too():
     res = {"outcome": "hit", "raw_move": 140.95, "entry": 5.25, "exit": 12.65, "target_used": None}
     assert fix.guard(r, res, "stale", {}, None) == "target_dropped"
     assert fix.guard(r, res, "split", {}, None) == "target_dropped_after_scale"
+
+
+def test_guard_holds_rows_the_boot_reclassify_would_flip():
+    # API boot block phase 3: Maintains/Reaffirms + target within 3% of entry
+    # -> direction neutral on every boot (direction is sealed)
+    fix = _load_fix()
+    r = {"is_wallst": True, "direction": "bullish", "window_days": 365, "target_price": 100.0,
+         "context": "Firm: Bullish \u2014 Maintains Buy on XYZ. Target: $100.00"}
+    res = {"outcome": "hit", "raw_move": 5.0, "entry": 98.5, "exit": 103.4, "target_used": 100.0}
+    assert fix.guard(r, res, "split", {}, None) == "boot_reclassify_would_flip"
+    res2 = dict(res, entry=80.0, exit=84.0)
+    assert fix.guard(r, res2, "split", {}, None) != "boot_reclassify_would_flip"
