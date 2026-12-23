@@ -499,3 +499,13 @@ def test_same_quote_same_stock_is_one_call_even_with_other_direction():
     ds = {d["key"]: d for d in gate.decide([a, b], ctx(), CFG)}
     assert ds["b"]["repeat_of"] == "a" and "repeat_same_quote" in ds["b"]["reasons"]
     assert "same_quote_other_direction" in ds["a"]["marks"]
+
+
+def test_one_quote_on_three_tickers_goes_to_hand_review():
+    q = "very soon you'll be back to all-time highs for those companies, 250"
+    cfg = dict(CFG, doubt_marks=["one_quote_many_tickers"])
+    rows = [call(t, ticker=t, verbatim_quote=q, source_text="a " + q + " b") for t in ("AAPL", "MSFT", "META")]
+    ds = gate.decide(rows, ctx(), cfg)
+    assert all("one_quote_many_tickers" in d["marks"] and not d["site_candidate"] for d in ds)
+    two = gate.decide(rows[:2], ctx(), cfg)
+    assert not any("one_quote_many_tickers" in d["marks"] for d in two)

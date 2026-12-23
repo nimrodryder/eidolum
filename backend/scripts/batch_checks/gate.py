@@ -487,6 +487,18 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
                 d["marks"].append("same_quote_other_direction")
                 keep["marks"].append("same_quote_other_direction")
 
+    # Layer 3d: one sentence stored as calls on many stocks ("you'll be back to
+    # all-time highs for those companies" on 5 tickers) goes to hand review.
+    many = int(cfg.get("one_quote_many_tickers_min", 3))
+    by_quote: dict[tuple, list[dict]] = defaultdict(list)
+    for d in out:
+        if quotes.get(d["key"]):
+            by_quote[(d["source_id"], quotes[d["key"]])].append(d)
+    for members in by_quote.values():
+        if len({m["ticker"] for m in members}) >= many:
+            for d in members:
+                d["marks"].append("one_quote_many_tickers")
+
     # "Any doubt keeps it out": a passed call with a doubt mark keeps its
     # group but is not a site candidate.
     # Owner's rule (2026-12-23 10:25): a call with a target but no stated
