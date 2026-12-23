@@ -107,11 +107,16 @@ def test_target_without_period_goes_to_no_date_group():
     assert "no_period_no_target" not in d["reasons"]          # it has a target
 
 
-def test_no_period_and_no_target_is_not_a_forecast():
-    d = one(call("1", explicit_timeframe=False, price_target=None))
-    assert "no_period_no_target" in d["reasons"]
-    d = one(call("2", explicit_timeframe=True, price_target=None))
-    assert "no_period_no_target" not in d["reasons"]
+def test_no_period_and_no_target_goes_to_no_date_line_off_site():
+    # Definition v1.3 C6: no points, no-date line; off the site until a reader
+    # confirms a clear claim on the price.
+    cfg = dict(CFG, site_groups=["passed", "passed_no_date"], percent_groups=["passed"],
+               doubt_marks=["no_period_no_target"])
+    d = one(call("1", explicit_timeframe=False, price_target=None), cfg)
+    assert "no_period_no_target" in d["marks"] and d["group"] == "passed_no_date"
+    assert not d["in_percent"] and not d["site_candidate"]
+    d = one(call("2", explicit_timeframe=True, price_target=None), cfg)
+    assert "no_period_no_target" not in d["marks"]
 
 
 def test_repeat_same_month_held_and_linked_with_target_change():

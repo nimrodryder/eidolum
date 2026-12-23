@@ -219,8 +219,8 @@ def range_target(call: dict, wide_ratio: float) -> tuple[float | None, list[dict
 VAGUE_TIME = re.compile(
     r"\b(?:very )?soon\b|\b(?:long|short|near|mid|medium)[- ]term\b|\beventually\b|"
     r"\bsomeday\b|\bsome day\b|\bdown the (?:road|line)\b|\bin the (?:near |coming |distant )?future\b|"
-    r"\bover time\b|\b(?:next|coming|few) (?:few |couple (?:of )?)?(?:days|weeks|months|years)\b|"
-    r"\bin (?:the )?(?:coming|next) (?:few |couple (?:of )?)?(?:days|weeks|months|years)\b|"
+    r"\bover time\b|\b(?:next|coming|few|several|couple(?: of)?) (?:few |several |couple (?:of )?)?"
+    r"(?:days|weeks|months|quarters|years)\b|"
     r"\bat some point\b|\bone day\b|\bsooner or later\b|\bin a (?:few|couple)\b|\bthis cycle\b|"
     r"\bnext (?:bull|bear) (?:run|market|cycle)\b|\bbefore long\b|\bshortly\b|\bquick(?:ly)?\b|"
     r"\bultimately\b|\blonger[- ]term\b|\bany day now\b|\bwho knows\b", re.I)
@@ -296,10 +296,13 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
                                f"{VAGUE_TIME.search(quote).group(0)!r}"))
     # Owner's rule (definition line 4): no stated period and no target = not a
     # forecast that can be checked ("Apple will rise").
+    # Definition v1.3 C6 (his, 11:59): it now goes on the no-date line (a fact
+    # after a year, no points), but only once a reader confirms a clear claim
+    # on the price; until then a doubt keeps it off the site.
     if not call.get("explicit_timeframe") in (True, "true", "True", "1", 1) and \
             not to_float(call.get("price_target")):
-        flags.append(pic._flag("no_period_no_target", "block",
-                               "no period said and no target: nothing to check"))
+        flags.append(pic._flag("no_period_no_target", "mark",
+                               "no period said and no target: no-date line, no points"))
     # A target within 3% of the price, or already passed, is no real move.
     target = to_float(call.get("price_target"))
     if target and price and shaped["direction"] in ("bullish", "bearish"):

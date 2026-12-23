@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23i",
+  "version": "proposed-2026-12-23j",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -27,7 +27,7 @@
     "range_very_wide": "mark",
     "window_unknown": "block",
     "target_extreme_stock": "block",
-    "no_period_no_target": "block",
+    "no_period_no_target": "mark",
     "soft_word_in_quote": "mark",
     "window_from_vague_words": "mark",
     "repeat_same_quote": "block",
@@ -301,7 +301,8 @@
     "window_unknown",
     "soft_word_in_quote",
     "same_quote_other_direction",
-    "one_quote_many_tickers"
+    "one_quote_many_tickers",
+    "no_period_no_target"
   ],
   "_doubt_marks": "Rule 'any doubt keeps it out': a passed call with one of these marks keeps its group but is not a site candidate.",
   "full_read_first_batch": true,
@@ -318,5 +319,6 @@
   "one_quote_many_tickers_min": 3,
   "vague_time_mark": "window_from_vague_words",
   "probably_mark": "soft_word_in_quote",
-  "_probably": "Definition v1.2 C1 (his): 'said probably' is its own group with its own percent, kept with us (not in site_groups or percent_groups). C3 (his): a vague time is no date -> no-date group, stored day count dropped."
+  "_probably": "Definition v1.2 C1 (his): 'said probably' is its own group with its own percent, kept with us (not in site_groups or percent_groups). C3 (his): a vague time is no date -> no-date group, stored day count dropped.",
+  "_bare_direction": "Definition v1.3 C6 (his): no period said = no points, with or without a target; kept on the no-date line with one fact after a year. A bare direction (no target) also needs a reader to confirm a clear price claim: doubt mark until then."
 }
