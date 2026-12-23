@@ -430,9 +430,18 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
 
     # "Any doubt keeps it out": a passed call with a doubt mark keeps its
     # group but is not a site candidate.
+    # Owner's rule (2026-12-23 10:25): a call with a target but no stated
+    # period goes to its own "no date" group: shown, checked once a year after
+    # the call, never in the percent or the boards. No default period is set.
+    no_date_mark = cfg.get("no_date_mark", "window_not_stated")
+    for d in out:
+        if no_date_mark in d["marks"] and not d["group"].endswith("_no_date"):
+            d["group"] = d["group"] + "_no_date"
     site_groups = set(cfg.get("site_groups", ["certain"]))
+    percent_groups = set(cfg.get("percent_groups", ["certain"]))
     doubt = set(cfg.get("doubt_marks", []))
     for d in out:
+        d["in_percent"] = d["group"] in percent_groups
         d["status"] = STATUS_HELD if d["reasons"] else STATUS_PASSED
         d["doubts"] = sorted({m for m in d["marks"] if m in doubt or m.split(":")[0] in doubt})
         d["site_candidate"] = (d["status"] == STATUS_PASSED and d["group"] in site_groups

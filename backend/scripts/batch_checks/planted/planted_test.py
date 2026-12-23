@@ -55,7 +55,8 @@ def run(planted: str, key: str, coins: str, layer: str = "free",
     cfg = json.load(open(gate.DEFAULT_CONFIG, encoding="utf-8"))
     if layer == "free":
         cfg["stages"] = []
-        cfg["site_groups"] = [cfg.get("start_group", "passed")]
+        start = cfg.get("start_group", "passed")
+        cfg["site_groups"] = [start, start + "_no_date"]
     elif layer == "snippet_models":
         # Today's model stages, which read the quote and nearby text only. The
         # whole-source requirement is lifted here to measure them as they are.

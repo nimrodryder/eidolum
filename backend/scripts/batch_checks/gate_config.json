@@ -1,9 +1,10 @@
 {
-  "version": "proposed-2026-12-23d",
+  "version": "proposed-2026-12-23e",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
-    "certain"
+    "certain",
+    "certain_no_date"
   ],
   "severity": {
     "no_transcript": "block",
@@ -20,7 +21,7 @@
     "target_far": "mark",
     "target_not_in_text": "mark",
     "window_capped": "mark",
-    "window_not_stated": "block",
+    "window_not_stated": "mark",
     "no_real_move": "block",
     "range_target": "mark",
     "range_very_wide": "mark",
@@ -301,5 +302,9 @@
   "_targets": "Converted targets (from a percent or multiple) and a 'hype' label are kept as separate fields; how such rows count waits for the owner's answer.",
   "range_wide_ratio": 1.5,
   "_range": "Owner's rule 2026-12-23: a range counts as its middle number; low, high and middle are kept and the full range is shown; a very wide range gets no score. The 1.5x limit is a proposal being tested by another thread.",
-  "_window": "Owner's definition (2026-12-23): a call with no stated period is held and never carries a default period as if said, until he decides the 'target with no date' question. No period and no target = not a forecast (line 4)."
+  "_window": "Owner's rules (2026-12-23): a call with a target and no stated period goes to its own 'no date' group (group name + '_no_date'): shown, checked once by us a year after the call, never in the percent or the boards, never a default period. No period and no target = not a forecast (held). No window data at all = held.",
+  "no_date_mark": "window_not_stated",
+  "percent_groups": [
+    "certain"
+  ]
 }

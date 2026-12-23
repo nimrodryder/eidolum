@@ -98,9 +98,12 @@ def test_snippet_verdict_is_held_under_whole_source_rule(tmp_path):
     assert d2["status"] == "passed" and d2["evidence"]["date_pos"] == "12:40"
 
 
-def test_window_not_stated_is_held_until_he_decides():
-    d = one(call("1", explicit_timeframe=False))
-    assert d["status"] == "held" and "window_not_stated" in d["reasons"]
+def test_target_without_period_goes_to_no_date_group():
+    cfg = dict(CFG, site_groups=["passed", "passed_no_date"], percent_groups=["passed"],
+               no_date_mark="window_not_stated")
+    d = one(call("1", explicit_timeframe=False), cfg)
+    assert d["status"] == "passed" and d["group"] == "passed_no_date"
+    assert d["site_candidate"] and not d["in_percent"]
     assert "no_period_no_target" not in d["reasons"]          # it has a target
 
 
