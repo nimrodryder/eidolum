@@ -107,6 +107,11 @@ def cmd_run(a, call=None) -> int:
                 v = json.loads(ln)
                 done[v["exam_id"]] = v
     todo = [r for r in rows if r["exam_id"] not in done]
+    need = -(-len(todo) // a.batch)
+    if need > a.daily_limit:
+        print(f"needs {need} requests but the daily limit is {a.daily_limit}: raise --batch or split the run",
+              flush=True)
+        return 2
     requests = 0
     with open(vpath, "a", encoding="utf-8") as f:
         for i in range(0, len(todo), a.batch):
@@ -117,8 +122,18 @@ def cmd_run(a, call=None) -> int:
                     requests += 1
                     got = parse(call(build_prompt(batch)), want)
                     break
-                except Exception as exc:  # 429 / bad JSON: wait and retry
-                    print(f"retry {attempt + 1}: {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+                except Exception as exc:  # 503 / bad JSON: wait and retry; daily quota: stop
+                    msg = f"{type(exc).__name__}: {exc}"
+                    body = getattr(exc, "read", None)
+                    if body:
+                        try:
+                            msg += " " + exc.read().decode("utf-8", "replace")[:400]
+                        except Exception:
+                            pass
+                    if "429" in msg and ("PerDay" in msg or "per day" in msg.lower() or "quota" in msg.lower()):
+                        print(f"daily quota reached after {requests} requests; stopping (resumable)", flush=True)
+                        return 3
+                    print(f"retry {attempt + 1}: {msg[:200]}", flush=True)
                     time.sleep(20 * (attempt + 1))
             else:
                 print("giving up on a batch; its rows stay unanswered", flush=True)
@@ -207,7 +222,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("run"); s.add_argument("snap_dir"); s.add_argument("out_dir")
     s.add_argument("--section", default="sealed", choices=("tune", "holdout", "sealed"))
     s.add_argument("--model", default="gemini-3.5-flash"); s.add_argument("--key-file")
-    s.add_argument("--batch", type=int, default=10); s.add_argument("--pause", type=float, default=6.0)
+    s.add_argument("--batch", type=int, default=25); s.add_argument("--pause", type=float, default=6.0)
+    s.add_argument("--daily-limit", dest="daily_limit", type=int, default=20)
     s.add_argument("--prereg"); s.set_defaults(fn=cmd_run)
     s = sub.add_parser("score"); s.add_argument("out_dir"); s.add_argument("--snap-dir", dest="snap_dir")
     s.set_defaults(fn=cmd_score)

@@ -243,7 +243,8 @@ def test_second_opinion_prompt_and_score(tmp_path, monkeypatch):
 
     out = tmp_path / "out"
     a = so.main.__globals__["argparse"].Namespace(snap_dir=str(snap), out_dir=str(out), section="sealed",
-                                                  model="m", key_file=None, batch=2, pause=0, prereg=None)
+                                                  model="m", key_file=None, batch=2, pause=0, prereg=None,
+                                                  daily_limit=20)
     assert so.cmd_run(a, call=fake) == 0
     # the model never sees our labels
     assert all("label_rev" not in p and "labeller" not in p for p in prompts)
@@ -253,3 +254,6 @@ def test_second_opinion_prompt_and_score(tmp_path, monkeypatch):
     assert rep["real_agreement"]["k"] == 3 and rep["disagreements_real"] == 2
     assert len((out / "disagreements.jsonl").read_text().splitlines()) == 2
     assert so.kappa([("a", "a"), ("b", "b")]) == 1.0
+    # refuses a run that needs more requests than the daily quota
+    a.out_dir, a.batch, a.daily_limit = str(tmp_path / "out2"), 1, 2
+    assert so.cmd_run(a, call=fake) == 2
