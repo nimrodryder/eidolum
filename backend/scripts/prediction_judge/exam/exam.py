@@ -698,6 +698,10 @@ def cmd_score(a) -> int:
     bars = json.loads(BARS.read_text(encoding="utf-8"))
     cand = load_final(Path(a.run_dir))
     base = load_final(Path(a.baseline)) if a.baseline else None
+    if base is not None and set(base) != set(cand):
+        print(f"--baseline covers other rows ({len(set(base) ^ set(cand))} differ); "
+              "a paired comparison needs the same rows (reader: use --same-as)", file=sys.stderr)
+        return 2
     report = build_report(exam, stored, cand, base, bars)
     report["run"] = meta
     report["scored_at"] = datetime.now(timezone.utc).isoformat()
@@ -764,10 +768,20 @@ def cmd_reader(a) -> int:
     exam = [r for r in load_exam_set() if r["label"] and r["origin"] in READER_ORIGINS]
     rows = [dict(snap[r["exam_id"]]) for r in exam if r["exam_id"] in snap
             and snap[r["exam_id"]].get("video_id") in texts]
-    vids = sorted({r["video_id"] for r in rows})
-    random.Random(a.seed).shuffle(vids)
-    vids = sorted(vids[:a.videos])
-    rows = [r for r in rows if r["video_id"] in vids]
+    if a.same_as:
+        # Same rows as an earlier reader run, so the two can be compared paired.
+        # A fresh draw would differ once labels change (the draw is over labelled rows).
+        keep = {int(k) for k in json.loads((Path(a.same_as) / "stored.json").read_text())}
+        rows = [r for r in rows if r["exam_id"] in keep]
+        if len(rows) != len(keep):
+            print(f"--same-as: {len(keep) - len(rows)} rows of that run are not in this snapshot", file=sys.stderr)
+            return 2
+        vids = sorted({r["video_id"] for r in rows})
+    else:
+        vids = sorted({r["video_id"] for r in rows})
+        random.Random(a.seed).shuffle(vids)
+        vids = sorted(vids[:a.videos])
+        rows = [r for r in rows if r["video_id"] in vids]
     out = Path(a.run_dir)
     out.mkdir(parents=True, exist_ok=True)
     meta = {"pipeline": f"reader_{rsr.PROMPT_VERSION}_{rsr.MODEL}", "kind": "reader",
@@ -896,6 +910,7 @@ def main(argv=None) -> int:
     s.set_defaults(fn=cmd_score)
     s = sub.add_parser("reader"); s.add_argument("snap_dir"); s.add_argument("run_dir")
     s.add_argument("--videos", type=int, default=120); s.add_argument("--seed", type=int, default=20261223)
+    s.add_argument("--same-as", help="read the same rows as this earlier reader run dir (for a paired comparison)")
     s.set_defaults(fn=cmd_reader)
     s = sub.add_parser("misses"); s.add_argument("run_dir"); s.add_argument("snap_dir")
     s.add_argument("--section", choices=("tune", "holdout", "sealed"), default="tune"); s.set_defaults(fn=cmd_misses)

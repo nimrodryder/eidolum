@@ -183,6 +183,12 @@ def test_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
     assert g["real_that_is_kept"] == {"k": 0, "n": 1, "pct": 0.0, "ci95": g["real_that_is_kept"]["ci95"]}
     assert g["not_real_dropped"]["k"] == 2
     assert "drop_reasons" not in rep["sections"]["sealed"]
+    # a baseline over other rows is refused, not compared
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "final_verdicts.jsonl").write_text(json.dumps({"exam_id": 10, "valid": True}) + "\n")
+    assert e.main(["score", str(run), "--baseline", str(other)]) == 2
+    assert e.main(["score", str(run), "--baseline", str(run)]) == 0
     # a changed row is refused
     lines = (snap / "rows.jsonl").read_text().splitlines()
     lines[0] = lines[0].replace("quote 10", "quote 10 edited")

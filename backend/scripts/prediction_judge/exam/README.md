@@ -99,9 +99,16 @@ python3 -m scripts.prediction_judge.exam.exam score ~/eidolum-ops/filter-exam/ru
     --baseline ~/eidolum-ops/filter-exam/runs/APPROVED --baseline-name APPROVED --record
 # the reader prompt (prompt and model from the same env vars as production)
 STORED_READER_PROMPT=labelled STORED_READER_MODEL=haiku \
-python3 -m scripts.prediction_judge.exam.exam reader $SNAP ~/eidolum-ops/filter-exam/runs/READER_NEW
-python3 -m scripts.prediction_judge.exam.exam score ~/eidolum-ops/filter-exam/runs/READER_NEW --baseline ... --record
+python3 -m scripts.prediction_judge.exam.exam reader $SNAP ~/eidolum-ops/filter-exam/runs/READER_NEW \
+    --same-as ~/eidolum-ops/filter-exam/runs/READER_APPROVED
+python3 -m scripts.prediction_judge.exam.exam score ~/eidolum-ops/filter-exam/runs/READER_NEW \
+    --baseline ~/eidolum-ops/filter-exam/runs/READER_APPROVED --record
 ```
+
+A reader run reads a sample of videos and is scored only on their rows. The
+sample is drawn over labelled rows, so after a label change the same seed picks
+other videos: use `--same-as` to read exactly the rows of the run you compare
+with. `score --baseline` refuses two runs that cover different rows.
 
 A pipeline file (`pipelines/*.json`) lists the stages. A later stage only sees
 what the earlier stages kept in the stored direction, as in production. `call`
