@@ -1,7 +1,7 @@
 {
- "version": "14",
- "source_sha256": "c1c394f1fc6e3a57025802341fb425cb2e463b59ac41b971aee791a6cd1c23de",
- "source_page": "DEFINITION_100_v1.18.md",
+ "version": "15",
+ "source_sha256": "25ee9d1bccdd93c16fe60e577d61c5d867dc9678ec13dd2a1e311f92f363db89",
+ "source_page": "DEFINITION_100_v1.20.md",
  "words": [
   {
    "phrase": "I think",
@@ -446,11 +446,28 @@
    ]
   },
   {
-   "phrase": "I'm looking for (a level)",
+   "phrase": "I'm looking for (a price level)",
+   "class": "firm",
+   "status": "his",
+   "ruled": "13:29",
+   "patterns": [
+    "re:\\b(i'm|i am) looking for (\\w+ (at|to) )?\\$?\\d"
+   ]
+  },
+  {
+   "phrase": "looking for a move / a push toward a level (other forms: we're looking for, looking for a push to the 90 level)",
+   "class": "firm",
+   "status": "proposed",
+   "patterns": [
+    "re:\\blooking for a (move|push|run|drop|bounce)\\b"
+   ]
+  },
+  {
+   "phrase": "looking for a pullback / a consolidation (no level)",
    "class": "unknown",
    "status": "proposed",
    "patterns": [
-    "looking for"
+    "re:\\blooking for (a|some) (little bit of a |bit of a |small )?(pullback|consolidation|dip)"
    ]
   },
   {
