@@ -16,7 +16,8 @@
     "max_false_alarms": 0
   },
   "policy_reasons": [
-    "window_unknown"
+    "window_unknown",
+    "soft_word_in_quote"
   ],
   "_policy_reasons": "Rule holds (no period said) are reported apart: they neither catch a planted error nor count as a false alarm."
 }

@@ -68,14 +68,15 @@ def run(planted: str, key: str, coins: str, layer: str = "free",
                 keep.append(st)
         cfg["stages"] = keep
     dec = {d["key"]: d for d in gate.decide(rows, gate.Context({}, gate.Prices(), coin_set, []), cfg)}
-    # Holds that follow a standing rule about the call itself (no period said)
-    # are not counted as catching a planted error, nor as false alarms.
+    # Holds and doubts that follow a standing rule about the call itself (no
+    # window data; "probably" / "likely" in the quote) are not counted as
+    # catching a planted error, nor as false alarms. They are reported apart.
     policy = set(json.load(open(BARS, encoding="utf-8")).get("policy_reasons", []))
 
     def real_catch(d):
         if d["site_candidate"]:
             return False
-        other = [r for r in d["reasons"] if r not in policy] + d["doubts"]
+        other = [r for r in d["reasons"] + d["doubts"] if r not in policy]
         return bool(other) or d["group"] not in set(cfg.get("site_groups", ["certain"]))
 
     caught = {k: real_catch(d) for k, d in dec.items()}

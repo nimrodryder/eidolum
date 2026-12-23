@@ -47,6 +47,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import math
 import os
 import random
@@ -214,6 +215,9 @@ def range_target(call: dict, wide_ratio: float) -> tuple[float | None, list[dict
     return mid, flags
 
 
+SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
+
+
 def free_checks(call: dict, ctx: Context) -> list[dict]:
     """Flags from the free checks. Severity here is the default; the config's
     `severity` map decides what holds a call."""
@@ -258,6 +262,12 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
             # Coins keep the mark only: real "BTC to 1M" calls are common.
             f = pic._flag("target_extreme_stock", "block", f["detail"])
         flags.append(f)
+    # Owner's rule (2026-12-23 10:15): "probably" / "likely" stay out, even next
+    # to a firm verb. A free word check on the quote, before any model stage.
+    quote = call.get("verbatim_quote") or call.get("quote") or ""
+    m = SOFT_WORDS.search(quote)
+    if m:
+        flags.append(pic._flag("soft_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
     # Owner's rule (definition line 4): no stated period and no target = not a
     # forecast that can be checked ("Apple will rise").
     if not call.get("explicit_timeframe") in (True, "true", "True", "1", 1) and \

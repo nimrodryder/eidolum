@@ -468,3 +468,14 @@ def test_current_checks_have_a_passing_planted_error_record():
     ok = [r for r in recs if r.get("code_hash") == h and r.get("pass") and r.get("layer") == "free"]
     assert ok, (f"no passing planted-error record for check code {h}; run "
                 "python3 -m scripts.batch_checks.planted.planted_test --record")
+
+
+def test_probably_or_likely_in_quote_keeps_call_off_the_site():
+    # Owner's rule 2026-12-23 10:15: "probably" / "likely" stay out.
+    cfg = dict(CFG, doubt_marks=["soft_word_in_quote"])
+    for q, soft in [("apple is probably going to 250 by next year", True),
+                    ("apple most likely hits 250 by next year", True),
+                    ("it is unlikely to stay low, apple goes to 250 by next year", False)]:
+        d = one(call("1", verbatim_quote=q, source_text="intro " + q + " outro"), cfg)
+        assert ("soft_word_in_quote" in d["marks"]) == soft, (q, d)
+        assert d["site_candidate"] == (not soft), (q, d)
