@@ -564,3 +564,11 @@ def test_sometime_in_a_period_without_target_is_its_own_group():
     q2 = "sometime this year apple will reach 250"
     d2 = one(call("2", verbatim_quote=q2, source_text="a " + q2 + " b"))
     assert "sometime_in_period" not in d2["marks"]
+
+
+def test_almost_guarantee_goes_to_its_own_undecided_group():
+    # His 12:16-12:17 UTC: undecided, kept aside, not with "probably".
+    gate.load_words({})
+    q = "i can almost guarantee apple probably hits 250 by next year"
+    d = one(call("1", verbatim_quote=q, source_text="a " + q + " b"))
+    assert d["group"] == "passed_undecided" and not d["site_candidate"] and not d["in_percent"], d

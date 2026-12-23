@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23l",
+  "version": "proposed-2026-12-23m",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -34,7 +34,8 @@
     "same_quote_other_direction": "mark",
     "one_quote_many_tickers": "mark",
     "out_word_in_quote": "mark",
-    "sometime_in_period": "mark"
+    "sometime_in_period": "mark",
+    "undecided_word_in_quote": "mark"
   },
   "stages": [
     {

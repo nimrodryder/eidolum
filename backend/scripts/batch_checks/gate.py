@@ -237,6 +237,7 @@ CLEAR_TIME = re.compile(
 SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
+UNDECIDED_WORDS = None    # his "held_undecided" class: aside, no points, no group's percent
 WORDS_INFO: dict = {}
 WORDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "words.json")
 
@@ -251,14 +252,14 @@ def _phrase_regex(phrases: list[str]):
                 alts.append(r"\s+".join(re.escape(w).replace("'", "['’]?") for w in part.split()))
     if not alts:
         return None
-    return re.compile(r"\b(?:most |very |more than |quite )?(?:" + "|".join(sorted(set(alts), key=len, reverse=True)) + r")\b", re.I)
+    return re.compile(r"\b(?:most |very |more than |quite )?(?:" + "|".join(sorted(set(alts), key=len, reverse=True)) + r")(?!\w)", re.I)
 
 
 def load_words(cfg: dict, base_dir: str = "") -> dict:
     """Word classes from the versioned word list (the definition thread keeps the
     master copy; `gate.py words --from WORDS.json` refreshes the copy here). Only
     the statuses in cfg word_statuses are used (default: his rulings only)."""
-    global SOFT_WORDS, OUT_WORDS, WORDS_INFO
+    global SOFT_WORDS, OUT_WORDS, UNDECIDED_WORDS, WORDS_INFO
     path = cfg.get("words_file") or WORDS_FILE
     if not os.path.isabs(path):
         path = os.path.join(base_dir or os.path.dirname(WORDS_FILE), path)
@@ -273,6 +274,7 @@ def load_words(cfg: dict, base_dir: str = "") -> dict:
             by[w.get("class")].append(w["phrase"])
     SOFT_WORDS = _phrase_regex(by["said_probably"]) or SOFT_WORDS
     OUT_WORDS = _phrase_regex(by["out"]) if cfg.get("out_word_check", True) else None
+    UNDECIDED_WORDS = _phrase_regex(by["held_undecided"])
     WORDS_INFO = {"version": data.get("version"), "source_sha256": data.get("source_sha256"),
                   "statuses": sorted(use)}
     return WORDS_INFO
@@ -328,6 +330,10 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     m = SOFT_WORDS.search(quote)
     if m:
         flags.append(pic._flag("soft_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
+    # His "held_undecided" words ("I can almost guarantee"), 12:17 UTC: kept aside.
+    m = UNDECIDED_WORDS.search(quote) if UNDECIDED_WORDS is not None else None
+    if m:
+        flags.append(pic._flag("undecided_word_in_quote", "mark", f"quote says {m.group(0)!r}"))
     # His June rule: could / maybe / wouldn't be surprised = soft, not a forecast.
     # A word only flags (it may sit on a side remark): a doubt until a reader places it.
     m = OUT_WORDS.search(quote) if OUT_WORDS is not None else None
@@ -587,6 +593,10 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
         if probably_mark in d["marks"] and "_probably" not in d["group"]:
             base, nd = (d["group"][:-8], "_no_date") if d["group"].endswith("_no_date") else (d["group"], "")
             d["group"] = base + "_probably" + nd
+    # His undecided words win over "probably": never counted with that group.
+    for d in out:
+        if "undecided_word_in_quote" in d["marks"] and "_undecided" not in d["group"]:
+            d["group"] = d["group"].replace("_probably", "") + "_undecided"
     for d in out:
         if "sometime_in_period" in d["marks"] and "_sometime" not in d["group"]:
             d["group"] = d["group"] + "_sometime"

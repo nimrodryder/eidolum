@@ -1,6 +1,6 @@
 {
- "version": "1",
- "source_sha256": "101e3b58d150089904523a9f30ca5d46ece1075c94ca5ec53e4d49e5cc64ace4",
+ "version": "2",
+ "source_sha256": "a564088966dd5c553abf16ff4659c93aaa455998d0c8470d4b41d395f331abe9",
  "source_page": "DEFINITION_100_v1.5.md line 3",
  "words": [
   {
@@ -32,6 +32,12 @@
    "class": "said_probably",
    "status": "his",
    "ruled": "12:08"
+  },
+  {
+   "phrase": "I can almost guarantee / guarantee you almost 100%",
+   "class": "held_undecided",
+   "status": "his",
+   "ruled": "12:17"
   },
   {
    "phrase": "could / could see",
