@@ -218,6 +218,9 @@ def is_rescorable(r):
             and r["direction"] in ("bullish", "bearish", "neutral")
             and r["prediction_date"] and r["evaluation_date"]
             and (r["sector"] or "") != "Crypto"
+            # YouTube rows are left to the YouTube hide of the same day (other
+            # thread), so the two fixes never touch the same row
+            and (r["source_type"] or "") != "youtube"
             and not is_crypto_for_source(r["ticker"], r["verified_by"]))
 
 
