@@ -246,5 +246,42 @@ class ReaderHooks(unittest.TestCase):
         self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
 
 
+class Trial(unittest.TestCase):
+    """scripts/evidence_trial.check_one, the check run on real videos."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        p = patch.dict(os.environ, {ef.ENV_DIR: self.tmp.name})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_good_transcript_passes_every_check(self):
+        from scripts.evidence_trial import check_one
+        r = check_one(VID, rich())
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["lines"], 2)
+        self.assertEqual(r["last_start_s"], 4)
+
+    def test_text_that_does_not_match_its_lines_fails(self):
+        from scripts.evidence_trial import check_one
+        r = check_one(VID, rich(text_="something else entirely"))
+        self.assertFalse(r["same_text"])
+        self.assertFalse(r["ok"])
+
+    def test_times_going_backwards_fail(self):
+        from scripts.evidence_trial import check_one
+        r = check_one(VID, rich(text_="b a", segments=[
+            {"start_ms": 9000, "duration_ms": 10, "text": "b"},
+            {"start_ms": 1000, "duration_ms": 10, "text": "a"}]))
+        self.assertFalse(r["times"])
+        self.assertFalse(r["ok"])
+
+    def test_refuses_the_live_folder(self):
+        from scripts import evidence_trial
+        with self.assertRaises(SystemExit):
+            evidence_trial.main(["--dir", self.tmp.name, VID])
+
+
 if __name__ == "__main__":
     unittest.main()
