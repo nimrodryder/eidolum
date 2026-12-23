@@ -20,7 +20,7 @@ from jobs.prediction_validator import (
     resolve_forecaster_alias,
 )
 from jobs.news_scraper import find_forecaster, archive_url, SCRAPER_LOCK
-from services.article_ticker import article_is_about
+from services.article_ticker import article_is_about, single_symbol_in_title
 
 ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_KEY", "")
 
@@ -203,9 +203,10 @@ def _benzinga_inner(db: Session):
             if db.execute(text("SELECT 1 FROM predictions WHERE source_url = :u LIMIT 1"), {"u": link}).first():
                 continue
 
-            # Extract ticker from title — look for (TICKER) pattern
-            ticker_match = re.search(r"\(([A-Z]{1,5})\)", title)
-            ticker = ticker_match.group(1) if ticker_match else None
+            # Ticker from the title's "(TICKER)". A title with two symbols is
+            # skipped: the first is often the bank ("Morgan Stanley (MS)
+            # raises Apple (AAPL) target"), 2026-12-23.
+            ticker = single_symbol_in_title(title)
             if not ticker:
                 continue
 
@@ -300,11 +301,10 @@ def _marketbeat_inner(db: Session):
             if db.execute(text("SELECT 1 FROM predictions WHERE source_url = :u LIMIT 1"), {"u": link}).first():
                 continue
 
-            ticker_match = re.search(r"\(([A-Z]{1,5})\)", title)
-            if not ticker_match:
-                # MarketBeat often uses "Stock Symbol: AAPL" pattern
-                ticker_match = re.search(r"\b([A-Z]{2,5})\b", title)
-            ticker = ticker_match.group(1) if ticker_match else None
+            # Only a symbol the title writes out, and only one of them. The
+            # old fallback took ANY capital word ("UBS", "NYSE", "CEO") as
+            # the ticker, 2026-12-23.
+            ticker = single_symbol_in_title(title)
             if not ticker or len(ticker) < 2:
                 continue
 

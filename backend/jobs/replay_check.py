@@ -11,6 +11,12 @@ Three questions, every night, with no outside prices:
      rule as the insert gate), in the last COPY_LOOKBACK_DAYS?
   3. How many new X calls look like a coin, token or future priced as a stock
      (a list for a person; never acted on automatically)?
+  4. Does any call still shown on the site, from a source that takes its
+     ticker from a news headline, have a headline that writes out ANOTHER
+     stock's symbol and never names its own (services/article_ticker.
+     headline_check)? Added after 398 Alpha Vantage calls were found filed
+     under the wrong stock (2026-12-23). Headlines that name neither stock
+     are a second list; both lists alert above their baseline.
 
 The result is logged and kept in config['replay_check_last'] (JSON) for the
 daily health email. A number above the accepted baseline
@@ -107,6 +113,33 @@ def check_x_instrument(db, days: int = 2) -> dict:
     return {"x_rows_checked": len(rows), "candidates": len(flag), "sample_ids": flag[:SAMPLE]}
 
 
+def check_headlines(db) -> dict:
+    from services.article_ticker import HEADLINE_SOURCES, headline_check, names_from_company
+    from services.prediction_visibility import visible_where_sql
+    srcs = ", ".join(f"'{x}'" for x in HEADLINE_SOURCES)
+    rows = db.execute(sql_text(f"""
+        SELECT p.id, UPPER(p.ticker), COALESCE(NULLIF(p.exact_quote, ''), p.context, ''), p.verified_by,
+               p.outcome, ts.company_name
+        FROM predictions p
+        LEFT JOIN ticker_sectors ts ON ts.ticker = UPPER(p.ticker)
+        WHERE p.verified_by IN ({srcs}) AND {visible_where_sql("p")}
+    """)).fetchall()
+    other, not_named = [], []
+    by_src, scored_other = Counter(), 0
+    for pid, ticker, title, src, out, company in rows:
+        v = headline_check(title, ticker, names_from_company(company or ""))
+        if v == "other_stock":
+            other.append(pid)
+            by_src[src] += 1
+            scored_other += out in ("hit", "near", "miss")
+        elif v == "not_named":
+            not_named.append(pid)
+    return {"headline_rows_checked": len(rows), "other_stock": len(other),
+            "other_stock_scored": scored_other, "other_stock_by_source": dict(by_src),
+            "not_named": len(not_named), "sample_ids": sorted(other)[:SAMPLE],
+            "not_named_sample_ids": sorted(not_named)[:SAMPLE]}
+
+
 def run(db=None) -> dict:
     own = db is None
     if own:
@@ -120,6 +153,12 @@ def run(db=None) -> dict:
             res["x_instrument"] = check_x_instrument(db)
         except Exception as e:      # created_at may be missing on old schemas
             res["x_instrument"] = {"error": type(e).__name__}
+        try:
+            res["headlines"] = check_headlines(db)
+        except Exception as e:
+            db.rollback()
+            db.execute(sql_text("SET TRANSACTION READ ONLY"))
+            res["headlines"] = {"error": type(e).__name__}
         db.rollback()
         base = {}
         row = db.execute(sql_text("SELECT value FROM config WHERE key = 'replay_check_baseline'")).first()
@@ -133,6 +172,14 @@ def run(db=None) -> dict:
             alerts.append(f"verdict mismatches {res['verdicts']['mismatches']} > baseline {base.get('verdict_mismatches', 0)}")
         if res["copies"]["copies_found"] > 0:
             alerts.append(f"{res['copies']['copies_found']} Wall St copies got in")
+        # Both lists alert: on the 474 hand-read Alpha Vantage rows the
+        # "other stock" list alone caught 139 of 397 wrong rows and "names
+        # neither" caught 257 more, with 0 of 77 right rows flagged.
+        for key, words in (("other_stock", "a headline about another stock"),
+                           ("not_named", "a headline that never names their stock")):
+            n = res["headlines"].get(key, 0)
+            if n > int(base.get(f"headline_{key}", 0)):
+                alerts.append(f"{n} shown calls have {words} > baseline {base.get(f'headline_{key}', 0)}")
         res["alerts"] = alerts
         for a in alerts:
             print(f"[ReplayCheck] ALERT {a}", flush=True)
