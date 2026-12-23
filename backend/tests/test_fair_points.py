@@ -138,3 +138,13 @@ def test_a_window_without_a_recorded_said_time_is_not_a_date():
     # Wall St rows with no timeframe_source keep today's scoring
     assert fp.forecast_points("bullish", 100, 140, 130, None, 365, timeframe_source=None,
                               source_type="article").scored
+
+
+def test_direction_is_read_on_the_last_day_of_the_stated_time():
+    # His ruling 2026-12-23 12:14 UTC: "sometime this year Apple will be lower", Apple 100 on
+    # 1 January, a day at 95 in June, 150 at year end = wrong. Only the end price counts; the
+    # points never see the path, so a dip on the way cannot make it right.
+    assert fp.forecast_points("bearish", 100, 150, None, None, 365, timeframe_source="explicit",
+                              source_type="youtube").direction == 0.0
+    assert fp.forecast_points("bearish", 100, 90, None, None, 365, timeframe_source="explicit",
+                              source_type="youtube").direction == 1.0
