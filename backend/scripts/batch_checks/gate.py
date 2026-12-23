@@ -505,9 +505,25 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
     # period goes to its own "no date" group: shown, checked once a year after
     # the call, never in the percent or the boards. No default period is set.
     no_date_mark = cfg.get("no_date_mark", "window_not_stated")
+    vague_mark = cfg.get("vague_time_mark", "window_from_vague_words")
     for d in out:
+        # Owner's rule (2026-12-23 11:5x, definition v1.2 C3): a vague time
+        # ("soon", "long term") is not a date: no day count, no-date group.
+        if vague_mark in d["marks"]:
+            d["stored_window_dropped"] = True
+            if no_date_mark not in d["marks"]:
+                d["marks"].append(no_date_mark)
         if no_date_mark in d["marks"] and not d["group"].endswith("_no_date"):
             d["group"] = d["group"] + "_no_date"
+    # Owner's rule (v1.2 C1): "probably" / "likely" on the call = its own group
+    # "said probably", own percent, kept with us (not a site group). A word
+    # check cannot tell whether the doubt sits on the price or only on the
+    # time, so every hit goes here until a reader places it.
+    probably_mark = cfg.get("probably_mark", "soft_word_in_quote")
+    for d in out:
+        if probably_mark in d["marks"] and "_probably" not in d["group"]:
+            base, nd = (d["group"][:-8], "_no_date") if d["group"].endswith("_no_date") else (d["group"], "")
+            d["group"] = base + "_probably" + nd
     site_groups = set(cfg.get("site_groups", ["certain"]))
     percent_groups = set(cfg.get("percent_groups", ["certain"]))
     doubt = set(cfg.get("doubt_marks", []))

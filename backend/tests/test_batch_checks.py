@@ -471,7 +471,7 @@ def test_current_checks_have_a_passing_planted_error_record():
 
 
 def test_probably_or_likely_in_quote_keeps_call_off_the_site():
-    # Owner's rule 2026-12-23 10:15: "probably" / "likely" stay out.
+    # Owner's rule (definition v1.2 C1): own group "said probably", not on the site.
     cfg = dict(CFG, doubt_marks=["soft_word_in_quote"])
     for q, soft in [("apple is probably going to 250 by next year", True),
                     ("apple most likely hits 250 by next year", True),
@@ -479,10 +479,12 @@ def test_probably_or_likely_in_quote_keeps_call_off_the_site():
         d = one(call("1", verbatim_quote=q, source_text="intro " + q + " outro"), cfg)
         assert ("soft_word_in_quote" in d["marks"]) == soft, (q, d)
         assert d["site_candidate"] == (not soft), (q, d)
+        assert d["group"] == ("passed_probably" if soft else "passed"), (q, d)
 
 
-def test_stored_period_from_vague_words_is_a_doubt():
-    cfg = dict(CFG, doubt_marks=["window_from_vague_words"])
+def test_stored_period_from_vague_words_goes_to_no_date_group():
+    # Owner's rule (definition v1.2 C3): a vague time is not a date.
+    cfg = dict(CFG, site_groups=["passed", "passed_no_date"], percent_groups=["passed"])
     for q, vague in [("apple goes to 250 over the long term", True),
                      ("apple goes to 250 eventually", True),
                      ("apple goes to 250 within 12 months", False),
@@ -490,7 +492,8 @@ def test_stored_period_from_vague_words_is_a_doubt():
                      ("apple goes to 250 soon, by the end of this week", False)]:
         d = one(call("1", verbatim_quote=q, source_text="x " + q + " y"), cfg)
         assert ("window_from_vague_words" in d["marks"]) == vague, (q, d)
-        assert d["site_candidate"] == (not vague), (q, d)
+        assert d["group"] == ("passed_no_date" if vague else "passed"), (q, d)
+        assert d["site_candidate"] and d["in_percent"] == (not vague), (q, d)
 
 
 def test_same_quote_same_stock_is_one_call_even_with_other_direction():

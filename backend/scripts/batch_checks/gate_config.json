@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23h",
+  "version": "proposed-2026-12-23i",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -300,7 +300,6 @@
     "range_very_wide",
     "window_unknown",
     "soft_word_in_quote",
-    "window_from_vague_words",
     "same_quote_other_direction",
     "one_quote_many_tickers"
   ],
@@ -316,5 +315,8 @@
   "percent_groups": [
     "certain"
   ],
-  "one_quote_many_tickers_min": 3
+  "one_quote_many_tickers_min": 3,
+  "vague_time_mark": "window_from_vague_words",
+  "probably_mark": "soft_word_in_quote",
+  "_probably": "Definition v1.2 C1 (his): 'said probably' is its own group with its own percent, kept with us (not in site_groups or percent_groups). C3 (his): a vague time is no date -> no-date group, stored day count dropped."
 }

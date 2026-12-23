@@ -77,7 +77,10 @@ def run(planted: str, key: str, coins: str, layer: str = "free",
         if d["site_candidate"]:
             return False
         other = [r for r in d["reasons"] + d["doubts"] if r not in policy]
-        return bool(other) or d["group"] not in set(cfg.get("site_groups", ["certain"]))
+        group = d["group"]
+        if "soft_word_in_quote" in policy:      # the "said probably" group is a rule, not a catch
+            group = group.replace("_probably", "")
+        return bool(other) or group not in set(cfg.get("site_groups", ["certain"]))
 
     caught = {k: real_catch(d) for k, d in dec.items()}
     policy_only = [k for k, d in dec.items() if not d["site_candidate"] and not caught[k]]
