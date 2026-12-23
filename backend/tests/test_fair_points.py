@@ -127,3 +127,14 @@ def test_no_date_line_shows_a_fact_only_for_calls_without_a_price():
         "No date: 4 forecasts, not scored (2 with a price). After a year 1 reached the target, "
         "0 got part of the way and 0 moved away. 1 with a price less than a year old.")
     assert fp.no_date_line_all([], []) is None
+
+
+def test_a_window_without_a_recorded_said_time_is_not_a_date():
+    # X rows and older YouTube rows carry a window but no timeframe_source
+    for src in ("youtube", "x"):
+        for tf in (None, "", "something_new"):
+            p = fp.forecast_points("bullish", 100, 140, 130, None, 30, timeframe_source=tf, source_type=src)
+            assert p.held_reason == "date_not_recorded" and not p.scored
+    # Wall St rows with no timeframe_source keep today's scoring
+    assert fp.forecast_points("bullish", 100, 140, 130, None, 365, timeframe_source=None,
+                              source_type="article").scored

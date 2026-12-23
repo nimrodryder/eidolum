@@ -27,6 +27,13 @@ which shows our one-year check as a fact only ("a year later Apple was up
 17%"), never right or wrong. Wall St is a separate open question and keeps
 today's handling (scored on its stored window).
 
+Only a stored field that records what the speaker said counts as a date:
+timeframe_source = 'explicit'. The window itself may have been filled in by
+the reader, and timeframe_source is NULL on every X row and on YouTube rows
+read before the classifier wrote it, so a NULL is "not known", not "dated".
+On YouTube and X such a call is held 'date_not_recorded' (on neither list)
+until a re-read records whether a time was said.
+
 Pure functions. Uses services.fair_score.score_call for the share of the way,
 the minimum move, the hold rule and every reason to hold a call aside.
 """
@@ -89,21 +96,40 @@ class ForecastPoints:
 WALLST_SOURCE_TYPES = frozenset({"article"})
 
 
-def off_lists_no_date(timeframe_source, source_type) -> bool:
-    """True when the speaker gave no time and the call is not a Wall St row:
-    it goes on the "no date" line and on neither list."""
+SAID_A_TIME = "explicit"
+
+
+def date_hold_reason(timeframe_source, source_type) -> str | None:
+    """Why a non-Wall-St call is on neither list, or None when it may be scored.
+    'no_date': the speaker gave no time (it goes on the "no date" line).
+    'date_not_recorded': nothing stored says whether a time was given."""
     st = str(source_type or "").strip().lower()
-    return is_undated(timeframe_source) and st not in WALLST_SOURCE_TYPES
+    if st in WALLST_SOURCE_TYPES:
+        return None
+    tf = str(timeframe_source or "").strip().lower()
+    if tf == SAID_A_TIME:
+        return None
+    if is_undated(tf):
+        return "no_date"
+    return "date_not_recorded"
+
+
+def off_lists_no_date(timeframe_source, source_type) -> bool:
+    return date_hold_reason(timeframe_source, source_type) is not None
 
 
 def forecast_points(direction, start, end, target_low=None, target_high=None, days=None,
                     source_flags: Iterable[str] = (), timeframe_source=None,
                     source_type=None) -> ForecastPoints:
     """timeframe_source / source_type: the stored row's fields. A YouTube or X
-    call whose speaker gave no time is held 'no_date' (no points either way),
-    even when the row carries a window the reader filled in."""
-    if off_lists_no_date(timeframe_source, source_type):
-        return ForecastPoints(held_reason="no_date")
+    call is scored only when timeframe_source says the speaker gave a time;
+    otherwise it is held ('no_date' or 'date_not_recorded'), even when the row
+    carries a window the reader filled in. Anything that scores stored rows
+    must pass source_type; leaving it out is only for the bare math (tests,
+    made-up forecasters)."""
+    why = date_hold_reason(timeframe_source, source_type) if source_type is not None else None
+    if why:
+        return ForecastPoints(held_reason=why)
     sc = score_call(direction, start, end, target_low, target_high, days, source_flags)
     if not sc.scored:
         return ForecastPoints(held_reason=sc.held_reason)
