@@ -41,7 +41,7 @@ Usage (on the PC, from backend/ of a checkout of this branch):
   # 3. undo (puts back every old value from the backup the apply wrote)
   railway run --service Postgres -- python scripts/wallst_fix_2026_12_25.py --undo ~/wallst-fix/run1/backup_<ts>.json.gz [--confirm-undo]
 
-Environment: DATABASE_URL or DATABASE_PUBLIC_URL (never printed). Optional
+Environment: DATABASE_PUBLIC_URL (else DATABASE_URL; never printed). Optional
 MASSIVE_API_KEY: a second split table to check fmp_splits against.
 """
 from __future__ import annotations
@@ -84,7 +84,7 @@ COIN_WORDS = re.compile(r"\b(coin|coins|token|tokens|crypto|altcoin|alts|memecoi
 
 def connect(readonly: bool):
     import psycopg2
-    url = os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_PUBLIC_URL")
+    url = os.environ.get("DATABASE_PUBLIC_URL") or os.environ.get("DATABASE_URL")
     if not url:
         sys.exit("DATABASE_URL / DATABASE_PUBLIC_URL not set")
     conn = psycopg2.connect(url)
