@@ -48,6 +48,37 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
         "calls": 6574,
     },
+    {
+        "date": "2026-12-23",
+        "title": "Corrected the result of 6,374 Wall Street calls on stocks that split",
+        "what": (
+            "When a stock splits, its past prices are restated on the new scale, "
+            "but an analyst's price target stays in the money of its day. Our "
+            "checker compared old targets with restated prices, so some calls "
+            "were marked wrong or right by mistake. We checked these 6,374 calls "
+            "again with the price and the target on the same scale. Calls where the "
+            "split could not be read clearly were left as they were for review. "
+            "We also hid 15 X posts about a coin or a futures contract that had "
+            "been checked against a stock with the same letters."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        # Date = the day stage B is applied; change it if it goes in later.
+        "date": "2026-12-23",
+        "title": "Hid 195,881 Wall Street calls that were stored twice",
+        "what": (
+            "One of our Wall Street data feeds stored many analyst actions twice: "
+            "once a day apart, or again under another listing of the same company "
+            "(for example a German or London ticker). Both copies were being "
+            "checked, so one action counted twice. We kept one row for each action "
+            "and hid the 195,881 copies, so they no longer show or count. Nothing "
+            "was deleted: each hidden copy points to the row that was kept."
+        ),
+        "unchanged": "The kept calls are unchanged, and the hidden copies are still stored as they were locked, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
