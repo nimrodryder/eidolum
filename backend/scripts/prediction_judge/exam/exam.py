@@ -62,8 +62,12 @@ EXAM_REV = 1
 # forecast (Nimrod's rule 2026-06-17, confirmed 2026-12-22), O opinion,
 # B business / not about the share price, R someone else's call relayed,
 # W real call stored in the opposite direction.
+# FV fair value stated against today's price with no claim the price gets
+# there: its own group, not a forecast (Nimrod's rule 2026-12-22, restated 2026-12-23).
+# "probably"/"likely" are soft (S); "I think"/"I expect" are firm; a call needs a
+# number or a time (his rules 2026-12-23). Rows changed by these rules: relabelled_by_rule.csv.
 REAL = {"P", "C"}
-NOT_REAL = {"S", "O", "B", "R"}
+NOT_REAL = {"S", "O", "B", "R", "FV"}
 ALL_LABELS = REAL | NOT_REAL | {"W"}
 
 # Sections. tune: the filter was tuned on these rows (open, never a gate).

@@ -234,3 +234,15 @@ the same ticker, which is how many misses look.
 A prompt test can add rules without touching the reader: `EXAM_READER_EXTRA_RULES=FILE`
 puts the file's text in front of the videos and the run's meta records its sha256.
 Candidate rule files live in `reader_variants/`. The live reader never reads that variable.
+
+## Labels changed by the owner's rules of 2026-12-23
+
+`relabelled_by_rule.csv` lists rows whose label changed because a rule changed,
+not because a filter prompted a re-read: "probably"/"likely" are soft (S), a
+call needs a number or a time (else O), and a fair value against today's price
+is its own label FV (not real). Only the 77 non-sealed P/C rows flagged by a
+word/number scan were read. A row is changed only where a blind re-read and a
+separate rule-only check both applied one of these rules (29 rows). Rows where
+the reads differ, or a change rests on a point the owner has not settled yet
+(what counts as a condition, a target, a period), keep their label. Sealed rows
+are re-read once, later, when those points are settled.
