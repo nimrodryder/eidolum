@@ -131,3 +131,60 @@ def test_fix_script_guard_holds_suspect_changes():
     assert fix.guard(r, res, "split", {}, None) == "fragile_to_unseen_spinoff"
     res = {"outcome": "hit", "raw_move": 12.0, "entry": 90.0, "exit": 100.8, "target_used": 100.0}
     assert fix.guard(r, res, "split", {}, None) is None
+
+
+# ---- Massive split paging (dry run 2 looped on page 2: httpx 0.28 params= dropped the cursor)
+
+def _massive_client(pages):
+    import httpx
+    seen = []
+
+    def handler(req):
+        seen.append(str(req.url))
+        cur = req.url.params.get("cursor", "")
+        assert req.url.params.get("apiKey") == "k"
+        res, nxt = pages[cur]
+        body = {"results": res}
+        if nxt is not None:
+            body["next_url"] = f"https://api.massive.com/v3/reference/splits?cursor={nxt}"
+        return httpx.Response(200, json=body)
+    return httpx.Client(transport=httpx.MockTransport(handler)), seen
+
+
+def test_massive_paging_follows_cursor(monkeypatch):
+    fix = _load_fix()
+    monkeypatch.setenv("MASSIVE_API_KEY", "k")
+    s = lambda t, d: {"ticker": t, "execution_date": d, "split_from": 1, "split_to": 2}  # noqa: E731
+    client, seen = _massive_client({"": ([s("AAA", "2020-01-02")], "p2"),
+                                    "p2": ([s("BBB", "2021-01-04")], "p3"),
+                                    "p3": ([s("aaa", "2022-01-03")], None)})
+    sp = fix.load_massive_splits(client=client, sleep_s=0)
+    assert len(seen) == 3 and "cursor=p2" in seen[1] and "cursor=p3" in seen[2]
+    assert set(sp) == {"AAA", "BBB"} and len(sp["AAA"]) == 2
+
+
+def test_massive_paging_stops_on_repeat(monkeypatch):
+    import pytest
+    fix = _load_fix()
+    monkeypatch.setenv("MASSIVE_API_KEY", "k")
+    client, _ = _massive_client({"": ([], "p2"), "p2": ([], "p2")})
+    with pytest.raises(RuntimeError, match="repeated"):
+        fix.load_massive_splits(client=client, sleep_s=0)
+
+
+def test_massive_paging_page_cap(monkeypatch):
+    import pytest
+    fix = _load_fix()
+    monkeypatch.setenv("MASSIVE_API_KEY", "k")
+    client, _ = _massive_client({"": ([], "1"), **{str(i): ([], str(i + 1)) for i in range(1, 10)}})
+    with pytest.raises(RuntimeError, match="passed 3 pages"):
+        fix.load_massive_splits(client=client, sleep_s=0, max_pages=3)
+
+
+def _load_fix():
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location(
+        "fix", os.path.join(os.path.dirname(__file__), "..", "scripts", "wallst_fix_2026_12_25.py"))
+    fix = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fix)
+    return fix

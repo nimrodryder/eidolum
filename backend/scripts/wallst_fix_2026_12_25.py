@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import wallst_copies as wc            # noqa: E402
 from services import verdict_rule as vr             # noqa: E402
 
-SCRIPT_VERSION = "2026-12-23.3"
+SCRIPT_VERSION = "2026-12-23.4"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 SEED = 20261225
 
@@ -173,27 +173,48 @@ def load_splits(cur):
     return dict(sp)
 
 
-def load_massive_splits():
+MASSIVE_MAX_PAGES = 200     # ~30k splits since 2010 at 1000 a page; far more means a loop
+
+
+def load_massive_splits(client=None, sleep_s=13.0, max_pages=MASSIVE_MAX_PAGES):
+    """Second split table from Massive, page by page.
+
+    next_url carries the page cursor in its query string. httpx 0.28's
+    ``params=`` REPLACES a URL's query string, which dropped the cursor and
+    asked for page 2 forever (dry run 2, 2026-12-23). So the key is merged
+    into the URL, a repeated next_url or too many pages stops the run with an
+    error, and every page is logged."""
     key = os.environ.get("MASSIVE_API_KEY")
     if not key:
         return None
     import httpx
+    get = (client or httpx).get
     sp = defaultdict(dict)
-    url = "https://api.massive.com/v3/reference/splits"
-    params = {"execution_date.gte": "2010-01-01", "limit": 1000, "apiKey": key}
+    url = httpx.URL("https://api.massive.com/v3/reference/splits",
+                    params={"execution_date.gte": "2010-01-01", "limit": 1000})
+    seen = set()
     pages = 0
-    while url:
-        r = httpx.get(url, params=params, timeout=60)
+    while url is not None:
+        url = httpx.URL(str(url))
+        bare = str(url.copy_remove_param("apiKey"))
+        if bare in seen:
+            raise RuntimeError(f"Massive paging repeated a page after {pages} pages")
+        if pages >= max_pages:
+            raise RuntimeError(f"Massive paging passed {max_pages} pages")
+        seen.add(bare)
+        r = get(url.copy_merge_params({"apiKey": key}), timeout=60)
         r.raise_for_status()
         j = r.json()
-        for s in j.get("results", []):
+        res = j.get("results", [])
+        for s in res:
             sp[s["ticker"].upper()][dt.date.fromisoformat(s["execution_date"])] = s["split_to"] / s["split_from"]
-        url = j.get("next_url")
-        params = {"apiKey": key}
         pages += 1
-        if url:
-            time.sleep(13)    # free tier: 5 requests a minute
-    log("massive split pages", pages)
+        nxt = j.get("next_url")
+        log(f"massive split page {pages}: {len(res)} rows, next={'yes' if nxt else 'no'}")
+        url = nxt or None
+        if url is not None and sleep_s:
+            time.sleep(sleep_s)    # free tier: 5 requests a minute
+    log("massive split pages", pages, "tickers", len(sp))
     return dict(sp)
 
 
@@ -261,6 +282,14 @@ def dry_run(out):
     t0 = time.time()
     started = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
     log("run_started_utc", started, "script", SCRIPT_VERSION, "sha256", sha256_file(__file__))
+    # second split table first: its pages wait 13 s each, and no DB read
+    # transaction should stay open meanwhile
+    second = None
+    try:
+        second = load_massive_splits()
+    except Exception as e:     # a second table is a check, not a must
+        msg = str(e).replace(os.environ.get("MASSIVE_API_KEY") or "\0", "***")   # never log the key
+        log("massive splits unavailable:", type(e).__name__, msg[:200])
     conn = connect(readonly=True)
     cur = conn.cursor()
     rows = load_all(cur)
@@ -281,11 +310,6 @@ def dry_run(out):
 
     # ---- 2. verdicts on rows that stay
     fmp = load_splits(cur)
-    second = None
-    try:
-        second = load_massive_splits()
-    except Exception as e:     # a second table is a check, not a must
-        log("massive splits unavailable:", type(e).__name__)
     second_start = min((d for sp in second.values() for d in sp), default=None) if second else None
     agreed, disputed = vr.merge_split_tables(fmp, second, start=second_start)
     split_tickers = {t for t, s in agreed.items() if s}
