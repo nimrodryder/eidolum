@@ -19,8 +19,15 @@ Properties:
 Entry = first close strictly AFTER the call date (within 7 days), so the value
 is what a follower could actually have traded. Exit = last close on or before
 entry + 91 days (within 7 days back). SPY is read on the same two bar dates.
-Crypto-sector rows are skipped: several coin symbols collide with equity
-tickers in price_bars and would be priced off the wrong asset.
+Coin calls are skipped. price_bars holds no coin prices: under a coin's
+symbol it holds whatever trades on a stock exchange with that symbol (BTC and
+ETH = Grayscale's mini trusts since July 2024, SOL = Emeren, LTC = LTC
+Properties, ...). Until 2026-12 only rows with sector 'Crypto' were skipped,
+so a coin call stored without that sector was priced off the stock-exchange
+instrument. Now a row is skipped when its symbol is on the coin list
+(crypto_prices.CRYPTO_TICKERS), unless it is a collision symbol from an
+equity-analyst source (then it really is the stock: LTC Properties). Same
+rule as crypto_prices.is_crypto_for_source, which the live evaluator uses.
 """
 from __future__ import annotations
 
@@ -56,6 +63,9 @@ FROM (
       AND p.forecaster_id IS NOT NULL
       AND p.ticker IS NOT NULL
       AND COALESCE(p.sector, '') <> 'Crypto'
+      AND NOT (UPPER(p.ticker) = ANY(:coins)
+               AND NOT (UPPER(p.ticker) = ANY(:collisions)
+                        AND COALESCE(p.verified_by, '') = ANY(:equity_sources)))
       AND p.prediction_date >= :lo
       AND p.prediction_date <  :hi
       AND NOT EXISTS (SELECT 1 FROM {ALPHA_TABLE} a WHERE a.prediction_id = p.id)
@@ -86,6 +96,13 @@ WHERE e.close > 0 AND se.close > 0
   AND ABS(x.close / e.close - 1) <= {ALPHA_MAX_ABS_STOCK_RETURN}
 ON CONFLICT (prediction_id) DO NOTHING
 """
+
+
+def coin_params() -> dict:
+    """The coin rule's lists, from the one place the evaluator reads them."""
+    from crypto_prices import COLLISION_SYMBOLS, CRYPTO_TICKERS, EQUITY_ANALYST_SOURCES
+    return {"coins": sorted(CRYPTO_TICKERS), "collisions": sorted(COLLISION_SYMBOLS),
+            "equity_sources": sorted(EQUITY_ANALYST_SOURCES)}
 
 
 def _table_exists(db) -> bool:
@@ -123,7 +140,7 @@ def refresh_alpha_13w(db, full: bool = False, today: date | None = None) -> dict
     cur = lo
     while cur < hi_cap:
         nxt = min(cur + timedelta(days=_BATCH_DAYS), hi_cap)
-        res = db.execute(sql_text(_FILL_SQL), {"lo": cur, "hi": nxt})
+        res = db.execute(sql_text(_FILL_SQL), {"lo": cur, "hi": nxt, **coin_params()})
         db.commit()
         inserted += max(res.rowcount or 0, 0)
         batches += 1
