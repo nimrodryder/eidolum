@@ -1,0 +1,85 @@
+"""The S&P 500 figure beside each call must come from real SPY closes.
+
+Until 2026-12 jobs.historical_evaluator._calc_spy_return returned a fixed
+~10%/year estimate for every window (0.038% a day), so every call's
+"S&P 500 same period" and "beat the S&P 500 by" lines, the follow email and
+forecasters.alpha compared calls with a made-up index. These tests fail if
+the index return goes back to being a function of the number of days only.
+"""
+import os
+import re
+from datetime import date, datetime
+
+import pytest
+
+import jobs.historical_evaluator as he
+
+
+def _series(points):
+    return {d: float(v) for d, v in points.items()}
+
+
+@pytest.fixture
+def fake_spy(monkeypatch):
+    spy = _series({
+        "2022-01-03": 477.7, "2022-06-30": 377.3, "2022-12-30": 382.4,
+        "2023-01-03": 380.8, "2023-06-30": 443.3, "2023-12-29": 475.3,
+    })
+    calls = []
+
+    def fake_fetch(ticker, start, end, force_equity=False):
+        calls.append(ticker)
+        return spy if ticker == "SPY" else {}
+
+    monkeypatch.setattr(he, "_fetch_history", fake_fetch)
+    return calls
+
+
+def test_return_is_the_real_price_ratio(fake_spy):
+    assert he._calc_spy_return(date(2022, 1, 3), date(2022, 6, 30)) == round((377.3 / 477.7 - 1) * 100, 2)
+    assert fake_spy == ["SPY"]
+
+
+def test_same_length_windows_differ_when_the_market_differs(fake_spy):
+    """The bug in one line: a constant gives the same number for any two
+    windows of the same length."""
+    falling = he._calc_spy_return(date(2022, 1, 3), date(2022, 12, 30))
+    rising = he._calc_spy_return(date(2023, 1, 3), date(2023, 12, 29))
+    assert falling < 0 < rising
+    assert falling != rising
+
+
+def test_datetime_inputs_and_nearby_bar(fake_spy):
+    # 2022-07-01 has no bar; the close of 2022-06-30 (1 day away) is used.
+    got = he._calc_spy_return(datetime(2022, 1, 3, 15, 0), datetime(2022, 7, 1, 20, 0))
+    assert got == round((377.3 / 477.7 - 1) * 100, 2)
+
+
+def test_missing_prices_give_none_not_an_estimate(fake_spy):
+    assert he._calc_spy_return(date(2019, 1, 2), date(2019, 6, 28)) is None
+    assert he._calc_spy_return(None, date(2022, 6, 30)) is None
+
+
+def test_zero_length_window(fake_spy):
+    assert he._calc_spy_return(date(2022, 1, 3), date(2022, 1, 3)) == 0.0
+
+
+_BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# A fixed daily or yearly index growth written into live code.
+_CONSTANT_INDEX = re.compile(r"0\.00038|(spy|sp500|s&p|index)[\w ]*=\s*0\.1\b", re.I)
+
+
+def test_no_live_code_estimates_the_index_from_a_constant():
+    offenders = []
+    for root, dirs, files in os.walk(_BACKEND):
+        dirs[:] = [d for d in dirs if d not in ("tests", "scripts", "venv", ".venv", "__pycache__", "evals")]
+        for name in files:
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(root, name)
+            with open(path, encoding="utf-8", errors="ignore") as fh:
+                for i, line in enumerate(fh, 1):
+                    code = line.split("#", 1)[0]
+                    if _CONSTANT_INDEX.search(code):
+                        offenders.append(f"{os.path.relpath(path, _BACKEND)}:{i}: {line.strip()}")
+    assert not offenders, "S&P 500 return estimated from a constant:\n" + "\n".join(offenders)
