@@ -53,8 +53,9 @@ ANALYST_FIRM_TICKERS = {"JPM", "BAC", "GS"}
 # Words that, right after a bank's name, mean the bank is the one making the
 # call ("Goldman Sachs raises ...", "JPMorgan analysts say ...").
 _ANALYST_ACTION = (
+    r"(?:\s*&\s*co\.?,?)?"  # "JPMorgan Chase & Co. raises ..." (2026-12-23)
     r"(?:'s\s+|\s+)(?:analysts?\s+|strategists?\s+|research\s+)?"
-    r"(?:upgrades?|downgrades?|raises?|lifts?|hikes?|boosts?|cuts?|lowers?|trims?|"
+    r"(?:upgrades?|adjusts?|downgrades?|raises?|lifts?|hikes?|boosts?|cuts?|lowers?|trims?|"
     r"reiterates?|maintains?|initiates?|starts?|resumes?|keeps?|sets?|says?|sees?|"
     r"expects?|predicts?|names?|picks?|likes?|backs?|bullish|bearish|is\s+bullish|is\s+bearish|"
     r"price\s+target|target|rating|analyst|analysts|upgraded|downgraded)\b"
@@ -70,19 +71,22 @@ def _symbol_mentioned(title: str, ticker: str) -> bool:
     return re.search(r"(?<![A-Za-z0-9])\$?" + re.escape(ticker) + r"(?![A-Za-z0-9])", title) is not None
 
 
-def title_is_about(title: str, ticker: str) -> bool:
+def title_is_about(title: str, ticker: str, extra_names=None) -> bool:
     """True when the headline names ``ticker``'s company (or symbol) as the
     subject, not only as the bank making a call about someone else.
 
-    Unknown tickers (not in COMPANY_NAMES) are judged by the symbol alone.
+    ``extra_names`` adds spellings from elsewhere (names_from_company on the
+    ticker_sectors.company_name). Unknown tickers with no extra names are
+    judged by the symbol alone.
     """
     if not title or not ticker:
         return False
     ticker = ticker.upper()
     if _symbol_mentioned(title, ticker):
         return True
+    names = set(COMPANY_NAMES.get(ticker, [])) | {n.lower() for n in (extra_names or []) if n}
     seen = []  # spans already judged ("Goldman" inside "Goldman Sachs")
-    for name in sorted(COMPANY_NAMES.get(ticker, []), key=len, reverse=True):
+    for name in sorted(names, key=len, reverse=True):
         for m in re.finditer(_name_pattern(name), title, flags=re.IGNORECASE):
             if any(a <= m.start() and m.end() <= b for a, b in seen):
                 continue
@@ -120,3 +124,115 @@ def feed_says_about(article: dict, ticker: str, min_relevance: float = 0.5) -> b
 def article_is_about(article: dict, ticker: str) -> bool:
     """Both checks must pass before an article is filed under ``ticker``."""
     return feed_says_about(article, ticker) and title_is_about(article.get("title", ""), ticker)
+
+
+# ── Every source that takes its ticker from a news headline (2026-12-23) ──
+#
+# The 12-14 fix covered Alpha Vantage only. The same mistake can happen in
+# any job that files an article under a ticker it asked the feed about
+# (Finnhub company-news) or that picks a symbol out of a headline naming two
+# stocks ("Morgan Stanley (MS) raises Apple (AAPL) target"). The helpers
+# below are shared by those jobs at ingest and by the nightly read-only
+# check in jobs/replay_check.py.
+
+# verified_by values whose ticker comes from a headline, not from a feed
+# field that names the stock.
+HEADLINE_SOURCES = (
+    "alphavantage", "benzinga_rss", "marketbeat_rss", "finnhub_news",
+    "newsapi", "benzinga_web", "ai_parsed",
+)
+
+# Symbols written the way headlines write them: "(AAPL)", "(NASDAQ:AAPL)",
+# "NYSE: AAPL", "$AAPL".
+_EXPLICIT_SYMBOL = re.compile(
+    r"\((?:(?:NYSE|NASDAQ|NASD|AMEX|NYSEARCA|OTC|TSX|LSE)\s*:\s*)?([A-Z]{1,5}(?:\.[A-Z])?)\)"
+    r"|\b(?:NYSE|NASDAQ|NASD|AMEX|NYSEARCA)\s*:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b"
+    r"|(?<![A-Za-z0-9])\$([A-Z]{1,5})(?![A-Za-z0-9])"
+)
+# Parenthesised words that are not symbols.
+_NOT_SYMBOLS = {"A", "I", "AI", "CEO", "CFO", "IPO", "ETF", "US", "USA", "UK", "EU", "PT",
+                "EPS", "GDP", "FDA", "SEC", "FED", "Q1", "Q2", "Q3", "Q4", "NYSE", "NASDAQ"}
+
+
+def explicit_symbols(title: str) -> list:
+    """Symbols the headline writes out ("(AAPL)", "NASDAQ:AAPL", "$AAPL"),
+    in order, without repeats."""
+    out = []
+    for m in _EXPLICIT_SYMBOL.finditer(title or ""):
+        sym = next(g for g in m.groups() if g)
+        if sym not in _NOT_SYMBOLS and sym not in out:
+            out.append(sym)
+    return out
+
+
+def single_symbol_in_title(title: str):
+    """The one symbol a headline writes out, or None when it writes none or
+    more than one. A headline with two symbols is skipped at ingest: the
+    first one is often the bank ("Morgan Stanley (MS) raises Apple (AAPL)")."""
+    syms = explicit_symbols(title)
+    return syms[0] if len(syms) == 1 else None
+
+
+_NAME_SUFFIXES = re.compile(
+    r"[,.]?\s+(?:inc|incorporated|corp|corporation|co|company|ltd|limited|plc|llc|lp|sa|nv|ag|se|"
+    r"holdings?|group|class\s+[a-c]|the)\.?$", re.I)
+_GENERIC_FIRST_WORDS = {"american", "first", "general", "united", "national", "international", "global",
+                        "new", "the", "bank", "royal", "southern", "northern", "western", "eastern",
+                        "pacific", "atlantic", "central", "capital", "public", "digital", "applied",
+                        "advanced", "energy", "life", "health", "home", "great", "west", "east"}
+
+
+def names_from_company(company_name: str) -> list:
+    """Headline spellings of a company name: "NVIDIA Corporation" ->
+    ["nvidia"]; "Walt Disney Co" -> ["walt disney", "walt"]. The first word
+    alone is kept only when it is long and not a generic word."""
+    if not company_name:
+        return []
+    n = re.sub(r"/[A-Za-z]{2,3}$", "", company_name.strip())  # "Progressive Corp/OH"
+    for _ in range(3):
+        n2 = _NAME_SUFFIXES.sub("", n).strip(" ,.")
+        if n2 == n:
+            break
+        n = n2
+    n = n.lower()
+    if len(n) < 3:
+        return []
+    out = [n]
+    first = n.split()[0]
+    if first != n and len(first) >= 5 and first not in _GENERIC_FIRST_WORDS:
+        out.append(first)
+    return out
+
+
+def headline_check(title: str, ticker: str, extra_names=None) -> str:
+    """Nightly check verdict for a stored headline call:
+
+      "ok"          the headline names the stock (symbol or company name)
+      "other_stock" it does not, and it writes out another stock's symbol
+      "not_named"   it names neither (weaker: maybe the name list is short)
+    """
+    if title_is_about(title, ticker, extra_names):
+        return "ok"
+    others = [s for s in explicit_symbols(title) if s != (ticker or "").upper()]
+    return "other_stock" if others else "not_named"
+
+
+def company_names_for(db, ticker: str, _cache: dict = None) -> list:
+    """names_from_company of ticker_sectors.company_name, [] when unknown.
+    Pass a dict as _cache to look each ticker up once per run."""
+    t = (ticker or "").upper()
+    if _cache is not None and t in _cache:
+        return _cache[t]
+    names = []
+    try:
+        from sqlalchemy import text as sql_text
+        row = db.execute(sql_text("SELECT company_name FROM ticker_sectors WHERE ticker = :t"), {"t": t}).first()
+        names = names_from_company(row[0]) if row and row[0] else []
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    if _cache is not None:
+        _cache[t] = names
+    return names
