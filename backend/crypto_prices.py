@@ -200,6 +200,19 @@ EQUITY_ANALYST_SOURCES = {
     "fmp_upgrades", "marketbeat_rss", "yfinance", "alphavantage", "finnhub",
 }
 
+# Stock-trade filings (SEC Form 4 insider trades, congressional PTRs) name a
+# security bought or sold on an exchange, so on a collision symbol they are the
+# stock too (SOL = Emeren, ATOM = Atomera ...), never the coin. Found 2026-12-23:
+# 99 scored insider/congress rows on SOL/ATOM/LTC/TRX/SAND all have an entry
+# price on the stock's scale. Kept apart from EQUITY_ANALYST_SOURCES because
+# one-off scripts (disambiguate_symbols, recover_ambiguous_predictions) select
+# analyst rows by that set.
+EQUITY_FILING_SOURCES = {"insider_filing", "congress_filing"}
+
+# Every source whose row on a collision symbol means the stock. Used by the
+# evaluator routing, the sector lookup and the 13-week fill (one rule).
+EQUITY_SOURCES = EQUITY_ANALYST_SOURCES | EQUITY_FILING_SOURCES
+
 # Coin symbols with a real equity identity (audited 2026-06-10):
 # LTC=LTC Properties, SOL=Emeren, SAND=Sandstorm Gold, BCH=Banco de
 # Chile, TRX=TRX Gold, ARB=Arbitron (historical), ATOM=Atomera,
@@ -258,7 +271,7 @@ def equity_route_for_row(ticker: str, source: str | None,
     source; era-bound symbols (ETH/Ethan Allen) additionally require the
     row to predate the reassignment cutover."""
     t = (ticker or "").upper().strip()
-    if not source or source not in EQUITY_ANALYST_SOURCES:
+    if not source or source not in EQUITY_SOURCES:
         return False
     if t in COLLISION_SYMBOLS:
         return True
@@ -272,13 +285,13 @@ def equity_route_for_row(ticker: str, source: str | None,
 
 def is_crypto_for_source(ticker: str, source: str | None = None) -> bool:
     """Source-aware is_crypto. For COLLISION_SYMBOLS, crypto treatment
-    applies ONLY when the row does NOT come from an equity-analyst
-    source. Non-collision coins (BTC, ETH, DOGE, ...) are crypto
+    applies ONLY when the row does NOT come from an equity source
+    (analyst feed or stock-trade filing). Non-collision coins (BTC, ETH, DOGE, ...) are crypto
     regardless of source — identical to is_crypto()."""
     t = (ticker or "").upper().strip()
     if t not in CRYPTO_TICKERS:
         return False
-    if t in COLLISION_SYMBOLS and source and source in EQUITY_ANALYST_SOURCES:
+    if t in COLLISION_SYMBOLS and source and source in EQUITY_SOURCES:
         return False
     return True
 
