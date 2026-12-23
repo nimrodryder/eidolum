@@ -191,6 +191,10 @@ def names_from_company(company_name: str) -> list:
     n = re.sub(r"/[A-Za-z]{2,3}$", "", company_name.strip())  # "Progressive Corp/OH"
     for _ in range(3):
         n2 = _NAME_SUFFIXES.sub("", n).strip(" ,.")
+        # "JPMorgan Chase & Co." -> "jpmorgan chase", not "jpmorgan chase &":
+        # a dangling "&" swallowed the "& Co." that marks the bank as the
+        # one making the call (row 605033, 2026-12-23).
+        n2 = re.sub(r"\s*(?:&|\band)$", "", n2, flags=re.I).strip(" ,.")
         if n2 == n:
             break
         n = n2

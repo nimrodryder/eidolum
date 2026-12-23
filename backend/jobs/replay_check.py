@@ -15,8 +15,8 @@ Three questions, every night, with no outside prices:
      ticker from a news headline, have a headline that writes out ANOTHER
      stock's symbol and never names its own (services/article_ticker.
      headline_check)? Added after 398 Alpha Vantage calls were found filed
-     under the wrong stock (2026-12-23). Also counts headlines that name
-     neither, as a weaker list for a person.
+     under the wrong stock (2026-12-23). Headlines that name neither stock
+     are a second list; both lists alert above their baseline.
 
 The result is logged and kept in config['replay_check_last'] (JSON) for the
 daily health email. A number above the accepted baseline
@@ -172,10 +172,14 @@ def run(db=None) -> dict:
             alerts.append(f"verdict mismatches {res['verdicts']['mismatches']} > baseline {base.get('verdict_mismatches', 0)}")
         if res["copies"]["copies_found"] > 0:
             alerts.append(f"{res['copies']['copies_found']} Wall St copies got in")
-        n_other = res["headlines"].get("other_stock", 0)
-        if n_other > int(base.get("headline_other_stock", 0)):
-            alerts.append(f"{n_other} shown calls have a headline about another stock "
-                          f"> baseline {base.get('headline_other_stock', 0)}")
+        # Both lists alert: on the 474 hand-read Alpha Vantage rows the
+        # "other stock" list alone caught 139 of 397 wrong rows and "names
+        # neither" caught 257 more, with 0 of 77 right rows flagged.
+        for key, words in (("other_stock", "a headline about another stock"),
+                           ("not_named", "a headline that never names their stock")):
+            n = res["headlines"].get(key, 0)
+            if n > int(base.get(f"headline_{key}", 0)):
+                alerts.append(f"{n} shown calls have {words} > baseline {base.get(f'headline_{key}', 0)}")
         res["alerts"] = alerts
         for a in alerts:
             print(f"[ReplayCheck] ALERT {a}", flush=True)

@@ -54,6 +54,19 @@ class TestHeadlineHelpers(unittest.TestCase):
         # Both stocks named, filed under one of them: the headline is about it too.
         self.assertEqual(headline_check("Apple (AAPL) and Tesla (TSLA) both upgraded at UBS", "TSLA"), "ok")
 
+    def test_bank_with_and_co_and_company_names(self):
+        # Row 605033: with the ticker_sectors name passed, "JPMorgan Chase &
+        # Co." used to keep a dangling "&" and the bank read as the subject.
+        jpm = names_from_company("JPMorgan Chase & Co.")
+        self.assertEqual(jpm[0], "jpmorgan chase")
+        for t in ["JPMorgan Chase & Co. Lowers Price Target on Netflix",
+                  "JPMorgan Chase & Co Cuts Intel to Underweight",
+                  "JPMorgan Chase & Co. Raises Apple Price Target"]:
+            self.assertFalse(title_is_about(t, "JPM", jpm), t)
+            self.assertNotEqual(headline_check(t, "JPM", jpm), "ok", t)
+        self.assertTrue(title_is_about("JPMorgan Chase & Co. shares cut at Citi", "JPM", jpm))
+        self.assertEqual(names_from_company("Johnson and"), ["johnson"])
+
     def test_bank_phrases_found_by_hand(self):
         # Two of the six rows the 12-14 rule let through (hand read, 2026-12-23).
         self.assertFalse(title_is_about("JPMorgan Chase & Co. Raises Apple Price Target", "JPM"))
@@ -153,6 +166,18 @@ class TestFinnhubNews(unittest.TestCase):
 
 
 class TestNightlyHeadlineCheck(unittest.TestCase):
+    def test_both_lists_alert_above_baseline(self):
+        from jobs import replay_check as rc
+        db = MagicMock()
+        db.execute.return_value.first.return_value = ('{"verdict_mismatches": 0}',)
+        with patch.object(rc, "check_verdicts", return_value={"mismatches": 0}), \
+             patch.object(rc, "check_copies", return_value={"copies_found": 0}), \
+             patch.object(rc, "check_x_instrument", return_value={}), \
+             patch.object(rc, "check_headlines", return_value={"other_stock": 0, "not_named": 2}):
+            res = rc.run(db)
+        self.assertEqual(len(res["alerts"]), 1)
+        self.assertIn("never names", res["alerts"][0])
+
     def test_counts_and_alert(self):
         from jobs import replay_check as rc
         rows = [
