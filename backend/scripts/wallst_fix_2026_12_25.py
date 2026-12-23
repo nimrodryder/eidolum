@@ -728,7 +728,21 @@ def change_log_path(run_dir, plan_name):
     fix = "wallst-stage-a" if "stage_a" in plan_name else "wallst-full"
     d = os.path.join(run_dir, "change-log")
     os.makedirs(d, exist_ok=True)
+    # one log per fix and run folder, whatever day the apply happens on
+    found = sorted(f for f in os.listdir(d) if f.endswith(f"_{fix}.jsonl"))
+    if len(found) > 1:
+        sys.exit(f"More than one {fix} change log in {d}: {found}. Keep one.")
+    if found:
+        return fix, os.path.join(d, found[0])
     return fix, os.path.join(d, f"{dt.date.today().isoformat()}_{fix}.jsonl")
+
+
+def _append_block(path, head, lines):
+    with open(path, "a", encoding="utf-8") as fh:      # append, never rewrite
+        for line in [head] + lines:
+            fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
 
 
 def write_change_log(run_dir, plan_name="plan.json.gz"):
@@ -774,22 +788,23 @@ def apply(run_dir, confirm, plan_name="plan.json.gz", approved_by=None):
     needs_col = any("is_duplicate_copy" in c["after"] for c in plan["changes"])
     if needs_col and not has_column(cur, "predictions", "is_duplicate_copy"):
         sys.exit("Migration 0030_duplicate_copies.sql has not run yet. Run it first (its own approval).")
+    fix, clp = change_log_path(run_dir, plan_name)
+    if not os.path.exists(clp):
+        sys.exit(f"No pre-apply change log in {os.path.dirname(clp)}: run --change-log {run_dir} --plan {plan_name} "
+                 "first (the numbers shown to Nimrod are counted from it).")
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
     with gzip.open(bp, "wt") as fh:      # backup BEFORE the write: the plan's before-values, checked below
         json.dump({"plan_sha256": sha, "written_utc": ts, "changes": plan["changes"]}, fh, default=str)
-    fix, clp = change_log_path(run_dir, plan_name)
-    if not os.path.exists(clp):
-        sys.exit(f"No pre-apply change log at {clp}: run --change-log {run_dir} --plan {plan_name} first "
-                 "(the numbers shown to Nimrod are counted from it).")
     n = _write(conn, plan["changes"], "after")
-    conn.commit()
+    # log BEFORE the commit ("applying"), so a crash between commit and log can
+    # never leave a written change unlogged; a short "applied" line confirms it
     at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     lines = list(change_log_lines(plan["changes"], fix, at, approved_by))
-    head = change_log_header(fix, sha, os.path.basename(bp), lines, "applied", at, approved_by)
-    with open(clp, "a", encoding="utf-8") as fh:      # append, never rewrite
-        for line in [head] + lines:
-            fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
+    _append_block(clp, change_log_header(fix, sha, os.path.basename(bp), lines, "applying", at, approved_by), lines)
+    conn.commit()
+    done = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+    _append_block(clp, change_log_header(fix, sha, os.path.basename(bp), lines, "applied", done, approved_by), [])
     log(f"applied {n} row updates from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)}); change log {clp}")
     log("undo: python scripts/wallst_fix_2026_12_25.py --undo", bp, "--confirm-undo")
 
@@ -808,21 +823,22 @@ def undo(backup, really, approved_by=None):
         log(f"dry run: {ok} of {len(ids)} rows hold the applied outcome and would be put back. Add --confirm-undo.")
         return
     n = _write(conn, b["changes"], "before")
-    conn.commit()
-    # the undo is a change too: append it to the log with old/new swapped
+    # the undo is a change too: logged with old/new swapped, before the commit
     d = os.path.join(os.path.dirname(os.path.abspath(backup)), "change-log")
     os.makedirs(d, exist_ok=True)
-    clp = os.path.join(d, f"{dt.date.today().isoformat()}_wallst-undo.jsonl")
+    found = sorted(f for f in os.listdir(d) if f.endswith("_wallst-undo.jsonl"))
+    clp = os.path.join(d, found[0] if found else f"{dt.date.today().isoformat()}_wallst-undo.jsonl")
     at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
     swapped = [dict(c, before=c["after"], after=c["before"]) for c in b["changes"]]
-    lines = list(change_log_lines(swapped, "wallst-undo", at, approved_by or "not given"))
+    who = approved_by or "not given"
+    lines = list(change_log_lines(swapped, "wallst-undo", at, who))
     for line in lines:
         line["reason"] = f"Undo of plan {b['plan_sha256'][:12]}: " + line["reason"]
-    head = change_log_header("wallst-undo", b["plan_sha256"], os.path.basename(backup), lines, "undone",
-                             at, approved_by or "not given")
-    with open(clp, "a", encoding="utf-8") as fh:
-        for line in [head] + lines:
-            fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
+    name = os.path.basename(backup)
+    _append_block(clp, change_log_header("wallst-undo", b["plan_sha256"], name, lines, "undoing", at, who), lines)
+    conn.commit()
+    done = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+    _append_block(clp, change_log_header("wallst-undo", b["plan_sha256"], name, lines, "undone", done, who), [])
     log(f"undone: {n} row updates put back; change log {clp}")
 
 
