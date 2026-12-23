@@ -64,6 +64,21 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        # Date = the day stage B is applied; change it if it goes in later.
+        "date": "2026-12-23",
+        "title": "Hid 195,881 Wall Street calls that were stored twice",
+        "what": (
+            "One of our Wall Street data feeds stored many analyst actions twice: "
+            "once a day apart, or again under another listing of the same company "
+            "(for example a German or London ticker). Both copies were being "
+            "checked, so one action counted twice. We kept one row for each action "
+            "and hid the 195,881 copies, so they no longer show or count. Nothing "
+            "was deleted: each hidden copy points to the row that was kept."
+        ),
+        "unchanged": "The kept calls are unchanged, and the hidden copies are still stored as they were locked, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
