@@ -162,6 +162,11 @@ def cmd_run(args) -> int:
         except Exception as e:  # noqa: BLE001 - one bad batch must not stop the run
             text, stats, err = "", {}, str(e)[:200]
         sheets = parse_sheets(text)
+        want = {int(r["n"]) for r in batch}
+        if sheets and set(sheets) != want:
+            # A missing or extra sheet could shift onto a neighbour's row: reject the call.
+            err = err or f"sheet_count_mismatch: got {sorted(sheets)} want {sorted(want)}"[:200]
+            sheets = {}
         with open(out, "a", encoding="utf-8") as f:
             for r in batch:
                 s = sheets.get(int(r["n"]))

@@ -48,5 +48,22 @@ def test_run_resumable_with_fake_model(tmp_path, monkeypatch):
     fs.cmd_run(args)
     recs = [json.loads(l) for l in open(out)]
     assert [r["parse_ok"] for r in recs] == [True, True, False]
+    assert recs[0]["key"] == "" and recs[2]["error"] == ""
     fs.cmd_run(args)                                   # resumable: nothing left to do
     assert len(calls) == 2 and len(open(out).readlines()) == 3
+
+
+def test_count_mismatch_rejects_whole_call(tmp_path, monkeypatch):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text("\n".join(json.dumps({"n": i, "quote": f"q{i}", "key": f"v#r4#{i}"}) for i in (1, 2, 3)))
+    monkeypatch.setattr(fs.hj, "call_model", lambda p: (json.dumps([{"n": 1}, {"n": 2}]), {}))
+    monkeypatch.setattr(fs.hj.rsr, "_engine", lambda: None)
+    monkeypatch.setattr(fs.hj.rsr, "_session", lambda e: type("S", (), {"rollback": lambda self: None})())
+    monkeypatch.setattr(fs.hj.rsr, "fetch_texts", lambda db, ids: {})
+    out = tmp_path / "out.jsonl"
+    fs.cmd_run(fs.argparse.Namespace(rows=str(rows), keys=None, out=str(out), guide=str(rows),
+                                     model="haiku", batch=3))
+    recs = [json.loads(l) for l in open(out)]
+    assert not any(r["parse_ok"] for r in recs)
+    assert all(r["error"].startswith("sheet_count_mismatch") for r in recs)
+    assert [r["key"] for r in recs] == ["v#r4#1", "v#r4#2", "v#r4#3"]
