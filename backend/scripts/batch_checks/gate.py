@@ -195,6 +195,22 @@ class Context:
 
 # ---- layer 1: free checks on one call ---------------------------------------
 
+def range_target(call: dict, wide_ratio: float) -> tuple[float | None, list[dict]]:
+    """Owner's rule (2026-12-23): a range counts as its middle number, the full
+    range is always kept and shown, and a very wide range gets no score. The
+    'very wide' limit is still being tested, so it is a config number."""
+    lo, hi = to_float(call.get("target_low")), to_float(call.get("target_high"))
+    if not lo or not hi or lo <= 0 or hi <= 0:
+        return None, []
+    lo, hi = min(lo, hi), max(lo, hi)
+    mid = (lo + hi) / 2
+    flags = [pic._flag("range_target", "mark", f"{lo:g}-{hi:g}, scored at {mid:g}")]
+    if hi / lo > wide_ratio:
+        flags.append(pic._flag("range_very_wide", "mark",
+                               f"{lo:g}-{hi:g} wider than x{wide_ratio:g}: no score"))
+    return mid, flags
+
+
 def free_checks(call: dict, ctx: Context) -> list[dict]:
     """Flags from the free checks. Severity here is the default; the config's
     `severity` map decides what holds a call."""
@@ -328,15 +344,20 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
     severity = cfg.get("severity", {})
     stages = [Stage(s, base_dir) for s in cfg.get("stages", []) if s.get("enabled", True)]
     out = []
+    wide = float(cfg.get("range_wide_ratio", 1.5))
     for c in calls:
+        mid, range_flags = range_target(c, wide)
+        if mid is not None:
+            c = dict(c, price_target=mid)
         d = {"key": str(c.get("key")), "source": c.get("source", ""),
              "channel": c.get("channel", ""), "source_id": str(c.get("source_id") or ""),
              "ticker": (c.get("ticker") or "").upper(), "direction": norm_dir(c.get("direction")),
              "prediction_date": str(to_day(c.get("prediction_date")) or ""),
              "price_target": c.get("price_target"),
+             "target_low": c.get("target_low"), "target_high": c.get("target_high"),
              "group": cfg.get("start_group", "passed"),
              "flags": [], "reasons": [], "marks": [], "stages": {}, "repeat_of": None}
-        for f in free_checks(c, ctx):
+        for f in range_flags + free_checks(c, ctx):
             sev = severity.get(f["code"], f["severity"])
             f = dict(f, severity=sev)
             d["flags"].append(f)

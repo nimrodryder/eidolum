@@ -337,3 +337,12 @@ def test_insert_guard_needs_a_passing_round(tmp_path):
     (out / "decisions.jsonl").write_text((out / "decisions.jsonl").read_text() + "\n")
     with pytest.raises(SystemExit):
         gate.load_gate_pass(str(out))                      # edited after the run
+
+
+def test_range_scored_at_middle_and_very_wide_kept_off_site():
+    cfg = dict(CFG, range_wide_ratio=1.5, doubt_marks=["range_very_wide"])
+    d = one(call("1", price_target=None, target_low=240, target_high=260), cfg)
+    assert d["price_target"] == 250 and "range_target" in d["marks"] and d["site_candidate"]
+    assert d["target_low"] == 240 and d["target_high"] == 260
+    d = one(call("2", price_target=None, target_low=210, target_high=1000), cfg)
+    assert "range_very_wide" in d["doubts"] and not d["site_candidate"]
