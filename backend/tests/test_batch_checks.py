@@ -287,3 +287,26 @@ def test_rounds_sweep_resample_loop(tmp_path):
     assert r2["batch_verdict"] == "pass" and r2["kind"]["upper_bound"] < 0.04
     rep = (out / "report.md").read_text()
     assert "לא נמצאה טעות ב-100" in rep and "date_default" in rep
+
+
+def test_prepare_from_typed(tmp_path):
+    from scripts.batch_checks import prepare
+    typed = tmp_path / "typed.csv"
+    typed.write_text(
+        "key,video_id,channel,ticker,stored_direction,kind,final_status,final_type,reason,"
+        "rejected_by,verify_tier,quote,already_on_site,repeat_of,target_stored,target_fixed,fix_note\n"
+        "abc#r1#0,abc,chanA,AAPL,bullish,forecast,passed,forecast,,,certain,apple to 250,no,,250,,\n"
+        "abc#r1#1,abc,chanA,MSFT,bullish,forecast,rejected,opinion,no_anchor,v3,,great co,no,,,,\n")
+    details = tmp_path / "details.csv"
+    details.write_text(
+        "key,verify_tier,ticker,direction,price_target,fair_value,stated_window_days,"
+        "reader_default_window_days,publish_date,already_on_site,repeat_of,target_stored,"
+        "target_fixed,fix_note\n"
+        "abc#r1#0,certain,AAPL,bullish,250,,,365,2026-10-09,no,,,,\n")
+    n = prepare.from_typed(str(typed), str(details), str(tmp_path / "in"))
+    assert n == {"calls": 2, "judged": 2, "tiered": 1}
+    calls = gate.read_jsonl(str(tmp_path / "in" / "calls.jsonl"))
+    assert calls[0]["publish_date"] == "2026-10-09" and calls[0]["explicit_timeframe"] is False
+    assert calls[0]["timeframe_days"] == 365 and calls[0]["price_target"] == 250
+    j = gate.read_jsonl(str(tmp_path / "in" / "judge_v32" / "verdicts.jsonl"))
+    assert j[1]["valid"] is False and j[0]["context_scope"] == "quote_window"
