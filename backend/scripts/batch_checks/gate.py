@@ -489,6 +489,17 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
                 d["marks"].append(f["code"])
         for st in stages:
             st.apply(c, d)
+        # Owner's rule (definition v1.9 C13, 12:18 UTC): two sentences are not
+        # joined into a call he never said. A period taken from a sentence with
+        # a soft word ("can reach 130 by year end") does not date a firm call
+        # said elsewhere ("will reach 130"): it stays a call with no date.
+        dw = str((d.get("evidence") or {}).get("date_words") or c.get("date_words") or "")
+        q = str(c.get("verbatim_quote") or c.get("quote") or "")
+        soft_dw = (OUT_WORDS is not None and OUT_WORDS.search(dw)) or \
+            re.search(r"\bcan\b", dw, re.I)
+        if dw and dw.strip().lower() not in q.lower() and soft_dw:
+            d["marks"].append(cfg.get("vague_time_mark", "window_from_vague_words"))
+            d["marks"].append("window_from_soft_sentence")
         quotes[d["key"]] = " ".join(re.findall(r"[a-z0-9$.]+", str(c.get("verbatim_quote")
                                                                   or c.get("quote") or "").lower()))
         out.append(d)

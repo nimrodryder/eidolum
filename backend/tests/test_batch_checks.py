@@ -572,3 +572,17 @@ def test_almost_guarantee_goes_to_its_own_undecided_group():
     q = "i can almost guarantee apple probably hits 250 by next year"
     d = one(call("1", verbatim_quote=q, source_text="a " + q + " b"))
     assert d["group"] == "passed_undecided" and not d["site_candidate"] and not d["in_percent"], d
+
+
+def test_period_from_a_soft_sentence_does_not_date_a_firm_call():
+    # His C13 (12:18 UTC): "NVDA will reach 130" + elsewhere "can reach 130 by the
+    # end of the year" = one call, 130 with no date.
+    gate.load_words({})
+    cfg = dict(CFG, site_groups=["passed", "passed_no_date"], percent_groups=["passed"])
+    q = "nvidia will reach 250"
+    d = one(call("1", verbatim_quote=q, source_text="a " + q + " b",
+                 date_words="it can reach 250 by the end of the year"), cfg)
+    assert "window_from_soft_sentence" in d["marks"] and d["group"] == "passed_no_date", d
+    d2 = one(call("2", verbatim_quote=q, source_text="a " + q + " b",
+                  date_words="we will see 250 by the end of the year"), cfg)
+    assert "window_from_soft_sentence" not in d2["marks"]
