@@ -14,6 +14,11 @@
 --      time. Written by jobs/historical_evaluator.py only while the config
 --      switch FAIR_SCORE_STORE is 'true'; read by nothing until FAIR_SCORE_SHOW.
 --
+--   3. prediction_no_date_check: the one-year check for calls with a target and
+--      no stated date (their own group: never in the percent or a ranking).
+--      Written by jobs/no_date_check.py only while FAIR_SCORE_STORE is 'true'.
+--      A 'checked' row is final.
+--
 -- Until this migration runs, the evaluator skips the write even if the switch
 -- is on, so code and migration can land in either order.
 --
@@ -40,3 +45,18 @@ CREATE TABLE IF NOT EXISTS prediction_fair_score (
 
 CREATE INDEX IF NOT EXISTS ix_prediction_fair_score_held
     ON prediction_fair_score (held_reason);
+
+CREATE TABLE IF NOT EXISTS prediction_no_date_check (
+    prediction_id      INTEGER PRIMARY KEY REFERENCES predictions(id) ON DELETE CASCADE,
+    state              VARCHAR(20)  NOT NULL,          -- less_than_a_year | checked | held
+    checked_on         DATE,                           -- call date + 12 months (our clock)
+    price_said         REAL,
+    price_then         REAL,
+    share_of_way       REAL,                           -- 0..1 toward the target at the check
+    reached            BOOLEAN,                        -- at or past the target at the check
+    moved_away         BOOLEAN,                        -- went the other way from the target
+    stock_return_pct   REAL,
+    index_return_pct   REAL,
+    held_reason        VARCHAR(32),
+    updated_at         TIMESTAMP    NOT NULL DEFAULT NOW()
+);

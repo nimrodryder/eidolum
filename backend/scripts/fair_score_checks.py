@@ -24,6 +24,8 @@ calls.csv, one row per checked call (prices already measured):
     old_points  today's points for the call: 1 hit, 0.5 near, 0 miss
     vol         the stock's weekly log-return std (for R6)
     flags       optional, ';'-separated: split_unresolved, price_series_mismatch
+    undated     optional, 1 = the speaker gave no date (held out of the score;
+                the one-year check is separate, jobs/no_date_check.py)
 
 The bars are the ones fixed before any real-call number existed
 (design note, 2026-12-23 08:01 UTC). Do not loosen a bar to make a change pass.
@@ -129,7 +131,7 @@ def load(path):
                 "id": r.get("id"), "who": f"{r.get('src', '')}:{r.get('who')}",
                 "src": r.get("src", ""), "ticker": r.get("ticker", ""),
                 "direction": (r.get("direction") or "").lower(), "said_on": r.get("said_on", "")[:10],
-                "days": _f(r.get("days")), "start": _f(r.get("start")), "end": _f(r.get("end")),
+                "days": None if str(r.get("undated", "")).strip().lower() in ("1", "true") else _f(r.get("days")), "start": _f(r.get("start")), "end": _f(r.get("end")),
                 "lo": _f(r.get("target_low")), "hi": _f(r.get("target_high")),
                 "old": _f(r.get("old_points")) or 0.0, "vol": _f(r.get("vol")),
                 "flags": [x for x in (r.get("flags") or "").split(";") if x],

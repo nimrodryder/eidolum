@@ -246,3 +246,76 @@ def test_fingerprint_moves_with_any_rule_change():
     assert rule_fingerprint(FairScoreSettings(hold_rule="today")) != base
     assert rule_fingerprint(FairScoreSettings(hold_width_k=2.55)) != base
     assert rule_fingerprint(FairScoreSettings()) == base
+
+
+# ── Calls with a target and no stated date (owner's rule, 2026-12-23) ──────
+
+from services.fair_score import (  # noqa: E402
+    is_undated, no_date_check, no_date_line, no_date_row_line, no_date_summary,
+)
+
+
+def test_undated_marker():
+    assert is_undated("category_default") and is_undated("CATEGORY_DEFAULT")
+    assert not is_undated("explicit") and not is_undated(None)
+
+
+def test_no_date_check_waits_a_year():
+    c = no_date_check(300, 400, None, "2026-06-01", "2026-12-23", price_then=999)
+    assert c.state == "less_than_a_year" and c.checked_on == date(2027, 6, 1)
+    assert c.price_then is None and c.reached is None
+    assert "Less than a year" in no_date_row_line(c)
+
+
+def test_no_date_check_after_a_year():
+    c = no_date_check(300, 400, None, "2024-03-10", "2026-01-01", price_then=350,
+                      index_start=100, index_then=110)
+    assert c.state == "checked" and c.checked_on == date(2025, 3, 10)
+    assert c.share_of_way == pytest.approx(0.5) and c.reached is False and c.moved_away is False
+    assert c.stock_return_pct == pytest.approx(16.667, abs=0.01) and c.index_return_pct == pytest.approx(10)
+    assert no_date_row_line(c) == ("Gave no date. Price when said: 300.00. Our check a year later: 350.00, "
+                                   "50% of the way to the target. Stock +17%, index +10% over the year.")
+
+
+def test_no_date_moved_away_and_reached_both_sides():
+    fell = no_date_check(300, 400, None, "2024-01-01", "2026-01-01", price_then=280)
+    assert fell.moved_away is True and fell.share_of_way == 0 and fell.reached is False
+    assert "moved away from the target" in no_date_row_line(fell)
+    down_hit = no_date_check(100, 70, None, "2024-01-01", "2026-01-01", price_then=65)
+    assert down_hit.reached is True and down_hit.moved_away is False and down_hit.share_of_way == 1
+    down_away = no_date_check(100, 70, None, "2024-01-01", "2026-01-01", price_then=110)
+    assert down_away.moved_away is True
+
+
+def test_no_date_check_never_a_right_or_wrong():
+    c = no_date_check(300, 400, None, "2024-01-01", "2026-01-01", price_then=410)
+    line = no_date_row_line(c)
+    assert "right" not in line.lower() and "wrong" not in line.lower()
+    assert not hasattr(c, "on_table") and not hasattr(c, "won")
+
+
+def test_no_date_leap_day_and_held():
+    assert no_date_check(300, 400, None, "2024-02-29", "2025-03-01", price_then=350).checked_on == date(2025, 2, 28)
+    assert no_date_check(300, None, None, "2024-01-01", "2026-01-01").held_reason == "no_target"
+    assert no_date_check(300, 290, 310, "2024-01-01", "2026-01-01").held_reason == "start_inside_range"
+    assert no_date_check(300, 9000, None, "2024-01-01", "2026-01-01").held_reason == "number_far_off_price"
+
+
+def test_no_date_person_line():
+    checks = [no_date_check(300, 400, None, "2024-01-01", "2026-01-01", price_then=p) for p in (410, 420, 280, 350)]
+    checks.append(no_date_check(300, 400, None, "2026-06-01", "2026-12-23"))
+    checks.append(no_date_check(300, None, None, "2024-01-01", "2026-01-01"))  # held: not counted
+    sm = no_date_summary(checks)
+    assert (sm.forecasts, sm.checked, sm.reached, sm.moved_away, sm.less_than_a_year) == (5, 4, 2, 1, 1)
+    assert no_date_line(sm) == ("No date: 5 forecasts. After a year 2 reached the target and 1 moved away. "
+                                "1 less than a year old.")
+
+
+def test_evaluator_holds_undated_calls_out_of_the_score():
+    from jobs.historical_evaluator import _fair_for
+    p = {"id": 1, "target_price": 400.0, "window_days": 21,
+         "prediction_date": "2026-01-02", "evaluation_date": "2026-01-23"}
+    undated, _ = _fair_for(p, "bullish", 300.0, 350.0, {}, {1: (None, None, "category_default")})
+    dated, _ = _fair_for(p, "bullish", 300.0, 350.0, {}, {1: (None, None, "explicit")})
+    assert undated.held_reason == "no_date" and undated.on_table == 0
+    assert dated.scored and dated.on_table > 50

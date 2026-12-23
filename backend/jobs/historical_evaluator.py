@@ -201,8 +201,8 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
         """), {"now": now}).scalar() or 0
         fair_ranges = {}
         if fair_on:
-            from services.fair_score_store import load_range_ends
-            fair_ranges = load_range_ends(db, [r[0] for r in rows])
+            from services.fair_score_store import load_fair_inputs
+            fair_ranges = load_fair_inputs(db, [r[0] for r in rows])
     finally:
         db.close()
 
@@ -623,11 +623,14 @@ def _fair_for(p, direction, ref, eval_price, prices, fair_ranges):
     target_sanity cap). Returns (FairScore, touched_target_on) or None.
     Never raises: a failure here must not stop today's scoring."""
     try:
-        from services.fair_score import score_call, touched_target_on
-        lo, hi = fair_ranges.get(p["id"], (None, None))
+        from services.fair_score import is_undated, score_call, touched_target_on
+        lo, hi, tf_source = fair_ranges.get(p["id"], (None, None, None))
         if lo is None and hi is None:
             lo = p.get("target_price")
-        sc = score_call(direction, ref, eval_price, lo, hi, p.get("window_days"))
+        # The speaker gave no date: the window is the classifier's, never a
+        # deadline. Held aside here; jobs/no_date_check.py does the one-year check.
+        days = None if is_undated(tf_source) else p.get("window_days")
+        sc = score_call(direction, ref, eval_price, lo, hi, days)
         touched = None
         if sc.number_used is not None:
             touched = touched_target_on(direction, sc.number_used, prices,

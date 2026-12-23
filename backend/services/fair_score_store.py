@@ -19,10 +19,11 @@ def _schema_ready(db) -> bool:
     try:
         n = db.execute(sql_text(
             "SELECT COUNT(*) FROM information_schema.columns "
-            "WHERE (table_name = 'prediction_fair_score' AND column_name = 'prediction_id') "
+            "WHERE (table_name IN ('prediction_fair_score', 'prediction_no_date_check') "
+            "       AND column_name = 'prediction_id') "
             "   OR (table_name = 'predictions' AND column_name IN ('target_low', 'target_high'))"
         )).scalar()
-        return int(n or 0) >= 3
+        return int(n or 0) >= 4
     except Exception:
         try:
             db.rollback()
@@ -42,15 +43,18 @@ def fair_store_ready(db) -> bool:
     return _schema_ready(db)
 
 
-def load_range_ends(db, ids) -> dict:
-    """{prediction_id: (target_low, target_high)} for calls that carry a range."""
+def load_fair_inputs(db, ids) -> dict:
+    """{prediction_id: (target_low, target_high, timeframe_source)} for the
+    calls that carry a range or a timeframe_source (the latter marks calls
+    whose window the classifier filled in: the speaker gave no date)."""
     ids = [int(i) for i in ids]
     if not ids:
         return {}
     try:
         rows = db.execute(sql_text(
-            "SELECT id, target_low, target_high FROM predictions "
-            "WHERE id = ANY(:ids) AND (target_low IS NOT NULL OR target_high IS NOT NULL)"
+            "SELECT id, target_low, target_high, timeframe_source FROM predictions "
+            "WHERE id = ANY(:ids) AND (target_low IS NOT NULL OR target_high IS NOT NULL "
+            "                          OR timeframe_source IS NOT NULL)"
         ), {"ids": ids}).fetchall()
     except Exception:
         try:
@@ -59,7 +63,8 @@ def load_range_ends(db, ids) -> dict:
             pass
         return {}
     return {r[0]: (float(r[1]) if r[1] is not None else None,
-                   float(r[2]) if r[2] is not None else None) for r in rows}
+                   float(r[2]) if r[2] is not None else None,
+                   r[3]) for r in rows}
 
 
 def write_fair_scores(db, rows) -> int:
@@ -92,4 +97,42 @@ def write_fair_scores(db, rows) -> int:
     return n
 
 
-__all__ = ["FAIR_TABLE", "fair_store_ready", "load_range_ends", "write_fair_scores"]
+NO_DATE_TABLE = "prediction_no_date_check"
+
+
+def write_no_date_checks(db, rows) -> int:
+    """rows: iterable of (prediction_id, NoDateCheck). Upsert; a row that is
+    already 'checked' is final and never rewritten. Caller commits."""
+    from services.fair_score import NoDateCheck
+    n = 0
+    for pid, c in rows:
+        if not isinstance(c, NoDateCheck):
+            continue
+        db.execute(sql_text(f"""
+            INSERT INTO {NO_DATE_TABLE}
+              (prediction_id, state, checked_on, price_said, price_then, share_of_way,
+               reached, moved_away, stock_return_pct, index_return_pct, held_reason, updated_at)
+            VALUES (:id, :st, :co, :ps, :pt, :sw, :r, :ma, :sr, :ir, :hr, NOW())
+            ON CONFLICT (prediction_id) DO UPDATE SET
+              state = EXCLUDED.state, checked_on = EXCLUDED.checked_on,
+              price_said = EXCLUDED.price_said, price_then = EXCLUDED.price_then,
+              share_of_way = EXCLUDED.share_of_way, reached = EXCLUDED.reached,
+              moved_away = EXCLUDED.moved_away, stock_return_pct = EXCLUDED.stock_return_pct,
+              index_return_pct = EXCLUDED.index_return_pct, held_reason = EXCLUDED.held_reason,
+              updated_at = NOW()
+            WHERE {NO_DATE_TABLE}.state <> 'checked'
+        """), {
+            "id": int(pid), "st": c.state, "co": c.checked_on, "ps": c.price_said,
+            "pt": c.price_then,
+            "sw": None if c.share_of_way is None else round(c.share_of_way, 4),
+            "r": c.reached, "ma": c.moved_away,
+            "sr": None if c.stock_return_pct is None else round(c.stock_return_pct, 4),
+            "ir": None if c.index_return_pct is None else round(c.index_return_pct, 4),
+            "hr": c.held_reason,
+        })
+        n += 1
+    return n
+
+
+__all__ = ["FAIR_TABLE", "NO_DATE_TABLE", "fair_store_ready", "load_fair_inputs",
+           "write_fair_scores", "write_no_date_checks"]

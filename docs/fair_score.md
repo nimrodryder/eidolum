@@ -24,6 +24,17 @@ A forecaster's number is **points won / points on the table**: "Of what they sai
   number is a whole percent with the call count. The sort key shrinks toward the all-forecaster mean by points on the
   table and is never shown. Minimums stay as today.
 
+**Calls with a target and no stated date** (the owner's rule, 2026-12-23) are their own group. They are held out
+of the score ("Not scored: no date given"), and the classifier's default window is never used as a deadline (rows
+with `timeframe_source = 'category_default'`). Instead there is one check by our clock, 12 months after the call:
+the price then, the share of the way to the target, the stock and the index over that year, and "moved away from
+the target" if it went the other way. There is no right / wrong mark, and none of it feeds the points, the percent
+or a ranking. Before the year is up, the row reads "less than a year". The person's page shows two separate lines,
+for example "With a date: of what they said, 61% happened · 142 checked calls" and
+"No date: 12 forecasts. After a year 4 reached the target and 5 moved away." Code: `no_date_check`,
+`no_date_summary`, `no_date_line`, `no_date_row_line` in `services/fair_score.py`; the job is `jobs/no_date_check.py`
+(switch-gated and not scheduled); the table is `prediction_no_date_check`.
+
 Worked example: Apple at 300, one year, ends at 350.
 
 | Call | Points | Percent |
@@ -54,11 +65,13 @@ no more width scans: if R5 flips on a later dump or after the split fix, it is r
 | Settings (all numbers of the rule) | `FairScoreSettings` in the same file. Hold width `hold_width_k`, `hold_rule` |
 | Switches, both off by default | `backend/feature_flags.py`: `FAIR_SCORE_STORE` (evaluator writes the new fields), `FAIR_SCORE_SHOW` (site / plug-in show the new number; nothing reads it yet) |
 | Storage | `backend/migrations/0029_fair_score_fields.sql` (manual, not run): side table `prediction_fair_score` + `predictions.target_low/target_high`. The record-lock fingerprint does not include any of them, so sealed records do not change. |
+| No-date one-year check | `jobs/no_date_check.py` (switch-gated, not scheduled) writes `prediction_no_date_check`; a `checked` row is final |
 | Evaluator hook | `backend/jobs/historical_evaluator.py` main ticker-call path: computes the fields only when `FAIR_SCORE_STORE` is on AND the migration has run; writes them in a savepoint so a failure cannot touch today's outcome writes |
 | Unit tests | `backend/tests/test_fair_score.py` |
 | Fixed checks R1-R8 | `backend/scripts/fair_score_checks.py`; last run `backend/evals/fair_score/last_run.json` |
 
-Not covered yet (they keep today's scoring only): sector calls, position disclosures, conditional and regime calls,
+Known gap: older YouTube rows with an empty `timeframe_source` cannot be told apart as dated or undated, and are
+treated as dated until the reader's date field is backfilled. Not covered yet (they keep today's scoring only): sector calls, position disclosures, conditional and regime calls,
 and the second evaluator path `backend/jobs/evaluator.py`.
 
 ## The change guard

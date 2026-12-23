@@ -104,6 +104,7 @@ HELD_REASONS = {
     "number_far_off_price": "Not scored: the number is far off the stock's price",
     "split_unresolved": "Not scored: a stock split is not resolved yet",
     "price_series_mismatch": "Not scored: the price series does not match",
+    "no_target": "Not checked: no target given",
 }
 
 # Flags a caller may pass in ``source_flags`` to hold a call aside.
@@ -311,6 +312,173 @@ def touched_target_on(direction: str | None, number: float | None,
     return best
 
 
+# ── Calls with a target and no stated date (owner's rule, 2026-12-23) ──────
+#
+# Their own group. The row says "gave no date" and the price when it was said.
+# One check by OUR clock, 12 months after the call: the price then, the share
+# of the way to the target, the stock and the index over that year, and
+# "moved away from the target" if it went the other way. No right / wrong, no
+# period stored as theirs, never in on_table / won, the percent or a ranking.
+# The reader's default period on such rows is never used as a deadline.
+
+# timeframe_source values that mean the speaker gave no date (the classifier
+# writes 'category_default' when the window came from its own category map).
+UNDATED_TIMEFRAME_SOURCES = frozenset({"category_default", "none", "no_date", "vague"})
+NO_DATE_CHECK_MONTHS = 12
+
+
+def is_undated(timeframe_source) -> bool:
+    """True when the stored window is ours, not the speaker's."""
+    return str(timeframe_source or "").strip().lower() in UNDATED_TIMEFRAME_SOURCES
+
+
+def add_months(day: date, months: int) -> date:
+    y, m = divmod(day.month - 1 + months, 12)
+    y, m = day.year + y, m + 1
+    for d in (day.day, 30, 29, 28):
+        try:
+            return date(y, m, d)
+        except ValueError:
+            continue
+    raise ValueError(day)
+
+
+@dataclass
+class NoDateCheck:
+    state: str = "less_than_a_year"  # less_than_a_year | checked | held
+    checked_on: date | None = None    # the call date plus 12 months
+    price_said: float | None = None
+    price_then: float | None = None
+    share_of_way: float | None = None  # 0..1 toward the target at the check
+    reached: bool | None = None        # at or past the target at the check
+    moved_away: bool | None = None     # went the other way from the target
+    stock_return_pct: float | None = None
+    index_return_pct: float | None = None
+    held_reason: str | None = None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def no_date_check(start: float | None, target_low: float | None, target_high: float | None,
+                  said_on, today, price_then: float | None = None,
+                  index_start: float | None = None, index_then: float | None = None,
+                  settings: FairScoreSettings = DEFAULT_SETTINGS) -> NoDateCheck:
+    """The one-year check for a call with a target and no stated date.
+
+    start / price_then: the stock's close on the day it was said / 12 months
+    later. index_start / index_then: the same for the index. ``today`` decides
+    whether a year has passed. The direction is the target's side of the start."""
+    s = settings
+    d0, now = _as_date(said_on), _as_date(today)
+    st = _num(start)
+    if d0 is None:
+        return NoDateCheck(state="held", held_reason="no_prices")
+    out = NoDateCheck(checked_on=add_months(d0, NO_DATE_CHECK_MONTHS), price_said=st)
+    if st is None or st <= 0:
+        out.state, out.held_reason = "held", "no_prices"
+        return out
+    lo, hi = _num(target_low), _num(target_high)
+    lo = lo if lo and lo > 0 else None
+    hi = hi if hi and hi > 0 else None
+    if lo is None and hi is not None:
+        lo, hi = hi, None
+    if lo is None:
+        out.state, out.held_reason = "held", "no_target"
+        return out
+    number = lo
+    if hi is not None and abs(hi - lo) > 1e-12:
+        low, high = min(lo, hi), max(lo, hi)
+        if high > s.range_max_ratio * low:
+            out.state, out.held_reason = "held", "range_too_wide"
+            return out
+        if low <= st <= high:
+            out.state, out.held_reason = "held", "start_inside_range"
+            return out
+        number = (low + high) / 2.0
+    if number > s.far_off_ratio * st or number < st / s.far_off_ratio:
+        out.state, out.held_reason = "held", "number_far_off_price"
+        return out
+    if abs(number - st) < 1e-12:
+        out.state, out.held_reason = "held", "number_wrong_side"
+        return out
+    if now is None or now < out.checked_on:
+        return out  # less than a year
+    pt = _num(price_then)
+    if pt is None or pt <= 0:
+        out.state, out.held_reason = "held", "no_prices"
+        return out
+    up = number > st
+    out.state = "checked"
+    out.price_then = pt
+    out.stock_return_pct = (pt - st) / st * 100.0
+    out.share_of_way = min(max((pt - st) / (number - st), 0.0), 1.0)
+    out.reached = pt >= number if up else pt <= number
+    out.moved_away = pt < st if up else pt > st
+    i0, i1 = _num(index_start), _num(index_then)
+    if i0 and i1 and i0 > 0:
+        out.index_return_pct = (i1 - i0) / i0 * 100.0
+    return out
+
+
+@dataclass
+class NoDateSummary:
+    forecasts: int = 0
+    checked: int = 0
+    reached: int = 0
+    moved_away: int = 0
+    less_than_a_year: int = 0
+
+
+def no_date_summary(checks: Iterable[NoDateCheck]) -> NoDateSummary:
+    """Counts for the person's separate "no date" line (held rows not counted)."""
+    out = NoDateSummary()
+    for c in checks:
+        if c.state == "held":
+            continue
+        out.forecasts += 1
+        if c.state == "checked":
+            out.checked += 1
+            out.reached += bool(c.reached)
+            out.moved_away += bool(c.moved_away)
+        else:
+            out.less_than_a_year += 1
+    return out
+
+
+def no_date_line(sm: NoDateSummary) -> str | None:
+    """'No date: 12 forecasts. After a year 4 reached the target and 5 moved away.'"""
+    if sm.forecasts == 0:
+        return None
+    line = f"No date: {sm.forecasts} forecast{'s' if sm.forecasts != 1 else ''}."
+    if sm.checked:
+        line += f" After a year {sm.reached} reached the target and {sm.moved_away} moved away."
+    if sm.less_than_a_year:
+        line += f" {sm.less_than_a_year} less than a year old."
+    return line
+
+
+def no_date_row_line(c: NoDateCheck) -> str:
+    """Words on the call row (draft copy): our check, never a right / wrong."""
+    said = f"Gave no date. Price when said: {c.price_said:,.2f}." if c.price_said else "Gave no date."
+    if c.state == "held":
+        return f"{said} {HELD_REASONS.get(c.held_reason, 'Not checked')}"
+    if c.state != "checked":
+        return f"{said} Less than a year: our one-year check is on {c.checked_on.isoformat()}."
+    pct = int(round(100 * (c.share_of_way or 0)))
+    parts = [f"{said} Our check a year later: {c.price_then:,.2f}"]
+    if c.reached:
+        parts.append("at or past the target")
+    elif c.moved_away:
+        parts.append("moved away from the target")
+    else:
+        parts.append(f"{pct}% of the way to the target")
+    line = ", ".join(parts) + "."
+    if c.stock_return_pct is not None and c.index_return_pct is not None:
+        line += f" Stock {c.stock_return_pct:+.0f}%, index {c.index_return_pct:+.0f}% over the year."
+    return line
+
+
 # ── Person number ───────────────────────────────────────────────────────────
 
 def repeat_key(forecaster, ticker, direction, said_on) -> tuple:
@@ -453,6 +621,8 @@ def rule_fingerprint(settings: FairScoreSettings = DEFAULT_SETTINGS) -> str:
 __all__ = [
     "RULE_VERSION", "FairScoreSettings", "DEFAULT_SETTINGS", "HELD_REASONS",
     "FairScore", "score_call", "typ_pct", "min_move_pct", "touched_target_on",
+    "UNDATED_TIMEFRAME_SOURCES", "is_undated", "NoDateCheck", "no_date_check",
+    "NoDateSummary", "no_date_summary", "no_date_line", "no_date_row_line",
     "repeat_key", "merge_repeats", "PersonScore", "person_score", "sort_key",
     "way_words", "call_line", "person_line", "TOOLTIP", "rule_fingerprint",
 ]
