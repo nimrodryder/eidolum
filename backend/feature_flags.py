@@ -815,3 +815,23 @@ def get_theme_sector_shrinkage_c(db) -> int:
     _THEME_SECTOR_SHRINKAGE_C_CACHE["val"] = val
     _THEME_SECTOR_SHRINKAGE_C_CACHE["fetched_at"] = now
     return val
+
+
+# ── Fair forecast score (rule G, services/fair_score.py) — DRAFT, OFF ──────
+#
+# Two switches, both off by default (missing config row = off):
+#   FAIR_SCORE_STORE  the evaluator also writes the new per-call fields
+#                     (fair_on_table, fair_won, ...) beside today's outcome.
+#                     Needs migrations/0029_fair_score_fields.sql first; while
+#                     the columns are missing the evaluator skips the write.
+#   FAIR_SCORE_SHOW   the site / plug-in show "Of what they said, X% happened"
+#                     instead of today's accuracy. Nothing reads it yet: each
+#                     display place is listed in docs/fair_score.md.
+# Today's outcome (hit/near/miss) and accuracy are never changed by either.
+
+def is_fair_score_store_enabled(db) -> bool:
+    return _read_bool(db, "FAIR_SCORE_STORE", default=False)
+
+
+def is_fair_score_show_enabled(db) -> bool:
+    return _read_bool(db, "FAIR_SCORE_SHOW", default=False)
