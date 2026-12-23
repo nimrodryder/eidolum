@@ -1,4 +1,4 @@
-import { OUTCOME_WORD, directionWord } from '../constants/plainWords';
+import { OUTCOME_WORD, UNSCORED_LABEL, directionWord } from '../constants/plainWords';
 function formatWindow(days) {
   if (!days) return null;
   if (days <= 1) return '1d';
@@ -32,12 +32,13 @@ export default function PredictionBadge({
   // a muted label so the card doesn't claim PENDING / N/A — both are
   // misleading for predictions we won't score for years.
   if (evaluationDeferred) {
+    const unscored = UNSCORED_LABEL[evaluationDeferredReason];
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title={evaluationDeferredReason || 'This call will be checked later'}
+        title={unscored || evaluationDeferredReason || 'This call will be checked later'}
       >
-        Long-term call, not checked yet
+        {unscored || 'Long-term call, not checked yet'}
       </span>
     );
   }

@@ -38,6 +38,20 @@ That was the bug — only yt_visible_filter belonged in that bucket.
 from __future__ import annotations
 
 
+# Calls kept on the site but left out of every score: evaluation_deferred=TRUE
+# with one of these reasons (the speaker gave no date / the number is a fair
+# value). outcome is 'unresolved', so accuracy (hit/near/miss only) skips them;
+# the 13-week table drops them in refresh_alpha_13w; the site labels them
+# "No date given, not scored" / "Fair value, not scored".
+UNSCORED_REASONS = ("no_date", "fair_value")
+
+
+def unscored_sql(alias: str = "p") -> str:
+    reasons = ", ".join(f"'{r}'" for r in UNSCORED_REASONS)
+    return (f"({alias}.evaluation_deferred IS TRUE AND "
+            f"{alias}.evaluation_deferred_reason IN ({reasons}))")
+
+
 def yt_visible_filter(alias: str = "p") -> str:
     """Return a SQL fragment that excludes legacy YouTube predictions
     with NULL source_timestamp_seconds. Safe to paste into any WHERE

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { pw, GOOD_PCT, wp } from '../constants/plainWords';
+import { pw, GOOD_PCT, wp, unscoredLabel } from '../constants/plainWords';
 import { plainReturns } from '../components/simple/SimpleBits';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useParams, Link } from 'react-router-dom';
@@ -1384,7 +1384,9 @@ function TriggerFiredBadge({ p }) {
 }
 
 function UnresolvedBadge({ p }) {
-  if (!p || p.outcome !== 'unresolved') return null;
+  // Calls kept on the site without a score carry their own label in the
+  // outcome column; the trigger wording below is for conditional calls only.
+  if (!p || p.outcome !== 'unresolved' || unscoredLabel(p)) return null;
   return (
     <span
       className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ml-1"
@@ -1498,7 +1500,8 @@ function _regimeMissText(rt, instrument) {
 
 function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
   const [expanded, setExpanded] = useState(false);
-  const evalDate = p.evaluation_date || p.resolution_date;
+  const unscored = unscoredLabel(p);
+  const evalDate = unscored ? null : (p.evaluation_date || p.resolution_date);
   // Prefer source_verbatim_quote (Ship #9 transcript-matched real words) over
   // exact_quote (may be template-generated for YouTube predictions).
   const quoteText = p.source_verbatim_quote || p.exact_quote || p.context || p.statement || 'No quote available';
@@ -1546,7 +1549,7 @@ function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
         <td className="px-3 py-3 text-center"><PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} /></td>
         <td className="px-3 py-3 text-right font-mono text-sm">
           {(() => {
-            const r = formatReturn(p.actual_return, { decimals: 1 });
+            const r = unscored ? null : formatReturn(p.actual_return, { decimals: 1 });
             return r
               ? <span className={r.positive ? 'text-positive' : 'text-negative'}>{r.text}</span>
               : <span className="text-muted">—</span>;
