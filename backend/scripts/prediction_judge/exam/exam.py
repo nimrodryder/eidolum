@@ -266,6 +266,7 @@ def guarded_filters() -> dict[str, dict]:
         "live_judge": (pj / "judge_v2_guideline.md", "PREDICTION_JUDGE_MODEL", "haiku"),
         "judge_v3": (pj / "tuning" / "judge_v3_guideline.md", "HELD_JUDGE_MODEL", "haiku"),
         "judge_v3_2": (pj / "tuning" / "judge_v3_2_guideline.md", None, None),
+        "verify_v3": (pj / "tuning" / "verify_v3.md", "HELD_JUDGE_MODEL", None),
     }
     for name, (path, _env, model) in files.items():
         if path.exists():
