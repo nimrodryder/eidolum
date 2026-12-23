@@ -75,7 +75,7 @@ def parse(text: str, want: set[int]) -> dict[int, dict]:
     return got
 
 
-def gemini_caller(model: str, key: str):
+def gemini_caller(model: str, key: str, seen_versions: set | None = None):
     def call(prompt: str) -> str:
         body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
                            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}).encode()
@@ -83,6 +83,8 @@ def gemini_caller(model: str, key: str):
                                      headers={"Content-Type": "application/json", "x-goog-api-key": key})
         with urllib.request.urlopen(req, timeout=180) as resp:
             data = json.loads(resp.read())
+        if seen_versions is not None and data.get("modelVersion"):
+            seen_versions.add(data["modelVersion"])
         return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
     return call
 
@@ -96,9 +98,12 @@ def cmd_run(a, call=None) -> int:
     exam = [r for r in ex.load_exam_set() if r["section"] == a.section]
     snap = ex.load_snapshot(Path(a.snap_dir))
     rows = [dict(snap[r["exam_id"]]) for r in exam if r["exam_id"] in snap]
+    if getattr(a, "limit", None):
+        rows = rows[:a.limit]
+    versions: set = set()
     if call is None:
         key = Path(a.key_file).read_text().strip() if a.key_file else os.environ["GEMINI_API_KEY"]
-        call = gemini_caller(a.model, key)
+        call = gemini_caller(a.model, key, versions)
     vpath = out / "verdicts.jsonl"
     done = {}
     if vpath.exists():
@@ -118,6 +123,9 @@ def cmd_run(a, call=None) -> int:
             batch = todo[i:i + a.batch]
             want = {r["exam_id"] for r in batch}
             for attempt in range(4):
+                if requests >= a.daily_limit:
+                    print(f"used {requests} requests = daily limit; stopping (resumable)", flush=True)
+                    return 3
                 try:
                     requests += 1
                     got = parse(call(build_prompt(batch)), want)
@@ -145,6 +153,7 @@ def cmd_run(a, call=None) -> int:
             print(f"{i + len(batch)}/{len(todo)}", flush=True)
             time.sleep(a.pause)
     meta = {"started": started, "finished": datetime.now(timezone.utc).isoformat(), "model": a.model,
+            "model_versions_answered": sorted(versions), "batch": a.batch,
             "section": a.section, "rows": len(rows), "requests": requests, "prereg_sha256": prereg_sha,
             "definitions_sha": hashlib.sha256(DEFINITIONS.encode()).hexdigest()[:12]}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
@@ -223,7 +232,9 @@ def main(argv=None) -> int:
     s.add_argument("--section", default="sealed", choices=("tune", "holdout", "sealed"))
     s.add_argument("--model", default="gemini-3.5-flash"); s.add_argument("--key-file")
     s.add_argument("--batch", type=int, default=25); s.add_argument("--pause", type=float, default=6.0)
-    s.add_argument("--daily-limit", dest="daily_limit", type=int, default=20)
+    s.add_argument("--daily-limit", dest="daily_limit", type=int, default=20,
+                   help="requests this run may send, retries included")
+    s.add_argument("--limit", type=int, default=None, help="only the first N rows (batch-size check)")
     s.add_argument("--prereg"); s.set_defaults(fn=cmd_run)
     s = sub.add_parser("score"); s.add_argument("out_dir"); s.add_argument("--snap-dir", dest="snap_dir")
     s.set_defaults(fn=cmd_score)
