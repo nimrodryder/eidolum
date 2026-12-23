@@ -158,3 +158,10 @@ def test_rechecked_calls_get_no_13_week_row():
     job is the one place that keeps them out."""
     src = (BACKEND / "jobs/refresh_alpha_13w.py").read_text()
     assert "evaluation_deferred_reason, '') LIKE 'rechecking%'" in src
+
+
+def test_rechecked_calls_get_no_vote_in_investor_picks():
+    src = (BACKEND / "jobs/investor_picks_job.py").read_text()
+    assert "not_rechecking_sql('p')" in src
+    from services.prediction_visibility import not_rechecking_sql
+    assert "LIKE 'rechecking%'" in not_rechecking_sql("p")

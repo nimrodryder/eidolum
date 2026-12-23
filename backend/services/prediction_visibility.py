@@ -131,3 +131,15 @@ def non_qwen_filter(alias: str = "p") -> str:
 YT_VISIBLE_FILTER_SQL = yt_visible_filter("")
 NON_QWEN_FILTER_SQL = non_qwen_filter("")
 NOT_EXCLUDED_FILTER_SQL = not_excluded_filter("")
+
+
+def not_rechecking_sql(alias: str = "p") -> str:
+    """True for rows that may count toward a score or a pick.
+
+    Rows labelled "being re-checked" (evaluation_deferred with a reason that
+    starts "rechecking") stay visible with their badge, but count nowhere:
+    no 13-week row (jobs/refresh_alpha_13w.py) and no vote in investor picks.
+    """
+    a = alias
+    return (f"NOT (COALESCE({a}.evaluation_deferred, FALSE) "
+            f"AND COALESCE({a}.evaluation_deferred_reason, '') LIKE 'rechecking%')")
