@@ -208,3 +208,9 @@ def test_relabelled_rows_are_shown_apart():
                           relabelled={2})
     assert rep["relabelled_in_gate"] == 1
     assert rep["sections"]["gate_without_relabelled"]["rows"] == 1
+
+
+def test_reader_run_is_scored_on_the_videos_it_read():
+    exam = [{"exam_id": 1}, {"exam_id": 2}, {"exam_id": 3}]
+    assert e.rows_for_run(exam, {"kind": "reader"}, {1: "bullish"}) == [{"exam_id": 1}]
+    assert e.rows_for_run(exam, {"pipeline": "x"}, {1: "bullish"}) == exam

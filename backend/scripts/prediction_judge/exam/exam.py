@@ -682,10 +682,19 @@ def build_report(exam: list[dict], stored: dict[int, str | None], cand: dict, ba
     return report
 
 
+def rows_for_run(exam: list[dict], meta: dict, stored: dict[int, str | None]) -> list[dict]:
+    """A filter run is shown every exam row. A reader run only reads a sample of
+    videos, so it is scored on the rows of those videos (the ids in stored.json);
+    the rest are not missed, they were never asked."""
+    if meta.get("kind") == "reader":
+        return [r for r in exam if r["exam_id"] in stored]
+    return exam
+
+
 def cmd_score(a) -> int:
-    exam = load_exam_set()
     meta = json.loads((Path(a.run_dir) / "meta.json").read_text(encoding="utf-8"))
     stored = {int(k): v for k, v in json.loads((Path(a.run_dir) / "stored.json").read_text()).items()}
+    exam = rows_for_run(load_exam_set(), meta, stored)
     bars = json.loads(BARS.read_text(encoding="utf-8"))
     cand = load_final(Path(a.run_dir))
     base = load_final(Path(a.baseline)) if a.baseline else None
