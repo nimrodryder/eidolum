@@ -188,3 +188,15 @@ def _load_fix():
     fix = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fix)
     return fix
+
+
+def test_guard_holds_a_dropped_target_for_stale_rows_too():
+    # BBBY 281392 (2012): target 78 on a stored price of 5.25, the symbol later
+    # belonged to another company; target_sanity drops the target and the
+    # no-target rule would turn the call into a "hit" of +141%
+    fix = _load_fix()
+    r = {"is_wallst": True, "direction": "bullish", "window_days": 365, "target_price": 78.0,
+         "context": "Firm: Bullish \u2014 Maintains Buy on BBBY. Target: $78.00"}
+    res = {"outcome": "hit", "raw_move": 140.95, "entry": 5.25, "exit": 12.65, "target_used": None}
+    assert fix.guard(r, res, "stale", {}, None) == "target_dropped"
+    assert fix.guard(r, res, "split", {}, None) == "target_dropped_after_scale"

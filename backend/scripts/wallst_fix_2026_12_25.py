@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import wallst_copies as wc            # noqa: E402
 from services import verdict_rule as vr             # noqa: E402
 
-SCRIPT_VERSION = "2026-12-23.4"
+SCRIPT_VERSION = "2026-12-23.5"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 SEED = 20261225
 
@@ -266,8 +266,12 @@ def guard(r, res, kind, splits, series):
     if tg and d in ("bullish", "bearish"):
         if (d == "bullish" and tg < res["entry"] * 0.98) or (d == "bearish" and tg > res["entry"] * 1.02):
             return "target_wrong_side"
-        if kind == "split" and res["target_used"] is None:
-            return "target_dropped_after_scale"
+        # the target was dropped as implausible for the price (target_sanity):
+        # the call would fall back to the no-target rule. A target ~15x the
+        # price means a wrong price series (BBBY 281392, 2012: the symbol
+        # later belonged to another company), so hold it for any kind.
+        if res["target_used"] is None:
+            return "target_dropped_after_scale" if kind == "split" else "target_dropped"
         if kind == "split":
             # bars can carry spin-off adjustments no split table lists (GE):
             # the old price level would then be too low by an unknown factor
@@ -356,6 +360,11 @@ def dry_run(out):
             review.append((i, r["ticker"], ";".join(reasons), res["reason"]))
             continue
         kind = "split" if "split" in reasons else "stale"
+        if kind == "stale" and not f(r["target_price"]):
+            # scored under an older no-target rule (near for a small move);
+            # today's rule only knows hit/miss. A rule change, not a data
+            # error: kept apart so it is decided on its own (not in stage A)
+            kind = "stale_no_target"
         if res["outcome"] != r["outcome"]:
             why = guard(r, res, kind, agreed.get(r["ticker"], {}), s)
             if why:
@@ -529,9 +538,10 @@ def dry_run(out):
         return imp
 
     imp = impact(changes)
-    # stage A = everything except the copies: needs no migration and no code
-    # deploy (verdict columns + is_ambiguous_symbol, already filtered live)
-    stage_a = [c for c in changes if not c["kind"].startswith("copy_")]
+    # stage A = split/stale verdicts with a target + X rows: needs no migration
+    # and no code deploy (verdict columns + is_ambiguous_symbol, filtered live).
+    # Not in it: the copies (stage B) and the old-rule no-target rows.
+    stage_a = [c for c in changes if not c["kind"].startswith("copy_") and c["kind"] != "verdict_stale_no_target"]
     imp_a = impact(stage_a, "_stage_a")
 
     # ---- files
