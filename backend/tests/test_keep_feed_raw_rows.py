@@ -122,6 +122,17 @@ class KeepRawRows(unittest.TestCase):
         self.assertEqual([s["run_id"] for s in res["saved"]], ["runA"])
         self.assertEqual([p.name for p in self.folder.iterdir()], ["20261222T140005_runA.jsonl.gz"])
 
+    def test_a_run_that_returned_as_many_rows_as_allowed_is_flagged(self):
+        self.assertTrue(kf.hit_row_cap([ROW, SKIPPED], {"maxItems": 2}))
+        self.assertFalse(kf.hit_row_cap([ROW], {"maxItems": 2}))
+        self.assertFalse(kf.hit_row_cap([ROW], None))
+        self.assertFalse(kf.hit_row_cap([ROW], {"maxItems": "many"}))
+        with patch.object(kf.httpx, "get", fake_get()):       # 2 rows, cap 250: not flagged
+            res = kf.run()
+        self.assertEqual(res["hit_row_cap"], [])
+        header = read_lines(sorted(self.folder.iterdir())[0])[0]
+        self.assertIs(header["hit_row_cap"], False)
+
     def test_main_reports_an_error_without_raising(self):
         with patch.object(kf.httpx, "get", side_effect=RuntimeError("network down")):
             self.assertEqual(kf.main([]), 1)

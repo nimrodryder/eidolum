@@ -84,6 +84,20 @@ def already_saved(folder: Path, run_id: str) -> bool:
     return folder.exists() and any(folder.glob(f"*_{run_id}.jsonl.gz"))
 
 
+def hit_row_cap(rows: list, run_input) -> bool:
+    """True when the run returned exactly as many rows as it was allowed to.
+
+    Such a run was probably cut at the cap, so that day's rows may be
+    incomplete. The file cannot hold rows the run never returned; the flag
+    only makes the cut visible.
+    """
+    try:
+        cap = int((run_input or {}).get("maxItems") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return cap > 0 and len(rows) >= cap
+
+
 def save_run(folder: Path, run: dict, rows: list, run_input) -> Path:
     body = [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows]
     header = {
@@ -95,6 +109,7 @@ def save_run(folder: Path, run: dict, rows: list, run_input) -> Path:
         "status": run.get("status"),
         "input": run_input,
         "rows": len(rows),
+        "hit_row_cap": hit_row_cap(rows, run_input),
         "rows_sha256": hashlib.sha256("\n".join(body).encode("utf-8")).hexdigest(),
         "saved_at": ef._now_iso(),
     }
@@ -115,7 +130,7 @@ def run(limit: int = 50, dry_run: bool = False) -> dict:
         return {"status": "off", "reason": f"{ef.ENV_DIR} not set"}
     folder = base / SUBDIR
     out = {"status": "ok", "seen": 0, "saved": [], "already": 0, "not_finished": 0,
-           "failed": [], "dry_run": bool(dry_run), "folder": str(folder)}
+           "failed": [], "hit_row_cap": [], "dry_run": bool(dry_run), "folder": str(folder)}
     for r in list_runs(limit):
         out["seen"] += 1
         if r.get("status") != "SUCCEEDED":
@@ -129,9 +144,13 @@ def run(limit: int = 50, dry_run: bool = False) -> dict:
             continue
         try:
             rows = fetch_rows(r["defaultDatasetId"])
-            path = save_run(folder, r, rows, fetch_input(r.get("defaultKeyValueStoreId")))
+            run_input = fetch_input(r.get("defaultKeyValueStoreId"))
+            path = save_run(folder, r, rows, run_input)
+            capped = hit_row_cap(rows, run_input)
+            if capped:
+                out["hit_row_cap"].append(r["id"])
             out["saved"].append({"run_id": r["id"], "started_at": r.get("startedAt"),
-                                 "rows": len(rows), "file": path.name})
+                                 "rows": len(rows), "hit_row_cap": capped, "file": path.name})
         except Exception as e:          # one bad run must not stop the others
             out["failed"].append({"run_id": r.get("id"), "error": f"{type(e).__name__}: {str(e)[:160]}"})
     return out
