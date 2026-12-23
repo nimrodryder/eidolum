@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Remove coin calls from prediction_alpha_13w (the board's 13-week measure).
+"""Move coin calls out of prediction_alpha_13w (the board's 13-week measure).
 
 price_bars holds no coin prices: under a coin's symbol it holds whatever trades
 on a stock exchange with that symbol (BTC, ETH = Grayscale's mini trusts since
 July 2024; SOL = Emeren; LTC = LTC Properties ...). refresh_alpha_13w skipped
 only rows with sector 'Crypto', so coin calls stored without that sector were
 measured on the stock-exchange instrument. The job now skips them by symbol
-(same rule as the live evaluator); this script removes the rows already there.
+(same rule as the live evaluator); this script MOVES the rows already there
+into prediction_alpha_13w_excluded (migration 0031), in one transaction, with
+the reason and the approved plan's sha256. Nothing is deleted outright.
 
 DRY RUN BY DEFAULT: read-only session, SELECT only, files out. ``--apply``
 needs the owner's typed approval for this exact plan file (its sha256).
-prediction_alpha_13w is a derived table (the job can rebuild it); the backup
-still holds every removed row so ``--undo`` puts them back as they were.
+prediction_alpha_13w is a derived table (the job can rebuild it); the side
+table and a backup file both hold every moved row, and ``--undo`` moves them
+back exactly.
 
 Usage, from backend/ (one heavy query at a time on the live database):
   DATABASE_URL=... python scripts/alpha13w_coin_cleanup.py --out ~/alpha-coins/run1
@@ -35,6 +38,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from jobs.refresh_alpha_13w import coin_params  # noqa: E402
 from services.alpha_rank import ALPHA_TABLE      # noqa: E402
 
+EXCLUDED_TABLE = "prediction_alpha_13w_excluded"
+REASON = "coin_priced_as_stock_exchange_instrument"
 COLS = ["prediction_id", "forecaster_id", "alpha_13w", "stock_return", "spy_return", "entry_date", "window_close"]
 
 ROWS_SQL = f"""
@@ -142,6 +147,10 @@ def apply(run_dir, confirm):
         json.dump({"plan_sha256": sha, "written_utc": ts, "rows": plan["rows"]}, fh, default=str)
     conn = connect(readonly=False)
     cur = conn.cursor()
+    cur.execute("SELECT to_regclass(%s)", (EXCLUDED_TABLE,))
+    if cur.fetchone()[0] is None:
+        conn.rollback()
+        sys.exit(f"ABORT: {EXCLUDED_TABLE} missing; run migrations/0031_alpha_13w_excluded.sql first. Nothing written.")
     cur.execute(f"SELECT prediction_id, alpha_13w FROM {ALPHA_TABLE} WHERE prediction_id = ANY(%s) FOR UPDATE", (ids,))
     now = {r[0]: float(r[1]) for r in cur.fetchall()}
     drift = [r["prediction_id"] for r in plan["rows"]
@@ -149,16 +158,24 @@ def apply(run_dir, confirm):
     if drift:
         conn.rollback()
         sys.exit(f"ABORT: {len(drift)} rows differ from the plan (first: {drift[:10]}). Nothing written.")
+    cols = ", ".join(COLS)
+    cur.execute(f"INSERT INTO {EXCLUDED_TABLE} ({cols}, reason, plan_sha256) "
+                f"SELECT {cols}, %s, %s FROM {ALPHA_TABLE} WHERE prediction_id = ANY(%s)", (REASON, sha, ids))
+    if cur.rowcount != len(ids):
+        conn.rollback()
+        sys.exit(f"ABORT: copied {cur.rowcount} to {EXCLUDED_TABLE}, planned {len(ids)}. Rolled back.")
     cur.execute(f"DELETE FROM {ALPHA_TABLE} WHERE prediction_id = ANY(%s)", (ids,))
     if cur.rowcount != len(ids):
         conn.rollback()
-        sys.exit(f"ABORT: deleted {cur.rowcount}, planned {len(ids)}. Rolled back.")
+        sys.exit(f"ABORT: moved {cur.rowcount}, planned {len(ids)}. Rolled back.")
     conn.commit()
-    print(f"removed {len(ids)} rows from plan {sha[:12]}; backup {bp} (sha256 {sha256_file(bp)})")
+    print(f"moved {len(ids)} rows to {EXCLUDED_TABLE} (plan {sha[:12]}); backup {bp} (sha256 {sha256_file(bp)})")
     print(f"undo: python scripts/alpha13w_coin_cleanup.py --undo {bp} --confirm-undo")
 
 
 def undo(backup, really):
+    """Move the plan's rows back from the side table (the backup file is the
+    fallback if the side table was lost)."""
     from psycopg2.extras import execute_values
     with gzip.open(backup, "rt") as fh:
         b = json.load(fh)
@@ -167,17 +184,30 @@ def undo(backup, really):
     cur = conn.cursor()
     cur.execute(f"SELECT COUNT(*) FROM {ALPHA_TABLE} WHERE prediction_id = ANY(%s)", (ids,))
     present = cur.fetchone()[0]
+    cur.execute(f"SELECT COUNT(*) FROM {EXCLUDED_TABLE} WHERE prediction_id = ANY(%s) AND plan_sha256 = %s",
+                (ids, b["plan_sha256"]))
+    in_side = cur.fetchone()[0]
     if not really:
-        print(f"dry run: {len(ids) - present} of {len(ids)} rows are missing and would be put back. Add --confirm-undo.")
+        print(f"dry run: {len(ids) - present} of {len(ids)} rows are missing; {in_side} are in {EXCLUDED_TABLE}. "
+              "Add --confirm-undo.")
         return
     if present:
         conn.rollback()
         sys.exit(f"ABORT: {present} of the rows are already back. Nothing written.")
-    execute_values(cur, f"INSERT INTO {ALPHA_TABLE} ({', '.join(COLS)}) VALUES %s",
-                   [tuple(r[c] for c in COLS) for r in b["rows"]],
-                   template="(%s, %s, %s::numeric, %s::numeric, %s::numeric, %s::date, %s::date)")
+    cols = ", ".join(COLS)
+    if in_side == len(ids):
+        cur.execute(f"INSERT INTO {ALPHA_TABLE} ({cols}) SELECT {cols} FROM {EXCLUDED_TABLE} "
+                    f"WHERE prediction_id = ANY(%s) AND plan_sha256 = %s", (ids, b["plan_sha256"]))
+        cur.execute(f"DELETE FROM {EXCLUDED_TABLE} WHERE prediction_id = ANY(%s) AND plan_sha256 = %s",
+                    (ids, b["plan_sha256"]))
+        src = EXCLUDED_TABLE
+    else:
+        execute_values(cur, f"INSERT INTO {ALPHA_TABLE} ({cols}) VALUES %s",
+                       [tuple(r[c] for c in COLS) for r in b["rows"]],
+                       template="(%s, %s, %s::numeric, %s::numeric, %s::numeric, %s::date, %s::date)")
+        src = "the backup file"
     conn.commit()
-    print(f"put back {len(ids)} rows")
+    print(f"put back {len(ids)} rows from {src}")
 
 
 def main():

@@ -9,6 +9,7 @@ The SQL test runs against a real PostgreSQL when TEST_PG_URL is set (an empty
 scratch database; tables are created and dropped here) and is skipped
 otherwise.
 """
+import json
 import os
 from datetime import date, timedelta
 
@@ -136,3 +137,63 @@ def test_coin_readonly_checks_run_and_write_nothing():
     assert q1[("BTC", "x")]["entry_on_stock_scale"] == 1 and q1[("BTC", "youtube")]["entry_on_stock_scale"] == 0
     assert res["q2_coin_rows_in_alpha_13w"]["rows"][0]["rows"] == 1
     assert [r["id"] for r in res["q3_named_calls"]["rows"]] == [630005]
+
+
+@pytest.mark.skipif(not PG, reason="needs TEST_PG_URL (scratch PostgreSQL)")
+def test_cleanup_moves_rows_to_side_table_and_undo_moves_them_back(tmp_path, monkeypatch):
+    """No outright delete: apply moves the coin rows into
+    prediction_alpha_13w_excluded with reason + plan sha; undo restores the
+    table exactly; a wrong sha or a missing side table writes nothing."""
+    import importlib.util
+    from sqlalchemy import create_engine, text
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "scripts", "alpha13w_coin_cleanup.py")
+    spec = importlib.util.spec_from_file_location("coin_clean", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    eng = create_engine(PG)
+    mig = open(os.path.join(os.path.dirname(path), "..", "migrations", "0031_alpha_13w_excluded.sql")).read()
+    with eng.begin() as c:
+        for t in ("prediction_alpha_13w_excluded", "prediction_alpha_13w", "predictions"):
+            c.execute(text(f"DROP TABLE IF EXISTS {t}"))
+        c.execute(text("""CREATE TABLE predictions (id INT PRIMARY KEY, forecaster_id INT, ticker TEXT,
+            direction TEXT, sector TEXT, verified_by TEXT, source_type TEXT, entry_price NUMERIC)"""))
+        c.execute(text("""CREATE TABLE prediction_alpha_13w (prediction_id INT PRIMARY KEY, forecaster_id INT,
+            alpha_13w NUMERIC, stock_return NUMERIC, spy_return NUMERIC, entry_date DATE, window_close DATE)"""))
+        c.execute(text("""INSERT INTO predictions VALUES
+            (1, 9, 'AAPL', 'bullish', NULL, 'benzinga_web', 'benzinga', 190),
+            (2, 9, 'BTC', 'bullish', NULL, 'youtube_haiku', 'youtube', 41),
+            (3, 9, 'LTC', 'bullish', 'Real Estate', 'fmp_grades', 'fmp', 30)"""))
+        c.execute(text("""INSERT INTO prediction_alpha_13w VALUES
+            (1, 9, 2.50, 7.10, 4.60, '2025-01-02', '2025-04-03'),
+            (2, 9, -12.30, -7.70, 4.60, '2025-01-02', '2025-04-03'),
+            (3, 9, 1.00, 5.60, 4.60, '2025-01-02', '2025-04-03')"""))
+    url = eng.url.render_as_string(hide_password=False).replace("postgresql+psycopg2", "postgresql")
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.delenv("DATABASE_PUBLIC_URL", raising=False)
+
+    def snap():
+        with eng.connect() as c:
+            return [tuple(r) for r in c.execute(text("SELECT * FROM prediction_alpha_13w ORDER BY 1"))]
+    before = snap()
+    out = str(tmp_path / "run1")
+    mod.dry_run(out)
+    sha = json.load(open(os.path.join(out, "summary.json")))["plan_sha256"]
+    with pytest.raises(SystemExit):
+        mod.apply(out, "0" * 64)                      # wrong sha
+    with pytest.raises(SystemExit):
+        mod.apply(out, sha)                           # side table missing
+    assert snap() == before
+    with eng.begin() as c:
+        c.execute(text(mig))
+    mod.apply(out, sha)
+    assert [r[0] for r in snap()] == [1, 3]
+    with eng.connect() as c:
+        side = c.execute(text("SELECT prediction_id, alpha_13w, reason, plan_sha256 "
+                              "FROM prediction_alpha_13w_excluded")).fetchall()
+    assert [(r[0], str(r[1]), r[3]) for r in side] == [(2, "-12.30", sha)] and side[0][2].startswith("coin")
+    backup = [f for f in os.listdir(out) if f.startswith("backup_")][0]
+    mod.undo(os.path.join(out, backup), True)
+    assert snap() == before
+    with eng.connect() as c:
+        assert c.execute(text("SELECT COUNT(*) FROM prediction_alpha_13w_excluded")).scalar() == 0
