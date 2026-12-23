@@ -425,9 +425,12 @@ def _insert_rows(args, rows) -> int:
     engine = _engine()
     db = sessionmaker(bind=engine)()
     cc.install_monkeypatches()
+    from scripts import preinsert_checks as pic
     totals = Counter()
     per_status = Counter()
     stats_all = Counter()
+    flag_counts = Counter()
+    held_report: list = []
     for r in rows:
         vid = r["video_id"]
         meta = db.execute(sql_text(
@@ -455,6 +458,20 @@ def _insert_rows(args, rows) -> int:
         }
         cands = insert_candidates(r.get("predictions"))
         totals["held_not_forecast"] += len(r.get("predictions") or []) - len(cands)
+        # Free field checks (scripts/preinsert_checks.py): hold calls whose
+        # target scale, coin/stock pricing or quote match is almost surely wrong.
+        kept = []
+        for p, flags in zip(cands, pic.check_video(db, r, cands, transcript=text,
+                                                   title=title, publish=pub)):
+            for f in flags:
+                flag_counts[f["code"]] += 1
+            if pic.blocking(flags) and not args.allow_flagged:
+                totals["held_field_check"] += 1
+                held_report.append({"video_id": vid, "ticker": p.get("ticker"),
+                                    "flags": [f for f in flags if f["severity"] == "block"]})
+                continue
+            kept.append(p)
+        cands = kept
         cc._PRED_CACHE[vid] = [dict(p) for p in cands]
         stats = defaultdict(int)
         inserted, tchars, status = ycm._process_one_video(
@@ -491,6 +508,8 @@ def _insert_rows(args, rows) -> int:
     print(json.dumps({"mode": "APPLY" if args.apply else "DRY RUN (rolled back)",
                       "totals": dict(totals), "statuses": dict(per_status),
                       "pipeline_counters": dict(stats_all),
+                      "field_check_flags": dict(flag_counts.most_common()),
+                      "held_by_field_check": held_report[:50],
                       "sample": sample}, indent=1, default=str))
     return 0
 
@@ -535,6 +554,8 @@ def main() -> int:
     i.add_argument("holding")
     i.add_argument("--apply", action="store_true")
     i.add_argument("--limit", type=int, default=0)
+    i.add_argument("--allow-flagged", action="store_true",
+                   help="insert calls even when a field check says block")
     a = ap.parse_args()
     return {"count": cmd_count, "run": cmd_run, "usage": cmd_usage,
             "insert": cmd_insert}[a.cmd](a)
