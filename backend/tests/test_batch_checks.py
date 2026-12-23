@@ -355,13 +355,26 @@ def test_insert_guard_needs_a_passing_round(tmp_path):
         gate.load_gate_pass(str(out))                      # edited after the run
 
 
-def test_range_scored_at_middle_and_very_wide_kept_off_site():
-    cfg = dict(CFG, range_wide_ratio=1.5, doubt_marks=["range_very_wide"])
+def test_range_scored_at_middle_and_very_wide_is_direction_only():
+    # His C21 (12:57 UTC): a very wide range gets points on the direction only.
+    cfg = dict(CFG, range_wide_ratio=2.0)
     d = one(call("1", price_target=None, target_low=240, target_high=260), cfg)
     assert d["price_target"] == 250 and "range_target" in d["marks"] and d["site_candidate"]
     assert d["target_low"] == 240 and d["target_high"] == 260
-    d = one(call("2", price_target=None, target_low=210, target_high=1000), cfg)
-    assert "range_very_wide" in d["doubts"] and not d["site_candidate"]
+    d = one(call("2", price_target=None, target_low=150, target_high=300), cfg)   # exactly 2x
+    assert d["price_target"] == 225 and "range_very_wide" not in d["marks"]
+    d = one(call("3", price_target=None, target_low=210, target_high=1000), cfg)
+    assert "range_very_wide" in d["marks"] and d["price_target"] is None
+    assert d["site_candidate"] and d["target_low"] == 210 and d["target_high"] == 1000
+
+
+def test_year_in_a_calculation_is_not_a_stated_period():
+    # His C19 (12:52 UTC): "2026 sales" is not the target's time.
+    cfg = dict(CFG, site_groups=["passed", "passed_no_date"], percent_groups=["passed"])
+    q = "on 2026 sales of 400 billion apple is worth 250"
+    d = one(call("1", verbatim_quote=q, source_text="a " + q + " b"), cfg)
+    assert d["group"] == "passed_no_date" and not d["in_percent"], d
+    assert gate.CLEAR_TIME.search("apple hits 250 in 2026")
 
 
 def test_publish_date_from_sources_and_unknown_window():

@@ -210,8 +210,10 @@ def range_target(call: dict, wide_ratio: float) -> tuple[float | None, list[dict
     mid = (lo + hi) / 2
     flags = [pic._flag("range_target", "mark", f"{lo:g}-{hi:g}, scored at {mid:g}")]
     if hi / lo > wide_ratio:
+        # Owner's rule (definition v1.14 C21, 12:57 UTC): a very wide range
+        # gets points on the direction only; the range is kept, no target used.
         flags.append(pic._flag("range_very_wide", "mark",
-                               f"{lo:g}-{hi:g} wider than x{wide_ratio:g}: no score"))
+                               f"{lo:g}-{hi:g} wider than x{wide_ratio:g}: direction only"))
     return mid, flags
 
 
@@ -224,10 +226,15 @@ VAGUE_TIME = re.compile(
     r"\bat some point\b|\bone day\b|\bsooner or later\b|\bin a (?:few|couple)\b|\bthis cycle\b|"
     r"\bnext (?:bull|bear) (?:run|market|cycle)\b|\bbefore long\b|\bshortly\b|\bquick(?:ly)?\b|"
     r"\bultimately\b|\blonger[- ]term\b|\bany day now\b|\bwho knows\b|\bmatter of time\b", re.I)
+# A year that only sits in a calculation ("2026 sales") is not the target's
+# time (definition v1.13 C19, his 12:52 UTC).
+_CALC = (r"\s+(?:sales|earnings|eps|revenues?|estimates?|guidance|ebitda|fcf|free cash|net income|"
+         r"profits?|margins?|numbers|results|multiple|p/?e)\b")
+CALC_YEAR = re.compile(rf"\b20[0-4]\d{_CALC}", re.I)
 # A period or date that gives an end date without guessing.
 _NUM = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|twenty)"
 CLEAR_TIME = re.compile(
-    rf"\b{_NUM}(?:[- ]to[- ]{_NUM})?[- ](?:day|week|month|year|quarter)s?\b|\b20[0-4]\d\b|"
+    rf"\b{_NUM}(?:[- ]to[- ]{_NUM})?[- ](?:day|week|month|year|quarter)s?\b|\b20[0-4]\d\b(?!{_CALC})|"
     r"\b(?:this |next |(?:by )?(?:the )?end of (?:the |this |next )?)(?:year|quarter|month|week)\b|"
     rf"\b(?:a|{_NUM}) (?:day|week|month|quarter|year)s? or (?:so|{_NUM})\b|"
     r"\b(?:first|second|third|fourth) quarter\b|\b(?:monday|tuesday|wednesday|thursday|friday)\b|"
@@ -369,7 +376,12 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     # Owner's rule (2026-12-23 08:36): a period counts only if said. A stored
     # period whose quote has only a vague time word ("long term" stored as 2000
     # days) is an invented date: a doubt until a whole-video check finds it.
-    if to_bool(call.get("explicit_timeframe")) and VAGUE_TIME.search(quote) \
+    if to_bool(call.get("explicit_timeframe")) and CALC_YEAR.search(quote) \
+            and not CLEAR_TIME.search(quote):
+        flags.append(pic._flag("window_from_vague_words", "mark",
+                               f"stored {call.get('timeframe_days')} days, only year said is in a "
+                               f"calculation: {CALC_YEAR.search(quote).group(0)!r}"))
+    elif to_bool(call.get("explicit_timeframe")) and VAGUE_TIME.search(quote) \
             and not CLEAR_TIME.search(quote):
         flags.append(pic._flag("window_from_vague_words", "mark",
                                f"stored {call.get('timeframe_days')} days, quote says "
@@ -500,11 +512,13 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
     stages = [Stage(s, base_dir) for s in cfg.get("stages", []) if s.get("enabled", True)]
     out = []
     quotes: dict[str, str] = {}
-    wide = float(cfg.get("range_wide_ratio", 1.5))
+    wide = float(cfg.get("range_wide_ratio", 2.0))
     for c in calls:
         mid, range_flags = range_target(c, wide)
         if mid is not None:
             c = dict(c, price_target=mid)
+        if any(f["code"] == "range_very_wide" for f in range_flags):
+            c = dict(c, price_target=None, direction_only="range_very_wide")
         if HYPE_ZERO.search(str(c.get("verbatim_quote") or c.get("quote") or "")) and \
                 to_float(c.get("price_target")) is not None and to_float(c.get("price_target")) <= 0.01:
             c = dict(c, price_target=None, target_dropped="going_to_zero")
