@@ -736,7 +736,7 @@ def cmd_score(a) -> int:
 
 
 # ── reader exam: the reader prompt on the exam's own frozen transcripts ────
-READER_ORIGINS = ("labels_689:proven3", "labels_689:sample160", "old_random", "reader_miss")
+READER_ORIGINS = ("labels_689:proven3", "labels_689:sample160", "old_random", "reader_miss", "hand_read_video")
 
 
 def _norm_ticker(t: str) -> str:
@@ -777,7 +777,7 @@ def cmd_add_manual(a) -> int:
         m["exam_id"] = int(m["exam_id"])
         m.setdefault("source", "youtube")
         r = exam.get(m["exam_id"])
-        if not r or not is_manual(r) or r["ref"] != m["ref"]:
+        if not r or not is_manual(r) or r["ref"] != m["ref"]:  # origins reader_miss / hand_read_video
             raise SystemExit(f"{m['exam_id']}: not a manual row of exam_set.csv with ref {m['ref']}")
     snap = load_snapshot(snap_dir)
     clash = [m["exam_id"] for m in new if m["exam_id"] in snap and row_hash(snap[m["exam_id"]]) != row_hash(m)]

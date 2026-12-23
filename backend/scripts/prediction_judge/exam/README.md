@@ -214,3 +214,7 @@ First two: 910000001 (AVGO two-day range, P) and 910000002 (AVGO remark on a
 gap, labelled S: a second blind reader and a tie-break read both said soft
 wording, "going to be tough"; the first read had C). The tie-break came after
 the reader output had been opened.
+
+Origin `hand_read_video` (2026-12-23): every price forecast (P/C) that the two-pass
+blind hand read of whole videos found in the miss checks, whether the reader found
+it or not, so a new reader prompt is scored on both. The same add-manual route applies.
