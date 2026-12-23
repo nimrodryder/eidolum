@@ -279,6 +279,28 @@ def _phrase_regex(phrases: list[str]):
     return re.compile(r"\b(?:most |very |more than |quite )?(?:" + "|".join(sorted(set(alts), key=len, reverse=True)) + r")(?!\w)", re.I)
 
 
+def _entries_regex(entries: list[dict]):
+    """The word list's own patterns where given (from v14: 're:' = a regular
+    expression, else a plain phrase, matched here as a whole word, not inside
+    another word); else the phrase text."""
+    alts, phrases = [], []
+    for w in entries:
+        pats = w.get("patterns")
+        if not pats:
+            phrases.append(w["phrase"])
+            continue
+        for pt in pats:
+            if pt.startswith("re:"):
+                alts.append("(?:" + pt[3:] + ")")
+            else:
+                rx = r"\s+".join(re.escape(x).replace("'", "['’]?") for x in pt.split())
+                alts.append(r"(?<!\w)" + rx + r"(?!\w)")
+    old = _phrase_regex(phrases)
+    if old is not None:
+        alts.append("(?:" + old.pattern + ")")
+    return re.compile("|".join(alts), re.I) if alts else None
+
+
 def load_words(cfg: dict, base_dir: str = "") -> dict:
     """Word classes from the versioned word list (the definition thread keeps the
     master copy; `gate.py words --from WORDS.json` refreshes the copy here). Only
@@ -295,10 +317,10 @@ def load_words(cfg: dict, base_dir: str = "") -> dict:
     by = defaultdict(list)
     for w in data.get("words", []):
         if w.get("status") in use:
-            by[w.get("class")].append(w["phrase"])
-    SOFT_WORDS = _phrase_regex(by["said_probably"]) or SOFT_WORDS
-    OUT_WORDS = _phrase_regex(by["out"]) if cfg.get("out_word_check", True) else None
-    UNDECIDED_WORDS = _phrase_regex(by["held_undecided"])
+            by[w.get("class")].append(w)
+    SOFT_WORDS = _entries_regex(by["said_probably"]) or SOFT_WORDS
+    OUT_WORDS = _entries_regex(by["out"]) if cfg.get("out_word_check", True) else None
+    UNDECIDED_WORDS = _entries_regex(by["held_undecided"])
     WORDS_INFO = {"version": data.get("version"), "source_sha256": data.get("source_sha256"),
                   "statuses": sorted(use)}
     return WORDS_INFO
@@ -1111,7 +1133,7 @@ def cmd_words(a) -> int:
     """Keep only phrase / class / status / ruled (examples hold quote text,
     which stays out of the public repo) and the source version + hash."""
     data = json.load(open(a.src, encoding="utf-8"))
-    words = [{k: w[k] for k in ("phrase", "class", "status", "ruled") if k in w}
+    words = [{k: w[k] for k in ("phrase", "class", "status", "ruled", "patterns") if k in w}
              for w in data.get("words", [])]
     out = {"version": data.get("version"), "source_sha256": sha256_file(a.src),
            "source_page": data.get("source_page"), "words": words}

@@ -547,7 +547,7 @@ def test_word_classes_come_from_the_versioned_word_list():
 
 def test_words_copy_in_repo_holds_no_example_quotes():
     data = json.load(open(gate.WORDS_FILE, encoding="utf-8"))
-    assert all(set(w) <= {"phrase", "class", "status", "ruled"} for w in data["words"])
+    assert all(set(w) <= {"phrase", "class", "status", "ruled", "patterns"} for w in data["words"])
 
 
 def test_dated_and_undated_calls_in_one_month_are_not_folded():

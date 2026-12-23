@@ -1,217 +1,531 @@
 {
- "version": "11",
- "source_sha256": "e47ffd5c2ec4bf1123b6049da8f684292a321d8dc8977ae0a18cee8e24cdb08d",
- "source_page": "DEFINITION_100_v1.5.md line 3",
+ "version": "14",
+ "source_sha256": "c1c394f1fc6e3a57025802341fb425cb2e463b59ac41b971aee791a6cd1c23de",
+ "source_page": "DEFINITION_100_v1.18.md",
  "words": [
   {
    "phrase": "I think",
    "class": "firm",
    "status": "his",
-   "ruled": "10:15"
+   "ruled": "10:15",
+   "patterns": [
+    "i think"
+   ]
   },
   {
    "phrase": "I expect",
    "class": "firm",
    "status": "his",
-   "ruled": "10:15"
+   "ruled": "10:15",
+   "patterns": [
+    "i expect",
+    "i'm expecting",
+    "i am expecting"
+   ]
   },
   {
    "phrase": "probably",
    "class": "said_probably",
    "status": "his",
-   "ruled": "11:50"
+   "ruled": "11:50",
+   "patterns": [
+    "probably"
+   ]
   },
   {
    "phrase": "likely / most likely",
    "class": "said_probably",
    "status": "his",
-   "ruled": "11:50"
+   "ruled": "11:50",
+   "patterns": [
+    "re:\\blikely\\b",
+    "most likely"
+   ]
   },
   {
    "phrase": "should (on the price)",
    "class": "said_probably",
    "status": "his",
-   "ruled": "12:08"
+   "ruled": "12:08",
+   "patterns": [
+    "re:\\bshould\\b"
+   ]
   },
   {
    "phrase": "I can almost guarantee / guarantee you almost 100%",
    "class": "held_undecided",
    "status": "his",
-   "ruled": "12:17"
+   "ruled": "12:17",
+   "patterns": [
+    "almost guarantee",
+    "guarantee you almost 100"
+   ]
   },
   {
    "phrase": "could / could see",
    "class": "out",
    "status": "his",
-   "ruled": "2026-06-17, again 2026-12-22"
+   "ruled": "2026-06-17, again 2026-12-22",
+   "patterns": [
+    "re:\\bcould\\b"
+   ]
   },
   {
    "phrase": "maybe / very possible",
    "class": "out",
    "status": "his",
-   "ruled": "2026-06-17, again 2026-12-22"
+   "ruled": "2026-06-17, again 2026-12-22",
+   "patterns": [
+    "maybe",
+    "very possible"
+   ]
   },
   {
    "phrase": "wouldn't be surprised",
    "class": "out",
    "status": "his",
-   "ruled": "2026-06-17, again 2026-12-22"
+   "ruled": "2026-06-17, again 2026-12-22",
+   "patterns": [
+    "wouldn't be surprised",
+    "would not be surprised",
+    "wouldnt be surprised"
+   ]
+  },
+  {
+   "phrase": "I would be surprised if ... not / I'd be surprised if we weren't",
+   "class": "firm",
+   "status": "his",
+   "ruled": "13:17",
+   "patterns": [
+    "re:(would|i'd) be surprised if .{0,40}(n't| not)\\b"
+   ]
   },
   {
    "phrase": "should help push (a factor, not a claim)",
    "class": "out",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "should help"
+   ]
   },
   {
    "phrase": "should they / should it (inversion)",
    "class": "condition_word",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "re:^should (they|it|he|she|we)\\b"
+   ]
   },
   {
    "phrase": "my price target is / I see the target at",
    "class": "firm",
    "status": "his",
-   "ruled": "12:20"
+   "ruled": "12:20",
+   "patterns": [
+    "my price target is",
+    "my price target for",
+    "i see the target at"
+   ]
   },
   {
    "phrase": "I'm pretty sure",
    "class": "firm",
    "status": "his",
-   "ruled": "12:20"
+   "ruled": "12:20",
+   "patterns": [
+    "i'm pretty sure",
+    "i am pretty sure"
+   ]
   },
   {
    "phrase": "I feel / I personally feel",
    "class": "firm",
    "status": "his",
-   "ruled": "12:20"
+   "ruled": "12:20",
+   "patterns": [
+    "re:\\bi feel\\b(?! like)",
+    "i personally feel"
+   ]
   },
   {
    "phrase": "I estimate",
    "class": "firm",
    "status": "his",
-   "ruled": "12:20"
+   "ruled": "12:20",
+   "patterns": [
+    "i estimate"
+   ]
   },
   {
    "phrase": "it's just a matter of time",
    "class": "firm",
    "status": "his",
-   "ruled": "12:23"
+   "ruled": "12:23",
+   "patterns": [
+    "just a matter of time"
+   ]
   },
   {
    "phrase": "my base case",
    "class": "firm",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "my base case"
+   ]
   },
   {
    "phrase": "I'll submit to you",
    "class": "firm",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "i'll submit to you"
+   ]
   },
   {
    "phrase": "that's going to bring us at least to",
    "class": "firm",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "going to bring us at least to"
+   ]
   },
   {
    "phrase": "a chance said as a number, above half",
    "class": "said_probably",
    "status": "his",
-   "ruled": "12:22"
+   "ruled": "12:22",
+   "patterns": [
+    "re:\\b(5[1-9]|[6-9]\\d)\\s?(%|percent) (chance|probability|odds)"
+   ]
   },
   {
    "phrase": "a chance said as a number, 50% or less",
    "class": "out",
    "status": "his",
-   "ruled": "12:22"
+   "ruled": "12:22",
+   "patterns": [
+    "re:\\b([1-4]?\\d|50)\\s?(%|percent) (chance|probability|odds)",
+    "50-50",
+    "fifty-fifty",
+    "50/50"
+   ]
   },
   {
    "phrase": "high probability",
    "class": "said_probably",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "high probability",
+    "super probable"
+   ]
   },
   {
    "phrase": "looks like it's heading to / looks like it's on the way to",
    "class": "said_probably",
    "status": "his",
-   "ruled": "12:22"
+   "ruled": "12:22",
+   "patterns": [
+    "re:looks like (it's|it is|its) (heading|on the way) to"
+   ]
   },
   {
    "phrase": "feels like",
    "class": "said_probably",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "it feels like",
+    "feels like it"
+   ]
   },
   {
    "phrase": "I'm watching for",
    "class": "out",
    "status": "his",
-   "ruled": "12:21"
+   "ruled": "12:21",
+   "patterns": [
+    "i'm watching for",
+    "i am watching for"
+   ]
   },
   {
    "phrase": "my guess / I guesstimate",
    "class": "said_probably",
    "status": "his",
-   "ruled": "12:21"
+   "ruled": "12:21",
+   "patterns": [
+    "my guess",
+    "i guesstimate"
+   ]
   },
   {
    "phrase": "I can see a strong case for",
    "class": "out",
    "status": "his",
-   "ruled": "12:21"
+   "ruled": "12:21",
+   "patterns": [
+    "strong case for",
+    "good reasons"
+   ]
   },
   {
    "phrase": "I understand the stock will",
    "class": "out",
    "status": "his",
-   "ruled": "12:21"
+   "ruled": "12:21",
+   "patterns": [
+    "i understand the stock will",
+    "i understand it will"
+   ]
   },
   {
    "phrase": "I could be wrong",
    "class": "no_effect",
    "status": "his",
-   "ruled": "12:29"
+   "ruled": "12:29",
+   "patterns": [
+    "i could be wrong"
+   ]
   },
   {
    "phrase": "I'm not sure about this (said about this very call)",
    "class": "said_probably",
    "status": "his",
-   "ruled": "12:29"
+   "ruled": "12:29",
+   "patterns": [
+    "i'm not sure about this",
+    "i am not sure about this"
+   ]
   },
   {
    "phrase": "we'll see / no guarantees / I've been wrong before / we'll find out if I'm right or wrong / time will tell / that's a theory",
    "class": "no_effect",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "we'll see",
+    "no guarantees",
+    "i've been wrong before",
+    "find out if i'm right or wrong",
+    "time will tell",
+    "that's a theory"
+   ]
   },
   {
    "phrase": "who knows",
    "class": "no_effect",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "who knows"
+   ]
   },
   {
    "phrase": "unless the market completely craters",
    "class": "no_effect",
    "status": "his",
-   "ruled": "12:29"
+   "ruled": "12:29",
+   "patterns": [
+    "unless the market completely craters",
+    "unless the whole market crashes"
+   ]
   },
   {
    "phrase": "going to zero / worth absolutely nothing",
    "class": "hype_direction_down",
    "status": "his",
-   "ruled": "12:30"
+   "ruled": "12:30",
+   "patterns": [
+    "going to zero",
+    "going to 0",
+    "worth absolutely nothing"
+   ]
   },
   {
    "phrase": "I believe / I anticipate / I bet / I'm projecting",
    "class": "firm",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "i believe",
+    "i anticipate",
+    "i'm anticipating",
+    "i bet",
+    "i'm projecting"
+   ]
   },
   {
    "phrase": "can / has the potential to / upside potential",
    "class": "out",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "re:\\bcan\\b",
+    "has the potential to",
+    "upside potential"
+   ]
   },
   {
    "phrase": "is going to / is heading to / is on the way to (without 'looks like')",
    "class": "firm",
-   "status": "proposed"
+   "status": "proposed",
+   "patterns": [
+    "re:(?<!looks like it's )(?<!looks like it is )\\b(is|it's|we're|are) (going|heading) to\\b",
+    "on the way to",
+    "on its way to"
+   ]
+  },
+  {
+   "phrase": "I've got to imagine / I have to imagine",
+   "class": "said_probably",
+   "status": "proposed",
+   "patterns": [
+    "i've got to imagine",
+    "i have to imagine"
+   ]
+  },
+  {
+   "phrase": "it's not totally illogical to think / not crazy to think",
+   "class": "out",
+   "status": "proposed",
+   "patterns": [
+    "not totally illogical to think",
+    "not crazy to think"
+   ]
+  },
+  {
+   "phrase": "good chance / great chance / high chance (no number)",
+   "class": "said_probably",
+   "status": "proposed",
+   "patterns": [
+    "good chance",
+    "great chance",
+    "high chance"
+   ]
+  },
+  {
+   "phrase": "a chance / decent chance (no number)",
+   "class": "out",
+   "status": "proposed",
+   "patterns": [
+    "re:\\ba (decent )?chance\\b",
+    "decent chance"
+   ]
+  },
+  {
+   "phrase": "I feel like it's going to",
+   "class": "firm",
+   "status": "proposed",
+   "patterns": [
+    "i feel like it's going to",
+    "i feel like we're going to"
+   ]
+  },
+  {
+   "phrase": "highly likely / very likely / pretty likely",
+   "class": "said_probably",
+   "status": "proposed",
+   "patterns": [
+    "highly likely",
+    "very likely",
+    "pretty likely"
+   ]
+  },
+  {
+   "phrase": "might / may",
+   "class": "out",
+   "status": "proposed",
+   "patterns": [
+    "re:\\bmight\\b",
+    "re:\\bmay\\b"
+   ]
+  },
+  {
+   "phrase": "it looks like / looking like (any form)",
+   "class": "said_probably",
+   "status": "proposed",
+   "patterns": [
+    "it looks like",
+    "looking like",
+    "looks like to me"
+   ]
+  },
+  {
+   "phrase": "I'm looking for (a level)",
+   "class": "unknown",
+   "status": "proposed",
+   "patterns": [
+    "looking for"
+   ]
+  },
+  {
+   "phrase": "in the cards",
+   "class": "unknown",
+   "status": "proposed",
+   "patterns": [
+    "in the cards"
+   ]
+  },
+  {
+   "phrase": "in theory",
+   "class": "out",
+   "status": "proposed",
+   "patterns": [
+    "in theory"
+   ]
+  },
+  {
+   "phrase": "I have a hard time believing",
+   "class": "unknown",
+   "status": "proposed",
+   "patterns": [
+    "hard time believing"
+   ]
+  },
+  {
+   "phrase": "a risk of",
+   "class": "out",
+   "status": "proposed",
+   "patterns": [
+    "a risk of"
+   ]
+  },
+  {
+   "phrase": "is not crazy",
+   "class": "out",
+   "status": "proposed",
+   "patterns": [
+    "is not crazy"
+   ]
+  },
+  {
+   "phrase": "typically / usually (what tends to happen)",
+   "class": "unknown",
+   "status": "proposed",
+   "patterns": [
+    "typically",
+    "usually"
+   ]
+  },
+  {
+   "phrase": "I imagine",
+   "class": "said_probably",
+   "status": "proposed",
+   "patterns": [
+    "re:\\bi imagine\\b"
+   ]
+  },
+  {
+   "phrase": "I'm willing to bet / I would bet",
+   "class": "firm",
+   "status": "proposed",
+   "patterns": [
+    "i'm willing to bet",
+    "i would bet"
+   ]
+  },
+  {
+   "phrase": "the probability is (astronomically) high",
+   "class": "said_probably",
+   "status": "proposed",
+   "patterns": [
+    "re:probability .{0,40}(high|astronomic)"
+   ]
   }
  ]
 }
