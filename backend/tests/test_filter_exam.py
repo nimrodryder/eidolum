@@ -284,7 +284,7 @@ def test_add_manual_reader_miss_rows(tmp_path):
         ex.cmd_add_manual(SimpleNamespace(snap_dir=str(snap), rows=str(rows), transcripts=None))
 
 
-def test_second_opinion_meta_written_when_stopped(tmp_path):
+def test_second_opinion_meta_written_when_stopped(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from scripts.prediction_judge.exam import second_opinion as so
 
@@ -301,7 +301,7 @@ def test_second_opinion_meta_written_when_stopped(tmp_path):
                                 "stored_direction": "bullish", "quote": "q", "context": "c"}) + "\n")
     a = SimpleNamespace(snap_dir=str(snap), out_dir=str(tmp_path / "o"), section="sealed", model="m",
                         key_file=None, batch=25, pause=0, prereg=None, daily_limit=2, limit=None)
-    so.time.sleep = lambda s: None
+    monkeypatch.setattr(so.time, "sleep", lambda s: None)  # restored after the test
     assert so.cmd_run(a, call=busy) == 3
     meta = json.loads((tmp_path / "o" / "meta.json").read_text())
     assert meta["status"] == "stopped_request_cap" and meta["failed_requests"] == {"503": 2}
