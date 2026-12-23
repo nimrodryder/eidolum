@@ -47,7 +47,8 @@ def code_hash() -> str:
     return h.hexdigest()[:16]
 
 
-def run(planted: str, key: str, coins: str, layer: str = "free") -> dict:
+def run(planted: str, key: str, coins: str, layer: str = "free",
+        stage_files: dict | None = None) -> dict:
     rows = gate.read_jsonl(planted)
     answers = {r["new_key"]: r for r in csv.DictReader(open(key, encoding="utf-8"))}
     coin_set = {ln.strip().upper() for ln in open(coins, encoding="utf-8") if ln.strip()} if coins else set()
@@ -55,6 +56,16 @@ def run(planted: str, key: str, coins: str, layer: str = "free") -> dict:
     if layer == "free":
         cfg["stages"] = []
         cfg["site_groups"] = [cfg.get("start_group", "passed")]
+    elif layer == "snippet_models":
+        # Today's model stages, which read the quote and nearby text only. The
+        # whole-source requirement is lifted here to measure them as they are.
+        keep = []
+        for st in cfg["stages"]:
+            if st["name"] in (stage_files or {}):
+                st = dict(st, file=stage_files[st["name"]], enabled=True)
+                st.pop("require_context", None)
+                keep.append(st)
+        cfg["stages"] = keep
     dec = {d["key"]: d for d in gate.decide(rows, gate.Context({}, gate.Prices(), coin_set, []), cfg)}
     caught = {k: not d["site_candidate"] for k, d in dec.items()}
     # Pair each duplicate copy with its source row (same channel, ticker, direction, month).
@@ -78,8 +89,10 @@ def run(planted: str, key: str, coins: str, layer: str = "free") -> dict:
         if not hit and kind != "clean":
             per[kind]["missed_keys"].append(k)
     clean = [k for k, a in answers.items() if a["kind"] == "clean"]
+    site_groups = set(cfg.get("site_groups", ["certain"]))
     false_alarms = [k for k in clean if caught[k]
-                    and not (k in dup_sources and dec[k]["reasons"] == ["repeat_same_month"])]
+                    and not (k in dup_sources and dec[k]["reasons"] == ["repeat_same_month"]
+                             and dec[k]["group"] in site_groups and not dec[k]["doubts"])]
     per["clean"]["caught"] = len(false_alarms)
     per["clean"]["false_alarm_keys"] = false_alarms
     return {"layer": layer, "rows": len(rows), "kinds": dict(per)}
@@ -104,11 +117,14 @@ def main(argv=None) -> int:
     ap.add_argument("--planted", required=True)
     ap.add_argument("--key", required=True)
     ap.add_argument("--coins", default="")
-    ap.add_argument("--layer", default="free", choices=["free", "all"])
+    ap.add_argument("--layer", default="free", choices=["free", "snippet_models", "all"])
+    ap.add_argument("--stage", action="append", default=[],
+                    help="name=verdicts.jsonl, e.g. is_forecast=judge_v32.jsonl tier=verify_v3.jsonl")
     ap.add_argument("--set-name", default="planted_v1_2026-12-23")
     ap.add_argument("--record", action="store_true")
     a = ap.parse_args(argv)
-    res = run(a.planted, a.key, a.coins, a.layer)
+    res = run(a.planted, a.key, a.coins, a.layer,
+              dict(x.split("=", 1) for x in a.stage))
     bars = json.load(open(BARS, encoding="utf-8"))
     fails = judge(res, bars)
     out = {"set": a.set_name, "set_sha256": gate.sha256_file(a.planted)[:16],
