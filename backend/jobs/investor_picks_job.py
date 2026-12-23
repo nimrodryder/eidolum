@@ -59,8 +59,10 @@ _YT_VISIBLE = "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS 
 
 
 def _visible() -> str:
-    """Same visibility bundle as the leaderboard: hidden rows never vote."""
-    return f"{_YT_VISIBLE}{hedged_filter_sql('p')}"
+    """Same visibility bundle as the leaderboard: hidden rows never vote,
+    and neither do calls labelled "being re-checked"."""
+    from services.prediction_visibility import not_rechecking_sql
+    return f"{_YT_VISIBLE}{hedged_filter_sql('p')} AND {not_rechecking_sql('p')}"
 
 
 def tables_ready(db) -> bool:

@@ -67,6 +67,15 @@ HIDE_NO_CLAIM = (
     in ("on", "true", "1", "yes")
 )
 
+# 2026-12-23 legacy YouTube rows with no video second are hidden on the
+# boards and profiles (services/prediction_visibility.yt_visible_filter),
+# but ~40 list/count queries used this helper alone and still showed or
+# counted them. Bundled here so every caller gets the same rule.
+HIDE_YT_NO_TIMESTAMP = (
+    os.environ.get("HIDE_YT_NO_TIMESTAMP", "on").lower()
+    in ("on", "true", "1", "yes")
+)
+
 # 2026-06-21 no-gradeable-claim — hide NOT_GRADEABLE rows
 # (is_no_gradeable_claim: vague preference / buy-wishlist / hedged non-call
 # with no number AND no stock-direction stance). The gold-anchor root cause
@@ -224,6 +233,11 @@ def hedged_filter_sql(table_alias: str = "p", include_alt_sources: bool = False)
     if HIDE_NO_GRADEABLE_CLAIM:
         parts.append(
             f" AND COALESCE({table_alias}.is_no_gradeable_claim, FALSE) = FALSE"
+        )
+    if HIDE_YT_NO_TIMESTAMP:
+        parts.append(
+            f" AND NOT ({table_alias}.source_type = 'youtube' "
+            f"AND {table_alias}.source_timestamp_seconds IS NULL)"
         )
     if not include_alt_sources:
         parts.append(alt_source_exclusion_sql(table_alias))

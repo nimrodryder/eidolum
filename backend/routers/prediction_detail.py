@@ -14,6 +14,7 @@ from utils import append_youtube_timestamp
 from models import User, UserPrediction, Prediction, Forecaster, PredictionReaction, PredictionComment
 from rate_limit import limiter
 from ticker_lookup import TICKER_INFO
+from services.prediction_visibility import visible_clause, visible_where_sql
 from auth import get_current_user as _decode_token
 
 router = APIRouter()
@@ -92,7 +93,12 @@ def get_prediction_detail(
         }
 
     elif source == "analyst":
-        pred = db.query(Prediction).filter(Prediction.id == prediction_id).first()
+        # A hidden row (judge, quality flags, no video second) is not a
+        # public call: same 404 as a missing one (2026-12-23 leak fix).
+        pred = db.query(Prediction).filter(
+            Prediction.id == prediction_id,
+            visible_clause(include_alt_sources=True),
+        ).first()
         if not pred:
             raise HTTPException(status_code=404, detail="Prediction not found")
 
@@ -240,7 +246,7 @@ def get_prediction_evidence(
         LEFT JOIN video_transcripts vt ON vt.video_id =
             COALESCE(p.transcript_video_id,
                      SUBSTRING(p.source_platform_id FROM 4 FOR 11))
-        WHERE p.id = :pid
+        WHERE p.id = :pid AND """ + visible_where_sql("p", include_alt_sources=True) + """
     """), {"pid": prediction_id}).first()
 
     if not row:

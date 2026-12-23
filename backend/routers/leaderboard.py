@@ -14,6 +14,7 @@ from services.prediction_visibility import (
     yt_visible_filter, YT_VISIBLE_FILTER_SQL,
 )
 from routers._prediction_filters import hedged_filter_sql
+from services.prediction_visibility import visible_clause  # noqa: E402
 from feature_flags import is_insider_congress_sources_enabled
 from services.alpha_rank import (
     ALPHA_TABLE, ALPHA_WINDOW_DAYS, ALPHA_SHRINK_K, ALPHA_MIN_CALLS,
@@ -2341,6 +2342,7 @@ def get_latest_quote(request: Request, forecaster_id: int, db: Session = Depends
     pred = db.query(Prediction).filter(
         Prediction.forecaster_id == forecaster_id,
         Prediction.exact_quote.isnot(None),
+        visible_clause(include_alt_sources=True),
     ).order_by(Prediction.prediction_date.desc()).first()
     if not pred:
         return None

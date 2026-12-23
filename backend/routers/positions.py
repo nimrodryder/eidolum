@@ -5,6 +5,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from database import get_db
 from models import DisclosedPosition, Forecaster, Prediction
+from services.prediction_visibility import visible_clause
 from rate_limit import limiter
 from middleware.auth import require_admin
 
@@ -103,7 +104,8 @@ def create_position(request: Request, req: PositionCreate, admin: bool = Depends
 def get_conflict_predictions(request: Request, db: Session = Depends(get_db)):
     """Get all predictions flagged with conflicts."""
     preds = db.query(Prediction).filter(
-        Prediction.has_conflict == 1
+        Prediction.has_conflict == 1,
+        visible_clause(),
     ).order_by(Prediction.prediction_date.desc()).all()
 
     forecasters_map = {f.id: f for f in db.query(Forecaster).all()}
