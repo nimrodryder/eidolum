@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from utils import compute_rank_movement
 from rate_limit import limiter
+from routers._prediction_filters import hedged_filter_sql
 
 router = APIRouter()
 
@@ -152,7 +153,7 @@ def _leaderboard_rows(db: Session, db_values, sector=None, period_days=None, dir
                AVG(p.alpha) FILTER (WHERE p.outcome IN {_SCORED}) AS avg_alpha,
                AVG(p.actual_return) FILTER (WHERE p.outcome IN {_SCORED}) AS avg_return
         FROM forecasters f
-        LEFT JOIN predictions p ON p.forecaster_id = f.id{join_extra}
+        LEFT JOIN predictions p ON p.forecaster_id = f.id{join_extra}{hedged_filter_sql("p")}
         WHERE f.platform = ANY(:vals)
         GROUP BY f.id
     """), params).fetchall()
@@ -181,7 +182,7 @@ def _sector_strengths(db: Session, db_values, sector=None, period_days=None, dir
         FROM predictions p
         JOIN forecasters f ON f.id = p.forecaster_id
         WHERE f.platform = ANY(:vals)
-          AND p.outcome IN {_SCORED}{where_extra}
+          AND p.outcome IN {_SCORED}{where_extra}{hedged_filter_sql("p")}
         GROUP BY p.forecaster_id, COALESCE(p.sector, 'Other')
         HAVING COUNT(*) >= 2
     """), params).fetchall()
@@ -264,7 +265,7 @@ def get_platforms(request: Request, db: Session = Depends(get_db)):
         SELECT platform, SUM(cnt) AS total, MAX(cnt) AS max_cnt FROM (
             SELECT COALESCE(f.platform, 'youtube') AS platform, f.id, COUNT(p.id) AS cnt
             FROM forecasters f
-            LEFT JOIN predictions p ON p.forecaster_id = f.id
+            LEFT JOIN predictions p ON p.forecaster_id = f.id""" + hedged_filter_sql("p") + """
             GROUP BY COALESCE(f.platform, 'youtube'), f.id
         ) s GROUP BY platform
     """)).fetchall()
