@@ -79,7 +79,9 @@ def add_context(rows: list[dict], texts: dict) -> None:
 
 LIVE_SQL = """
 SELECT p.id, p.source_type, p.ticker, p.direction, p.exact_quote, p.quote_context, p.context,
-       p.source_platform_id, p.tweet_id, p.prediction_date, f.name
+       COALESCE(p.transcript_video_id,
+                CASE WHEN p.source_platform_id LIKE 'yt\\_%' THEN SUBSTRING(p.source_platform_id FROM 4 FOR 11) END),
+       p.tweet_id, p.prediction_date, f.name
 FROM predictions p JOIN forecasters f ON f.id = p.forecaster_id
 WHERE (p.source_type = 'youtube' OR p.source_type IN ('x', 'twitter') OR p.verified_by = 'x_scraper')
   AND {visible} {hedged}
@@ -99,7 +101,7 @@ def cmd_export_live(args) -> int:
     db.rollback()
     n = 0
     with open(args.rows, "w", encoding="utf-8") as f:
-        for (pid, st, tk, dr, quote, qctx, ctx, plat, tweet, pdate, name) in rows:
+        for (pid, st, tk, dr, quote, qctx, ctx, vid, tweet, pdate, name) in rows:
             src = "youtube" if st == "youtube" else "x"
             if src not in want:
                 continue
@@ -108,7 +110,7 @@ def cmd_export_live(args) -> int:
                 "n": n, "key": f"p#{pid}", "source": src, "channel": name or "",
                 "publish_date": pdate.strftime("%Y-%m-%d") if pdate else "",
                 "stored_ticker": tk, "stored_direction": dr, "quote": quote or "",
-                "video_id": plat if src == "youtube" else "",
+                "video_id": (vid or "") if src == "youtube" else "",
                 "context_fallback": qctx or ctx or "", "tweet_id": str(tweet or "")}) + "\n")
     print(json.dumps({"rows": n, "youtube": sum(1 for r in rows if r[1] == "youtube"),
                       "x": sum(1 for r in rows if r[1] != "youtube")}))
