@@ -91,5 +91,54 @@ class CallReturnTest(unittest.TestCase):
         self.assertIsNone(out["pct_change"])
 
 
+class _SeqDB(_DB):
+    """First Prediction query finds nothing (the copy is hidden), the next
+    one returns the kept row."""
+    def __init__(self, preds):
+        self.preds = list(preds)
+
+    def query(self, model, *a):
+        if getattr(model, "__name__", "") == "Prediction":
+            return _Q(self.preds.pop(0) if self.preds else None)
+        return super().query(model, *a)
+
+
+def _call_db(db, pid):
+    fn = getattr(prediction_detail.get_prediction_detail, "__wrapped__", prediction_detail.get_prediction_detail)
+    return fn(request=None, prediction_id=pid, source="analyst", credentials=None, db=db)
+
+
+class HiddenCopyTest(unittest.TestCase):
+    def test_hidden_copy_opens_the_kept_row(self):
+        kept = _pred()
+        with mock.patch.object(prediction_detail, "_kept_row_of_copy", return_value=kept.id), \
+             mock.patch("services.return_display.verified_true_return", return_value=1.0):
+            out = _call_db(_SeqDB([None, kept]), 555)
+        self.assertEqual(out["id"], kept.id)
+        self.assertEqual(out["shown_instead_of"], 555)
+
+    def test_hidden_row_that_is_not_a_copy_stays_not_found(self):
+        from fastapi import HTTPException
+        with mock.patch.object(prediction_detail, "_kept_row_of_copy", return_value=None):
+            with self.assertRaises(HTTPException):
+                _call_db(_SeqDB([None]), 555)
+
+    def test_kept_row_hidden_too_stays_not_found(self):
+        from fastapi import HTTPException
+        with mock.patch.object(prediction_detail, "_kept_row_of_copy", return_value=9):
+            with self.assertRaises(HTTPException):
+                _call_db(_SeqDB([None, None]), 555)
+
+    def test_lookup_off_until_switch_is_on(self):
+        from routers import _prediction_filters as pf
+        with mock.patch.object(pf, "HIDE_DUPLICATE_COPIES", False):
+            self.assertIsNone(prediction_detail._kept_row_of_copy(object(), 555))
+
+    def test_visible_row_has_no_note(self):
+        with mock.patch("services.return_display.verified_true_return", return_value=1.0):
+            out = _call(_pred())
+        self.assertIsNone(out["shown_instead_of"])
+
+
 if __name__ == "__main__":
     unittest.main()

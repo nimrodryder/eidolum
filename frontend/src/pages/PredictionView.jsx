@@ -50,6 +50,12 @@ export default function PredictionView() {
     <div>
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
 
+        {data.shown_instead_of && (
+          <div className="card mb-4 text-xs text-text-secondary">
+            This call was stored twice. The copy you opened is hidden, so this page shows the one we kept.
+          </div>
+        )}
+
         {/* ── HEADER ──────────────────────────────────────────────────── */}
         <div className="card mb-4">
           <div className="flex items-center justify-between mb-3">

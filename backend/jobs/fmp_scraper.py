@@ -142,6 +142,11 @@ def _process_fmp_rating(item: dict, db: Session) -> bool:
     if not is_valid:
         return False
 
+    from services.wallst_copies import copy_reason
+    if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                   prediction_date=pred_date, context=context, target_price=None):
+        return False
+
     db.add(Prediction(
         forecaster_id=forecaster.id, ticker=ticker, direction=direction,
         prediction_date=pred_date,
