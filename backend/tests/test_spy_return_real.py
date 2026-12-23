@@ -83,3 +83,34 @@ def test_no_live_code_estimates_the_index_from_a_constant():
                     if _CONSTANT_INDEX.search(code):
                         offenders.append(f"{os.path.relpath(path, _BACKEND)}:{i}: {line.strip()}")
     assert not offenders, "S&P 500 return estimated from a constant:\n" + "\n".join(offenders)
+
+
+def test_refill_plan_uses_real_spy_and_the_shared_alpha():
+    import importlib.util
+    path = os.path.join(_BACKEND, "scripts", "spy_return_refill.py")
+    spec = importlib.util.spec_from_file_location("spy_refill", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    spy = {"2022-01-03": 477.7, "2022-12-30": 382.4, "2023-01-03": 380.8, "2023-12-29": 475.3}
+    rows = [
+        # bull call made before 2022: stored with the fixed estimate, real SPY fell 19.95%
+        {"id": 1, "forecaster_id": 7, "direction": "bullish", "prediction_date": date(2022, 1, 3),
+         "evaluation_date": date(2022, 12, 30), "actual_return": -10.0, "sp500_return": 14.87, "alpha": -24.87},
+        # already real: unchanged
+        {"id": 2, "forecaster_id": 7, "direction": "bullish", "prediction_date": date(2023, 1, 3),
+         "evaluation_date": date(2023, 12, 29), "actual_return": 30.0, "sp500_return": 24.82, "alpha": 5.18},
+        # no SPY close near the dates: both become NULL, counted apart
+        {"id": 3, "forecaster_id": 8, "direction": "bearish", "prediction_date": date(2019, 1, 2),
+         "evaluation_date": date(2019, 6, 28), "actual_return": 5.0, "sp500_return": 6.97, "alpha": 11.97},
+    ]
+    rows[0]["sp500_return"] = mod.fixed_estimate(361)
+    rows[0]["alpha"] = round(-10.0 - rows[0]["sp500_return"], 2)
+    rows[2]["sp500_return"] = mod.fixed_estimate(177)
+    changes, c = mod.plan_changes(rows, spy)
+    by_id = {x["id"]: x for x in changes}
+    assert set(by_id) == {1, 3}
+    assert by_id[1]["after"]["sp500_return"] == round((382.4 / 477.7 - 1) * 100, 2)
+    assert by_id[1]["after"]["alpha"] == round(-10.0 - by_id[1]["after"]["sp500_return"], 2)
+    assert by_id[3]["after"] == {"sp500_return": None, "alpha": None} and by_id[3]["kind"] == "no_spy_price"
+    assert c["beat_trail_flips"] == 1 and c["unchanged"] == 1 and c["stored_is_fixed_estimate"] == 2
+    he._history_cache.pop("SPY", None)

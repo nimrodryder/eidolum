@@ -168,7 +168,10 @@ def evaluate_all_pending(db):
                     from services.call_alpha import call_alpha
                     p.alpha = call_alpha(direction, adjusted, spy_ret)
                 else:
-                    p.alpha = adjusted
+                    # No index price: no index figure. (Storing the raw return
+                    # here would show it as "beat the S&P 500 by".)
+                    p.sp500_return = None
+                    p.alpha = None
                 evaluated += 1
                 ticker_total += 1
                 if outcome == "correct":
