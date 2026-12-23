@@ -98,9 +98,17 @@ def test_snippet_verdict_is_held_under_whole_source_rule(tmp_path):
     assert d2["status"] == "passed" and d2["evidence"]["date_pos"] == "12:40"
 
 
-def test_window_not_stated_marks():
+def test_window_not_stated_is_held_until_he_decides():
     d = one(call("1", explicit_timeframe=False))
-    assert d["status"] == "passed" and "window_not_stated" in d["marks"]
+    assert d["status"] == "held" and "window_not_stated" in d["reasons"]
+    assert "no_period_no_target" not in d["reasons"]          # it has a target
+
+
+def test_no_period_and_no_target_is_not_a_forecast():
+    d = one(call("1", explicit_timeframe=False, price_target=None))
+    assert "no_period_no_target" in d["reasons"]
+    d = one(call("2", explicit_timeframe=True, price_target=None))
+    assert "no_period_no_target" not in d["reasons"]
 
 
 def test_repeat_same_month_held_and_linked_with_target_change():
@@ -352,7 +360,7 @@ def test_publish_date_from_sources_and_unknown_window():
     c = call("1", prediction_date="", publish_date="", explicit_timeframe=None)
     d = one(c)
     assert d["prediction_date"] == "2026-12-01"
-    assert "window_unknown" in d["marks"] and "window_not_stated" not in d["marks"]
+    assert "window_unknown" in d["reasons"] and "window_not_stated" not in d["reasons"]
 
 
 def test_long_transcript_csv_cell(tmp_path):

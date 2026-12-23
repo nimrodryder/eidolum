@@ -258,6 +258,12 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
             # Coins keep the mark only: real "BTC to 1M" calls are common.
             f = pic._flag("target_extreme_stock", "block", f["detail"])
         flags.append(f)
+    # Owner's rule (definition line 4): no stated period and no target = not a
+    # forecast that can be checked ("Apple will rise").
+    if not call.get("explicit_timeframe") in (True, "true", "True", "1", 1) and \
+            not to_float(call.get("price_target")):
+        flags.append(pic._flag("no_period_no_target", "block",
+                               "no period said and no target: nothing to check"))
     # A target within 3% of the price, or already passed, is no real move.
     target = to_float(call.get("price_target"))
     if target and price and shaped["direction"] in ("bullish", "bearish"):
@@ -400,26 +406,27 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
             (d["reasons"] if sev == "block" else d["marks"]).append("opposite_of_site_call")
             d["site_id"] = opp[0].get("id")
 
-    # Layer 3b: one call per person, stock, direction and month. The first
-    # call that is not held for another reason stays; later ones are held and
-    # linked to it, with a mark when the target changed.
-    first: dict[tuple, dict] = {}
+    # Layer 3b: one call per person, stock, direction and month (owner's rule).
+    # In each group the first call not held for another reason stays (else the
+    # first call); every other call is held and linked to it, with a mark when
+    # the target changed. Calls already held still get the link.
+    groups: dict[tuple, list[dict]] = defaultdict(list)
     for d in sorted(out, key=lambda x: (x["prediction_date"], x["key"])):
-        if d["reasons"]:
+        if d["prediction_date"]:
+            groups[(d["channel"], d["ticker"], d["direction"], d["prediction_date"][:7])].append(d)
+    for members in groups.values():
+        if len(members) < 2:
             continue
-        k = (d["channel"], d["ticker"], d["direction"], d["prediction_date"][:7])
-        if not d["prediction_date"]:
-            continue
-        if k in first:
-            keep = first[k]
+        keep = next((m for m in members if not m["reasons"]), members[0])
+        for d in members:
+            if d is keep:
+                continue
             d["repeat_of"] = keep["key"]
             d["reasons"].append("repeat_same_month")
             if to_float(d["price_target"]) != to_float(keep["price_target"]):
                 d["marks"].append("target_changed_in_month")
                 keep.setdefault("later_targets", []).append(
                     {"key": d["key"], "price_target": d["price_target"]})
-        else:
-            first[k] = d
 
     # "Any doubt keeps it out": a passed call with a doubt mark keeps its
     # group but is not a site candidate.

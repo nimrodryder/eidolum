@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23c",
+  "version": "proposed-2026-12-23d",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -20,12 +20,13 @@
     "target_far": "mark",
     "target_not_in_text": "mark",
     "window_capped": "mark",
-    "window_not_stated": "mark",
+    "window_not_stated": "block",
     "no_real_move": "block",
     "range_target": "mark",
     "range_very_wide": "mark",
-    "window_unknown": "mark",
-    "target_extreme_stock": "block"
+    "window_unknown": "block",
+    "target_extreme_stock": "block",
+    "no_period_no_target": "block"
   },
   "stages": [
     {
@@ -299,5 +300,6 @@
   "_whole_source_rule": "2026-12-23 owner's rule: every model stage and every hand read judges a call with the whole video (X: the whole post and its thread). Verdicts must carry context_scope; snippet verdicts are held. Today's v3.2 and verify_v3 verdicts were made on the quote and nearby text, so they do not meet this rule yet.",
   "_targets": "Converted targets (from a percent or multiple) and a 'hype' label are kept as separate fields; how such rows count waits for the owner's answer.",
   "range_wide_ratio": 1.5,
-  "_range": "Owner's rule 2026-12-23: a range counts as its middle number; low, high and middle are kept and the full range is shown; a very wide range gets no score. The 1.5x limit is a proposal being tested by another thread."
+  "_range": "Owner's rule 2026-12-23: a range counts as its middle number; low, high and middle are kept and the full range is shown; a very wide range gets no score. The 1.5x limit is a proposal being tested by another thread.",
+  "_window": "Owner's definition (2026-12-23): a call with no stated period is held and never carries a default period as if said, until he decides the 'target with no date' question. No period and no target = not a forecast (line 4)."
 }

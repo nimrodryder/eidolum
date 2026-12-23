@@ -67,7 +67,18 @@ def run(planted: str, key: str, coins: str, layer: str = "free",
                 keep.append(st)
         cfg["stages"] = keep
     dec = {d["key"]: d for d in gate.decide(rows, gate.Context({}, gate.Prices(), coin_set, []), cfg)}
-    caught = {k: not d["site_candidate"] for k, d in dec.items()}
+    # Holds that follow a standing rule about the call itself (no period said)
+    # are not counted as catching a planted error, nor as false alarms.
+    policy = set(json.load(open(BARS, encoding="utf-8")).get("policy_reasons", []))
+
+    def real_catch(d):
+        if d["site_candidate"]:
+            return False
+        other = [r for r in d["reasons"] if r not in policy] + d["doubts"]
+        return bool(other) or d["group"] not in set(cfg.get("site_groups", ["certain"]))
+
+    caught = {k: real_catch(d) for k, d in dec.items()}
+    policy_only = [k for k, d in dec.items() if not d["site_candidate"] and not caught[k]]
     # Pair each duplicate copy with its source row (same channel, ticker, direction, month).
     by_sig = defaultdict(list)
     for k, d in dec.items():
@@ -91,11 +102,13 @@ def run(planted: str, key: str, coins: str, layer: str = "free",
     clean = [k for k, a in answers.items() if a["kind"] == "clean"]
     site_groups = set(cfg.get("site_groups", ["certain"]))
     false_alarms = [k for k in clean if caught[k]
-                    and not (k in dup_sources and dec[k]["reasons"] == ["repeat_same_month"]
+                    and not (k in dup_sources
+                             and [r for r in dec[k]["reasons"] if r not in policy] == ["repeat_same_month"]
                              and dec[k]["group"] in site_groups and not dec[k]["doubts"])]
     per["clean"]["caught"] = len(false_alarms)
     per["clean"]["false_alarm_keys"] = false_alarms
-    return {"layer": layer, "rows": len(rows), "kinds": dict(per)}
+    return {"layer": layer, "rows": len(rows), "kinds": dict(per),
+            "held_by_rule_only": len(policy_only)}
 
 
 def judge(res: dict, bars: dict) -> list[str]:
@@ -130,7 +143,8 @@ def main(argv=None) -> int:
     out = {"set": a.set_name, "set_sha256": gate.sha256_file(a.planted)[:16],
            "code_hash": code_hash(), "at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "layer": res["layer"], "pass": not fails, "fails": fails,
-           "kinds": {k: {"caught": v["caught"], "n": v["n"]} for k, v in res["kinds"].items()}}
+           "kinds": {k: {"caught": v["caught"], "n": v["n"]} for k, v in res["kinds"].items()},
+           "held_by_rule_only": res["held_by_rule_only"]}
     print(json.dumps({**out, "detail": res["kinds"]}, indent=1))
     if a.record:
         with open(RESULTS, "a", encoding="utf-8") as f:
