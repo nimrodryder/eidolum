@@ -274,3 +274,15 @@ class EndToEndPostgres(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_cut_off_transcript_is_flagged_not_no_calls():
+    from jobs import gemini_video_reader as g
+    seg = lambda n: {"t": 0, "text": " ".join(["w"] * n)}
+    # 10-minute video, 300 words = 30 wpm -> cut off
+    assert g.transcript_cut_off({"segments": [seg(300)]}, 600, 110)
+    # 10-minute video, 1,500 words = 150 wpm -> fine
+    assert not g.transcript_cut_off({"segments": [seg(1500)]}, 600, 110)
+    # unknown length, or calls-only fallback: never flagged
+    assert not g.transcript_cut_off({"segments": [seg(10)]}, None, 110)
+    assert not g.transcript_cut_off({"segments": [], "quotes_only": True}, 600, 110)

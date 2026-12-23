@@ -107,6 +107,8 @@ def settings() -> dict:
         "max_per_run": int(_env_float("GEMINI_READER_MAX_PER_RUN", 3)),
         "max_video_seconds": _env_float("GEMINI_READER_MAX_VIDEO_MINUTES", 75) * 60,
         "yt_key": os.environ.get("YOUTUBE_API_KEY", "").strip(),
+        # below this many spoken words per minute of video the transcript is cut off
+        "min_wpm": _env_float("GEMINI_READER_MIN_WPM", 110),
     }
 
 
@@ -603,6 +605,24 @@ def read_one(cfg: dict, video: dict) -> dict:
             "usage": [v["usage"], text_usage]}
 
 
+def words_per_minute(segments: list, seconds) -> float | None:
+    """Spoken words per minute of video in a Gemini transcript, or None when
+    the video length is unknown. Normal speech is ~130-170 wpm."""
+    if not seconds or seconds < 60:
+        return None
+    words = sum(len((s.get("text") or "").split()) for s in segments or [])
+    return words / (seconds / 60.0)
+
+
+def transcript_cut_off(got: dict, seconds, min_wpm: float) -> bool:
+    """True when the transcript is far too short for the video (Gemini stopped
+    early). Such a read must never be stored as 'no calls'."""
+    if got.get("quotes_only"):
+        return False  # calls-only fallback has no full transcript by design
+    wpm = words_per_minute(got.get("segments"), seconds)
+    return wpm is not None and wpm < min_wpm
+
+
 def video_seconds_from_usage(usage: dict) -> int:
     for d in usage.get("promptTokensDetails") or []:
         if d.get("modality") == "VIDEO":
@@ -691,6 +711,26 @@ def run_gemini_reader(db=None, max_videos: int | None = None) -> dict:
             used = seconds or video_seconds_from_usage(got["usage"][0])
             usage["video_seconds"] += int(used or 0)
             usage["requests"] += 2
+            if got["segments"] and transcript_cut_off(got, seconds, cfg["min_wpm"]):
+                # Cut-off transcript (seen on ~1 in 4 videos in the 2026-12-23
+                # channel tryout): retry once, else leave the video unread.
+                _log(f"{vid}: transcript cut off "
+                     f"({words_per_minute(got['segments'], seconds):.0f} wpm), retrying once")
+                try:
+                    again = read_one(cfg, video)
+                    usage["video_seconds"] += int(used or 0)
+                    usage["requests"] += 2
+                except Exception as e:
+                    again = None
+                    _log(f"{vid}: retry failed: {type(e).__name__}: {str(e)[:200]}")
+                if again is None or transcript_cut_off(again, seconds, cfg["min_wpm"]):
+                    unclaim(db, vid, "short_transcript")
+                    usage["errors"] += 1
+                    usage["failed_ids"] = (usage["failed_ids"] + [vid])[-200:]
+                    save_usage(db, usage)
+                    _log(f"{vid}: transcript still cut off -> short_transcript (not 'no calls')")
+                    continue
+                got = again
             if not got["segments"] and not got.get("quotes_only"):
                 unclaim(db, vid, "empty_transcript")
                 usage["errors"] += 1
