@@ -816,9 +816,10 @@ def _only_fields(changes, fields):
     """Keep only ``fields`` of each change (partial undo); drop changes left empty."""
     out = []
     for c in changes:
-        before = {k: v for k, v in c["before"].items() if k in fields}
-        after = {k: v for k, v in c["after"].items() if k in fields}
-        if before:
+        keep = [k for k in c["before"] if k in fields and _norm(c["before"][k]) != _norm(c["after"].get(k))]
+        before = {k: c["before"][k] for k in keep}
+        after = {k: c["after"].get(k) for k in keep}
+        if before:     # a field the plan left unchanged is not a change to undo
             out.append(dict(c, before=before, after=after))
     return out
 

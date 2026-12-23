@@ -267,6 +267,8 @@ def test_partial_undo_keeps_only_named_fields():
     changes = [
         {"id": 1, "before": {"outcome": "miss", "entry_price": 25.97}, "after": {"outcome": "hit", "entry_price": 155.81}},
         {"id": 2, "before": {"outcome": "near"}, "after": {"outcome": "hit"}},
+        # entry unchanged by the plan (only the outcome moved): not an entry change
+        {"id": 3, "before": {"outcome": "miss", "entry_price": 40.0}, "after": {"outcome": "hit", "entry_price": 40.0}},
     ]
     got = _only_fields(changes, {"entry_price"})
     assert got == [{"id": 1, "before": {"entry_price": 25.97}, "after": {"entry_price": 155.81}}]
