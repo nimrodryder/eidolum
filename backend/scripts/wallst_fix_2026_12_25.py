@@ -812,18 +812,37 @@ def apply(run_dir, confirm, plan_name="plan.json.gz", approved_by=None):
         "--confirm-undo --approved-by <message id>")
 
 
-def undo(backup, really, approved_by=None):
+def _only_fields(changes, fields):
+    """Keep only ``fields`` of each change (partial undo); drop changes left empty."""
+    out = []
+    for c in changes:
+        before = {k: v for k, v in c["before"].items() if k in fields}
+        after = {k: v for k, v in c["after"].items() if k in fields}
+        if before:
+            out.append(dict(c, before=before, after=after))
+    return out
+
+
+def undo(backup, really, approved_by=None, fields=None):
     with gzip.open(backup, "rt") as fh:
         b = json.load(fh)
     log(f"backup holds {len(b['changes'])} changes from plan {b['plan_sha256'][:12]}")
+    if fields:
+        unknown = set(fields) - set(COLUMNS)
+        if unknown:
+            sys.exit(f"--fields: unknown column(s) {sorted(unknown)}")
+        b["changes"] = _only_fields(b["changes"], set(fields))
+        log(f"partial undo of {sorted(fields)} only: {len(b['changes'])} rows")
     conn = connect(readonly=not really)
     if not really:
         cur = conn.cursor()
         ids = [c["id"] for c in b["changes"]]
-        cur.execute("SELECT id, outcome FROM predictions WHERE id = ANY(%s)", (ids,))
-        now = dict(cur.fetchall())
-        ok = sum(1 for c in b["changes"] if now.get(c["id"]) == c["after"]["outcome"])
-        log(f"dry run: {ok} of {len(ids)} rows hold the applied outcome and would be put back. Add --confirm-undo.")
+        cols = sorted({k for c in b["changes"] for k in c["after"]})
+        cur.execute(f"SELECT id, {', '.join(cols)} FROM predictions WHERE id = ANY(%s)", (ids,))
+        now = {r[0]: dict(zip(cols, r[1:])) for r in cur.fetchall()}
+        ok = sum(1 for c in b["changes"] if c["id"] in now and all(
+            _norm(now[c["id"]].get(k)) == _norm(v) for k, v in c["after"].items()))
+        log(f"dry run: {ok} of {len(ids)} rows hold the applied values and would be put back. Add --confirm-undo.")
         return
     if not approved_by:
         sys.exit("--undo --confirm-undo needs --approved-by <id of Nimrod's typed approval message>.")
@@ -838,7 +857,8 @@ def undo(backup, really, approved_by=None):
     who = approved_by
     lines = list(change_log_lines(swapped, "wallst-undo", at, who))
     for line in lines:
-        line["reason"] = f"Undo of plan {b['plan_sha256'][:12]}: " + line["reason"]
+        line["reason"] = (f"Undo of plan {b['plan_sha256'][:12]}"
+                          + (f" ({', '.join(sorted(fields))} only)" if fields else "") + ": " + line["reason"])
     name = os.path.basename(backup)
     _append_block(clp, change_log_header("wallst-undo", b["plan_sha256"], name, lines, "undoing", at, who), lines)
     conn.commit()
@@ -856,6 +876,7 @@ def main():
                     help="plan file inside RUN_DIR (plan_stage_a.json.gz = everything but the copies)")
     ap.add_argument("--undo", metavar="BACKUP", help="put back the values in a backup file")
     ap.add_argument("--confirm-undo", action="store_true")
+    ap.add_argument("--fields", help="with --undo: comma-separated columns to put back (e.g. entry_price); default all")
     ap.add_argument("--change-log", metavar="RUN_DIR", help="files only: write the pre-apply change log from RUN_DIR/--plan")
     ap.add_argument("--approved-by", help="with --apply or --undo --confirm-undo: id of Nimrod's typed approval message (goes into the change log)")
     a = ap.parse_args()
@@ -864,7 +885,8 @@ def main():
     elif a.apply:
         apply(a.apply, a.confirm, a.plan, a.approved_by)
     elif a.undo:
-        undo(a.undo, a.confirm_undo, a.approved_by)
+        undo(a.undo, a.confirm_undo, a.approved_by,
+             [f.strip() for f in a.fields.split(",") if f.strip()] if a.fields else None)
     elif a.out:
         dry_run(os.path.expanduser(a.out))
     else:

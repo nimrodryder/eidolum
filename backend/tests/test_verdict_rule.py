@@ -257,3 +257,16 @@ def test_change_log_has_one_line_per_changed_field(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         fix.write_change_log(str(tmp_path), "plan_stage_a.json.gz")
+
+
+def test_partial_undo_keeps_only_named_fields():
+    # 2026-12-23: stage A moved entry_price to the call's price scale, which
+    # return_display rejects; the entry-only undo must put back entry_price
+    # and leave the corrected outcome alone.
+    from scripts.wallst_fix_2026_12_25 import _only_fields
+    changes = [
+        {"id": 1, "before": {"outcome": "miss", "entry_price": 25.97}, "after": {"outcome": "hit", "entry_price": 155.81}},
+        {"id": 2, "before": {"outcome": "near"}, "after": {"outcome": "hit"}},
+    ]
+    got = _only_fields(changes, {"entry_price"})
+    assert got == [{"id": 1, "before": {"entry_price": 25.97}, "after": {"entry_price": 155.81}}]
