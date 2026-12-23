@@ -240,6 +240,9 @@ SCENARIO_WORDS = re.compile(
 # A stated chance: "70% chance", "80 percent probability", "90% sure".
 CHANCE = re.compile(r"\b(\d{1,3})\s?(?:%|percent)\s+(?:chance|probability|odds|likely|sure|certain)\b", re.I)
 HYPE_ZERO = re.compile(r"\bgo(?:ing|es)? to zero\b|\bworth (?:absolutely )?nothing\b", re.I)
+COMPARISON = re.compile(
+    r"\b(?:beat|outperform|underperform|lag)s?\b(?:ing)?\s+(?:the\s+)?(?:market|s&p|s&p\s*500|spy|nasdaq|qqq|index|dow)\b|"
+    r"\b(?:out|under)perform(?:s|ing)?\b|\b(?:more|less) than (?:the\s+)?(?:market|s&p|nasdaq|index|spy|qqq)\b", re.I)
 SOMETIME = re.compile(r"\bsome ?time\b|\bat (?:some|one) point\b", re.I)
 SOFT_WORDS = re.compile(r"\b(?:most |very |more than |quite )?(?:probably|likely)\b", re.I)
 OUT_WORDS = None          # set from the words file; None = no "out" word check
@@ -373,6 +376,11 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
     m = SCENARIO_WORDS.search(quote)
     if m:
         flags.append(pic._flag("scenario_words", "mark", f"quote says {m.group(0)!r}"))
+    # Owner's rule (definition v1.11 C15, 12:30 UTC): "will beat the market" /
+    # "will rise more than X" = own group "comparison", with us, no points.
+    m = COMPARISON.search(quote)
+    if m:
+        flags.append(pic._flag("comparison_words", "mark", f"quote says {m.group(0)!r}"))
     # Owner's rule (definition v1.8 C12, 12:16 UTC): a direction for "sometime"
     # inside a period, with no price, is its own group "sometime", with us only.
     # A word check flags; a reader confirms there is no target.
@@ -649,6 +657,9 @@ def decide(calls: list[dict], ctx: Context, cfg: dict, base_dir: str = "") -> li
     for d in out:
         if "undecided_word_in_quote" in d["marks"] and "_undecided" not in d["group"]:
             d["group"] = d["group"].replace("_probably", "") + "_undecided"
+    for d in out:
+        if "comparison_words" in d["marks"] and "_comparison" not in d["group"]:
+            d["group"] = d["group"] + "_comparison"
     for d in out:
         if "sometime_in_period" in d["marks"] and "_sometime" not in d["group"]:
             d["group"] = d["group"] + "_sometime"

@@ -609,3 +609,13 @@ def test_word_list_v10_chances_and_going_to_zero():
     d = one(call("2", direction="bearish", price_target=0, verbatim_quote=q, source_text="a " + q + " b"))
     assert "hype_going_to_zero" in d["marks"] and d["price_target"] is None
     assert "target_scale" not in d["reasons"] and "no_real_move" not in d["reasons"]
+
+
+def test_comparison_with_the_market_is_its_own_group():
+    # His C15 (12:30 UTC): own group "comparison", off the site, no points.
+    q = "apple will beat the s&p 500 by the end of next year"
+    d = one(call("1", verbatim_quote=q, source_text="a " + q + " b"))
+    assert d["group"].endswith("_comparison") and not d["site_candidate"], d
+    for t in ["in the next two quarters", "next two quarters"]:
+        assert gate.CLEAR_TIME.search(t), t            # his C17: a date
+    assert gate.VAGUE_TIME.search("in the next few quarters") and not gate.CLEAR_TIME.search("in the next few quarters")

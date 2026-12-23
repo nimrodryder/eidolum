@@ -1,5 +1,5 @@
 {
-  "version": "proposed-2026-12-23p",
+  "version": "proposed-2026-12-23q",
   "_status": "PROPOSED. Bars and block/mark choices wait for the owner's approval. Stages marked enabled=false are still being measured.",
   "start_group": "passed",
   "site_groups": [
@@ -39,7 +39,8 @@
     "window_from_soft_sentence": "mark",
     "scenario_words": "mark",
     "scenarios_several_targets": "mark",
-    "hype_going_to_zero": "mark"
+    "hype_going_to_zero": "mark",
+    "comparison_words": "mark"
   },
   "stages": [
     {
