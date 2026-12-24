@@ -146,7 +146,7 @@ export default async function Home() {
                 <div className="min-w-0">
                   <Link href={stockHref(p.ticker)} className="inline-flex min-h-tap max-w-full flex-wrap items-center gap-x-2 text-body text-ink">
                     <span translate="no" className="font-extrabold underline-offset-4 hover:underline">{p.ticker}</span>
-                    {p.company_name && <span className="text-muted">{company(p.company_name)}</span>}
+                    {p.company_name && <span className="min-w-0 text-muted wrap-anywhere">{company(p.company_name)}</span>}
                   </Link>
                   {p.experts && p.experts.length > 0 && (
                     <p className="text-small leading-relaxed text-ink">

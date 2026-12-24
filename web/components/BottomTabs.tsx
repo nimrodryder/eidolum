@@ -13,7 +13,7 @@ export function BottomTabs() {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] sm:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <ul className="grid grid-cols-4">
         <Tab href="/" label="Home" icon="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />
@@ -29,11 +29,11 @@ export function BottomTabs() {
           label="Search"
           icon="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5"
         />
-        <li>
+        <li className="min-w-0">
           <details className="group">
             <summary className="flex h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-small text-ink decoration-2 underline-offset-4 group-open:font-semibold [&::-webkit-details-marker]:hidden">
               <Icon d="M4 6h16M4 12h16M4 18h16" />
-              <HereMark paths={MORE[0].items.map((m) => m.href)}>More</HereMark>
+              <span className="max-w-full truncate px-1"><HereMark paths={MORE[0].items.map((m) => m.href)}>More</HereMark></span>
             </summary>
             {/* Dims the page while the sheet is open; a tap on it closes the sheet. */}
             <div data-scrim aria-hidden="true" className="fixed inset-x-0 top-0 bottom-14 bg-scrim" />
@@ -79,14 +79,15 @@ function Tab({
   also?: string[];
 }) {
   return (
-    <li>
+    <li className="min-w-0">
       <CurrentLink
         href={href}
         also={also}
         className="flex h-14 flex-col items-center justify-center gap-0.5 text-small text-ink"
       >
         <Icon d={icon} />
-        {label}
+        {/* Big system text on a small phone: the word is cut, never pushed past the edge. */}
+        <span className="max-w-full truncate px-1">{label}</span>
       </CurrentLink>
     </li>
   );

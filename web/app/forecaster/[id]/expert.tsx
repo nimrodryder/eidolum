@@ -9,6 +9,7 @@ import { HowChecked } from "@/components/HowChecked";
 import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { Stat, StatGrid } from "@/components/Stat";
+import { Tally } from "@/components/Tally";
 import { TrackChart } from "@/components/TrackChart";
 import { RecordTag, recordOf } from "@/components/RecordTag";
 import { AccuracyLine } from "@/components/AccuracyLine";
@@ -178,14 +179,15 @@ export async function ExpertPage({
             {/* The record as register fields: the same four columns as every list row. */}
             {/* Set large: the record is the picture of this page. The words Right and
                 Wrong carry their result colour; the figures stay ink. */}
-            <dl className="num mt-6 grid grid-cols-4 gap-x-3 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4">
-              {([["Right", right, "text-result-right"], ["Close", close, "text-ink"], ["Wrong", wrong, "text-result-wrong"], ["Checked", checked, "text-muted"]] as const).map(([label, v, tone]) => (
-                <div key={label}>
-                  <dt className={`text-small font-extrabold lg:text-body ${tone}`}>{label}</dt>
-                  <dd className="mt-1 text-figure font-extrabold text-ink lg:text-figure-wide">{n(v)}</dd>
-                </div>
-              ))}
-            </dl>
+            <Tally
+              className="mt-6 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4"
+              items={[
+                { label: "Right", value: right, tone: "text-result-right" },
+                { label: "Close", value: close },
+                { label: "Wrong", value: wrong, tone: "text-result-wrong" },
+                { label: "Checked", value: checked, tone: "text-muted" },
+              ]}
+            />
             {isOn("splitBars") && (
               <SplitBar
                 className="mt-3"
@@ -226,7 +228,7 @@ export async function ExpertPage({
               target="_blank"
               className="font-semibold text-ink underline underline-offset-4 hover:decoration-2"
             >
-              Their channel
+              {linkWord(f.channel_url)}
               <span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
@@ -273,13 +275,9 @@ export async function ExpertPage({
             />
           ) : (
             <Stat
-              value={beat == null ? "–" : pct(beat, true)}
+              value={beat == null ? <span className="text-body font-semibold text-muted">Not shown yet</span> : pct(beat, true)}
               label="Average lead per up call over the S&P 500"
-              note={
-                ranked
-                  ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years, on ${n(track?.recent_calls ?? 0)} up calls.`
-                  : "Not enough checked up calls in the last 2 years yet."
-              }
+              note={ranked ? `Each up call against the S&P 500, 13 weeks after the call, last 2 years, on ${n(track?.recent_calls ?? 0)} up calls.` : leadMissing(track)}
             />
           )}
           <Stat
@@ -430,14 +428,16 @@ export async function ExpertPage({
 
           {isOn("expertDirections") && split && (split.bullish || split.bearish) ? (
             <Section id="directions" title="Up or down" sub="What they said on every call on the record, checked or not.">
-              <dl className="num grid max-w-text grid-cols-4 gap-x-3 pt-2">
-                {([["Calls", split.all ?? (split.bullish ?? 0) + (split.bearish ?? 0) + (split.neutral ?? 0)], ["Said up", split.bullish ?? 0], ["Said down", split.bearish ?? 0], ["Hold", split.neutral ?? 0]] as const).map(([label, v]) => (
-                  <div key={label}>
-                    <dt className="text-small font-extrabold text-ink">{label}</dt>
-                    <dd className="mt-1 text-title font-extrabold text-ink sm:text-figure">{n(v)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <Tally
+                size="title"
+                className="max-w-text pt-2"
+                items={[
+                  { label: "Calls", value: split.all ?? (split.bullish ?? 0) + (split.bearish ?? 0) + (split.neutral ?? 0) },
+                  { label: "Said up", value: split.bullish ?? 0 },
+                  { label: "Said down", value: split.bearish ?? 0 },
+                  { label: "Hold", value: split.neutral ?? 0 },
+                ]}
+              />
               {isOn("splitBars") && (
                 <SplitBar
                   className="mt-3 max-w-text"
@@ -530,4 +530,32 @@ export async function ExpertPage({
       </Section>
     </>
   );
+}
+
+/** What their own link is, in words: a bank's link is its website, not a "channel". */
+function linkWord(url: string): string {
+  let host = "";
+  try {
+    host = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "Their page";
+  }
+  if (/(^|\.)(youtube\.com|youtu\.be)$/.test(host)) return "Their channel";
+  if (/(^|\.)(x\.com|twitter\.com)$/.test(host)) return "Their X account";
+  if (/(^|\.)sec\.gov$/.test(host)) return "Their SEC filings";
+  if (/(^|\.)stocktwits\.com$/.test(host)) return "Their StockTwits page";
+  return "Their website";
+}
+
+/** Why the average lead is not shown, with the counts it rests on. */
+function leadMissing(track: { recent_calls?: number; min_calls?: number; total_picks?: number } | null | undefined): string {
+  const recent = track?.recent_calls ?? 0;
+  const min = track?.min_calls ?? 10;
+  const older = (track?.total_picks ?? 0) - recent;
+  if (recent === 0) {
+    return older > 0
+      ? `None of their up calls from the last 2 years has its 3-month result yet (${n(older)} older ones do). Shown from ${n(min)}.`
+      : "None of their up calls has its 3-month result yet.";
+  }
+  return `Only ${n(recent)} of their up calls from the last 2 years ${recent === 1 ? "has" : "have"} a 3-month result. Shown from ${n(min)}.`;
 }

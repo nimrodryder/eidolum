@@ -11,7 +11,8 @@
     "check:api": "node scripts/check-api.mjs",
     "smoke": "node scripts/smoke.mjs",
     "score": "node scripts/score/score.mjs",
-    "mock-api": "node scripts/dev/mock-api.mjs 4310"
+    "mock-api": "node scripts/dev/mock-api.mjs 4310",
+    "layout": "node scripts/layout-check.mjs"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -23,6 +24,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "playwright": "1.63.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

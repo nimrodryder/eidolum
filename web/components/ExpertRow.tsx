@@ -135,7 +135,7 @@ function MetricBase({ e }: { e: BoardRow }) {
     : e.alpha_score != null && e.alpha != null
       ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} ${kind}`
       : `on ${n(e.alpha_calls)} ${kind}`;
-  return <span className="num shrink-0">{text}</span>;
+  return <span className="num min-w-0 text-right">{text}</span>;
 }
 
 /** What the number at the right of each row means, said once for the whole list. */

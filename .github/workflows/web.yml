@@ -68,6 +68,20 @@ jobs:
           EIDOLUM_API_ORIGIN=http://localhost:4310 npx next start -p 3000 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/ && break; sleep 1; done
           npm run smoke -- http://localhost:3000
+      - name: Text never overlaps or leaves the screen (phone, tablet, computer; big text; dark)
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/dev/mock-api.mjs 4310 &
+          EIDOLUM_API_ORIGIN=http://localhost:4310 npx next start -p 3000 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/ && break; sleep 1; done
+          npm run layout -- http://localhost:3000 --shots layout-failures
+      - name: Pictures of layout failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-failures
+          path: web/layout-failures
+          if-no-files-found: ignore
 
   api-contract:
     # Every API address the site reads must exist in the backend code.

@@ -25,7 +25,53 @@ const recent = [
   { id: 904, ticker: 'NKE', company_name: 'NIKE, Inc.', direction: 'bullish', prediction_date: '2026-09-09T00:00:00', evaluation_date: '2026-12-09T00:00:00', outcome: 'near', entry_price: 74.9, target_price: 85, actual_return: 3.1, forecaster_id: 5838, forecaster_name: 'Asiya Merchant' },
   { id: 905, ticker: 'SOFI', company_name: 'SoFi Technologies, Inc.', direction: 'bullish', prediction_date: '2026-09-08T00:00:00', evaluation_date: '2026-12-08T00:00:00', outcome: 'hit', entry_price: 21.05, target_price: 26, actual_return: 22.4, forecaster_id: 7003, forecaster_name: 'stocktalkweekly', source_verbatim_quote: 'SoFi to 26 by Christmas. Member growth is the whole story and nobody is pricing it in.' },
 ];
+
+// Extreme cases for scripts/layout-check.mjs (2026-12-24): the largest real
+// numbers and the longest real names and words, so a layout that only fits
+// small numbers fails the check. Bank of America's live counts, a five-digit
+// price, a long name, a long unbroken link in a quote, an unranked lead.
+const bigCalls = [
+  call(990101, 'NVR', 'NVR, Inc.', 'bullish', '2025-03-10', 'hit', { entry_price: 7540.25, target_price: 8900, actual_return: 18.4 }),
+  call(990102, 'BRK-A', 'Berkshire Hathaway Inc. Class A Common Stock', 'bearish', '2025-02-11', 'miss', { entry_price: 712345, target_price: 650000, actual_return: -9.1 }),
+  call(990103, 'AZO', 'AutoZone, Inc.', 'bullish', '2025-01-15', 'near', { entry_price: 3412.5, target_price: 3900, actual_return: 4.2,
+    source_verbatim_quote: 'Read the whole note at https://www.example-research-house.com/notes/autozone-2025-outlook-and-the-long-thesis-explained-in-full before you buy.' }),
+  ...calls,
+];
+export const extremes = {
+  'forecaster/4': {
+    id: 4, name: 'Bank of America', slug: 'bank-of-america', platform: 'institutional', firm: null, channel_url: 'https://www.bankofamerica.com',
+    accuracy_rate: 47.1, total_predictions: 2828, correct_predictions: 1188, avg_return: 3.2,
+    first_prediction_date: '2012-03-01', total_all_predictions: 3033, last_prediction_at: '2026-12-22T00:00:00',
+    prediction_counts: { evaluated: 2828, hits: 1188, nears: 289, misses: 1351, pending: 50 }, predictions: bigCalls,
+    whole_record: { record: 'weak', record_reason: 'low_accuracy' },
+  },
+  'forecaster/4/track-record': { available: true, ranked: false, recent_calls: 3, min_calls: 10, total_picks: 971, beat_market_pct: null, series, direction_calls: 4, direction_right_pct: null, always_up_pct: null },
+  'forecaster/4/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 51.2, count: 1204 }, { sector: 'Consumer Discretionary', accuracy: 44.9, count: 610 }], prediction_counts: { bullish: 10264, bearish: 7281, neutral: 12790 } },
+  'forecaster/1084': {
+    id: 1084, name: 'Swayampakula Ramakanth', slug: 'swayampakula-ramakanth', platform: 'institutional', firm: 'H.C. Wainwright & Co. Equity Research', channel_url: '',
+    accuracy_rate: 38.4, total_predictions: 13, correct_predictions: 5, avg_return: -2,
+    first_prediction_date: '2021-05-01', total_all_predictions: 22, last_prediction_at: '2026-11-02T00:00:00',
+    prediction_counts: { evaluated: 13, hits: 5, nears: 0, misses: 8, pending: 9 }, predictions: bigCalls.slice(0, 4),
+    whole_record: { record: 'not_proven', record_reason: 'few_checked' },
+  },
+  'forecaster/1084/track-record': { available: true, ranked: false, recent_calls: 0, min_calls: 10, total_picks: 0, beat_market_pct: null, series: [] },
+  'forecaster/1084/sectors': { sector_strengths: [], prediction_counts: { bullish: 15, bearish: 4, neutral: 3 } },
+  'asset/NVR/consensus': {
+    ticker: 'NVR', company_name: 'NVR, Inc. Homebuilding and Mortgage Banking Holding Company', sector: 'Consumer Discretionary', total_all_predictions: 12044,
+    bullish_count: 8800, bearish_count: 1120, neutral_count: 2124, pending_count: 250,
+    top_accurate_forecasters: [
+      { id: 1084, name: 'Swayampakula Ramakanth', source: 'wallst', firm: 'H.C. Wainwright & Co. Equity Research', ticker_accuracy: 40, ticker_predictions: 6, latest_call: { direction: 'bullish', outcome: 'pending', prediction_date: '2026-06-18T00:00:00' } },
+      { id: 4, name: 'Bank of America', source: 'wallst', ticker_accuracy: 52.4, ticker_predictions: 1021, latest_call: { direction: 'bearish', outcome: 'hit', prediction_date: '2026-05-02T00:00:00' } },
+    ],
+    top_min_used: 5, up_call_baseline: { checked: 6400, right_pct: 61.2 },
+    recent_predictions: bigCalls.slice(0, 3).map((c) => ({ ...c, prediction_id: c.id, forecaster: { id: 4, name: 'Bank of America' } })),
+    pending_predictions: [],
+  },
+  'ticker/NVR/chart': { prices: Array.from({ length: 60 }, (_, i) => ({ date: `2026-${String(1 + Math.floor(i / 6)).padStart(2, '0')}-${String(1 + (i % 6) * 4).padStart(2, '0')}`, close: 7200 + i * 13 + (i % 7) * 30 })) },
+};
+
 export default {
+  ...extremes,
   'activity/recently-scored': recent,
   'forecaster/624': {
     id: 624, name: 'Ruben Roy', slug: 'ruben-roy', platform: 'institutional', firm: 'Stifel', channel_url: '',

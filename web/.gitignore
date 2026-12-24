@@ -46,3 +46,4 @@ score-*.json
 # design-drift lock (session-local, per the plugin)
 .design-lock
 .design-cache/
+/layout-failures

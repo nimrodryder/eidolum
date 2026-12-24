@@ -25,6 +25,7 @@ import { isOn } from "@/lib/switches";
 import { heldBack } from "@/lib/held";
 import { WORDS, dirKey } from "@/lib/words";
 import { HowChecked } from "@/components/HowChecked";
+import { Tally } from "@/components/Tally";
 
 // Built the first time someone opens it, then cached and refreshed every 15 minutes.
 // An unknown symbol gets a real 404 (the API says which symbols exist).
@@ -121,14 +122,16 @@ export default async function StockPage({ params }: PageProps<"/asset/[ticker]">
           <p className="mt-3 max-w-text text-body text-ink">{firstSentence(c.description)}</p>
         )}
         {/* The size of the record on this stock, set large like a forecaster's record. */}
-        <dl className="num mt-6 grid grid-cols-4 gap-x-3 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4">
-          {([["Calls", total], ["Said up", c.bullish_count ?? 0], ["Said down", c.bearish_count ?? 0], ["Hold", c.neutral_count ?? 0]] as const).map(([label, v]) => (
-            <div key={label}>
-              <dt className="text-small font-extrabold text-ink lg:text-body">{label}</dt>
-              <dd className="mt-1 text-title font-extrabold text-ink sm:text-figure lg:text-figure-wide">{n(v)}</dd>
-            </div>
-          ))}
-        </dl>
+        <Tally
+          size="title"
+          className="mt-6 border-t-2 border-ink pt-3 lg:gap-x-8 lg:pt-4"
+          items={[
+            { label: "Calls", value: total },
+            { label: "Said up", value: c.bullish_count ?? 0 },
+            { label: "Said down", value: c.bearish_count ?? 0 },
+            { label: "Hold", value: c.neutral_count ?? 0 },
+          ]}
+        />
         <p className="sr-only">
           {n(total)} public calls on {t} on the record.
         </p>
@@ -339,7 +342,7 @@ function RecordRow({ f, t }: { f: StockExpert; t: string }) {
           <span className="block truncate text-lead font-extrabold text-ink underline-offset-4 group-hover:underline">{f.name}</span>
           {who && <span className="block truncate text-small text-muted">{who}</span>}
         </Link>
-        <span className="shrink-0 text-right">
+        <span className="min-w-0 max-w-1/2 shrink-0 text-right">
           <span className="num block text-number font-extrabold text-ink lg:text-title-wide">{p}%</span>
           <span className="block text-small text-muted">
             right on {n(count)} checked{count < CAUTION_BELOW ? ", too few to judge" : ""}

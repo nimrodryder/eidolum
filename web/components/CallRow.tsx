@@ -161,8 +161,9 @@ function DocketRow({
     ["Target", short(c.target_price)],
     ...(open ? [] : [["Moved", move == null ? "–" : <Move key="m" value={move} />] as [string, React.ReactNode]]),
   ];
-  // Big prices (a $46,867 coin, a $7,000 share) do not fit four columns on a phone: two rows then.
-  const wide = [c.entry_price, c.target_price].some((v) => v != null && v >= 10000);
+  // Four-digit prices ($1,250 and up) do not fit four columns on a small phone
+  // with big system text: two rows then (found by scripts/layout-check.mjs).
+  const wide = [c.entry_price, c.target_price, checkPrice].some((v) => v != null && v >= 1000);
   const checkedLine = (
     <span>
       {held ? heldWhy(c) : open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}

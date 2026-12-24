@@ -215,7 +215,7 @@ async function Both({ a, b }: { a: number; b: number }) {
       </section>
 
       <Section id="side-by-side" title="Side by side">
-        <table className="w-full border-collapse text-left">
+        <table className="w-full table-fixed border-collapse text-left">
           <caption className="sr-only">
             {fa.name} and {fb.name}, the same numbers for each
           </caption>
@@ -226,10 +226,10 @@ async function Both({ a, b }: { a: number; b: number }) {
               </th>
               {[fa, fb].map((f) => (
                 <th key={f.id} scope="col" className="py-2 pl-3 align-bottom text-body font-extrabold text-ink">
-                  <Link href={`/forecaster/${f.id}`} className="inline-flex min-h-tap items-end underline decoration-1 underline-offset-4 hover:decoration-2">
+                  <Link href={`/forecaster/${f.id}`} className="inline-flex min-h-tap max-w-full items-end underline decoration-1 underline-offset-4 wrap-anywhere hover:decoration-2">
                     {f.name}
                   </Link>
-                  <span className="block text-small font-normal text-muted">
+                  <span className="block text-small font-normal text-muted wrap-anywhere">
                     <Source platform={f.platform} />
                     {f.firm ? `, ${f.firm}` : ""}
                   </span>
@@ -261,8 +261,8 @@ async function Both({ a, b }: { a: number; b: number }) {
           <>
           <p aria-hidden="true" className="flex gap-3 border-b border-line pb-2 text-small font-semibold text-muted sm:px-2">
             <span className="w-24 shrink-0">Stock, day</span>
-            <span className="flex-1">{fa.name}</span>
-            <span className="flex-1">{fb.name}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{fa.name}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{fb.name}</span>
           </p>
           <ul className="divide-y divide-line border-b border-line">
             {h2h.map((h, i) => (

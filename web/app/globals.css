@@ -7,6 +7,9 @@ html {
 }
 
 body {
+  /* A word too long for its line (a long name, a link, a ticker list) breaks
+     instead of pushing past the screen edge. */
+  overflow-wrap: break-word;
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: var(--text-body);
@@ -77,4 +80,50 @@ figcaption {
 /* Notes under a figure (Stat) are <dd>, not <p>: same rule, no lone last word. */
 dd {
   text-wrap: pretty;
+}
+
+/* Tally (components/Tally.tsx): four big counts in columns. The count takes
+   its size token, and shrinks only if it would not fit its column (about
+   0.62em per character), so a "2,828" next to a "1,351" never runs into it,
+   even with big system text on a small phone. */
+.tally {
+  container-type: inline-size;
+  --cols: 4;
+  --gap: 0.75rem;
+  --size: var(--text-figure);
+  --lh: var(--text-figure--line-height);
+  --ls: var(--text-figure--letter-spacing);
+}
+.tally-2 {
+  --cols: 2;
+}
+.tally-title {
+  --size: var(--text-title);
+  --lh: var(--text-title--line-height);
+  --ls: var(--text-title--letter-spacing);
+}
+@media (min-width: 40rem) {
+  .tally-2 {
+    --cols: 4;
+  }
+  .tally-title {
+    --size: var(--text-figure);
+    --lh: var(--text-figure--line-height);
+    --ls: var(--text-figure--letter-spacing);
+  }
+}
+@media (min-width: 64rem) {
+  .tally {
+    --gap: 2rem;
+  }
+  .tally-wide {
+    --size: var(--text-figure-wide);
+    --lh: var(--text-figure-wide--line-height);
+    --ls: var(--text-figure-wide--letter-spacing);
+  }
+}
+.tally-num {
+  font-size: min(var(--size), calc((100cqi - (var(--cols) - 1) * var(--gap)) / (var(--cols) * var(--chars) * 0.62)));
+  line-height: var(--lh);
+  letter-spacing: var(--ls);
 }
