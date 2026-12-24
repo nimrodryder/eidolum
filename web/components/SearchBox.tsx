@@ -195,7 +195,7 @@ export function SearchBox({
             aria-keyshortcuts="/"
             data-slash-target=""
             aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
-            className="h-tap w-full rounded-control border-2 border-ink bg-page pl-3 pr-tap text-body text-ink placeholder:text-muted"
+            className="h-tap w-full rounded-control border-2 border-ink bg-page pl-3 pr-tap text-body text-ink placeholder:text-muted max-sm:placeholder:text-small"
           />
           {q && (
             <button
