@@ -1513,7 +1513,7 @@ def main() -> int:
             _APIFY_KEEP.pop(vid, None)   # written back (or retried via classifier_error)
             v = by_id[vid]
             m = meta[vid]
-            publish_str = m["publish"].isoformat() if m["publish"] else ""
+            publish_str = (m["publish"].strftime("%Y-%m-%dT%H:%M:%SZ") if m["publish"] else "")  # format _parse_publish_date accepts; naive isoformat() parsed to None -> prediction dated at classification time
             v["attempts"] += 1
             v["attempted_at"] = _now()
             # Rotation-resilient write: try the full write+commit; on a

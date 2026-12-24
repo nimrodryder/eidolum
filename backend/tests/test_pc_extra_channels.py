@@ -33,3 +33,19 @@ def test_drop_short_old_live():
     assert not pec.keep_video(_v(pub="2026-11-20T00:00:00Z"), SINCE)
     assert not pec.keep_video(_v(live="live"), SINCE)
     assert not pec.keep_video(_v(live="upcoming"), SINCE)
+
+
+def test_recover_publish_str_parses():
+    """cc_recover must hand _process_one_video a publish string that
+    _parse_publish_date accepts; naive isoformat() parsed to None and the
+    prediction got dated at classification time (found 2026-12-24)."""
+    src = open(os.path.join(os.path.dirname(__file__), "..", "jobs",
+                            "youtube_channel_monitor.py")).read()
+    ns = {"datetime": datetime}
+    exec(src[src.index("def _parse_publish_date"):src.index("# ── Per-channel yield")], ns)
+    pub = datetime(2026, 11, 24, 14, 0)
+    assert ns["_parse_publish_date"](pub.isoformat()) is None   # the old bug
+    assert ns["_parse_publish_date"](pub.strftime("%Y-%m-%dT%H:%M:%SZ")) == pub
+    rec = open(os.path.join(os.path.dirname(__file__), "..", "scripts",
+                            "cc_recover_classifier_errors.py")).read()
+    assert 'm["publish"].isoformat()' not in rec
