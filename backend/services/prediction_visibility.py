@@ -62,12 +62,16 @@ def yt_visible_filter(alias: str = "p") -> str:
              AND <alias>.source_timestamp_seconds IS NULL)
 
     Non-YouTube rows pass regardless. YouTube rows with a real
-    timestamp pass. YouTube rows with NULL timestamp are excluded.
+    timestamp pass. YouTube rows with NULL timestamp are excluded, except
+    calls read from a stored transcript (source_timestamp_method
+    'stored_text': quote checked word-for-word against video_transcripts;
+    the site links to the video itself).
     """
     prefix = f"{alias}." if alias else ""
     return (
         f"NOT ({prefix}source_type = 'youtube' "
-        f"AND {prefix}source_timestamp_seconds IS NULL)"
+        f"AND {prefix}source_timestamp_seconds IS NULL "
+        f"AND COALESCE({prefix}source_timestamp_method, '') <> 'stored_text')"
     )
 
 
