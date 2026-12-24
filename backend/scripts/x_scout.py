@@ -549,7 +549,8 @@ def main(live):
         handle_fc[h.lower()] = fc_id
         _insert_prediction(db, row["ticker"], row["direction"], row["target"], row["window"],
                            h, body, tid, url, d, prediction_type=row["kind"],
-                           position_action=row["paction"], confidence_tier=row["conf"])
+                           position_action=row["paction"], confidence_tier=row["conf"],
+                           timeframe_text=row.get("tf_text"))
 
     # ---- PRIORITY 1: ingest fresh calls from promoted accounts ----
     print("\n[1] INGEST promoted accounts (depth %d)..." % INGEST_DEPTH, flush=True)
