@@ -86,3 +86,12 @@ outcome, 4. "probably" without "if", 5. the kind of claim.
 ## Output: one CSV per pass
 
 exam_id,group,direction,target,time,rests_on_proposed,unsure,other_group,notes
+
+## Rulings added after the two passes (applied to every row by a targeted re-read)
+
+These three owner rulings came after the passes and were applied by re-reading every row they
+could touch (label_rev def_v1.16+C23-25_words_v15). Any later reader of this guide applies them.
+- C23 "I would be surprised if it does not get to X" is firm, the same as saying it will (OWNER).
+- C24 A calculated price that WILL BE, said with a time ("by 2027 that puts it at 300") is a
+  forecast (P, or ND without a time) (OWNER). A calculation with no "will" stays FV.
+- C25 "I'm looking for X at this level" is firm (OWNER); "watching for X" is O (OWNER).
