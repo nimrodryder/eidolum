@@ -170,7 +170,7 @@ prediction_id,label,set
 606037,O,proven3
 606035,O,proven3
 606034,B,proven3
-606031,P,proven3
+606031,S,proven3
 606028,O,proven3
 606022,P,proven3
 606024,P,proven3
@@ -552,7 +552,7 @@ prediction_id,label,set
 608493,O,sample160
 609465,P,sample160
 624974,P,sample160
-614964,P,sample160
+614964,S,sample160
 614240,O,sample160
 611665,O,sample160
 612984,O,sample160
@@ -580,7 +580,7 @@ prediction_id,label,set
 608673,O,sample160
 626822,O,sample160
 606522,O,sample160
-625799,P,sample160
+625799,S,sample160
 608767,O,sample160
 630813,O,sample160
 609630,O,sample160
@@ -624,7 +624,7 @@ prediction_id,label,set
 627482,P,sample160
 625426,S,sample160
 623840,S,sample160
-616078,P,sample160
+616078,S,sample160
 612162,O,sample160
 625470,P,sample160
 616291,S,sample160
@@ -632,7 +632,7 @@ prediction_id,label,set
 607465,O,sample160
 780100,P,sample160
 607367,B,sample160
-610582,P,sample160
+610582,S,sample160
 610052,B,sample160
 613826,B,sample160
 613237,B,sample160

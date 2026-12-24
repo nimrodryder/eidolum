@@ -1,0 +1,8 @@
+{
+  "name": "live_judge_v2_haiku",
+  "what": "The prediction judge on new YouTube/X rows (judge.py): judge v2 guideline, Haiku, no stored direction shown.",
+  "covers": ["live_judge"],
+  "stages": [
+    {"n": 1, "prompt": "scripts/prediction_judge/judge_v2_guideline.md", "model": "haiku", "call": "judge", "with_direction": false}
+  ]
+}

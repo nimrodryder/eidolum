@@ -1,0 +1,10 @@
+{
+  "status": "proposed 2026-12-22 by the exam thread; not approved by Nimrod yet",
+  "gate_sections": ["holdout", "sealed"],
+  "max_missing": 0,
+  "floor_kept_that_is_real": null,
+  "floor_real_that_is_kept": null,
+  "max_net_loss_share": 0.03,
+  "min_allowed": 2,
+  "rule": "A new filter passes when every gate row got a verdict, it is not under a floor Nimrod set, and, row by row against the approved filter on the same gate rows, it loses at most max(2, 3% of the real forecasts) more real forecasts than it wins back and lets in at most max(2, 3% of the non-forecasts) more non-forecasts than it stops. Floors stay null until Nimrod sets them; the first measured run of the approved filter is offered to him as the floor."
+}
