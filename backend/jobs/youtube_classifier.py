@@ -4082,6 +4082,11 @@ _VALID_CONVICTION_LEVELS = {
 }
 _VALID_TIMEFRAME_SOURCES = {"explicit", "category_default", "inferred"}
 
+# Calls whose time the speaker did not state are stored unscored
+# (evaluation_deferred, reason 'no_date'). Set YT_SCORE_ONLY_STATED_TIME=0
+# to go back to scoring guessed periods.
+SCORE_ONLY_STATED_TIME = os.getenv("YT_SCORE_ONLY_STATED_TIME", "1") != "0"
+
 
 def _resolve_metadata_enrichment(
     pred: dict,
@@ -4207,6 +4212,23 @@ def _resolve_metadata_enrichment(
                     # the quote, which is already a meaningful signal).
                     pass
             fields["ticker_verified_in_transcript"] = bool(verified)
+
+        # Owner rule (2026-12-23): a YouTube call is scored only when the
+        # speaker stated the time. A period guessed from the topic
+        # (category_default), mapped from a vague phrase (inferred) or the
+        # default window (no timeframe at all) keeps the call on the site
+        # as "No date given, not scored" instead of checking it against a
+        # period nobody said. Long-horizon deferrals keep their reason.
+        if (
+            SCORE_ONLY_STATED_TIME
+            and fields.get("timeframe_source") != "explicit"
+            and not fields.get("evaluation_deferred")
+        ):
+            fields["evaluation_deferred"] = True
+            fields["evaluation_deferred_reason"] = "no_date"
+            if stats is not None:
+                stats["no_stated_time_unscored"] = int(
+                    stats.get("no_stated_time_unscored", 0)) + 1
 
         return fields, window_days, eval_date
     except Exception as _e:
