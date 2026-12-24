@@ -1,0 +1,161 @@
+name: MCP task check
+
+# On demand, and it costs money: Part E of the "10x" round. A Claude model
+# answers fixed questions using only the plug-in's tools (mcp/eval/tasks.xml,
+# runner mcp/scripts/task_check.py, comparison mcp/scripts/task_stats.py).
+#
+# Red team CR5/CR6 plan: the cheap model on the three variants of the
+# standing sentences (full, tight, moved), 60 questions x 3 repeats, with
+# max_usd 4; then the larger model once on the chosen variant, a second start
+# with max_usd 5. Together at most $9. One branch per start. Every live
+# question runs on the live API frozen at the start of the job (one snapshot
+# file on the runner, shared by every branch, variant, repeat and model of
+# the job; it holds raw API rows and is neither committed nor uploaded).
+# Prompt caching is on (system prompt, tool list, each turn).
+#
+# Only this file has to be on main (GitHub dispatches on-demand workflows from
+# the default branch). The runner, comparison script and questions are read
+# from the branch named in harness_ref, so nothing else needs merging.
+#
+# Needs the repository secret ANTHROPIC_API_KEY. Without it the job stops at
+# the first step and spends nothing. Cost estimate: mcp-10x/part-c/REPORT.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      harness_ref:
+        description: "Branch that holds the runner, the comparison script and the questions"
+        type: string
+        default: "mcp-compact-answers"
+      ref:
+        description: "The one branch to measure (one branch per start, so the spend stop covers the whole start)"
+        type: string
+        default: "mcp-compact-answers"
+      models:
+        description: "Models, space-separated"
+        type: string
+        default: "claude-haiku-5-5"
+      variants:
+        description: "Standing-sentence variants: full tight moved (tight and moved need the Part C branch)"
+        type: string
+        default: "full tight moved"
+      repeats:
+        description: "Times each question is asked per variant"
+        type: string
+        default: "3"
+      groups:
+        description: "Question groups: spread user absent live (fixture = the 20 for comparing branches)"
+        type: string
+        default: "spread user absent live"
+      max_usd:
+        description: "Stop before the next question once the estimated spend of this start passes this many dollars (plan: 4 for the cheap model on three variants, 5 for the larger model once)"
+        type: string
+        default: "4"
+      view:
+        description: "What the model sees of a tool answer: text (Claude web, API connector, Cursor) or structured (Claude Code)"
+        type: choice
+        options: ["text", "structured"]
+        default: "text"
+      selection:
+        description: "Also run the tool-selection check (30 questions x 2 trials, on the first model)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  task-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      EIDOLUM_TRY_WARM: "off"
+      EIDOLUM_MCP_USAGE: "off"
+      # Inputs reach the shell only through these variables, always quoted.
+      HARNESS_REF: ${{ inputs.harness_ref }}
+      REF: ${{ inputs.ref }}
+      MODELS: ${{ inputs.models }}
+      VARIANTS: ${{ inputs.variants }}
+      REPEATS: ${{ inputs.repeats }}
+      QGROUPS: ${{ inputs.groups }}
+      MAX_USD: ${{ inputs.max_usd }}
+      VIEW: ${{ inputs.view }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Stop here when no key has been added
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::The repository secret ANTHROPIC_API_KEY is not set. Nothing was run and nothing was spent."
+            exit 1
+          fi
+      - name: Check the inputs
+        run: |
+          ok() { printf '%s' "$2" | grep -Eq "$3" || { echo "::error::input $1 is not allowed: $2"; exit 1; }; }
+          ok harness_ref "$HARNESS_REF" '^[A-Za-z0-9._/-]+$'
+          ok ref "$REF" '^[A-Za-z0-9._/-]+$'
+          ok models "$MODELS" '^claude-[a-z0-9-]+( claude-[a-z0-9-]+)*$'
+          ok variants "$VARIANTS" '^(full|tight|moved)( (full|tight|moved))*$'
+          ok repeats "$REPEATS" '^[1-5]$'
+          ok groups "$QGROUPS" '^(fixture|spread|user|absent|live)( (fixture|spread|user|absent|live))*$'
+          ok max_usd "$MAX_USD" '^[0-9]+(\.[0-9]+)?$'
+          awk -v m="$MAX_USD" 'BEGIN { exit !(m > 0 && m <= 10) }' || { echo "::error::max_usd must be above 0 and at most 10"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HARNESS_REF }}
+          path: harness
+      - name: Check the harness branch holds the runner and the questions
+        run: |
+          for f in mcp/scripts/task_check.py mcp/scripts/task_stats.py mcp/eval/tasks.xml; do
+            [ -f "harness/$f" ] || { echo "::error::$f is not on $HARNESS_REF"; exit 1; }
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Measure the branch
+        run: |
+          set -e
+          mkdir -p out
+          snap="$RUNNER_TEMP/eidolum-snapshot.json"   # never uploaded
+          read -r -a models <<< "$MODELS"
+          read -r -a variants <<< "$VARIANTS"
+          read -r -a groups <<< "$QGROUPS"
+          git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO" b
+          # The runner and questions from the harness branch.
+          mkdir -p b/mcp/eval
+          cp harness/mcp/scripts/task_check.py harness/mcp/scripts/task_stats.py b/mcp/scripts/
+          cp harness/mcp/eval/tasks.xml b/mcp/eval/
+          python -m venv venv
+          venv/bin/pip install -q -e "b/mcp[test]" anthropic
+          cd b/mcp
+          # Freeze the data and check every question has an answer on it.
+          "$GITHUB_WORKSPACE/venv/bin/python" scripts/task_check.py --solve \
+             --kinds "${groups[@]}" --view "$VIEW" --snapshot "$snap" || true
+          "$GITHUB_WORKSPACE/venv/bin/python" scripts/task_check.py \
+             --models "${models[@]}" --variants "${variants[@]}" --repeats "$REPEATS" \
+             --kinds "${groups[@]}" --view "$VIEW" --snapshot "$snap" \
+             --max-usd "$MAX_USD" --label "$REF" --out "$GITHUB_WORKSPACE/out/task-check.json"
+      - name: Tool-selection check
+        if: ${{ inputs.selection }}
+        run: |
+          read -r -a models <<< "$MODELS"
+          if [ ! -f b/mcp/scripts/selection_check.py ]; then
+            echo "::warning::$REF has no scripts/selection_check.py (it comes with PR 157). Skipped."
+            exit 0
+          fi
+          cd b/mcp
+          "$GITHUB_WORKSPACE/venv/bin/python" scripts/selection_check.py \
+             --model "${models[0]}" --trials 2 --out "$GITHUB_WORKSPACE/out/selection.json"
+      - name: Report
+        if: always()
+        run: |
+          for f in out/task-check.json; do
+            [ -f "$f" ] || continue
+            echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+            python harness/mcp/scripts/task_stats.py "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task-check
+          path: out/
