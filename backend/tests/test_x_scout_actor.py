@@ -110,3 +110,30 @@ class ActorBrokenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MeterRetryTest(unittest.TestCase):
+    def _ok(self, usd):
+        r = MagicMock()
+        r.json.return_value = {"data": {"current": {"monthlyUsageUsd": usd}}}
+        return r
+
+    def test_retries_then_reads(self):
+        calls = [Exception("ssl"), Exception("timeout"), self._ok(2.5)]
+        def fake_get(*a, **k):
+            c = calls.pop(0)
+            if isinstance(c, Exception):
+                raise c
+            return c
+        slept = []
+        with patch.object(x_scout.httpx, "get", side_effect=fake_get):
+            got = x_scout.real_usage(tries=4, backoff=1, sleep=slept.append)
+        self.assertEqual(got, 2.5)
+        self.assertEqual(slept, [1, 2])
+
+    def test_gives_up_after_tries(self):
+        slept = []
+        with patch.object(x_scout.httpx, "get", side_effect=Exception("down")):
+            got = x_scout.real_usage(tries=3, backoff=1, sleep=slept.append)
+        self.assertIsNone(got)
+        self.assertEqual(slept, [1, 2])

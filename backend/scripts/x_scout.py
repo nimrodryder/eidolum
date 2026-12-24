@@ -188,13 +188,29 @@ def budget_left(s):
     return max(0.0, DAILY_APIFY_CAP - spent_today(s))
 
 
-def real_usage():
-    """Apify's own monthly usage meter in USD, or None if unreadable."""
-    try:
-        r = httpx.get(f"{APIFY}/users/me/limits", headers=_APIFY_HEADERS, timeout=15)
-        return float(r.json()["data"]["current"]["monthlyUsageUsd"])
-    except Exception:
-        return None
+# One failed read of the meter used to stop the whole day's ingest (and the
+# run still exited 0, so the catch-up slots skipped). Retry a few times with
+# backoff before giving up; still fail closed if the meter stays unreadable.
+METER_TRIES = int(_envf("X_SCOUT_METER_TRIES", 4))
+METER_BACKOFF_S = _envf("X_SCOUT_METER_BACKOFF_S", 10.0)
+
+
+def real_usage(tries=None, backoff=None, sleep=time.sleep):
+    """Apify's own monthly usage meter in USD, or None if still unreadable
+    after `tries` attempts (backoff, 2x backoff, 4x ... seconds apart)."""
+    tries = METER_TRIES if tries is None else tries
+    backoff = METER_BACKOFF_S if backoff is None else backoff
+    for i in range(max(1, tries)):
+        try:
+            r = httpx.get(f"{APIFY}/users/me/limits", headers=_APIFY_HEADERS, timeout=15)
+            return float(r.json()["data"]["current"]["monthlyUsageUsd"])
+        except Exception as e:
+            if i + 1 < tries:
+                wait = backoff * (2 ** i)
+                print(f"[scout] Apify meter read failed ({type(e).__name__}); retry {i + 2}/{tries} "
+                      f"in {wait:.0f}s", flush=True)
+                sleep(wait)
+    return None
 
 
 def real_guard_ok():
@@ -207,6 +223,7 @@ def real_guard_ok():
     if cur is None:
         print("[scout] REAL GUARD: cannot read Apify usage meter — stopping spend", flush=True)
         _REAL["stopped"] = True
+        _REAL["meter_unreadable"] = True
         return False
     if _REAL["start"] is None:
         _REAL["start"] = cur
@@ -753,6 +770,10 @@ def main(live):
         print(f"  ACTOR BROKEN: every run of {SCOUT_ACTOR} failed (last: {RUN_STATS['last_error']}). "
               "Exiting 2 so the day is not marked done.", flush=True)
         return 2
+    if _REAL.get("meter_unreadable"):
+        print("  METER UNREADABLE: stopped early because the Apify usage meter could not be read. "
+              "Exiting 3 so the day is not marked done and a catch-up slot retries.", flush=True)
+        return 3
     return 0
 
 
