@@ -10,7 +10,7 @@ import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { Stat, StatGrid } from "@/components/Stat";
 import { TrackChart } from "@/components/TrackChart";
-import { RecordTag } from "@/components/RecordTag";
+import { RecordTag, recordOf } from "@/components/RecordTag";
 import { AccuracyLine } from "@/components/AccuracyLine";
 import {
   CALLS_PER_PAGE,
@@ -196,7 +196,8 @@ export async function ExpertPage({
                 ]}
               />
             )}
-            {few && <p className="mt-1 text-small text-ink">{WORDS.fewCalls}.</p>}
+            {/* The record verdict under the name already says "fewer than 30 checked calls". */}
+            {few && !recordOf(f.whole_record) && <p className="mt-1 text-small text-ink">{WORDS.fewCalls}.</p>}
           </>
         ) : (
           <p className="num mt-4 max-w-text text-lead text-ink">
