@@ -22,6 +22,7 @@ import { OLD_SITE, SITE, expertHref, jsonLd } from "@/lib/site";
 import { OlderTag } from "@/components/Links";
 import { INDUSTRIES, industryHref } from "@/lib/industries";
 import { isOn } from "@/lib/switches";
+import { heldBack } from "@/lib/held";
 import { WORDS, dirKey } from "@/lib/words";
 import { HowChecked } from "@/components/HowChecked";
 
@@ -64,7 +65,8 @@ export async function generateMetadata({ params }: PageProps<"/asset/[ticker]">)
 export default async function StockPage({ params }: PageProps<"/asset/[ticker]">) {
   const c = await load((await params).ticker);
   const t = c.ticker;
-  const recent = (c.recent_predictions ?? []).slice(0, 15);
+  // A call held out of every score (being re-checked...) is not "checked": leave it out here.
+  const recent = (c.recent_predictions ?? []).filter((p) => !heldBack(p)).slice(0, 15);
   const waiting = (c.pending_predictions ?? []).slice(0, 15);
   const [now, chart, labels] = await Promise.all([
     getTopExpertsOnStock(t).catch(() => null),

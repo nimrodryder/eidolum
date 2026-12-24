@@ -10,6 +10,7 @@ import { Source } from "@/components/Marks";
 import { Note, Section } from "@/components/Section";
 import { Stat, StatGrid } from "@/components/Stat";
 import { TrackChart } from "@/components/TrackChart";
+import { RecordTag } from "@/components/RecordTag";
 import { AccuracyLine } from "@/components/AccuracyLine";
 import {
   CALLS_PER_PAGE,
@@ -171,6 +172,7 @@ export async function ExpertPage({
         <h1 className="mt-1 max-w-list text-display font-extrabold text-ink sm:text-display-wide">
           {f.name}
         </h1>
+        <RecordTag block={f.whole_record} withWhy className="mt-2 block max-w-text text-body" />
         {checked > 0 ? (
           <>
             {/* The record as register fields: the same four columns as every list row. */}

@@ -11,6 +11,7 @@ import { getBoard, getGlobalStats, getHomepageData, getRecentlyScored, getRecord
 import type { RecordStatus } from "@/lib/api";
 import type { FeaturedCall } from "@/lib/api";
 import { isCrypto } from "@/lib/crypto";
+import { heldBack } from "@/lib/held";
 import { company, day, n, roundDown } from "@/lib/format";
 import { OLD_SITE, SITE, expertHref, jsonLd, stockHref } from "@/lib/site";
 import { isOn } from "@/lib/switches";
@@ -47,7 +48,7 @@ export default async function Home() {
   const example = home?.featured_prediction;
   // The opening specimen: the newest checked call that has the person's own words,
   // so the first screen shows the record itself, not a promise about it.
-  const scored = (recent ?? []).filter((c) => c.outcome && c.outcome !== "pending");
+  const scored = (recent ?? []).filter((c) => c.outcome && c.outcome !== "pending" && !heldBack(c));
   // Stocks only: the page asks who is right about stocks, so a coin call never opens it.
   const stocks = scored.filter((c) => !isCrypto(c.ticker));
   const quoted = stocks
@@ -58,7 +59,7 @@ export default async function Home() {
   const whole = (q?: string | null) => /^["“'‘]?[A-Z0-9$]/.test(q?.trim() ?? "") && /[.!?]["”'’]?$/.test(q?.trim() ?? "");
   // Some days only coin calls carry words (analyst notes have none): then the newest checked stock call opens, without a quote.
   const lead = quoted.find((c) => whole(c.source_verbatim_quote)) ?? quoted[0] ?? stocks[0] ?? null;
-  const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id && !isCrypto(c.ticker)).slice(0, 5);
+  const justChecked = (recent ?? []).filter((c) => c.id !== lead?.id && !isCrypto(c.ticker) && !heldBack(c)).slice(0, 5);
 
   return (
     <>

@@ -4,6 +4,7 @@ import { n, plainReturns } from "@/lib/format";
 import { expertHref } from "@/lib/site";
 import { Source } from "./Marks";
 import { SplitBar } from "./SplitBar";
+import { RecordTag, recordOf } from "./RecordTag";
 import { isOn } from "@/lib/switches";
 import { WORDS } from "@/lib/words";
 
@@ -34,8 +35,14 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
   );
   // Desktop has room on the who line; on phones that line is cut short next to
   // the S&P 500 figure, so the industry gets its own line under the counts.
+  const rec = recordOf(e.whole_record);
   const who = (
     <>
+      {rec && (
+        <>
+          <RecordTag block={e.whole_record} />.{" "}
+        </>
+      )}
       {base}
       {main ? `. Most right calls: ${main}` : ""}
     </>
@@ -50,6 +57,7 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
             <span className="hidden truncate text-small text-muted lg:block">{who}</span>
             {metric !== "none" && <span className="lg:hidden"><MetricValue e={e} metric={metric} /></span>}
           </span>
+          {rec && <RecordTag block={e.whole_record} className="block text-small lg:hidden" />}
           <span className="flex items-baseline justify-between gap-3 text-small text-muted lg:hidden">
             <span className="truncate">{base}</span>
             {metric === "alpha" && <MetricBase e={e} />}
@@ -120,11 +128,13 @@ const plainOf = (e: BoardRow) => plainReturns(e.avg_stock_return_13w, e.avg_sp50
 function MetricBase({ e }: { e: BoardRow }) {
   if (!e.alpha_calls) return null;
   const p = plainOf(e);
+  // The 3-month figure rests on calls to rise (or, on a "down" board, calls to fall).
+  const kind = e.alpha_direction === "bearish" ? "down calls" : "up calls";
   const text = p
-    ? `S&P 500 ${signed(Math.round(p.sp))}, ${n(e.alpha_calls)} up calls`
+    ? `S&P 500 ${signed(Math.round(p.sp))}, ${n(e.alpha_calls)} ${kind}`
     : e.alpha_score != null && e.alpha != null
-      ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} up calls`
-      : `on ${n(e.alpha_calls)} up calls`;
+      ? `${signed(Math.round(e.alpha))} average, ${n(e.alpha_calls)} ${kind}`
+      : `on ${n(e.alpha_calls)} ${kind}`;
   return <span className="num shrink-0">{text}</span>;
 }
 

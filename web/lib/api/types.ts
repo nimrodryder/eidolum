@@ -3,7 +3,13 @@
 // and `npm run check:api` (scripts/check-api.mjs) shows what broke.
 
 /** One row of /api/leaderboard and of homepage-data.top_analysts. */
+/** The verdict on a forecaster's whole record (backend/services/whole_record.py). */
+export type WholeRecord = { record?: "proven" | "weak" | "not_proven" | string | null; record_reason?: string | null };
+
 export type BoardRow = {
+  whole_record?: WholeRecord | null;
+  /** "bearish" on a calls-to-fall board: alpha_calls then counts calls to fall. */
+  alpha_direction?: string | null;
   id: number;
   name: string;
   slug?: string | null;
@@ -120,6 +126,8 @@ export type FeaturedCall = {
   prediction_date: string;
   evaluation_date?: string | null;
   source_verbatim_quote?: string | null;
+  evaluation_deferred?: boolean;
+  evaluation_deferred_reason?: string | null;
 };
 
 /** One call, as /api/forecaster/{id} lists them. */
@@ -146,11 +154,14 @@ export type Call = {
   source_verbatim_quote?: string | null;
   sector?: string | null;
   evaluation_deferred?: boolean;
+  /** Why it is held out of every score: "rechecking...", "no_date", "fair_value" (lib/held.ts). */
+  evaluation_deferred_reason?: string | null;
   prediction_category?: string | null;
 };
 
 export type Forecaster = {
   id: number;
+  whole_record?: WholeRecord | null;
   name: string;
   handle?: string | null;
   slug?: string | null;

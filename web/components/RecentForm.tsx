@@ -1,6 +1,7 @@
 import type { Call } from "@/lib/api";
 import { resultKey } from "@/lib/words";
 import { Outcome } from "./Marks";
+import { heldBack } from "@/lib/held";
 
 /**
  * The last checked calls, newest first, as the result words themselves (the only
@@ -9,7 +10,7 @@ import { Outcome } from "./Marks";
  * not as a form guide.
  */
 export function RecentForm({ calls, max = 10 }: { calls: Call[]; max?: number }) {
-  const done = calls.filter((c) => resultKey(c.outcome) !== "open").slice(0, max);
+  const done = calls.filter((c) => !heldBack(c) && resultKey(c.outcome) !== "open").slice(0, max);
   if (done.length < 5) return null;
   return (
     <div className="mt-4 max-w-text">

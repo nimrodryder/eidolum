@@ -9,6 +9,7 @@ import { WORDS, dirKey } from "@/lib/words";
 import { SealLink } from "./SealLink";
 import { ProofLine } from "./ProofLine";
 import { Move, Outcome, Said } from "./Marks";
+import { heldBack, heldWhy } from "@/lib/held";
 
 /**
  * One call, set as an entry in a register (DESIGN.md > Components > Entry):
@@ -36,8 +37,10 @@ export function CallRow({
   // Price on the check day, worked out from the price that day and the move. Only when
   // the move is well inside the server's caps (50% is the smallest), so it is never a clipped value.
   const checkPrice = move != null && c.entry_price && Math.abs(move) < 50 ? c.entry_price * (1 + move / 100) : null;
-  const open = !c.outcome || c.outcome === "pending";
-  if (isOn("docketEntries")) return <DocketRow c={c} lock={lock} who={who} showStock={showStock} move={move} checkPrice={checkPrice} open={open} />;
+  // Held out of every score (being re-checked, no date, fair value): no result, no move.
+  const held = heldBack(c);
+  const open = held != null || !c.outcome || c.outcome === "pending";
+  if (isOn("docketEntries")) return <DocketRow c={c} lock={lock} who={who} showStock={showStock} move={move} checkPrice={checkPrice} open={open} held={held} />;
   return (
     <li className="entry py-2.5">
       <time dateTime={c.prediction_date?.slice(0, 10)} className="num pt-3.5 text-small text-muted">
@@ -57,7 +60,7 @@ export function CallRow({
             </Link>
           )}
           <span className="shrink-0">
-            <Outcome outcome={c.outcome} />
+            <Outcome outcome={c.outcome} held={held} />
           </span>
         </div>
         <p className="mt-0.5 text-body text-ink">
@@ -80,7 +83,9 @@ export function CallRow({
           </p>
         )}
         <p className="text-small text-muted">
-          {open ? (
+          {held ? (
+            heldWhy(c)
+          ) : open ? (
             c.evaluation_date ? (
               `We check it on ${day(c.evaluation_date)}.`
             ) : (
@@ -137,6 +142,7 @@ function DocketRow({
   move,
   checkPrice,
   open,
+  held,
 }: {
   c: Call;
   lock?: SealTag;
@@ -145,6 +151,7 @@ function DocketRow({
   move: number | null;
   checkPrice: number | null;
   open: boolean;
+  held: string | null;
 }) {
   const proof = proofLink(c);
   const quote = quoteOf(c);
@@ -158,7 +165,7 @@ function DocketRow({
   const wide = [c.entry_price, c.target_price].some((v) => v != null && v >= 10000);
   const checkedLine = (
     <span>
-      {open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
+      {held ? heldWhy(c) : open ? (c.evaluation_date ? `We check it on ${day(c.evaluation_date)}` : "Not checked yet") : c.evaluation_date ? `Checked ${day(c.evaluation_date)}` : "Checked"}
       {!open && checkPrice != null && <>, at about {short(checkPrice)}</>}
     </span>
   );
@@ -185,7 +192,7 @@ function DocketRow({
           </span>
           {/* Phones: the verdict at the right of the first line. Desktop: its own column. */}
           <span className="shrink-0 lg:sr-only">
-            <Outcome outcome={c.outcome} big />
+            <Outcome outcome={c.outcome} big held={held} />
           </span>
         </div>
         {quote && (
@@ -212,7 +219,7 @@ function DocketRow({
       {/* Desktop: the verdict column, with when it was checked under it. Hidden from
           screen readers: the phone copy above carries the same words. */}
       <div aria-hidden="true" className="hidden text-right lg:block">
-        <Outcome outcome={c.outcome} big />
+        <Outcome outcome={c.outcome} big held={held} />
         <p className="num mt-2 text-small text-muted">{checkedLine}</p>
       </div>
     </li>

@@ -31,7 +31,13 @@ export default {
     id: 624, name: 'Ruben Roy', slug: 'ruben-roy', platform: 'institutional', firm: 'Stifel', channel_url: '',
     accuracy_rate: 68.1, total_predictions: 80, correct_predictions: 50, avg_return: 65.84,
     first_prediction_date: '2017-02-22', total_all_predictions: 108, last_prediction_at: '2026-06-22T00:00:00',
-    prediction_counts: { evaluated: 80, hits: 50, nears: 9, misses: 21, pending: 25 }, predictions: calls,
+    prediction_counts: { evaluated: 80, hits: 50, nears: 9, misses: 21, pending: 25 },
+    // DEV MOCK: a held-back call (old video call being re-checked, 2026-12-24) and the whole-record verdict.
+    predictions: [
+      { id: 990, ticker: 'AMD', company_name: 'Advanced Micro Devices, Inc.', direction: 'bullish', prediction_date: '2025-11-02T00:00:00', evaluation_date: '2026-02-02T00:00:00', outcome: 'hit', entry_price: 150, target_price: 200, actual_return: 12, evaluation_deferred: true, evaluation_deferred_reason: 'rechecking: whole video' },
+      ...calls,
+    ],
+    whole_record: { record: 'proven', record_reason: null },
   },
   'forecaster/624/track-record': { available: true, ranked: true, recent_calls: 46, beat_market_pct: 28.31, series, direction_calls: 48, direction_right_pct: 64.6, always_up_pct: 64.6 },
   'forecaster/624/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 66.9, count: 77 }, { sector: 'Communication Services', accuracy: 100, count: 3 }], prediction_counts: { bullish: 90, bearish: 10, neutral: 8 } },
@@ -50,6 +56,7 @@ export default {
     accuracy_rate: 70.9, total_predictions: 74, correct_predictions: 51, avg_return: 40.1,
     first_prediction_date: '2019-03-01', total_all_predictions: 97, last_prediction_at: '2026-05-08T00:00:00',
     prediction_counts: { evaluated: 74, hits: 51, nears: 3, misses: 20, pending: 23 }, predictions: calls.slice(0, 3),
+    whole_record: { record: 'not_proven', record_reason: 'videos_rechecking' },
   },
   'forecaster/5838/track-record': { available: true, ranked: true, recent_calls: 68, beat_market_pct: 29.04, series, direction_calls: 70, direction_right_pct: 71.4, always_up_pct: 62.9 },
   'forecaster/5838/sectors': { sector_strengths: [{ sector: 'Technology', accuracy: 68.4, count: 68 }], prediction_counts: { bullish: 80, bearish: 12, neutral: 5 } },

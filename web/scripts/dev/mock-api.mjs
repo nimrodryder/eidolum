@@ -43,6 +43,8 @@ const LB = [
 ].map(([id, name, acc, scored, hits, nears, misses, alpha, alpha_calls, last], i) => row({
   id, name, rank: i + 1, accuracy_rate: acc, scored, hits, nears, misses, alpha, alpha_calls,
   last_prediction_at: last + 'T00:00:00', sector_strengths: tech(acc, scored), platform: name === 'TheStockUp_' ? 'x' : 'institutional',
+  // DEV MOCK: whole-record verdicts in turn, so every label renders.
+  whole_record: [{ record: 'proven' }, { record: 'weak', record_reason: 'low_accuracy' }, { record: 'not_proven', record_reason: 'few_checked' }][i % 3],
 }));
 
 // Home page: copied from the live /api/homepage-data answer today (trimmed to the fields above).

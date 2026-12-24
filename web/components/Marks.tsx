@@ -10,7 +10,9 @@ export function Said({ direction }: { direction: string | null | undefined }) {
 }
 
 /** The result word. `big`: the verdict of a register entry, set large (DESIGN.md > result). */
-export function Outcome({ outcome, big = false }: { outcome: string | null | undefined; big?: boolean }) {
+export function Outcome({ outcome, big = false, held }: { outcome: string | null | undefined; big?: boolean; held?: string | null }) {
+  // A call held out of every score (lib/held.ts) carries its label, never a result word.
+  if (held) return <span className={`inline-block max-w-40 text-right font-semibold text-muted ${big ? "text-body lg:text-lead" : ""}`}>{held}</span>;
   const r = resultKey(outcome);
   const cls = r === "right" ? "text-result-right" : r === "wrong" ? "text-result-wrong" : r === "close" ? "text-ink" : "text-muted";
   const size = big ? (r === "open" ? "text-lead lg:text-title" : "text-verdict lg:text-verdict-wide") : "";
