@@ -1181,6 +1181,12 @@ _ALPHA_KEY_RETRY_AFTER = 60       # seconds before one board is tried again afte
 _ALPHA_BUILD_TIMEOUT_MS = 15000   # the build runs about once per 10 minutes per board
 _alpha_last_good: dict[str, tuple] = {}     # cache_key -> (results, built_at), kept past the TTL
 _alpha_key_retry_at: dict[str, float] = {}  # cache_key -> time of the next try after an error
+# Boards whose last build worked but had too few rows to rank by alpha. They
+# fall back to accuracy on purpose and must not be marked "accuracy_fallback"
+# (which clients read as "the ranking failed, ask again"). Live 2026-12-24:
+# after a data clean-up the YouTube and X calls-to-fall boards became thin and
+# the plug-in kept saying "being rebuilt, ask again in a minute".
+_alpha_thin_keys: set[str] = set()
 
 
 def _alpha_table_missing(e: Exception) -> bool:
@@ -1378,6 +1384,18 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
     return results
 
 
+def _alpha_cache_key(sector=None, call_type=None, limit=100, min_predictions=None,
+                     direction=None, timeframe=None, source=None, period=None) -> str:
+    limit = min(max(int(limit or 100), ALPHA_MIN_BOARD), 100)
+    return f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}|{period}"
+
+
+def _alpha_board_was_thin(**kw) -> bool:
+    """True when the last build of this alpha board worked but was too thin
+    to rank by alpha (not a failure)."""
+    return _alpha_cache_key(**kw) in _alpha_thin_keys
+
+
 def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=100,
                               min_predictions=None, direction=None, timeframe=None,
                               source=None, period=None) -> list | None:
@@ -1389,8 +1407,9 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
     # the "too thin" check below counts the built rows, so a small limit
     # (e.g. ?limit=5) used to fail it and always fell back to accuracy.
     # Callers slice the board to their own limit.
+    cache_key = _alpha_cache_key(sector, call_type, limit, min_predictions,
+                                 direction, timeframe, source, period)
     limit = min(max(int(limit or 100), ALPHA_MIN_BOARD), 100)
-    cache_key = f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}|{period}"
     cached = _filtered_cache.get(cache_key)
     if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
         return cached[0]
@@ -1429,6 +1448,9 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
         return last_good[0] if last_good else None
     if results is not None and len(results) < ALPHA_MIN_BOARD:
         results = None
+        _alpha_thin_keys.add(cache_key)
+    else:
+        _alpha_thin_keys.discard(cache_key)
     _alpha_key_retry_at.pop(cache_key, None)
     _filtered_cache_put(cache_key, results)
     if results is not None:
@@ -1606,7 +1628,13 @@ def _leaderboard_answer(
                 r["rank"] = i + 1
             return _apply_dormancy(db, shown, True)[:limit]
         eff_sort = "accuracy"
-        fell_back = True
+        # A thin slice is ranked by accuracy on purpose; only a board that
+        # could not be built is a fallback.
+        fell_back = not _alpha_board_was_thin(
+            sector=sector, call_type=call_type, limit=limit,
+            min_predictions=alpha_min, direction=direction,
+            timeframe=timeframe, source=source, period=period,
+        )
     sort = eff_sort
 
     # Any filter/sort beyond default -> use SQL-based filtered leaderboard
