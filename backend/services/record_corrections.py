@@ -79,6 +79,20 @@ CORRECTIONS = [
         "unchanged": "The kept calls are unchanged, and the hidden copies are still stored as they were locked, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-24",
+        "title": "Corrected the date on 581 more YouTube calls",
+        "what": (
+            "The fix of 21 December did not reach the computer that reads new "
+            "videos, so from then on it again saved some calls with the day it "
+            "read the video instead of the day the video came out. We fixed that "
+            "reader, set each of these 581 calls to the day its video was "
+            "published, and checked again the 6 of them that already had a "
+            "result, from that day."
+        ),
+        "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
+        "calls": 581,
+    },
 ]
 
 
