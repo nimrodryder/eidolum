@@ -1,0 +1,36 @@
+{
+  "_about": "Every word the site uses for a result, a direction or a source, from the brand's vocabulary (BRAND.md > Voice > Vocabulary). The plug-in cards use the same words. Plain words only: no HIT/MISS, alpha, bullish, experts, locked, top picks.",
+  "result": {
+    "right": "Right",
+    "close": "Close",
+    "wrong": "Wrong",
+    "open": "Waiting"
+  },
+  "direction": {
+    "up": "Up",
+    "down": "Down",
+    "neutral": "Hold"
+  },
+  "source": {
+    "institutional": "Wall St analyst",
+    "wallst": "Wall St analyst",
+    "youtube": "YouTube channel",
+    "x": "X account",
+    "reddit": "Reddit",
+    "bluesky": "Bluesky",
+    "newsletter": "Newsletter",
+    "podcast": "Podcast",
+    "community": "Community",
+    "stocktwits": "StockTwits",
+    "insider": "Company insider",
+    "congress": "Congress"
+  },
+  "beatSp": "vs the S&P 500",
+  "beatSpRow": "per up call vs the S&P 500",
+  "notAdvice": "Eidolum reports what was said and what happened. It is not investment advice.",
+  "fewCalls": "Too few calls to judge",
+  "closeHalf": "close counts half",
+  "sealed": "Sealed",
+  "corrected": "Corrected",
+  "notAdviceShort": "This is their record, not a recommendation."
+}

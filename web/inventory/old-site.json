@@ -1,0 +1,18 @@
+{
+  "_about": "URLs the old site (frontend/) still answers. The new site sends these to it unchanged. When a page is rebuilt here, move its prefix from 'prefixes' to 'rebuilt'. Nothing is ever removed from the old site itself.",
+  "rebuilt": ["/", "/leaderboard", "/forecaster/:id", "/analyst/:slug", "/asset/:ticker", "/ticker/:symbol", "/consensus"],
+  "prefixes": [
+    "about", "activity", "admin", "analysts", "auth", "badges", "check", "community", "compare", "compete",
+    "contrarian", "controversial", "daily-challenge", "discover", "duels", "earnings", "expiring",
+    "firm", "follow", "forecasters", "forgot-password", "friends", "heatmap", "home", "how-it-works",
+    "inverse-portfolio", "investor", "join", "login", "methodology", "my-calls", "notifications", "platforms",
+    "power-rankings", "prediction-of-the-day", "prediction", "predictions", "privacy", "profile", "record",
+    "register", "reset-password", "saved", "seasons", "sectors", "settings", "smart-money", "submit", "terms",
+    "themes", "unsubscribe", "watchlist", "dashboard", "api", "assets", "crypto"
+  ],
+  "files": [
+    "favicon.ico", "favicon.svg", "favicon-16x16.png", "favicon-32.png", "favicon-32x32.png", "favicon-192.png",
+    "favicon-512.png", "apple-touch-icon.png", "og-image.png"
+  ],
+  "subPaths": ["/leaderboard/report-cards"]
+}
