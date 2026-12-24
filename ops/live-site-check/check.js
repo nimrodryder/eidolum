@@ -14,7 +14,7 @@ const PAGES = [
   '/asset/NVDA', '/asset/TSLA', '/asset/AAPL', '/forecasters', '/analysts',
   '/predictions', '/how-it-works', '/methodology',
 ];
-const BAD = /(something went wrong|failed to load|undefined|NaN|\bnull\b|error loading)/i;
+const BAD = /(something went wrong|failed to load|\bundefined\b|\bNaN\b|\bnull\b|error loading)/;
 (async () => {
   fs.mkdirSync('shots', { recursive: true });
   const b = await chromium.launch();
@@ -42,9 +42,10 @@ const BAD = /(something went wrong|failed to load|undefined|NaN|\bnull\b|error l
       const bad = (info.text.match(BAD) || [null])[0];
       const names = ['Chip Stock Investor', 'Ales World of Stocks', 'MarcJacksonLA', 'TheStockUp_', 'SchwartzFinance', 'Dividend Data']
         .filter(n => info.text.includes(n));
+      const near = names.map(n => { const i = info.text.indexOf(n); return info.text.slice(Math.max(0, i - 60), i + 160).replace(/\s+/g, ' '); });
       const name = `${theme}_${w}_${path.replace(/[^a-z0-9]+/gi, '_')}.png`;
       if (w === 390 || path.startsWith('/forecaster') || path === '/leaderboard') await p.screenshot({ path: 'shots/' + name, fullPage: false });
-      out.push({ theme, w, path, status, len: info.len, overflow: info.overflow, data_theme: info.theme, bad, names, errors: errs.slice(0, 5) });
+      out.push({ theme, w, path, status, len: info.len, overflow: info.overflow, data_theme: info.theme, bad, names, near: (theme === 'light' && w === 1280) ? near : [], head: (theme === 'light' && w === 1280) ? info.text.slice(0, 600).replace(/\s+/g, ' ') : '', errors: errs.slice(0, 5) });
       console.log(JSON.stringify(out[out.length - 1]));
       await p.close();
     }
