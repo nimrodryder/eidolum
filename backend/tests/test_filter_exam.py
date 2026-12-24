@@ -443,3 +443,14 @@ def test_speech_rows_are_rendered_whole_with_the_readers_note():
     out = e.render([row], True, 1200)
     assert out.startswith(e.SPEECH_NOTE)
     assert "[[the quoted place]]" in out and "Extracted quote" not in out and "summary" not in out
+
+
+def test_label_guide_holds_every_ruling_named_in_label_rev():
+    import re
+    from pathlib import Path
+    guide = (Path(e.__file__).parent / "label_guide_v3.md").read_text(encoding="utf-8")
+    revs = {r.get("label_rev", "") for r in e.load_exam_set()}
+    for rev in revs:
+        for a, b in re.findall(r"C(\d+)-(\d+)", rev):
+            for n in range(int(a), int(b) + 1):
+                assert f"C{n} " in guide, f"label_rev {rev} names C{n}, which the guide does not hold"
