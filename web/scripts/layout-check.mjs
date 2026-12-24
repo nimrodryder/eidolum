@@ -71,6 +71,8 @@ for (const s of sizes) {
   const page = await ctx.newPage();
   for (const path of pages) {
     await page.goto(base + path, { waitUntil: "load", timeout: 30000 });
+    // Wait for the streamed parts ("Loading the record...") to arrive, or the check sees a loading screen.
+    await page.waitForFunction(() => !document.querySelector('template[id^="B:"]') && !/Loading the record/.test(document.body.innerText), null, { timeout: 20000 });
     await page.waitForTimeout(150);
     if (s.scale !== 1) await page.addStyleTag({ content: `html{font-size:${s.scale * 100}% !important}` });
     await page.evaluate(() => document.fonts.ready);

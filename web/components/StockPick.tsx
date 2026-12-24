@@ -27,9 +27,9 @@ export function StockPick({ id, name, tickers = [] }: { id: number; name: string
       </form>
       {tickers.length > 0 && (
         <p className="mt-2 flex flex-wrap items-center gap-x-4 text-body">
-          <span className="text-small text-muted">Stocks {name} called lately:</span>
+          <span className="w-full text-small text-muted">Stocks {name} called lately:</span>
           {tickers.map((t) => (
-            <a key={t} href={`/forecaster/${id}/stock/${t}`} className="inline-flex min-h-tap min-w-tap items-center font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
+            <a key={t} href={`/forecaster/${id}/stock/${t}`} className="inline-flex min-h-tap min-w-tap items-center justify-center font-extrabold text-ink underline underline-offset-4 hover:decoration-2">
               <span translate="no">{t}</span>
             </a>
           ))}

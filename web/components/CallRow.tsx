@@ -159,7 +159,7 @@ function DocketRow({
     ["Said", <Said key="s" direction={c.direction} />],
     ["From", short(c.entry_price)],
     ["Target", short(c.target_price)],
-    ...(open ? [] : [["Moved", move == null ? "–" : <Move key="m" value={move} />] as [string, React.ReactNode]]),
+    ...(open || move == null ? [] : [["Moved", <Move key="m" value={move} />] as [string, React.ReactNode]]),
   ];
   // Four-digit prices ($1,250 and up) do not fit four columns on a small phone
   // with big system text: two rows then (found by scripts/layout-check.mjs).
@@ -179,15 +179,15 @@ function DocketRow({
         <div className="flex items-center justify-between gap-4">
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             {who && (
-              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center text-lead font-extrabold text-ink underline-offset-4 [overflow-wrap:anywhere] hover:underline lg:min-h-0">
+              <Link href={who.href} className="inline-flex min-h-tap min-w-0 items-center text-body font-extrabold text-ink underline-offset-4 [overflow-wrap:anywhere] hover:underline sm:text-lead lg:min-h-0">
                 {who.name}
               </Link>
             )}
             {(!who || showStock) && (
-              <Link href={stockHref(c.ticker)} className="inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-lead text-ink underline-offset-4 hover:underline lg:min-h-0">
+              <Link href={stockHref(c.ticker)} className={`inline-flex min-h-tap min-w-0 items-center gap-2 truncate text-ink underline-offset-4 hover:underline lg:min-h-0 ${who ? "text-body sm:text-lead" : "text-lead"}`}>
                 <TickerLogo ticker={c.ticker} />
                 <span translate="no" className={who ? "font-semibold" : "font-extrabold"}>{c.ticker}</span>
-                {c.company_name && !who && <span className="truncate text-body text-muted">{company(c.company_name)}</span>}
+                {c.company_name && !who && <span className={`truncate text-body text-muted ${held ? "hidden sm:inline" : ""}`}>{company(c.company_name)}</span>}
               </Link>
             )}
           </span>

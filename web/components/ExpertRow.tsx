@@ -63,15 +63,15 @@ export function ExpertRow({ e, rank, metric = "alpha", basis = "" }: { e: BoardR
             {metric === "alpha" && <MetricBase e={e} />}
           </span>
           {/* The record in counts, the same line on every list, so "% right" is never
-              read as a plain share when close calls count half. Phones: four fixed
-              columns under the name. Desktop: real table columns with a head. */}
+              read as a plain share when close calls count half. Phones: one line under
+              the name; each count stays whole if it has to wrap. Desktop: real table columns with a head. */}
           {checked > 0 ? (
             <>
-              <span className="num mt-1 grid grid-cols-4 gap-x-3 text-small text-muted lg:contents">
-                <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(right)}</b><span className="lg:sr-only"> right</span></span>
-                <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(close)}</b><span className="lg:sr-only"> close</span></span>
-                <span className="lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(wrong)}</b><span className="lg:sr-only"> wrong</span></span>
-                <span className="lg:text-right"><span className="lg:sr-only">of </span><b className="font-semibold text-ink lg:text-lead lg:font-normal">{n(checked)}</b></span>
+              <span className="num mt-1 flex flex-wrap justify-between gap-x-3 text-small text-muted lg:contents">
+                <span className="whitespace-nowrap lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(right)}</b><span className="lg:sr-only"> right</span></span>
+                <span className="whitespace-nowrap lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(close)}</b><span className="lg:sr-only"> close</span></span>
+                <span className="whitespace-nowrap lg:text-right"><b className="font-semibold text-ink lg:text-lead lg:font-extrabold">{n(wrong)}</b><span className="lg:sr-only"> wrong</span></span>
+                <span className="whitespace-nowrap lg:text-right"><span className="lg:sr-only">of </span><b className="font-semibold text-ink lg:text-lead lg:font-normal">{n(checked)}</b></span>
               </span>
               {isOn("splitBars") && (
                 <SplitBar

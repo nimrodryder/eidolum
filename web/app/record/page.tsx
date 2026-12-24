@@ -99,7 +99,7 @@ export default async function RecordPage() {
             </ol>
           </Section>
 
-          <Section id="limits" title="What it shows, and what it doesn't">
+          <Section id="limits" title="What it shows, and what it doesn’t">
             <p className="max-w-note text-body text-ink">
               A call that changed after it was sealed is counted on this page. For a call sealed before its check day, it
               shows the call was on our record before that day.

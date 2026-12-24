@@ -221,11 +221,11 @@ async function Both({ a, b }: { a: number; b: number }) {
           </caption>
           <thead>
             <tr className="border-b border-line">
-              <th scope="col" className="w-2/5 py-2 text-small font-semibold text-muted">
+              <th scope="col" className="w-1/3 py-2 text-small font-semibold text-muted sm:w-2/5">
                 <span className="sr-only">Measure</span>
               </th>
               {[fa, fb].map((f) => (
-                <th key={f.id} scope="col" className="py-2 pl-3 align-bottom text-body font-extrabold text-ink">
+                <th key={f.id} scope="col" className="py-2 pl-3 align-bottom text-small font-extrabold text-ink sm:text-body">
                   <Link href={`/forecaster/${f.id}`} className="inline-flex min-h-tap max-w-full items-end underline decoration-1 underline-offset-4 wrap-anywhere hover:decoration-2">
                     {f.name}
                   </Link>
@@ -327,7 +327,7 @@ function tally(s: Side) {
 
 function right(s: Side) {
   const { checked } = counts(s);
-  if (!checked || s.f.accuracy_rate == null) return "–";
+  if (!checked || s.f.accuracy_rate == null) return none("No checked calls yet");
   return (
     <>
       {pct(s.f.accuracy_rate)}
@@ -355,6 +355,10 @@ function beat(s: Side) {
   );
 }
 
+// A missing number says why in words, never a bare dash.
+const none = (why: string) => <span className="text-body font-semibold text-muted">{why}</span>;
+const fewDirection = (s: Side) =>
+  s.track?.direction_calls != null ? "Too few calls in the last 2 years" : "Not shown yet";
 const yard = (s: Side) => (s.track?.direction_calls && s.track.direction_calls >= 10 ? s.track : null);
 function direction(s: Side) {
   const y = yard(s);
@@ -364,10 +368,10 @@ function direction(s: Side) {
       <span className="block text-small font-normal text-muted">on {n(y.direction_calls ?? 0)} calls</span>
     </>
   ) : (
-    "–"
+    none(fewDirection(s))
   );
 }
 function alwaysUp(s: Side) {
   const y = yard(s);
-  return y?.always_up_pct != null ? pct(y.always_up_pct) : "–";
+  return y?.always_up_pct != null ? pct(y.always_up_pct) : none(fewDirection(s));
 }
