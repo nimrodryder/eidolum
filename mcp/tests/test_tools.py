@@ -2112,6 +2112,12 @@ async def test_leaderboard_card_lists_only_strong_records():
     assert rows["Priya Nair"]["record"] == "not_proven"
     assert "record" in out["how_to_read"] and "only proven records" in out["how_to_read"]["record"]
     assert "listenTo(b)" in CARD_HTML and "Proven records only: 30+ checked calls" in CARD_HTML
+    # The small print states the 2026-12-21 bar, and a fall-call board (not
+    # judged by the verdict) does not claim "proven" (Meet Kevin read "Not
+    # proven yet" on his profile but sat on a "Proven records only" fall board).
+    assert "a year or more" in CARD_HTML and "not just a few" in CARD_HTML
+    assert 'downBoard ? "Records with 30+ checked calls' in CARD_HTML
+    assert 'downBoard ? "Proven records only' not in CARD_HTML
     assert '"All sectors"' not in CARD_HTML
     assert "Strong record = 30+" not in CARD_HTML
     assert 'var vl = el("div", "split")' not in CARD_HTML
@@ -2227,6 +2233,35 @@ async def test_accuracy_board_verdict_is_the_whole_record():
     out = data(await call(FakeAPI({"/api/leaderboard": (200, body)}), "eidolum_leaderboard",
                           {"sort": "accuracy"}))
     assert {r["record"] for r in out["rows"]} == {"proven"}
+
+
+def test_record_why_names_the_2026_12_18_reason():
+    from eidolum_mcp import shape
+
+    base = {"checked_calls": 120, "accuracy_pct": 50.8, "up_calls_measured": 88,
+            "avg_13_week_return_above_sp500_pct": 0.22}
+    why = {
+        "most_calls_behind": "most of the stocks they said would rise trailed the S&P 500",
+        "rests_on_few_calls": "their lead over the S&P 500 comes from a few calls",
+        "short_history": "their calls to rise with a 3-month result span less than a year",
+        "behind_sp500": "the stocks they said would rise trailed the S&P 500",
+        "low_accuracy": "right under half the time",
+        "videos_rechecking": "most of their calls come from videos we are still re-checking",
+    }
+    for reason, text in why.items():
+        rec = "not_proven" if reason in ("short_history", "videos_rechecking") else "weak"
+        assert shape.record_why({**base, "record": rec, "record_reason": reason}) == text
+    # Counts in the reason are the repeats-merged ones the verdict used.
+    assert shape.record_why({**base, "record": "not_proven", "record_reason": "few_checked",
+                             "distinct_checked_calls": 24}) == \
+        "only 24 checked calls, a stock said again the same month counted once"
+    assert shape.record_why({**base, "record": "not_proven", "record_reason": "few_up_calls",
+                             "distinct_up_calls": 12}) == "only 12 calls to rise with a 3-month result"
+    assert shape.record_why({**base, "record": "proven", "record_reason": None}) is None
+    p = {"id": 9944, "name": "Meet Kevin",
+         "whole_record": {**base, "record": "weak", "record_reason": "most_calls_behind"}}
+    assert shape.profile_record(p, {}, {}) == {
+        "record": "weak", "record_why": "most of the stocks they said would rise trailed the S&P 500"}
 
 
 def test_profile_and_compare_carry_the_same_verdict():

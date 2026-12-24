@@ -40,8 +40,19 @@ PLUGIN_MIN_UP_CALLS = 30
 
 
 def warm_list(today: datetime.date) -> list[dict]:
-    """The boards to build, most asked first."""
+    """The boards to build, most asked first.
+
+    The site's own /leaderboard boards (100 rows) come first: they were last,
+    so after a restart the first visitor to the accuracy board waited 6 s and
+    got 503 while the warm-up was still on plug-in boards (live 2026-12-23,
+    twice). A visitor sees these; the plug-in retries."""
     out: list[dict] = []
+    # The site's /leaderboard page by default (100 rows, the 30-call bar is
+    # sent on the default ranking only), with and without a sector.
+    for ranking in (dict(min_predictions=30), dict(sort="accuracy")):
+        out.append(dict(ranking))
+    for ranking in (dict(min_predictions=30), dict(sort="accuracy")):
+        out += [dict(ranking, sector=s) for s in SECTORS]
     years = [
         dict(date_from=f"{today.year}-01-01", date_to=today.isoformat()),
         dict(date_from=f"{today.year - 1}-01-01", date_to=f"{today.year - 1}-12-31"),
@@ -58,11 +69,6 @@ def warm_list(today: datetime.date) -> list[dict]:
             out += [dict(base, source="wallst", sector=s) for s in SECTORS]
         else:  # "who is best at calling drops in <sector>"
             out += [dict(base, sector=s, direction="bearish") for s in SECTORS]
-    # The site's /leaderboard page by default (100 rows, the 30-call bar is
-    # sent on the default ranking only), with and without a sector.
-    for ranking in (dict(min_predictions=30), dict(sort="accuracy")):
-        out.append(dict(ranking))
-        out += [dict(ranking, sector=s) for s in SECTORS]
     return out
 
 

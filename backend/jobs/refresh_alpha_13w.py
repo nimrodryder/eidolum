@@ -32,6 +32,7 @@ from sqlalchemy import text as sql_text
 from services.alpha_rank import (
     ALPHA_HORIZON_DAYS, ALPHA_MAX_ABS_STOCK_RETURN, ALPHA_TABLE,
 )
+from services.prediction_visibility import unscored_sql
 
 RETRY_LOOKBACK_DAYS = 3 * 365
 _BATCH_DAYS = 92
@@ -56,8 +57,15 @@ FROM (
       AND p.forecaster_id IS NOT NULL
       AND p.ticker IS NOT NULL
       AND COALESCE(p.sector, '') <> 'Crypto'
+      -- Calls held back while they are checked again (2026-12-23) get no
+      -- 13-week row, so they count on no board and in no "proven" verdict.
+      -- The data change that labels them also takes out their existing rows;
+      -- once the label is cleared the next refresh adds them back.
+      AND NOT (COALESCE(p.evaluation_deferred, FALSE)
+               AND COALESCE(p.evaluation_deferred_reason, '') LIKE 'rechecking%')
       AND p.prediction_date >= :lo
       AND p.prediction_date <  :hi
+      AND NOT {unscored_sql("p")}
       AND NOT EXISTS (SELECT 1 FROM {ALPHA_TABLE} a WHERE a.prediction_id = p.id)
 ) c
 JOIN LATERAL (
@@ -88,6 +96,16 @@ ON CONFLICT (prediction_id) DO NOTHING
 """
 
 
+# Calls taken out of every score (no date / fair value) leave the 13-week table
+# too. The table is derived from price_bars, so this only drops cached values:
+# clearing the call's flag lets the next refresh compute it again.
+_PRUNE_SQL = f"""
+DELETE FROM {ALPHA_TABLE} a
+USING predictions p
+WHERE p.id = a.prediction_id AND {unscored_sql("p")}
+"""
+
+
 def _table_exists(db) -> bool:
     try:
         return db.execute(sql_text("SELECT to_regclass(:t)"), {"t": ALPHA_TABLE}).scalar() is not None
@@ -103,6 +121,9 @@ def refresh_alpha_13w(db, full: bool = False, today: date | None = None) -> dict
         print(f"[alpha_13w] {ALPHA_TABLE} missing — run migrations/0026_prediction_alpha_13w.sql", flush=True)
         return {"inserted": 0, "batches": 0, "ms": 0, "skipped": "no_table"}
 
+    pruned = max(db.execute(sql_text(_PRUNE_SQL)).rowcount or 0, 0)
+    db.commit()
+
     today = today or date.today()
     # Only calls whose 13w window (plus the up-to-7-day entry lag) has closed.
     hi_cap = today - timedelta(days=ALPHA_HORIZON_DAYS + 1)
@@ -116,7 +137,7 @@ def refresh_alpha_13w(db, full: bool = False, today: date | None = None) -> dict
     else:
         lo = today - timedelta(days=RETRY_LOOKBACK_DAYS)
     if lo is None or lo >= hi_cap:
-        return {"inserted": 0, "batches": 0, "ms": int((time.time() - t0) * 1000)}
+        return {"inserted": 0, "batches": 0, "pruned": pruned, "ms": int((time.time() - t0) * 1000)}
 
     inserted = 0
     batches = 0
@@ -130,8 +151,8 @@ def refresh_alpha_13w(db, full: bool = False, today: date | None = None) -> dict
         cur = nxt
 
     ms = int((time.time() - t0) * 1000)
-    print(f"[alpha_13w] inserted={inserted} batches={batches} range={lo}..{hi_cap} in {ms}ms", flush=True)
-    return {"inserted": inserted, "batches": batches, "ms": ms}
+    print(f"[alpha_13w] inserted={inserted} pruned={pruned} batches={batches} range={lo}..{hi_cap} in {ms}ms", flush=True)
+    return {"inserted": inserted, "batches": batches, "pruned": pruned, "ms": ms}
 
 
 if __name__ == "__main__":

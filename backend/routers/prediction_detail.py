@@ -14,6 +14,7 @@ from utils import append_youtube_timestamp
 from models import User, UserPrediction, Prediction, Forecaster, PredictionReaction, PredictionComment
 from rate_limit import limiter
 from ticker_lookup import TICKER_INFO
+from services.prediction_visibility import visible_clause, visible_where_sql
 from auth import get_current_user as _decode_token
 
 router = APIRouter()
@@ -27,6 +28,27 @@ def _rank_name(scored: int) -> str:
     if scored >= 25: return "Analyst"
     if scored >= 10: return "Novice"
     return "Unranked"
+
+
+def _kept_row_of_copy(db: Session, prediction_id: int):
+    """The id of the row a hidden duplicate copy points to, or None.
+
+    Only once migration 0030 is in and HIDE_DUPLICATE_COPIES is on: before
+    that no copy is hidden, and the column may not exist. The caller opens
+    the kept row through the full visibility rule, so a hidden row is never
+    shown through this path."""
+    from routers import _prediction_filters as pf
+    if not (pf.HIDE_DUPLICATE_COPIES and pf._duplicate_column_ready()):
+        return None
+    from sqlalchemy import text as sql_text
+    try:
+        return db.execute(sql_text(
+            "SELECT duplicate_of_id FROM predictions "
+            "WHERE id = :i AND is_duplicate_copy = TRUE"
+        ), {"i": prediction_id}).scalar()
+    except Exception:
+        db.rollback()
+        return None
 
 
 @router.get("/predictions/detail/{prediction_id}")
@@ -92,11 +114,45 @@ def get_prediction_detail(
         }
 
     elif source == "analyst":
-        pred = db.query(Prediction).filter(Prediction.id == prediction_id).first()
+        # A hidden row (judge, quality flags, no video second) is not a
+        # public call: same 404 as a missing one (2026-12-23 leak fix).
+        pred = db.query(Prediction).filter(
+            Prediction.id == prediction_id,
+            visible_clause(include_alt_sources=True),
+        ).first()
+        # A hidden duplicate copy (Wall St stage B, 2026-12-23) still has old
+        # links, sealed-record links and shares pointing at it: open the row it
+        # copies instead of "not found", and say so on the page.
+        shown_instead_of = None
+        if not pred:
+            kept_id = _kept_row_of_copy(db, prediction_id)
+            if kept_id:
+                pred = db.query(Prediction).filter(
+                    Prediction.id == kept_id,
+                    visible_clause(include_alt_sources=True),
+                ).first()
+                if pred:
+                    shown_instead_of = prediction_id
         if not pred:
             raise HTTPException(status_code=404, detail="Prediction not found")
 
         forecaster = db.query(Forecaster).filter(Forecaster.id == pred.forecaster_id).first()
+
+        # The call's return, signed by direction, from the same helper as the
+        # profile list (services.return_display), so one call never shows two
+        # numbers. None ("—") when the stored entry can't be confirmed against
+        # price_bars. actual_return is NOT used: its meaning depends on the
+        # call type (raw move, error to target, spread, capped return).
+        call_return = None
+        if pred.outcome and pred.outcome != "pending":
+            try:
+                from services.return_display import verified_true_return
+                call_return = verified_true_return(
+                    db, pred.ticker, pred.direction, pred.entry_price,
+                    pred.prediction_date, pred.evaluation_date, pred.window_days,
+                )
+            except Exception:
+                call_return = None
 
         result = {
             "id": pred.id,
@@ -107,7 +163,8 @@ def get_prediction_detail(
             "price_target": str(pred.target_price) if pred.target_price else None,
             "price_at_call": pred.entry_price,
             "current_price": None,
-            "pct_change": pred.actual_return,
+            "pct_change": None,
+            "call_return": call_return,
             "evaluation_window_days": pred.window_days,
             "reasoning": pred.context,
             "template": None,
@@ -129,6 +186,7 @@ def get_prediction_detail(
             "evaluation_deferred": getattr(pred, "evaluation_deferred", None),
             "evaluation_deferred_reason": getattr(pred, "evaluation_deferred_reason", None),
             "archive_url": pred.archive_url,
+            "shown_instead_of": shown_instead_of,
         }
     else:
         raise HTTPException(status_code=400, detail="source must be 'user' or 'analyst'")
@@ -223,7 +281,7 @@ def get_prediction_evidence(
         LEFT JOIN video_transcripts vt ON vt.video_id =
             COALESCE(p.transcript_video_id,
                      SUBSTRING(p.source_platform_id FROM 4 FOR 11))
-        WHERE p.id = :pid
+        WHERE p.id = :pid AND """ + visible_where_sql("p", include_alt_sources=True) + """
     """), {"pid": prediction_id}).first()
 
     if not row:

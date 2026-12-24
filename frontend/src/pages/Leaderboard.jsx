@@ -19,6 +19,7 @@ import { plainReturns } from '../components/simple/SimpleBits';
 import FollowButton from '../components/FollowButton';
 import SectionHeader from '../components/SectionHeader';
 import { getLeaderboard, getAvailableTimeframes } from '../api';
+import RecordTag from '../components/RecordTag';
 import { HIDE_COMMUNITY, SIMPLE_MODE } from '../config/uiSwitches';
 
 // Ship #13B Bug 13: all 11 Morningstar sectors. Real Estate /
@@ -37,6 +38,13 @@ const SHORT_SECTOR = {
   'Commercial Services & Supplies': 'Commercial Svcs',
   'Diversified Consumer Services': 'Consumer Svcs',
 };
+
+// The 3-month return is averaged over calls to rise (or to fall) whose 3
+// months are up. That count can be larger than the checked calls next to it:
+// a 1-year call is measured at 3 months long before it is checked.
+function alphaCallsLabel(f) {
+  return `${f.alpha_calls} ${f.alpha_direction === 'bearish' ? 'calls to fall' : 'calls to rise'}`;
+}
 
 // DORMANT badge hidden — many "dormant" forecasters publish constantly
 // but our classifier can't extract predictions from their content style
@@ -87,6 +95,10 @@ const METRICS = [
 // to guess why the order changed. `rankedBy` comes from the API rows: the
 // backend falls back to accuracy when a view has too little price history to
 // rank by alpha, and the copy must say what is actually on screen.
+// 2026-12-22: most of a "best" list can read "Weak record" (the order is the
+// stocks' rise, the tag is the whole record), so the note says why once.
+const TAG_NOTE = ' The tag next to a name judges their whole record, so a high place can still read "Weak record".';
+
 function rankingNote(metric, rankedBy, direction) {
   if (SIMPLE_MODE && metric === 'alpha' && rankedBy === 'alpha') {
     const fall = direction === 'bearish';
@@ -118,9 +130,9 @@ function getMetricValue(f, metricKey) {
     // Simple mode shows the plain move of their stocks with the S&P 500 under
     // it (2026-12-16: "beat the S&P by X" was unclear). Green = beat the index.
     const p = SIMPLE_MODE ? plainReturns(f.avg_stock_return_13w, f.avg_sp500_return_13w) : null;
-    if (p) return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: `S&P 500 ${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%` + (f.alpha_calls ? ` · ${f.alpha_calls} calls` : '') };
+    if (p) return { text: `${p.stock >= 0 ? '+' : ''}${p.stock.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: `S&P 500 ${p.sp >= 0 ? '+' : ''}${p.sp.toFixed(0).replace(/^-0$/, "0")}%` + (f.alpha_calls ? ` · ${alphaCallsLabel(f)}` : '') };
     // alpha_calls = how many calls the average is built from (alpha-ranked rows only).
-    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: f.alpha_calls ? `${f.alpha_calls} calls` : null };
+    return { text: `${v >= 0 ? '+' : ''}${v.toFixed(0).replace(/^-0$/, "0")}%`, positive: v >= 0, sub: f.alpha_calls ? alphaCallsLabel(f) : null };
   }
   // hit_rate
   return { text: `${f.correct_predictions}/${f.total_predictions}`, positive: true };
@@ -173,6 +185,7 @@ export default function Leaderboard() {
   // at a time. The setExpandedId(curr === id ? null : ...) guard inside
   // the leave callback keeps a freshly-hovered different row open even if
   // a previous row's leave timer fires after.
+  const loadFailedRef = useRef(false);
   const hoverTimerRef = useRef(null);
   const leaveTimerRef = useRef(null);
   const expandOnHover = (id) => {
@@ -278,6 +291,7 @@ export default function Leaderboard() {
     const params = buildParams();
     getLeaderboard(params)
       .then(result => {
+        loadFailedRef.current = false;
         if (activeTab === 'week' && result && !Array.isArray(result)) {
           setWeekData(result);
           setData(result.scored_this_week || []);
@@ -301,28 +315,47 @@ export default function Leaderboard() {
         }
       })
       .catch(() => {
-        setEmptyMessage('Could not load leaderboard. Retrying...');
+        // Usually a 503 "still being built" for a rare filter mix after a
+        // restart: the server finishes it in the background within seconds.
+        loadFailedRef.current = true;
+        setEmptyMessage('Getting this list ready. One moment...');
       })
       .finally(() => setLoading(false));
   }, [activeTab, sector, direction, metric, timeframe, source, minPreds, showDormant]);
 
-  // Auto-retry every 30 seconds when leaderboard is empty
+  // Auto-retry while the leaderboard is empty. After a failed load (a board
+  // the server is still building) try again after 4, 8 and 15 s, then every
+  // 30 s; an empty but successful answer keeps the 30 s pace. 2026-12-23: a
+  // sector + source mix answered 503 on the first visit and the page waited
+  // 30 s, though the board was ready a few seconds later.
   useEffect(() => {
     if (!emptyMessage || loading) return;
-    const timer = setInterval(() => {
+    const quick = loadFailedRef.current;
+    let n = 0;
+    let stopped = false;
+    let timer;
+    const delay = () => (quick ? ([4000, 8000, 15000][n] ?? 30000) : 30000);
+    const tick = () => {
       getLeaderboard(buildParams())
         .then(result => {
-          if (result && result.message && result.forecasters) return;
+          if (stopped || (result && result.message && result.forecasters)) return;
           const arr = Array.isArray(result) ? result : (result?.scored_this_week || []);
           if (arr.length > 0) {
+            loadFailedRef.current = false;
             if (activeTab === 'week') setWeekData(result);
             setData(arr);
             setEmptyMessage(null);
           }
         })
-        .catch(() => {});
-    }, 30000);
-    return () => clearInterval(timer);
+        .catch(() => {})
+        .finally(() => {
+          if (stopped) return;
+          n += 1;
+          timer = setTimeout(tick, delay());
+        });
+    };
+    timer = setTimeout(tick, delay());
+    return () => { stopped = true; clearTimeout(timer); };
   }, [emptyMessage, loading, activeTab, sector, direction, metric, timeframe, source]);
 
   // Close metric dropdown on outside click
@@ -343,9 +376,10 @@ export default function Leaderboard() {
   const phoneHidden = filtersOpen ? '' : 'hidden sm:block';
   const activeFilterCount = [sector !== 'All', minPreds !== 30, source !== 'all', timeframe !== 'all'].filter(Boolean).length;
   const shownMetric = metric === 'alpha' && !loading && data.length > 0 && rankedBy !== 'alpha' ? 'hit_rate' : metric;
-  const note = activeTab === 'alltime' && !loading && data.length > 0
+  const baseNote = activeTab === 'alltime' && !loading && data.length > 0
     ? rankingNote(metric, rankedBy, direction)
     : null;
+  const note = baseNote && SIMPLE_MODE ? baseNote + TAG_NOTE : baseNote;
 
   return (
     <div>
@@ -568,7 +602,7 @@ export default function Leaderboard() {
                       <thead>
                         <tr className="text-left text-muted uppercase border-b border-border" style={{ fontSize: '0.72rem', letterSpacing: '0.06em', fontWeight: 500 }}>
                           <th className="px-3 py-3 w-16">Rank</th>
-                          <th className="px-3 py-3">{SIMPLE_MODE ? 'Expert' : 'Forecaster'}</th>
+                          <th className="px-3 py-3"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Expert' : 'Forecaster'} <InfoTip term="proven_record" size={11} /></span></th>
                           <th className="px-3 py-3 text-right"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" size={11} /></span></th>
                           <th className="px-3 py-3 text-center hidden lg:table-cell w-14"><span className="inline-flex items-center gap-1">{SIMPLE_MODE ? 'Up / down' : 'Direction'} <InfoTip term="direction" size={11} /></span></th>
                           <th className="px-3 py-3 text-right">
@@ -623,6 +657,7 @@ export default function Leaderboard() {
                                   </Link>
                                   <PlatformBadge platform={getSourceBadgeKey(f)} />
                                 </span>
+                                <RecordTag block={f.whole_record} />
                                 <DormantBadge visible={f.is_dormant} />
                               </div>
                               {f.firm ? (
@@ -679,7 +714,7 @@ export default function Leaderboard() {
                             </td>
                             <td className="px-3 py-3 text-right">
                               <div className="font-mono tnum text-text-secondary text-sm">{f.evaluated_predictions}</div>
-                              <div className="text-muted text-[10px] font-mono">{f.total_predictions} total</div>
+                              <div className="text-muted text-[10px] font-mono">{f.total_predictions === f.evaluated_predictions ? 'checked' : `${f.total_predictions} total`}</div>
                             </td>
                             <td className="px-3 py-3 text-center hidden xl:table-cell"><StreakBadge streak={f.streak} /></td>
                             <td className="px-3 py-3 hidden xl:table-cell w-[180px] max-w-[180px] overflow-hidden">

@@ -1,4 +1,4 @@
-import { OUTCOME_WORD, directionWord } from '../constants/plainWords';
+import { OUTCOME_WORD, UNSCORED_LABEL, directionWord } from '../constants/plainWords';
 function formatWindow(days) {
   if (!days) return null;
   if (days <= 1) return '1d';
@@ -31,13 +31,27 @@ export default function PredictionBadge({
   // (e.g. "Tesla hits $5000 by 2030"). Replace the outcome badge with
   // a muted label so the card doesn't claim PENDING / N/A — both are
   // misleading for predictions we won't score for years.
-  if (evaluationDeferred) {
+  // 2026-12-23: old calls held back while they are checked again against
+  // the whole video. They carry no right/wrong mark and count nowhere
+  // until they pass (reason starts with "rechecking").
+  if (evaluationDeferred && (evaluationDeferredReason || '').startsWith('rechecking')) {
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title={evaluationDeferredReason || 'This call will be checked later'}
+        title="We are checking this call again against the full video. It is not counted in any score until it passes."
       >
-        Long-term call, not checked yet
+        Being re-checked
+      </span>
+    );
+  }
+  if (evaluationDeferred) {
+    const unscored = UNSCORED_LABEL[evaluationDeferredReason];
+    return (
+      <span
+        className="text-muted text-[10px] italic font-mono whitespace-nowrap"
+        title={unscored || evaluationDeferredReason || 'This call will be checked later'}
+      >
+        {unscored || 'Long-term call, not checked yet'}
       </span>
     );
   }

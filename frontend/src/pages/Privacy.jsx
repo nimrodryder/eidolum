@@ -14,7 +14,7 @@ export default function Privacy() {
     <div>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <h1 className="font-bold text-2xl sm:text-3xl mb-2">Privacy Policy</h1>
-        <p className="text-text-secondary text-xs mb-8">Last updated: December 16, 2026</p>
+        <p className="text-text-secondary text-xs mb-8">Last updated: December 23, 2026</p>
 
         <section className="mb-8">
           <p className="text-text-secondary text-sm leading-relaxed">
@@ -40,17 +40,30 @@ export default function Privacy() {
             we store them so they can be scored against market outcomes and displayed
             on your profile.
           </p>
-          <p className="text-sm text-text-secondary leading-relaxed">
+          <p className="text-sm text-text-secondary leading-relaxed mb-3">
             <strong>Cookies &amp; device storage.</strong> We store data in your
             browser's localStorage and sessionStorage. This is limited to: (1)
             authentication and session data (your sign-in token and basic account
             info, so you stay signed in); (2) interface preferences (your theme
-            choice, dismissed banners, and onboarding state); and (3) cached
+            choice, dismissed banners, and onboarding state); (3) cached
             application data (your follows, watchlist, and saved predictions, so
-            pages load faster). Third-party providers may set strictly-necessary
+            pages load faster); and (4) a random visitor id, with no name or email in
+            it, so we can count how many people are on the site right now. While a page
+            is open in a visible tab, it sends this id to our server about once a
+            minute. We keep only the id and when it was last seen (if you are signed
+            in, your username instead), and we delete records idle for more than an
+            hour the next time the live count is read. Third-party providers may set strictly-necessary
             cookies during sign-in (e.g., Google OAuth). We do not run advertising
-            trackers or third-party analytics, and we do not use cookies or device
-            storage to track you across other sites.
+            trackers, and we do not use cookies or device storage to track you across
+            other sites.
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed">
+            <strong>Visitor counts.</strong> We count page views with our hosting
+            provider's built-in, cookie-free visitor counter. It
+            sets no cookies and stores nothing on your device. For each page view it
+            receives the page address (we remove everything after the "?" first), the
+            referring site, and your browser, device type and approximate country. We
+            use it only to see how many people visit and which pages they read.
           </p>
         </section>
 
@@ -71,7 +84,7 @@ export default function Privacy() {
             We don't sell your personal data. We share data only with:
           </p>
           <ul className="list-disc list-inside text-sm text-text-secondary leading-relaxed space-y-1">
-            <li><strong>Infrastructure providers</strong> we use to run the Service (hosting, database, email delivery, error monitoring). They process data on our behalf under contracts that restrict their use of it.</li>
+            <li><strong>Infrastructure providers</strong> we use to run the Service (hosting, visitor counting, database, email delivery, error monitoring). They process data on our behalf under contracts that restrict their use of it.</li>
             <li><strong>Authentication providers</strong> (e.g., Google) when you choose to sign in via OAuth.</li>
             <li><strong>Law enforcement</strong> when legally required, narrowly limited to what the request demands.</li>
           </ul>

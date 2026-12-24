@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from models import Prediction, Forecaster
+from services.article_ticker import title_is_about, company_names_for
 from jobs.prediction_validator import (
     is_real_prediction,
     get_direction,
@@ -241,6 +242,7 @@ def _scrape_news_predictions_inner(db: Session):
     tickers = ensure_tickers()
 
     seen_urls = set()
+    name_cache = {}  # ticker -> company name spellings, looked up once per run
     existing = db.execute(text("SELECT source_url FROM predictions WHERE source_url IS NOT NULL"))
     for row in existing:
         if row[0]:
@@ -284,6 +286,14 @@ def _scrape_news_predictions_inner(db: Session):
 
                 direction = get_direction(headline, summary)
                 if not direction:
+                    rejected_l1 += 1
+                    continue
+
+                # Finnhub company-news returns every article that LISTS the
+                # symbol, also ones about other companies (the 12-14
+                # Alpha Vantage mistake). Keep it only when the headline
+                # names this stock (2026-12-23).
+                if not title_is_about(headline, ticker, company_names_for(db, ticker, name_cache)):
                     rejected_l1 += 1
                     continue
 
@@ -418,6 +428,7 @@ def _scrape_fast_inner(db: Session):
     added = 0
 
     seen_urls = set()
+    name_cache = {}  # ticker -> company name spellings, looked up once per run
     existing = db.execute(text("SELECT source_url FROM predictions WHERE source_url IS NOT NULL"))
     for row in existing:
         if row[0]:
@@ -459,6 +470,8 @@ def _scrape_fast_inner(db: Session):
                 direction = get_direction(headline, summary)
                 if not direction:
                     continue
+                if not title_is_about(headline, ticker, company_names_for(db, ticker, name_cache)):
+                    continue  # article lists the symbol but is about another stock
 
                 forecaster_name = extract_forecaster_name(headline, source, ticker)
                 if not forecaster_name:
@@ -584,11 +597,12 @@ def _newsapi_inner(db: Session):
                 if not direction:
                     continue
 
-                # Extract ticker from title: (AAPL) or (NYSE:AAPL)
-                ticker_match = re.search(r"\((?:NYSE|NASDAQ|NASD)?:?\s*([A-Z]{1,5})\)", title)
-                if not ticker_match:
+                # Ticker from title: (AAPL) or (NYSE:AAPL), and only when the
+                # title writes out one symbol (2026-12-23).
+                from services.article_ticker import single_symbol_in_title
+                ticker = single_symbol_in_title(title)
+                if not ticker:
                     continue
-                ticker = ticker_match.group(1)
 
                 # Extract forecaster
                 forecaster_name = extract_forecaster_name(title, "", ticker)

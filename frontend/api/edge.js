@@ -32,6 +32,9 @@
 // - leaderboard / consensus / predictions / asset consensus / platforms: 2 min
 // - sectors / themes / timeframes / flags: 10 min
 // - non-2xx upstream: 30s — never pin errors for minutes (logo-function rule).
+// - 503 upstream: not stored at all. The API answers 503 "still being built"
+//   for a board it is building in the background, ready seconds later; a
+//   stored 503 made every retry get the same error for 30 s (2026-12-23).
 
 export const config = { runtime: 'edge' };
 
@@ -79,9 +82,11 @@ const MED = 'public, s-maxage=120, stale-while-revalidate=300';
 // background revalidate instead of paying a full MISS.
 const FEED = 'public, s-maxage=120, stale-while-revalidate=600';
 const SHORT_FAIL = 'public, s-maxage=30';
+const NO_STORE = 'no-store';
 const CRON = 'public, s-maxage=300, stale-while-revalidate=600';
 
-function cacheControlFor(path, ok) {
+function cacheControlFor(path, ok, status) {
+  if (status === 503) return NO_STORE;
   if (!ok) return SHORT_FAIL;
   if (path === 'homepage-data' || path === 'stats/global') return CRON;
   if (
@@ -136,13 +141,15 @@ export default async function handler(request) {
 
   const headers = {
     'content-type': upstream.headers.get('content-type') || 'application/json',
-    'cache-control': cacheControlFor(path, upstream.ok),
+    'cache-control': cacheControlFor(path, upstream.ok, upstream.status),
     'x-edge-proxy': 'eidolum-public-get',
   };
   // Pagination totals (e.g. /analysts) ride in this header — forward it,
   // since we build the response with explicit headers only.
   const totalCount = upstream.headers.get('x-total-count');
   if (totalCount) headers['x-total-count'] = totalCount;
+  const retryAfter = upstream.headers.get('retry-after');
+  if (retryAfter) headers['retry-after'] = retryAfter;
 
   return new Response(upstream.body, {
     status: upstream.status,

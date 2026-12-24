@@ -17,7 +17,7 @@ import OnboardingOverlay from './components/OnboardingOverlay';
 import VaultDoorSplash from './components/VaultDoorSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ScrollToTop } from './components/ScrollToTop';
-import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY, HIDE_COMPARE, USE_REBUILT_PAGES } from './config/uiSwitches';
+import { SHOW_PLATFORM_PAGES, SIMPLE_MODE, HIDE_COMMUNITY, HIDE_COMPARE, USE_REBUILT_PAGES, SHOW_FIRST_VISIT_TOUR } from './config/uiSwitches';
 import LoadingSpinner from './components/LoadingSpinner';
 import Landing from './pages/Landing';
 import LandingPublic from './pages/LandingPublic';
@@ -172,7 +172,7 @@ export default function App() {
   const features = useFeatures();
   usePresenceHeartbeat();
   const [showOnboarding, setShowOnboarding] = useState(() => {
-    return !localStorage.getItem('eidolum_token') && !localStorage.getItem('eidolum_onboarding_complete');
+    return SHOW_FIRST_VISIT_TOUR && !localStorage.getItem('eidolum_token') && !localStorage.getItem('eidolum_onboarding_complete');
   });
   const [splashDone, setSplashDone] = useState(() =>
     !!sessionStorage.getItem('eidolum_splash_seen') ||

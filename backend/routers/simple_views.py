@@ -387,6 +387,27 @@ def _expert_record(row: dict) -> dict:
     }
 
 
+def _newest_call_date(db: Session, fids: list):
+    """The newest visible up/down call date of any of these experts, open or
+    not, so an empty "now" list can say how old their newest call is."""
+    if not fids:
+        return None
+    try:
+        return db.execute(sql_text(f"""
+            SELECT MAX(p.prediction_date) FROM predictions p
+            WHERE p.forecaster_id = ANY(:fids)
+              AND p.direction IN ('bullish', 'bearish')
+              AND {_VISIBLE}
+        """), {"fids": fids}).scalar()
+    except Exception as e:
+        print(f"[SimpleViews] newest call query failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return None
+
+
 def build_best_experts_now(db: Session) -> dict:
     """Every stock at least one best expert has an open call on, with who.
 
@@ -424,9 +445,12 @@ def build_best_experts_now(db: Session) -> dict:
             "calls": s["calls"], "everyone": _everyone(everyone.get(t)),
         })
     stocks.sort(key=lambda s: (-(s["up"] + s["down"]), s["ticker"]))
+    newest = _newest_call_date(db, list(experts)) if not stocks else None
     return {
         "available": bool(experts),
         "open_call_days": OPEN_CALL_DAYS,
+        # Only when no stock is listed: the newest call of any best expert.
+        "newest_call_date": newest.date().isoformat() if hasattr(newest, "date") else None,
         "best_expert_count": len(experts),
         "experts": [_expert_record(r) for r in experts.values()],
         "stocks": stocks,

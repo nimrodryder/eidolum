@@ -356,6 +356,19 @@ def _health_alert():
     except Exception as e:
         log.error(f"[health_alert] {e}", exc_info=True)
 
+def _replay_check():
+    """Nightly read-only replay of verdicts + copy sweep (jobs/replay_check.py).
+    REPLAY_CHECK_ENABLED=on turns it on (default off)."""
+    try:
+        from jobs.replay_check import enabled, run
+        if not enabled():
+            return
+        db = BgSessionLocal()
+        try: log.info(f"[replay_check] alerts={run(db).get('alerts')}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[replay_check] {e}", exc_info=True)
+
 def _plugin_video_pickup():
     """Requested videos (plug-in / site check) -> YouTube queue (jobs/plugin_demand_pickup.py)."""
     try:
@@ -2311,6 +2324,13 @@ def main():
         #   Runs can take an hour or more, so they get their own thread and never
         #   hold up the maintenance jobs.
         'collectors': APThreadPool(max_workers=1),
+        # record: the locked-record jobs (lock, anchor, verify). Each takes
+        #   seconds, but on the single maintenance thread they queued behind
+        #   refresh_stats (7-9 min by Dec 2026) and desc_backfill_polygon
+        #   (10 min), started more than 5 min late and were dropped until
+        #   their next 6/12 h slot: no seal ran after 2026-12-21 and no check
+        #   after 2026-12-20 22:26 UTC.
+        'record': APThreadPool(max_workers=1),
     }
     job_defaults = {
         'coalesce': True,        # if a job missed multiple runs, just run once
@@ -2662,8 +2682,8 @@ def main():
         id="lock_record",
         max_instances=1, coalesce=True,
         next_run_time=t0 + timedelta(minutes=11),
-        misfire_grace_time=300,
-        executor='maintenance',
+        misfire_grace_time=3600,
+        executor='record',
     )
 
     # Stamp sealed batches on OpenTimestamps (free public calendars; only the
@@ -2684,8 +2704,8 @@ def main():
         id="anchor_record",
         max_instances=1, coalesce=True,
         next_run_time=t0 + timedelta(minutes=13),
-        misfire_grace_time=300,
-        executor='maintenance',
+        misfire_grace_time=3600,
+        executor='record',
     )
 
     # Recheck the whole locked record (which locked calls changed or were
@@ -2708,8 +2728,8 @@ def main():
         id="verify_record",
         max_instances=1, coalesce=True,
         next_run_time=t0 + timedelta(minutes=17),
-        misfire_grace_time=300,
-        executor='maintenance',
+        misfire_grace_time=3600,
+        executor='record',
     )
 
     # 13-week alpha per call — fills prediction_alpha_13w from price_bars so
@@ -2945,6 +2965,11 @@ def main():
     sched.add_job(_weekly_digest, "cron", day_of_week="mon", hour=13, minute=0, id="site_weekly_digest", executor='default')
     # Daily data-health email (read-only). 05:30 UTC, after the 02:00 price job.
     sched.add_job(_health_alert, "cron", hour=5, minute=30, timezone="UTC", id="health_alert",
+                  misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
+    # Nightly replay check (read-only): verdicts follow from stored numbers,
+    # no Wall St copies got in. 04:40 UTC, before the health email. Off unless
+    # REPLAY_CHECK_ENABLED=on.
+    sched.add_job(_replay_check, "cron", hour=4, minute=40, timezone="UTC", id="replay_check",
                   misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
     # Most-asked videos from the plug-in / site check -> YouTube queue, capped
     # per day (PLUGIN_VIDEO_PICKUP=off stops it). 05:00 UTC, before the health email.

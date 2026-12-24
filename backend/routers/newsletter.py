@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from database import get_db
 from models import NewsletterSubscriber, Prediction, Forecaster
+from services.prediction_visibility import visible_clause
 from utils import compute_forecaster_stats
 from rate_limit import limiter
 from middleware.auth import require_admin
@@ -53,7 +54,8 @@ def generate_newsletter(request: Request, admin: bool = Depends(require_admin), 
     resolved = db.query(Prediction).filter(
         Prediction.evaluation_date >= week_ago,
         Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
-        Prediction.actual_return.isnot(None)
+        Prediction.actual_return.isnot(None),
+        visible_clause(),
     ).all()
     resolved.sort(key=lambda p: abs(p.actual_return or 0), reverse=True)
     top_calls = []
@@ -89,7 +91,8 @@ def generate_newsletter(request: Request, admin: bool = Depends(require_admin), 
         preds = db.query(Prediction).filter(
             Prediction.forecaster_id == f.id,
             Prediction.evaluation_date >= week_ago,
-            Prediction.outcome.in_(["hit","near","miss","correct","incorrect"])
+            Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
+            visible_clause(),
         ).all()
         for p in preds:
             platform_stats[plat]["total"] += 1
@@ -105,7 +108,7 @@ def generate_newsletter(request: Request, admin: bool = Depends(require_admin), 
                 platform_winner = {"platform": plat, "accuracy": acc, "predictions": s["total"]}
 
     # 4. Most controversial
-    predictions = db.query(Prediction).filter(Prediction.prediction_date >= week_ago).all()
+    predictions = db.query(Prediction).filter(Prediction.prediction_date >= week_ago, visible_clause()).all()
     ticker_sides = {}
     for p in predictions:
         if p.ticker not in ticker_sides:

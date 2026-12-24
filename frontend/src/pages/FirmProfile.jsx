@@ -10,17 +10,18 @@ import { pluralize } from '../utils/pluralize';
 import { formatDate } from '../utils/formatDate';
 import InfoTip from '../components/InfoTip';
 import EtfTip from '../components/EtfTip';
-import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD, pw, wp } from '../constants/plainWords';
+import { OUTCOME_WORD, OUTCOME_TEXT, DIRECTION_WORD, UNSCORED_LABEL, pw, wp } from '../constants/plainWords';
 import SourceLink from '../components/SourceLink';
 
 function OutcomeBadge({ outcome, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
+    const unscored = UNSCORED_LABEL[evaluationDeferredReason];
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title={evaluationDeferredReason || 'Evaluation deferred'}
+        title={unscored || evaluationDeferredReason || 'Evaluation deferred'}
       >
-        Long-term call, not checked yet
+        {unscored || 'Long-term call, not checked yet'}
       </span>
     );
   }

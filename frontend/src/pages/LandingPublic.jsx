@@ -17,7 +17,7 @@ import TopCallsNow from '../components/home/TopCallsNow';
 export default function LandingPublic() {
   useSEO({
     title: 'Eidolum — Who Should You Actually Listen To? Analyst Accuracy Scored by Reality',
-    description: 'Track thousands of financial analysts. Every prediction scored against real stock prices. See who actually gets it right.',
+    description: '570,000+ stock calls from Wall Street analysts, YouTubers and X accounts, each checked against what the stock really did. See who is usually right.',
     url: 'https://www.eidolum.com',
     jsonLd: {
       '@context': 'https://schema.org',
@@ -25,7 +25,7 @@ export default function LandingPublic() {
       name: 'Eidolum',
       alternateName: 'Eidolum — Analyst Accuracy Scored by Reality',
       url: 'https://eidolum.com',
-      description: 'Track thousands of financial analysts. Every prediction scored against real stock prices.',
+      description: 'Stock calls from Wall Street analysts, YouTubers and X accounts, each checked against what the stock really did.',
       potentialAction: {
         '@type': 'SearchAction',
         target: 'https://eidolum.com/discover?q={search_term_string}',

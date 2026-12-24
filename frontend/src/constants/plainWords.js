@@ -36,6 +36,15 @@ export const OUTCOME_SHORT = SIMPLE_MODE
   ? { hit: '✓', correct: '✓', near: '≈', miss: '✗', incorrect: '✗' }
   : { hit: 'HIT', correct: 'HIT', near: 'NEAR', miss: 'MISS', incorrect: 'MISS' };
 
+// Calls kept on the site but left out of every score (evaluation_deferred with
+// one of these reasons). Any other deferred reason keeps the long-term label.
+export const UNSCORED_LABEL = {
+  no_date: 'No date given, not scored',
+  fair_value: 'Fair value, not scored',
+};
+export const unscoredLabel = (p) =>
+  (p && p.evaluation_deferred && UNSCORED_LABEL[p.evaluation_deferred_reason]) || null;
+
 // Plain-words sweep (2026-12): pick the everyday wording in simple mode.
 export const pw = (simple, original) => (SIMPLE_MODE ? simple : original);
 

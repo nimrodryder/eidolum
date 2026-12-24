@@ -38,6 +38,20 @@ That was the bug — only yt_visible_filter belonged in that bucket.
 from __future__ import annotations
 
 
+# Calls kept on the site but left out of every score: evaluation_deferred=TRUE
+# with one of these reasons (the speaker gave no date / the number is a fair
+# value). outcome is 'unresolved', so accuracy (hit/near/miss only) skips them;
+# the 13-week table drops them in refresh_alpha_13w; the site labels them
+# "No date given, not scored" / "Fair value, not scored".
+UNSCORED_REASONS = ("no_date", "fair_value")
+
+
+def unscored_sql(alias: str = "p") -> str:
+    reasons = ", ".join(f"'{r}'" for r in UNSCORED_REASONS)
+    return (f"({alias}.evaluation_deferred IS TRUE AND "
+            f"{alias}.evaluation_deferred_reason IN ({reasons}))")
+
+
 def yt_visible_filter(alias: str = "p") -> str:
     """Return a SQL fragment that excludes legacy YouTube predictions
     with NULL source_timestamp_seconds. Safe to paste into any WHERE
@@ -77,6 +91,27 @@ def stock_record_filter_sql(alias: str = "p") -> str:
     return f" AND {yt_visible_filter(alias)}" + hedged_filter_sql(alias)
 
 
+def visible_where_sql(alias: str = "p", include_alt_sources: bool = False) -> str:
+    """The full user-visibility rule as a standalone WHERE expression (no
+    leading ``AND``): yt_visible_filter plus every hide flag in
+    hedged_filter_sql. Use it where a query has no other condition, or in
+    an ORM ``.filter(text(...))`` with ``alias="predictions"``.
+
+    2026-12-23: several list, count and detail endpoints filtered only some
+    of the hide flags (or none), so rows hidden by the judge still showed
+    or counted there. Every user-facing query must use this rule, or
+    stock_record_filter_sql, which is the same rule with a leading AND.
+    """
+    from routers._prediction_filters import hedged_filter_sql
+    return f"({yt_visible_filter(alias)}{hedged_filter_sql(alias, include_alt_sources)})"
+
+
+def visible_clause(include_alt_sources: bool = False):
+    """ORM form of visible_where_sql for ``db.query(Prediction)`` chains."""
+    from sqlalchemy import text as sql_text
+    return sql_text(visible_where_sql("predictions", include_alt_sources))
+
+
 def not_excluded_filter(alias: str = "p") -> str:
     """TRAINING-DATA ONLY. Drop rows flagged `excluded_from_training`.
 
@@ -114,3 +149,15 @@ def non_qwen_filter(alias: str = "p") -> str:
 YT_VISIBLE_FILTER_SQL = yt_visible_filter("")
 NON_QWEN_FILTER_SQL = non_qwen_filter("")
 NOT_EXCLUDED_FILTER_SQL = not_excluded_filter("")
+
+
+def not_rechecking_sql(alias: str = "p") -> str:
+    """True for rows that may count toward a score or a pick.
+
+    Rows labelled "being re-checked" (evaluation_deferred with a reason that
+    starts "rechecking") stay visible with their badge, but count nowhere:
+    no 13-week row (jobs/refresh_alpha_13w.py) and no vote in investor picks.
+    """
+    a = alias
+    return (f"NOT (COALESCE({a}.evaluation_deferred, FALSE) "
+            f"AND COALESCE({a}.evaluation_deferred_reason, '') LIKE 'rechecking%')")

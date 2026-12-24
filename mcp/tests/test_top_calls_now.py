@@ -236,3 +236,23 @@ async def test_buy_answer_says_what_the_other_questions_would_find():
     assert "do not call again with direction='down'" in other["note"]
     down = data(await call(FakeAPI(), "eidolum_top_calls_now", {"direction": "down"}))
     assert "down_stocks" not in down["other_directions"] and "up_stocks" in down["other_directions"]
+
+
+def test_an_empty_list_from_old_calls_says_how_old_they_are():
+    # 2026-12-22: every top forecaster's newest call was from June 2026, so
+    # "what to buy" came back empty with "no open up call right now".
+    from datetime import date
+
+    body = {"available": True, "open_call_days": 180, "best_expert_count": 27,
+            "experts": [{"id": 1, "name": "A"}], "stocks": [], "newest_call_date": "2026-06-22"}
+    out = shape.top_calls_now(body, today=date(2026, 12, 22))
+    assert out["empty_note"] == (
+        "None of the top-ranked forecasters has made a call in the last 180 days: the newest "
+        "call from any of them is from June 22, 2026. Eidolum lists only calls made in the last "
+        "180 days here, so there is nothing to show until they make new ones.")
+    assert out["summary"] == out["empty_note"] and out["newest_call_date"] == "2026-06-22"
+    assert "eidolum_" not in out["empty_note"] and "eidolum_leaderboard" in out["next_step"]
+    assert problems(out) == []
+    # A recent newest call: the list is empty for another reason, old words.
+    fresh = shape.top_calls_now({**body, "newest_call_date": "2026-12-01"}, today=date(2026, 12, 22))
+    assert fresh["empty_note"].startswith("None of the top-ranked forecasters has an open up call")
