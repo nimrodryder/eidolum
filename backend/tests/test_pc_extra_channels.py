@@ -41,10 +41,11 @@ def test_recover_publish_str_parses():
     prediction got dated at classification time (found 2026-12-24)."""
     src = open(os.path.join(os.path.dirname(__file__), "..", "jobs",
                             "youtube_channel_monitor.py")).read()
-    ns = {"datetime": datetime}
+    ns = {"datetime": datetime, "timezone": timezone}
     exec(src[src.index("def _parse_publish_date"):src.index("# ── Per-channel yield")], ns)
     pub = datetime(2026, 11, 24, 14, 0)
-    assert ns["_parse_publish_date"](pub.isoformat()) is None   # the old bug
+    # both forms must parse now (PR 151's parser reads the zone-less form too)
+    assert ns["_parse_publish_date"](pub.isoformat()) == pub
     assert ns["_parse_publish_date"](pub.strftime("%Y-%m-%dT%H:%M:%SZ")) == pub
     rec = open(os.path.join(os.path.dirname(__file__), "..", "scripts",
                             "cc_recover_classifier_errors.py")).read()
