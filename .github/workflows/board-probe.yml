@@ -1,0 +1,13 @@
+name: board-probe (one-off, read-only)
+on:
+  push:
+    branches: [perf-probe-boards-1225]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node ops/board-probe/probe.js
