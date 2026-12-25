@@ -8,3 +8,4 @@
 - 2026-12-25 11:4x UTC: re-run after PR 219 (board warm-up) + PR 220 (replay check 5) deploy.
 - 2026-12-25 12:3x UTC: re-run after PR 222 (three-filter board warm-up), main f7ce5fc.
 - 2026-12-25 12:4x UTC: re-run after PR 224 (startup no longer rewrites direction), main 05e6750.
+- 2026-12-25 13:4x UTC: re-run after Wall St direction fix (20,064 rows, 13:22 UTC) + PR 226 (record entry) + PR 225 (admin pages), main 00f7fa6.
