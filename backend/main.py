@@ -3986,6 +3986,11 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+# Per-visitor hourly read budget across public GETs (API_HOURLY_BUDGET, off
+# when unset). Added before CORS so its 429 still carries CORS headers.
+from middleware.read_budget import ReadBudgetMiddleware
+app.add_middleware(ReadBudgetMiddleware)
+
 # Request tracking for security reports
 app.add_middleware(RequestTrackingMiddleware)
 
@@ -4122,6 +4127,8 @@ app.include_router(follow_email_router.router, prefix="/api")
 
 from routers import company_pages as company_pages_router  # private company pages, admin only
 app.include_router(company_pages_router.router, prefix="/api")
+from routers import client_address as client_address_router  # admin only: which address the API sees
+app.include_router(client_address_router.router, prefix="/api")
 from routers import private_pages as private_pages_router  # private admin tools, admin only
 app.include_router(private_pages_router.router, prefix="/api")
 
@@ -4133,7 +4140,8 @@ def health():
 
 
 @app.get("/api/health/scraper-activity")
-def scraper_activity_health():
+@limiter.limit("30/minute")
+def scraper_activity_health(request: Request):
     """Public counts-only health signal for background scrapers. Surfaces
     the per-source scraper_runs activity over the last 24h so we can tell
     whether the worker is alive without needing admin auth. No PII, no
@@ -5101,7 +5109,8 @@ def robots_txt():
 
 
 @app.get("/api/health/infra")
-def health_infra():
+@limiter.limit("30/minute")
+def health_infra(request: Request):
     """Infrastructure health check — DB connectivity, connection pools, circuit breaker.
     Returns status: "ok", "degraded", or "down"."""
     import time as _t
@@ -5172,7 +5181,8 @@ def health_infra():
 
 
 @app.get("/api/scheduler-status")
-def scheduler_status():
+@limiter.limit("30/minute")
+def scheduler_status(request: Request):
     """Show all scheduled jobs and their last run times."""
     from admin_panel import scheduler_last_run
     jobs = []

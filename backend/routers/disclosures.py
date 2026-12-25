@@ -19,11 +19,12 @@ action-agnostic.
 from __future__ import annotations
 
 from collections import defaultdict
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sql_text
 
 from database import get_db
+from rate_limit import limiter
 
 
 router = APIRouter()
@@ -92,7 +93,9 @@ def _serialize_disclosure(row) -> dict:
 
 
 @router.get("/forecasters/{forecaster_id}/disclosures")
+@limiter.limit("60/minute")
 def get_forecaster_disclosures(
+    request: Request,
     forecaster_id: int,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -117,7 +120,9 @@ def get_forecaster_disclosures(
 
 
 @router.get("/forecasters/{forecaster_id}/implied-portfolio")
+@limiter.limit("60/minute")
 def get_implied_portfolio(
+    request: Request,
     forecaster_id: int,
     db: Session = Depends(get_db),
 ):
@@ -184,7 +189,9 @@ def get_implied_portfolio(
 
 
 @router.get("/activity/disclosures")
+@limiter.limit("60/minute")
 def get_activity_disclosures(
+    request: Request,
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
@@ -210,7 +217,9 @@ def get_activity_disclosures(
 
 
 @router.get("/leaderboard/follow-through")
+@limiter.limit("60/minute")
 def get_follow_through_leaderboard(
+    request: Request,
     window: str = Query("3m", pattern="^(1m|3m|6m|12m)$"),
     limit: int = Query(50, ge=1, le=200),
     min_disclosures: int = Query(5, ge=1, le=100),
