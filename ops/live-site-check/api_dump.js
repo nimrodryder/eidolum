@@ -12,6 +12,15 @@ const get = async (p) => {
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && k in o).map(k => [k, o[k]]));
 (async () => {
   const out = (k, v) => console.log(JSON.stringify({ api: k, ...v }));
+  // Admin-only routes must answer 404 to a signed-out visitor, with no data.
+  for (const ap of ['/api/admin/company-pages', '/api/admin/company-pages/MU']) {
+    const r = await fetch(API + ap, { headers: { 'user-agent': 'eidolum-live-check' } });
+    const t = await r.text();
+    out('admin ' + ap, { status: r.status, bytes: t.length, head: t.slice(0, 200) });
+  }
+  const rb = await fetch('https://www.eidolum.com/robots.txt');
+  const rbt = await rb.text();
+  out('robots.txt', { status: rb.status, disallow_admin: /Disallow:\s*\/admin/i.test(rbt) });
   const hs = await get('/api/homepage-stats');
   out('homepage-stats', { status: hs.status, body: hs.body });
   for (const q of ['source=youtube', 'source=x', 'source=youtube&direction=bearish', '']) {
