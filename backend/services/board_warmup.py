@@ -10,10 +10,11 @@ people keep the others). A cached board is served at once for 24 h, even
 while a newer one is built (heavy_cache.STALE_S), so a refresh every 6 h
 means these boards never make anyone wait.
 
-Since 2026-12-25 it also builds the plug-in's two-filter boards (a source with
-a sector, a timeframe, a direction or a year; a sector with a timeframe or a
-year) and every board someone asked for since the API started, so a board
-asked once does not go cold again until the next deploy.
+Since 2026-12-25 it also builds the plug-in's boards with two filters (a
+source with a sector, a timeframe, a direction or a year; a sector with a
+timeframe or a year), a source with a sector and a timeframe, and every board
+someone asked for since the API started, so a board asked once does not go
+cold again until the next deploy.
 
 Turn off with BOARD_WARMUP=off.
 """
@@ -78,6 +79,7 @@ def warm_list(today: datetime.date) -> list[dict]:
         else:  # "who is best at calling drops in <sector>"
             out += [dict(base, sector=s, direction="bearish") for s in SECTORS]
     out += two_filter_boards(years)
+    out += three_filter_boards()
     unique: dict[tuple, dict] = {}
     for b in out:  # the same board twice is built once, at its first place
         unique.setdefault(tuple(sorted(b.items())), b)
@@ -101,10 +103,27 @@ def two_filter_boards(years: list[dict]) -> list[dict]:
             out.append(dict(base, source=src, direction="bearish"))
             out += [dict(base, source=src, date_from=y["date_from"], date_to=y["date_to"])
                     for y in years]
+        # "who called the drops best last year" (live sweep 2026-12-25: 7.6 s, 503 first)
+        out += [dict(base, direction="bearish", date_from=y["date_from"], date_to=y["date_to"])
+                for y in years]
         for s in SECTORS:
             out += [dict(base, sector=s, timeframe=t) for t in TIMEFRAMES]
             out += [dict(base, sector=s, date_from=y["date_from"], date_to=y["date_to"])
                     for y in years]
+    return out
+
+
+def three_filter_boards() -> list[dict]:
+    """A source with a sector and a timeframe, on both rankings, after every
+    board with fewer filters. Live 2026-12-25, right after the two-filter
+    boards went in, a cold "Wall St + tech + short" took 12.2 s through the
+    plug-in's retry (503 first) and "X + tech + short" 9.5 s."""
+    out: list[dict] = []
+    for ranking in (dict(min_predictions=PLUGIN_MIN_UP_CALLS), dict(sort="accuracy")):
+        base = dict(limit=PLUGIN_ROWS, **ranking)
+        for src in SOURCES:
+            for s in SECTORS:
+                out += [dict(base, source=src, sector=s, timeframe=t) for t in TIMEFRAMES]
     return out
 
 
