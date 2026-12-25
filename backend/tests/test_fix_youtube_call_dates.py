@@ -27,6 +27,13 @@ class TestHelpers(unittest.TestCase):
         self.assertFalse(fx.misdated(None, pub))
         self.assertFalse(fx.misdated(datetime(2026, 5, 20), None))
 
+    def test_note_kept_unless_scored(self):
+        # Never-scored calls keep their note and time; scored ones are cleared.
+        self.assertEqual(set(fx.KEEP_UNLESS_SCORED), {"evaluated_at", "evaluation_summary"})
+        self.assertIn("CASE WHEN outcome IN %s THEN NULL ELSE evaluation_summary END",
+                      fx._cleared_sql("evaluation_summary"))
+        self.assertEqual(fx._cleared_sql("entry_price"), "NULL")
+
 
 @unittest.skipUnless(os.environ.get("TEST_PG_URL"), "TEST_PG_URL not set")
 class TestOnPostgres(unittest.TestCase):
@@ -49,7 +56,8 @@ class TestOnPostgres(unittest.TestCase):
         c.execute("INSERT INTO forecasters VALUES (9906, 'Parkev')")
         c.execute("INSERT INTO youtube_videos VALUES ('Kt4rF6jik1Y', '2026-02-25 14:30:00'), "
                   "('aaaaaaaaaaa', '2026-04-10 13:45:00')")
-        # 1: misdated + scored; 2: right date; 3: misdated, no 13-week row, found via URL.
+        # 1: misdated + scored; 2: right date; 3: misdated, no 13-week row, found via URL;
+        # 4: misdated, never scored, hidden with a note that must survive.
         c.execute("""INSERT INTO predictions VALUES
             (1, 9906, 'CL', 'bullish', '2026-05-20 19:29:47', '2027-05-20', 365, 'hit',
              'Kt4rF6jik1Y', NULL, 'youtube', 80, 5, 1, 4, 5, '2026-06-01', 'up 5%'),
@@ -57,7 +65,10 @@ class TestOnPostgres(unittest.TestCase):
              'aaaaaaaaaaa', NULL, 'youtube', 500, 4, 1, 3, 4, '2026-07-10', 'up'),
             (3, 9906, 'UPS', 'bullish', '2026-05-20 19:29:47', '2027-05-20', 365, 'pending',
              NULL, 'https://www.youtube.com/watch?v=Kt4rF6jik1Y', 'youtube',
-             NULL, NULL, NULL, NULL, NULL, NULL, NULL)""")
+             NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+            (4, 9906, 'TSLA', 'bullish', '2026-05-20 19:29:47', '2027-05-20', 365, 'unresolved',
+             'Kt4rF6jik1Y', NULL, 'youtube', NULL, NULL, NULL, NULL, NULL, '2026-06-02',
+             '[holding_guard] passive holding disclosure')""")
         c.execute("INSERT INTO prediction_alpha_13w VALUES (1, 9906, 9, 10, 1, '2026-05-21', '2026-08-20'), "
                   "(2, 9906, 2, 3, 1, '2026-04-13', '2026-07-13')")
         self.conn.commit()
@@ -82,7 +93,7 @@ class TestOnPostgres(unittest.TestCase):
             self.assertEqual(self._rows(), before)            # dry run writes nothing
             with open(os.path.join(self.out, "summary.json")) as f:
                 s = json.load(f)
-            self.assertEqual((s["misdated_calls"], s["misdated_scored"]), (2, 1))
+            self.assertEqual((s["misdated_calls"], s["misdated_scored"]), (3, 1))
 
             fx.main([self.out, "--apply"])
             p, alpha = self._rows()
@@ -91,9 +102,15 @@ class TestOnPostgres(unittest.TestCase):
             self.assertEqual(p[1], before[0][1])               # right date: untouched
             self.assertEqual(p[2][1:4], (datetime(2026, 2, 25, 14, 30),
                                          datetime(2027, 2, 25, 14, 30), "pending"))
+            self.assertEqual(p[3][1:4], (datetime(2026, 2, 25, 14, 30),
+                                         datetime(2027, 2, 25, 14, 30), "unresolved"))
+            self.assertEqual(p[3][5], datetime(2026, 6, 2))     # never scored: time kept
+            c = self.conn.cursor()
+            c.execute("SELECT id, evaluation_summary FROM predictions WHERE id IN (1, 4) ORDER BY id")
+            self.assertEqual(c.fetchall(), [(1, None), (4, "[holding_guard] passive holding disclosure")])
             self.assertEqual(alpha, [2])
             with gzip.open(os.path.join(self.out, "backup.json.gz"), "rt") as f:
-                self.assertEqual(len(json.load(f)["predictions"]), 2)
+                self.assertEqual(len(json.load(f)["predictions"]), 3)
 
             fx.main([self.out, "--undo"])
             self.assertEqual(self._rows(), before)
