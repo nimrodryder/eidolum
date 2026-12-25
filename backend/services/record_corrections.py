@@ -79,6 +79,66 @@ CORRECTIONS = [
         "unchanged": "The kept calls are unchanged, and the hidden copies are still stored as they were locked, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-24",
+        "title": "Hid 4,640 YouTube and X comments that were not forecasts",
+        "what": (
+            "We read every live YouTube and X call again against a written rule "
+            "for what counts as a forecast. 4,640 were opinions, business news, "
+            "words of another speaker or other remarks, not forecasts, so we hid "
+            "them. Another 739 are marked \"being re-checked\" and are not scored "
+            "until they are read again. Nothing was deleted."
+        ),
+        "unchanged": "The stored person, stock, up or down, price target and date of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-24",
+        "title": "Corrected the date on 581 more YouTube calls",
+        "what": (
+            "Our video reader on one machine still saved some YouTube calls with "
+            "the day it read the video instead of the day it came out. We "
+            "set these 581 calls to the day their video was published and fixed "
+            "the reader so it does not happen again."
+        ),
+        "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
+        "calls": 581,
+    },
+    {
+        "date": "2026-12-25",
+        "title": "Stopped scoring 1,956 YouTube calls that gave no date or hung on an \"if\"",
+        "what": (
+            "A call is scored only when the speaker said what will happen and by "
+            "when. 1,956 YouTube calls did not: 1,160 were a view of fair value, "
+            "375 gave no time, and 421 were \"if\" calls, \"probably\" calls or "
+            "similar, which we are reading again. They stay on the site with the "
+            "reason shown and no longer count for or against anyone. New YouTube "
+            "and X calls without a stated time are now stored the same way. "
+            "Separately, we added 511 new YouTube calls that do give a date, "
+            "found by reading stored video transcripts; each links to its video."
+        ),
+        "unchanged": "The person, stock, up or down, price target and date of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-25",
+        "title": "Corrected stock prices filed a day late from 7 to 24 December",
+        "what": (
+            "Our price feed changed the time stamp on its daily prices on "
+            "7 December, and our import read it as the next day. So from then on "
+            "each day's closing price was stored one day late, some days were "
+            "missed, and a few live quotes had been stored as closing prices. "
+            "The prices themselves were right; their dates were not. We put "
+            "every price back on its own day for 17 November to 24 December and "
+            "checked again the 807 calls whose result had read a moved price: "
+            "31 changed between right, close and wrong (15 better, 16 worse). "
+            "We also fixed the start price of 9 open calls and 68 rows of the "
+            "13-week measure. Weekend rows were moved aside, not deleted. "
+            "Stocks that split in this period were left for a separate check."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 

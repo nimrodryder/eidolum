@@ -208,6 +208,10 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
     held_bars = []
     for bd, day in sorted(grouped.items()):
         for t, (o, h, l, c, v) in day.items():
+            # price_bars is NUMERIC(14,4); the feed has 5 decimals. Compare and
+            # write at the stored precision, or a re-plan after apply shows
+            # sub-cent "updates" on penny warrants (25 Dec after-check: 253).
+            o, h, l, c = (None if x is None else round(float(x), 4) for x in (o, h, l, c))
             r = stored.get((t, bd))
             new = [o, h, l, c, v, FIX_SOURCE]
             if r is None:
