@@ -120,6 +120,25 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target and date of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-25",
+        "title": "Corrected stock prices filed a day late from 7 to 24 December",
+        "what": (
+            "Our price feed changed the time stamp on its daily prices on "
+            "7 December, and our import read it as the next day. So from then on "
+            "each day's closing price was stored one day late, some days were "
+            "missed, and a few live quotes had been stored as closing prices. "
+            "The prices themselves were right; their dates were not. We put "
+            "every price back on its own day for 17 November to 24 December and "
+            "checked again the 807 calls whose result had read a moved price: "
+            "31 changed between right, close and wrong (15 better, 16 worse). "
+            "We also fixed the start price of 9 open calls and 68 rows of the "
+            "13-week measure. Weekend rows were moved aside, not deleted. "
+            "Stocks that split in this period were left for a separate check."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
