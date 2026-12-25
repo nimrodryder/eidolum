@@ -47,12 +47,25 @@ def _heavy(fn, gate):
             bdb.close()
 
 
+def _make_room(cache, key, max_size):
+    """Drop the oldest builds until ``key`` fits. It used to empty the whole
+    cache, so one board past the cap threw away every warmed board with it and
+    the next people to ask each waited for a cold build (2026-12-25)."""
+    if key in cache:
+        return
+    while cache and len(cache) >= max_size:
+        try:
+            oldest = min(cache, key=lambda k: cache[k][1])
+            cache.pop(oldest, None)
+        except (ValueError, RuntimeError):  # changed under us: try again
+            continue
+
+
 def _build_into(cache, key, build, max_size, done, gate):
     slot = (id(cache), key)
     try:
         value = _heavy(build, gate)
-        if len(cache) >= max_size and key not in cache:
-            cache.clear()
+        _make_room(cache, key, max_size)
         cache[key] = (value, time.time())
     except HTTPException as e:  # e.g. 400 for a bad filter: the asker gets it
         _errors[slot] = e

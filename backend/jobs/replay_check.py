@@ -17,6 +17,15 @@ Three questions, every night, with no outside prices:
      headline_check)? Added after 398 Alpha Vantage calls were found filed
      under the wrong stock (2026-12-23). Headlines that name neither stock
      are a second list; both lists alert above their baseline.
+  5. Does every call still shown on the site match its OWN words
+     (services/row_text_check, added 2026-12-25)? The stored target is a
+     number in the stored quote; the direction agrees with the row's label,
+     its "I'm bullish/bearish", its Wall St rating word and its own target;
+     the quote does not name another company instead of the stored one; no
+     single video second is stored as calls on more than 3 stocks. Proposed
+     in four lessons (12-22 creator file, 12-22 exam read, 12-23 Wall St
+     check, 12-23 headline rows). Each list is for a person to read; nothing
+     is hidden or changed automatically.
 
 The result is logged and kept in config['replay_check_last'] (JSON) for the
 daily health email. A number above the accepted baseline
@@ -24,6 +33,8 @@ daily health email. A number above the accepted baseline
 
 Off by default: REPLAY_CHECK_ENABLED=on turns the worker job on.
 Run by hand: python -m jobs.replay_check
+Check 5 alone, read-only, flagged rows to a CSV:
+    python -m jobs.replay_check --text-only --csv row_text_flags.csv
 """
 from __future__ import annotations
 
@@ -140,6 +151,106 @@ def check_headlines(db) -> dict:
             "not_named_sample_ids": sorted(not_named)[:SAMPLE]}
 
 
+# Reason codes of services/row_text_check, grouped into the lines of the
+# health email. Each group alerts when its count is above its baseline.
+TEXT_GROUPS = {
+    "text_target": ("target_missing", "target_scale"),
+    "text_direction": ("direction_vs_label", "direction_vs_words", "direction_vs_rating", "target_other_side"),
+    "text_ticker": ("ticker_vs_label", "ticker_vs_context", "other_company"),
+    "text_label": ("quote_is_label",),
+    "text_wallst_target": ("target_vs_context",),
+}
+TEXT_WORDS = {
+    "text_target": "target not said in the quote",
+    "text_direction": "direction against the quote, label, rating or own target",
+    "text_ticker": "quote or label about another stock",
+    "text_label": "a generated label shown in place of the spoken quote",
+    "text_wallst_target": "Wall St target differs from its own feed line",
+    "text_same_moment": "one video moment stored as calls on more than 3 stocks (groups)",
+}
+TEXT_SAMPLE = 20
+FETCH = 5000
+
+
+def check_row_text(db, collect: list | None = None) -> dict:
+    """Every call still shown on the site against its own stored text
+    (services/row_text_check). Headline sources are left to
+    check_headlines; other article rows that are not a Wall St feed have no
+    text of their own to check. ``collect``: a list to receive every
+    flagged row (id, source, ticker, direction, target, entry, outcome,
+    reasons, quote) for the by-hand CSV."""
+    from collections import defaultdict
+    from crypto_prices import COLLISION_SYMBOLS, is_crypto
+    from services import row_text_check as rtc
+    from services.article_ticker import HEADLINE_SOURCES
+    from services.prediction_visibility import visible_where_sql
+    from services.wallst_copies import WALLST_FEEDS
+
+    # One statement at most 5 minutes (12-23: heavy reads in parallel ran
+    # the database out of shared memory). The job runs alone at 04:40 UTC.
+    db.execute(sql_text("SET LOCAL statement_timeout = '300s'"))
+    index = rtc.NameIndex(db.execute(sql_text(
+        "SELECT ticker, company_name FROM ticker_sectors WHERE company_name IS NOT NULL")).fetchall())
+    heads = ", ".join(f"'{x}'" for x in HEADLINE_SOURCES)
+    res = db.execute(sql_text(f"""
+        SELECT p.id, UPPER(p.ticker), p.direction, p.target_price, p.entry_price,
+               COALESCE(p.source_type, ''), COALESCE(p.verified_by, ''),
+               COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''), p.exact_quote, p.context,
+               p.outcome, p.source_url, p.source_platform_id, p.source_timestamp_seconds, p.tweet_id,
+               COALESCE(p.sector, '')
+        FROM predictions p
+        WHERE {visible_where_sql("p")}
+          AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
+          AND COALESCE(p.verified_by, '') NOT IN ({heads})
+    """).execution_options(stream_results=True))
+    by_reason, scored, by_src = Counter(), Counter(), defaultdict(Counter)
+    samples = defaultdict(list)
+    checked = Counter()
+    moments = defaultdict(lambda: defaultdict(list))
+    while True:
+        chunk = list(res.fetchmany(FETCH))
+        if not chunk:
+            break
+        for (pid, ticker, d, tg, entry, st, vb, quote, exact, ctx, out, url, plat, sec, tweet,
+             sector) in chunk:
+            st_l = st.lower()
+            if vb in WALLST_FEEDS:
+                kind = "wallst"
+                reasons = rtc.check_wallst({"direction": d, "ticker": ticker, "target": tg, "context": ctx})
+            elif st_l == "article":
+                continue
+            else:
+                kind = "spoken"
+                coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
+                reasons = rtc.check_spoken({"ticker": ticker, "direction": d, "target": tg, "entry": entry,
+                                            "quote": quote, "label_text": exact, "is_coin": coin}, index)
+                key = rtc.moment_key(st_l, url, plat, sec, quote, tweet)
+                if key is not None:
+                    moments[key][ticker].append(pid)
+            checked[kind] += 1
+            if reasons and collect is not None:
+                collect.append({"id": pid, "source": vb or st_l, "ticker": ticker, "direction": d,
+                                "target": tg, "entry": entry, "outcome": out, "reasons": "|".join(reasons),
+                                "quote": (quote if kind == "spoken" else ctx or "")[:500]})
+            for r in reasons:
+                by_reason[r] += 1
+                by_src[r][vb or st_l] += 1
+                if out in ("hit", "near", "miss"):
+                    scored[r] += 1
+                if len(samples[r]) < TEXT_SAMPLE:
+                    samples[r].append(pid)
+    many = rtc.many_tickers(moments)
+    groups = {g: sum(by_reason[r] for r in codes) for g, codes in TEXT_GROUPS.items()}
+    groups["text_same_moment"] = len(many)
+    return {"rows_checked": dict(checked), "by_reason": dict(by_reason), "by_reason_scored": dict(scored),
+            "by_reason_source": {r: dict(c) for r, c in by_src.items()},
+            "samples": {r: v for r, v in samples.items()}, "groups": groups,
+            "same_moment_rows": sum(len(ids) for v in many.values() for ids in v.values()),
+            "same_moment_sample": [
+                {"key": list(map(str, k)), "tickers": sorted(v), "ids": sorted(i for ids in v.values() for i in ids)[:12]}
+                for k, v in sorted(many.items(), key=lambda kv: -len(kv[1]))[:TEXT_SAMPLE]]}
+
+
 def run(db=None) -> dict:
     own = db is None
     if own:
@@ -159,6 +270,12 @@ def run(db=None) -> dict:
             db.rollback()
             db.execute(sql_text("SET TRANSACTION READ ONLY"))
             res["headlines"] = {"error": type(e).__name__}
+        db.rollback()
+        db.execute(sql_text("SET TRANSACTION READ ONLY"))
+        try:
+            res["row_text"] = check_row_text(db)
+        except Exception as e:
+            res["row_text"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
         db.rollback()
         base = {}
         row = db.execute(sql_text("SELECT value FROM config WHERE key = 'replay_check_baseline'")).first()
@@ -180,6 +297,9 @@ def run(db=None) -> dict:
             n = res["headlines"].get(key, 0)
             if n > int(base.get(f"headline_{key}", 0)):
                 alerts.append(f"{n} shown calls have {words} > baseline {base.get(f'headline_{key}', 0)}")
+        for key, n in (res["row_text"].get("groups") or {}).items():
+            if n > int(base.get(key, 0)):
+                alerts.append(f"{n} shown calls: {TEXT_WORDS.get(key, key)} > baseline {base.get(key, 0)}")
         res["alerts"] = alerts
         for a in alerts:
             print(f"[ReplayCheck] ALERT {a}", flush=True)
@@ -195,5 +315,101 @@ def run(db=None) -> dict:
             db.close()
 
 
+# Lines of the daily health email (jobs/health_alert.py), Hebrew like the
+# rest of it. Each line is red when its count is above its baseline.
+HEALTH_NAMES = {
+    "verdict_mismatches": "ציון שלא יוצא מהמספרים השמורים בשורה",
+    "copies": "עותקים של המלצות וול סטריט שנכנסו",
+    "headline_other_stock": "כותרת חדשות על מניה אחרת",
+    "headline_not_named": "כותרת חדשות שלא מזכירה את המניה",
+    "text_target": "יעד שלא נאמר בציטוט",
+    "text_direction": "כיוון שסותר את הציטוט, התווית, הדירוג או היעד",
+    "text_ticker": "ציטוט או תווית על מניה אחרת",
+    "text_label": "תווית במקום המשפט שנאמר",
+    "text_wallst_target": "יעד וול סטריט שונה משורת המקור",
+    "text_same_moment": "רגע אחד בסרטון שנשמר על יותר מ-3 מניות (קבוצות)",
+}
+STALE_HOURS = 36
+
+
+def health_lines(db, now: datetime | None = None) -> list[tuple[str, bool, str]]:
+    """(name, ok, detail) per line, from config['replay_check_last']. Empty
+    when the check is off and never ran."""
+    now = now or datetime.utcnow()
+    row = db.execute(sql_text("SELECT value FROM config WHERE key = 'replay_check_last'")).first()
+    last = json.loads(row[0]) if row and row[0] else None
+    if not last:
+        return [("בדיקה לילית של השורות", False, "הבדיקה לא רצה עדיין")] if enabled() else []
+    out = []
+    try:
+        age = now - datetime.fromisoformat(last.get("ran_at", ""))
+    except ValueError:
+        age = None
+    if enabled() and (age is None or age > timedelta(hours=STALE_HOURS)):
+        out.append(("בדיקה לילית של השורות", False, f"ריצה אחרונה {last.get('ran_at')} UTC"))
+    brow = db.execute(sql_text("SELECT value FROM config WHERE key = 'replay_check_baseline'")).first()
+    try:
+        base = json.loads(brow[0]) if brow and brow[0] else {}
+    except ValueError:
+        base = {}
+    v, c, h = last.get("verdicts") or {}, last.get("copies") or {}, last.get("headlines") or {}
+    t = last.get("row_text") or {}
+    counts = {
+        "verdict_mismatches": (v.get("mismatches"), v.get("sample_ids")),
+        "copies": (c.get("copies_found"), c.get("sample_ids")),
+        "headline_other_stock": (h.get("other_stock"), h.get("sample_ids")),
+        "headline_not_named": (h.get("not_named"), h.get("not_named_sample_ids")),
+    }
+    samples = t.get("samples") or {}
+    for g, n in (t.get("groups") or {}).items():
+        if g == "text_same_moment":
+            ids = [i for s in t.get("same_moment_sample") or [] for i in s.get("ids", [])[:1]]
+        else:
+            ids = [i for r in TEXT_GROUPS.get(g, ()) for i in samples.get(r, [])]
+        counts[g] = (n, ids)
+    for key, (n, ids) in counts.items():
+        if n is None:
+            continue
+        b = int(base.get(key, 0))
+        detail = f"{n:,} (מותר עד {b:,})" + (": " + ", ".join(str(i) for i in (ids or [])[:5]) if n else "")
+        out.append((f"בדיקה לילית: {HEALTH_NAMES.get(key, key)}", n <= b, detail))
+    for part in ("row_text", "headlines", "x_instrument"):
+        err = (last.get(part) or {}).get("error")
+        if err:
+            out.append((f"בדיקה לילית: {part}", False, f"שגיאה: {err}"))
+    return out
+
+
+def text_only(csv_path: str | None = None) -> dict:
+    """Run check 5 alone in a read-only transaction, write nothing to the
+    database, and optionally write every flagged row to a CSV for reading
+    by hand. For the first look at production before a baseline is set."""
+    import csv
+    from database import SessionLocal
+    db = SessionLocal()
+    rows: list = []
+    try:
+        db.execute(sql_text("SET TRANSACTION READ ONLY"))
+        res = check_row_text(db, collect=rows if csv_path else None)
+        db.rollback()
+    finally:
+        db.close()
+    if csv_path:
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=["id", "source", "ticker", "direction", "target", "entry",
+                                              "outcome", "reasons", "quote"])
+            w.writeheader()
+            w.writerows(rows)
+        res["csv"] = {"path": csv_path, "rows": len(rows)}
+    return res
+
+
 if __name__ == "__main__":
-    print(json.dumps(run(), indent=1))
+    import argparse
+    ap = argparse.ArgumentParser(description="Nightly replay check. Without flags: the full job "
+                                 "(reads, then stores its result in config). --text-only: check 5 "
+                                 "alone, read-only, nothing stored.")
+    ap.add_argument("--text-only", action="store_true")
+    ap.add_argument("--csv", default=None, help="with --text-only: write every flagged row here")
+    a = ap.parse_args()
+    print(json.dumps(text_only(a.csv) if a.text_only else run(), indent=1, default=str))
