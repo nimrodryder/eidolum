@@ -227,3 +227,22 @@ class TestWatchModeAndCheckPage(unittest.TestCase):
         self.assertEqual(out["budget"]["mode"], "watch")
         self.assertEqual(out["budget"]["per_hour"], 10)
         self.assertEqual(out["budget"]["busiest_this_hour"], [{"who": "203.0.113.x", "requests": 1}])
+
+
+class TestDayHistory(unittest.TestCase):
+    def test_hours_kept_newest_first_and_capped(self):
+        clock = Clock(7200.0)
+        b = HourlyBudget(3, clock=clock)
+        for hour in range(30):
+            for _ in range(hour % 5):
+                b.take("203.0.113.5")
+            b.take("198.51.100.1")
+            clock.t += 3600
+        b.take("198.51.100.1")
+        rows = b.history()
+        self.assertEqual(len(rows), 25)          # 24 finished + current
+        self.assertTrue(rows[0].get("current"))
+        self.assertEqual(rows[1]["hour_start"], rows[0]["hour_start"] - 3600)
+        last = rows[1]                           # hour 29: 4 + 1 requests
+        self.assertEqual((last["visitors"], last["busiest"], last["busiest_who"], last["over"]),
+                         (2, 4, "203.0.113.x", 1))
