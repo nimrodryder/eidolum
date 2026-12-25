@@ -19,7 +19,7 @@ print("old source of updated/moved:", dict(src))
 
 rows = list(csv.DictReader(open(os.path.join(d, "rescore_plan.csv"))))
 print("\n== rescore rows by kind ==", dict(Counter(r["kind"] for r in rows)))
-for kind in ("scored", "held_not_reproduced", "held_hand_check"):
+for kind in ("scored", "held_not_reproduced", "held_hand_check", "held_ticker"):
     rs = [r for r in rows if r["kind"] == kind]
     print(f"\n-- {kind}: {len(rs)}")
     print(" by source_type:", dict(Counter(r["source_type"] or "?" for r in rs)))
@@ -31,6 +31,8 @@ for kind in ("scored", "held_not_reproduced", "held_hand_check"):
     if ch:
         ch.sort(); print(f" |return change| median {ch[len(ch)//2]:.2f} pts, p90 {ch[int(len(ch)*.9)]:.2f}, max {ch[-1]:.2f}")
     print(" evaluated_at month:", dict(Counter(r["evaluated_at"][:7] for r in rs)))
+    if kind == "held_ticker":
+        print(" was:", dict(Counter(r.get("hold_reason") or "?" for r in rs)))
     if kind == "held_not_reproduced":
         why = Counter()
         for r in rs:

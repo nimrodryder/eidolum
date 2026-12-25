@@ -356,6 +356,13 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
             row["kind"] = "held_hand_check"; row["hold_reason"] = "return moves > 25 pts"
         rescore.append(row)
 
+    # A held ticker keeps its old bars (only weekend rows move), so its calls
+    # are not re-scored here: they wait for the same hand step as the bars.
+    for row in rescore:
+        if row["ticker"] in held_t:
+            row["hold_reason"] = f"ticker held ({row['kind']})"
+            row["kind"] = "held_ticker"
+
     # 4. 13-week rows touching a changed bar
     cur.execute("""
         SELECT a.prediction_id, a.forecaster_id, a.alpha_13w, a.stock_return, a.spy_return,
@@ -366,7 +373,7 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
                 OR a.entry_date BETWEEN %s AND %s)
     """, (tickers, d0 - timedelta(days=7), d1 + timedelta(days=7), d0 - timedelta(days=7),
           d1 + timedelta(days=7), d0 - timedelta(days=HORIZON + 7), d1))
-    a13 = []
+    a13, held_13w = [], 0
     spyO, spyN = O.get("SPY"), N.get("SPY")
     for r in cur.fetchall():
         t = r["tk"]
@@ -391,6 +398,9 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
 
         o, n = calc(O[t], spyO), calc(N[t], spyN)
         if n is None or o == n:
+            continue
+        if t in held_t:
+            held_13w += 1
             continue
         a13.append({"prediction_id": r["prediction_id"], "ticker": t,
                     "stored": [float(r["alpha_13w"]), float(r["stock_return"]), float(r["spy_return"]), str(r["entry_date"])],
@@ -417,6 +427,8 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         "pending_entry_fixed": sum(1 for r in rescore if r["kind"] == "pending_entry"),
         "skipped_types": dict(skipped_types),
         "alpha13w_changed": len(a13),
+        "held_ticker_calls": sum(1 for r in rescore if r["kind"] == "held_ticker"),
+        "held_ticker_13w": held_13w,
     }
     summary["_held_bars"] = held_bars
     return bars_plan, rescore, a13, summary
