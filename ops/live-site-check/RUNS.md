@@ -1,3 +1,4 @@
 - 2026-12-24T21:07:24Z re-run after the YouTube re-date
 - 2026-12-24T23:10:34Z after merges 209/210/175 (main 0087d25)
 - 2026-12-24T23:22:58Z re-run (one 503 on Energy/YouTube board, light 390)
+- 2026-12-25T01:53:41Z after Plan B v2c + insert 511 + PR 211 (main 8d6b760), with API dump

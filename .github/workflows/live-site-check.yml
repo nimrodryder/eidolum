@@ -12,6 +12,8 @@ jobs:
         with: { node-version: 22 }
       - run: cd ops/live-site-check && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
       - run: cd ops/live-site-check && node check.js | tee check.log
+      - run: cd ops/live-site-check && node api_dump.js | tee api.log
+        if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
