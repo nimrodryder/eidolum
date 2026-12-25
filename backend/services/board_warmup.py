@@ -16,6 +16,10 @@ timeframe or a year), a source with a sector and a timeframe, and every board
 someone asked for since the API started, so a board asked once does not go
 cold again until the next deploy.
 
+Progress of the current round is kept in memory (status(), served counts-only
+at /api/health/board-warmup) so a live check run right after a deploy can wait
+for the first round instead of reporting a cold board as a fault.
+
 Turn off with BOARD_WARMUP=off.
 """
 from __future__ import annotations
@@ -182,6 +186,22 @@ def round_list(today: datetime.date, key=None) -> list[dict]:
     return boards
 
 
+# Counts only: which round, how far it got, whether the first round ended.
+_status = {"on": False, "round": 0, "done_in_round": 0, "total": 0,
+           "first_round_done": False, "last_round_seconds": None}
+_status_lock = threading.Lock()
+
+
+def status() -> dict:
+    with _status_lock:
+        return dict(_status)
+
+
+def _set(**kw) -> None:
+    with _status_lock:
+        _status.update(kw)
+
+
 def warm_once(today: datetime.date | None = None, warm=None) -> tuple[int, int]:
     """Build every board in round_list. Returns (built, asked)."""
     if warm is None:
@@ -189,12 +209,17 @@ def warm_once(today: datetime.date | None = None, warm=None) -> tuple[int, int]:
     boards = round_list(today or datetime.date.today())
     built = 0
     t0 = time.time()
-    for b in boards:
+    with _status_lock:
+        _status.update(round=_status["round"] + 1, done_in_round=0, total=len(boards))
+    for i, b in enumerate(boards, 1):
         try:
             built += bool(warm(**b))
         except Exception:
             log.exception("board warm-up failed for %s", b)
-    print(f"[board-warmup] {built} of {len(boards)} boards built in {time.time() - t0:.0f} s")
+        _set(done_in_round=i)
+    secs = round(time.time() - t0)
+    _set(first_round_done=True, last_round_seconds=secs)
+    print(f"[board-warmup] {built} of {len(boards)} boards built in {secs} s")
     return built, len(boards)
 
 
@@ -213,5 +238,6 @@ def start() -> bool:
     if os.getenv("BOARD_WARMUP", "on").strip().lower() in ("off", "0", "false", "no"):
         log.info("board warm-up off (BOARD_WARMUP)")
         return False
+    _set(on=True)
     threading.Thread(target=_loop, daemon=True, name="board-warmup").start()
     return True
