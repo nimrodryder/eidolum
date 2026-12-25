@@ -96,7 +96,12 @@ VISIBLE_YT_X = (
     "AND COALESCE(is_weak_basket_call,FALSE)=FALSE "
     "AND COALESCE(is_holding_disclosure,FALSE)=FALSE "
     "AND COALESCE(is_no_claim,FALSE)=FALSE "
-    "AND COALESCE(is_no_gradeable_claim,FALSE)=FALSE")
+    "AND COALESCE(is_no_gradeable_claim,FALSE)=FALSE "
+    # Rows written by the stored-transcript reader are checked before insert
+    # by a stricter pass (labels, exact quote, second read). The judge leaves
+    # them alone: judging them again here hid rows that had already passed.
+    "AND NOT (COALESCE(source_timestamp_method,'') = 'stored_text' "
+    "AND SUBSTR(COALESCE(generating_model,''), 1, 16) = 'stored_reader_v1')")
 
 # Variables that would route `claude -p` to paid API billing.
 _API_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",

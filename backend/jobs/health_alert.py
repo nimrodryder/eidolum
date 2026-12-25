@@ -163,6 +163,20 @@ def build_report(db, now: datetime | None = None) -> dict:
         except Exception:
             pass
 
+    # 10. Video collection (jobs/evidence_health.py): when a YouTube video
+    # was last read, and, once the collection machine reports it, videos
+    # read without caption times and a reader that is down. Added 2026-12-25.
+    try:
+        from jobs.evidence_health import health_lines as evidence_lines
+        for name, ok, detail in evidence_lines(db, now):
+            checks.append(_check(name, ok, detail))
+    except Exception as e:
+        log.warning(f"[HealthAlert] video collection read failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
     red = [c for c in checks if not c["ok"]]
     info = []
     # Info only (never red): is anyone using the AI-assistant plug-in?
