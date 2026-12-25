@@ -2,8 +2,9 @@
 """Why do Wall St calls store a direction opposite to their own rating? (12-25)
 
 READ ONLY. A read-only session, SELECT only; writes files, never the database.
-There is no apply mode: a fix comes later as its own script, after Nimrod's
-typed approval of the numbers this dry run prints.
+The dry run never writes; --apply writes only the plan file Nimrod approved
+(its sha256), after a check that every row still holds the planned old values,
+with a backup and an append-only change log; --undo puts the backup back.
 
 Found by check 5 of the nightly replay check (jobs/replay_check, PR 220): in
 the first run, 30,567 Wall St rows carried a direction other than the one
@@ -30,7 +31,15 @@ path, splits from fmp_splits), lists holds, and the impact on the site's
 accuracy, the analysts with 30+ checked calls and the alpha board.
 
 Usage (on the PC, from backend/ of a checkout of this branch):
-  railway run --service Postgres -- python scripts/wallst_direction_check_2026_12_25.py --out ~/eidolum-ops/wallst-direction/run1
+  # 1. dry run (read-only): reports + plan_direction.json.gz + its change log
+  railway run --service Postgres -- python scripts/wallst_direction_check_2026_12_25.py --out ~/eidolum-ops/wallst-direction/run3
+  # 2. apply, ONLY after Nimrod's typed approval of that plan's numbers, and only
+  #    once the boot block is gone (PR 224 merged and deployed):
+  railway run --service Postgres -- python scripts/wallst_direction_check_2026_12_25.py --apply RUN_DIR \
+      --confirm <plan sha256> --approved-by <id of his message>
+  # 3. undo (its own typed approval); without --confirm-undo it only checks
+  railway run --service Postgres -- python scripts/wallst_direction_check_2026_12_25.py --undo RUN_DIR/backup_<ts>.json.gz \
+      [--confirm-undo --approved-by <id>]
 
 Environment: DATABASE_PUBLIC_URL (else DATABASE_URL; never printed).
 """
@@ -58,7 +67,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.2"
+SCRIPT_VERSION = "2026-12-25.3"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -133,7 +142,7 @@ def load(cur):
     dup_of = "p.duplicate_of_id" if wf.has_column(cur, "predictions", "duplicate_of_id") else "NULL::int"
     return wf.fetch_dicts(cur, f"""
         SELECT p.id, p.forecaster_id, UPPER(p.ticker) AS ticker, p.direction, p.outcome, p.verified_by,
-               COALESCE(p.context, '') AS context, p.target_price, p.entry_price, p.actual_return,
+               COALESCE(p.context, '') AS context, p.target_price, p.entry_price, p.actual_return, p.alpha, p.sp500_return,
                p.window_days, p.prediction_date::date AS prediction_date,
                p.evaluation_date::date AS evaluation_date, p.evaluated_at::date AS evaluated_day,
                {created} AS created_day, LEFT(COALESCE(p.evaluation_summary, ''), 300) AS summary,
@@ -256,6 +265,13 @@ def build_plan(cur, mism, splits):
                     line["status"] = "rescored"
                     line["new_outcome"] = res["outcome"]
                     line["rebuilt_old_matches_stored"] = old.get("outcome") == r["outcome"]
+                    from services.call_alpha import call_alpha
+                    from services.eval_caps import bounded_return
+                    ret = bounded_return(-res["raw_move"] if new == "bearish" else res["raw_move"], r["window_days"])
+                    line["before"] = {"direction": r["direction"], "outcome": r["outcome"],
+                                      "actual_return": wf.f(r["actual_return"]), "alpha": wf.f(r["alpha"])}
+                    line["after"] = {"direction": new, "outcome": res["outcome"], "actual_return": ret,
+                                     "alpha": call_alpha(new, ret, wf.f(r["sp500_return"]))}
                     if not line["rebuilt_old_matches_stored"] and not line["hold"]:
                         # the rebuild disagrees with the stored verdict even
                         # with the OLD direction: a verdict change here would
@@ -338,10 +354,223 @@ def impact(cur, rows, plan):
     return imp
 
 
+# ----------------------------------------------------------------- plan file, apply, undo
+
+wf.COLUMNS.setdefault("direction", "text")       # wf._write casts by this map
+FIX = "wallst-direction"
+REASON = {
+    "direction_rating": ("Direction set to the call's own rating (it had been set from the target against an old "
+                         "entry price, 2026-03-29..04-11); verdict, return and alpha rebuilt from stored prices."),
+    "direction_rating_only": ("Direction set to the call's own rating (it had been set from the target against an "
+                              "old entry price, 2026-03-29..04-11); not scored, so no verdict to rebuild."),
+}
+
+
+def plan_changes(plan):
+    """The rows the plan writes: in the plan (no hold), rebuilt cleanly or not scored."""
+    out = []
+    for p in plan:
+        if p["hold"]:
+            continue
+        if p["status"] == "rescored" and "after" in p:
+            out.append({"id": p["id"], "kind": "direction_rating", "before": p["before"], "after": p["after"]})
+        elif p["status"] == "direction_only":
+            out.append({"id": p["id"], "kind": "direction_rating_only",
+                        "before": {"direction": p["old_direction"]}, "after": {"direction": p["new_direction"]}})
+    return out
+
+
+def alpha13w_changes(cur, changes):
+    """13-week alpha rows of the changed calls: the sign follows direction
+    (jobs/refresh_alpha_13w), so a flip negates it; a call that becomes
+    neutral loses its row (the job only builds rows for bullish/bearish)."""
+    new_dir = {c["id"]: c["after"]["direction"] for c in changes}
+    if not new_dir or not wf.has_column(cur, "prediction_alpha_13w", "prediction_id"):
+        return []
+    rows = wf.fetch_dicts(cur, "SELECT prediction_id, forecaster_id, alpha_13w, stock_return, spy_return, "
+                               "entry_date, window_close FROM prediction_alpha_13w WHERE prediction_id = ANY(%(ids)s)",
+                          {"ids": list(new_dir)})
+    out = []
+    for r in rows:
+        d = new_dir[r["prediction_id"]]
+        row = {k: (wf.f(v) if k in ("alpha_13w", "stock_return", "spy_return") else v) for k, v in r.items()}
+        if d in ("bullish", "bearish"):
+            sgn = 1 if d == "bullish" else -1
+            out.append({"prediction_id": r["prediction_id"], "op": "update", "row": row,
+                        "after": round(sgn * (row["stock_return"] - row["spy_return"]), 2)})
+        else:
+            out.append({"prediction_id": r["prediction_id"], "op": "delete", "row": row})
+    return out
+
+
+def log_lines(changes, at, approved_by, undo_of=None):
+    commit = wf._git_commit() or ("script-sha256:" + wf.sha256_file(__file__)[:12])
+    for c in changes:
+        reason = REASON.get(c["kind"], c["kind"])
+        if undo_of:
+            reason = f"Undo of plan {undo_of[:12]}: " + reason
+        for field, new in c["after"].items():
+            old = c["before"].get(field)
+            if wf._norm(old) == wf._norm(new):
+                continue
+            yield {"at": at, "fix": FIX if not undo_of else FIX + "-undo", "table": "predictions", "id": c["id"],
+                   "field": field, "old": old, "new": new, "reason": reason,
+                   "script": "backend/scripts/wallst_direction_check_2026_12_25.py " + SCRIPT_VERSION,
+                   "commit": commit, "approved_by": approved_by}
+
+
+def write_plan(out, plan, cur):
+    changes = plan_changes(plan)
+    a13 = alpha13w_changes(cur, changes)
+    pp = os.path.join(out, "plan_direction.json.gz")
+    with gzip.open(pp, "wt") as fh:
+        json.dump({"script": SCRIPT_VERSION, "changes": changes, "alpha13w": a13}, fh, default=str)
+    sha = wf.sha256_file(pp)
+    d = os.path.join(out, "change-log")
+    os.makedirs(d, exist_ok=True)
+    clp = os.path.join(d, f"{FIX}.jsonl")
+    if os.path.exists(clp):
+        sys.exit(f"{clp} exists; the log is append-only. Use a new --out folder.")
+    lines = list(log_lines(changes, None, "not applied"))
+    wf._append_block(clp, wf.change_log_header(FIX, sha, None, lines, "before apply"), lines)
+    fields = Counter(x["field"] for x in lines)
+    outcome = Counter(f"{x['old']}->{x['new']}" for x in lines if x["field"] == "outcome")
+    return {"plan_sha256": sha, "rows": len(changes), "by_kind": dict(Counter(c["kind"] for c in changes)),
+            "field_changes": dict(fields), "outcome_changes": dict(outcome.most_common()),
+            "alpha13w_updates": sum(1 for x in a13 if x["op"] == "update"),
+            "alpha13w_deletes": sum(1 for x in a13 if x["op"] == "delete"),
+            "change_log": clp, "change_log_sha256": wf.sha256_file(clp)}
+
+
+def _alpha_write(cur, a13, side):
+    """side 'after' applies (new sign / delete), 'before' undoes (old value /
+    re-insert). Checks every row first and stops on any drift."""
+    from psycopg2.extras import execute_values
+    ids = [x["prediction_id"] for x in a13]
+    cur.execute("SELECT prediction_id, alpha_13w FROM prediction_alpha_13w WHERE prediction_id = ANY(%s) FOR UPDATE",
+                (ids,))
+    now = {a: wf.f(b) for a, b in cur.fetchall()}
+    bad = []
+    for x in a13:
+        pid = x["prediction_id"]
+        if side == "after":
+            ok = wf._norm(now.get(pid)) == wf._norm(x["row"]["alpha_13w"])
+        elif x["op"] == "delete":
+            ok = pid not in now
+        else:
+            ok = wf._norm(now.get(pid)) == wf._norm(x["after"])
+        if not ok:
+            bad.append(pid)
+    if bad:
+        raise SystemExit(f"ABORT: {len(bad)} alpha_13w rows not as planned (first {bad[:10]}). Nothing written.")
+    ups = [x for x in a13 if x["op"] == "update"]
+    dels = [x for x in a13 if x["op"] == "delete"]
+    if ups:
+        vals = [(x["prediction_id"], x["after"] if side == "after" else x["row"]["alpha_13w"]) for x in ups]
+        execute_values(cur, "UPDATE prediction_alpha_13w a SET alpha_13w = v.a::real FROM (VALUES %s) AS v(id, a) "
+                            "WHERE a.prediction_id = v.id::bigint", vals, page_size=5000)
+    if dels and side == "after":
+        cur.execute("DELETE FROM prediction_alpha_13w WHERE prediction_id = ANY(%s)",
+                    ([x["prediction_id"] for x in dels],))
+    if dels and side == "before":
+        cols = ["prediction_id", "forecaster_id", "alpha_13w", "stock_return", "spy_return", "entry_date", "window_close"]
+        execute_values(cur, f"INSERT INTO prediction_alpha_13w ({', '.join(cols)}) VALUES %s",
+                       [tuple(x["row"][c] for c in cols) for x in dels])
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+
+
+def apply(run_dir, confirm, approved_by):
+    run_dir = os.path.expanduser(run_dir)
+    if not approved_by:
+        sys.exit("--approved-by <id of Nimrod's typed approval message> is required.")
+    pp = os.path.join(run_dir, "plan_direction.json.gz")
+    sha = wf.sha256_file(pp)
+    if confirm != sha:
+        sys.exit(f"--confirm must be the plan's sha256 ({sha}); it is what Nimrod approved.")
+    clp = os.path.join(run_dir, "change-log", f"{FIX}.jsonl")
+    if not os.path.exists(clp):
+        sys.exit(f"No pre-apply change log at {clp}; the dry run writes it.")
+    with gzip.open(pp, "rt") as fh:
+        plan = json.load(fh)
+    conn = wf.connect(readonly=False)
+    ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
+    with gzip.open(bp, "wt") as fh:          # backup before the write
+        json.dump({"plan_sha256": sha, "written_utc": ts, "changes": plan["changes"], "alpha13w": plan["alpha13w"]},
+                  fh, default=str)
+    at = _now()
+    try:
+        n = wf._write(conn, plan["changes"], "after")     # checks old values, writes, checks new values
+        if plan["alpha13w"]:
+            _alpha_write(conn.cursor(), plan["alpha13w"], "after")
+    except SystemExit:
+        conn.rollback()
+        raise
+    lines = list(log_lines(plan["changes"], at, approved_by))
+    wf._append_block(clp, wf.change_log_header(FIX, sha, os.path.basename(bp), lines, "applying", at, approved_by), lines)
+    conn.commit()
+    wf._append_block(clp, wf.change_log_header(FIX, sha, os.path.basename(bp), lines, "applied", _now(), approved_by), [])
+    wf.log(f"applied {n} rows + {len(plan['alpha13w'])} alpha_13w rows from plan {sha[:12]}; "
+           f"backup {bp} (sha256 {wf.sha256_file(bp)}); change log {clp}")
+    return n
+
+
+def undo(backup, really, approved_by):
+    backup = os.path.expanduser(backup)
+    with gzip.open(backup, "rt") as fh:
+        b = json.load(fh)
+    conn = wf.connect(readonly=not really)
+    cur = conn.cursor()
+    if not really:
+        ids = [c["id"] for c in b["changes"]]
+        cols = sorted({k for c in b["changes"] for k in c["after"]})
+        cur.execute(f"SELECT id, {', '.join(cols)} FROM predictions WHERE id = ANY(%s)", (ids,))
+        now = {r[0]: dict(zip(cols, r[1:])) for r in cur.fetchall()}
+        ok = sum(1 for c in b["changes"] if c["id"] in now and all(
+            wf._norm(now[c["id"]].get(k)) == wf._norm(v) for k, v in c["after"].items()))
+        wf.log(f"dry run: {ok} of {len(ids)} rows hold the applied values and would be put back. Add --confirm-undo.")
+        conn.rollback()
+        return ok
+    if not approved_by:
+        sys.exit("--undo --confirm-undo needs --approved-by <id of Nimrod's typed approval message>.")
+    at = _now()
+    try:
+        n = wf._write(conn, b["changes"], "before")
+        if b.get("alpha13w"):
+            _alpha_write(conn.cursor(), b["alpha13w"], "before")
+    except SystemExit:
+        conn.rollback()
+        raise
+    clp = os.path.join(os.path.dirname(backup), "change-log", f"{FIX}-undo.jsonl")
+    os.makedirs(os.path.dirname(clp), exist_ok=True)
+    swapped = [dict(c, before=c["after"], after=c["before"]) for c in b["changes"]]
+    lines = list(log_lines(swapped, at, approved_by, undo_of=b["plan_sha256"]))
+    name = os.path.basename(backup)
+    wf._append_block(clp, wf.change_log_header(FIX + "-undo", b["plan_sha256"], name, lines, "undoing", at,
+                                               approved_by), lines)
+    conn.commit()
+    wf.log(f"undone: {n} rows put back; change log {clp}")
+    return n
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", help="dry run: folder for reports and the plan")
+    ap.add_argument("--apply", metavar="RUN_DIR")
+    ap.add_argument("--confirm", help="sha256 of RUN_DIR/plan_direction.json.gz")
+    ap.add_argument("--undo", metavar="BACKUP")
+    ap.add_argument("--confirm-undo", action="store_true")
+    ap.add_argument("--approved-by")
     a = ap.parse_args()
+    if a.apply:
+        return apply(a.apply, a.confirm, a.approved_by)
+    if a.undo:
+        return undo(a.undo, a.confirm_undo, a.approved_by)
+    if not a.out:
+        ap.error("--out, --apply or --undo")
     out = os.path.expanduser(a.out)
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -357,6 +586,7 @@ def main():
     splits = wf.load_splits(cur)
     plan = build_plan(cur, mism, splits)
     imp = impact(cur, rows, plan)
+    plan_file = write_plan(out, plan, cur)
     conn.rollback()
     conn.close()
 
@@ -379,6 +609,7 @@ def main():
                      f"{p['old_outcome']}->{p.get('rebuilt_old_outcome')}" for p in plan
                      if p["hold"] == "rebuild_old_differs_from_stored").most_common(12))},
         "impact_in_plan_only": imp,
+        "plan_file": plan_file,
     }
     with open(os.path.join(out, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -400,7 +631,8 @@ def main():
                  [(p["id"], p["ticker"], p["source"], p["old_direction"], p["new_direction"], p["old_outcome"],
                    p["new_outcome"], p["status"], p["hold"], p["writer_fit"], p["target"], p["entry"], p["context"])
                   for p in pick])
-    for name in ("summary.json", "plan.csv.gz", "movers_accuracy.csv", "sample_for_hand_check.csv"):
+    for name in ("summary.json", "plan.csv.gz", "movers_accuracy.csv", "sample_for_hand_check.csv",
+                 "plan_direction.json.gz"):
         wf.log(name, wf.sha256_file(os.path.join(out, name)))
     print(json.dumps(summary, indent=1, default=str))
 
