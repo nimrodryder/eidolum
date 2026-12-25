@@ -273,10 +273,14 @@ def hedged_filter_sql(table_alias: str = "p", include_alt_sources: bool = False)
             f" AND COALESCE({table_alias}.is_no_gradeable_claim, FALSE) = FALSE"
         )
     if HIDE_YT_NO_TIMESTAMP:
-        parts.append(
-            f" AND NOT ({table_alias}.source_type = 'youtube' "
-            f"AND {table_alias}.source_timestamp_seconds IS NULL)"
-        )
+        # Same rule as services.prediction_visibility.yt_visible_filter:
+        # a YouTube row with no second is hidden, except a call read from
+        # a stored transcript ('stored_text', quote checked word-for-word).
+        # Without the exception every stored_text call passed the visible
+        # filter but fell out of every board, profile and count that adds
+        # this clause.
+        from services.prediction_visibility import yt_visible_filter
+        parts.append(f" AND {yt_visible_filter(table_alias)}")
     if HIDE_DUPLICATE_COPIES and _duplicate_column_ready():
         parts.append(
             f" AND COALESCE({table_alias}.is_duplicate_copy, FALSE) = FALSE"
