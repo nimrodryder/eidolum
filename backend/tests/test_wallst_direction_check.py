@@ -45,6 +45,19 @@ class TestPure(unittest.TestCase):
         self.assertEqual(wd.plan_hold(row(target_price=15.0), "bullish", "bullish"), "rating_and_target_disagree")
         self.assertEqual(wd.plan_hold(row(entry_price=23.6), "bullish", "bullish"), "boot_phase3_would_undo")
 
+    def test_boot_hold_lifts_only_with_the_flag(self):
+        """12-25: PR 224 removed the boot block; .5 plans its 3,595 rows only
+        when --boot-writer-removed is given. The other holds stay."""
+        try:
+            wd.BOOT_WRITER_REMOVED[0] = True
+            self.assertIsNone(wd.plan_hold(row(entry_price=23.6), "bullish", "bullish"))
+            self.assertEqual(wd.plan_hold(row(entry_price=23.6), "bullish", "bearish"),
+                             "context_sentiment_disagrees_with_rating")
+            self.assertEqual(wd.plan_hold(row(target_price=15.0), "bullish", "bullish"), "rating_and_target_disagree")
+        finally:
+            wd.BOOT_WRITER_REMOVED[0] = False
+        self.assertEqual(wd.plan_hold(row(entry_price=23.6), "bullish", "bullish"), "boot_phase3_would_undo")
+
 
 @unittest.skipUnless(os.environ.get("TEST_PG_URL") and os.environ.get("TEST_PG_DSN"), "TEST_PG_URL/DSN not set")
 class TestEndToEnd(unittest.TestCase):

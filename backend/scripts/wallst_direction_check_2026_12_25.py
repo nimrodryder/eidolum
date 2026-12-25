@@ -67,7 +67,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.4"
+SCRIPT_VERSION = "2026-12-25.5"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -127,9 +127,17 @@ def plan_hold(r: dict, new_dir: str, sentiment: str | None) -> str | None:
         return "rating_and_target_disagree"
     tg, en = wf.f(r["target_price"]), wf.f(r["entry_price"])
     if (new_dir != "neutral" and tg and en and en > 0 and abs(tg - en) / en < BOOT_TOL
-            and is_maintains(r["context"])):
+            and is_maintains(r["context"]) and not BOOT_WRITER_REMOVED[0]):
         return "boot_phase3_would_undo"
     return None
+
+
+# The boot block that set these rows neutral was removed by PR 224 (merged
+# and deployed 12-25 12:42 UTC; tests/test_no_boot_direction_writes.py keeps
+# any startup write of predictions.direction out). With --boot-writer-removed
+# (version .5) the dry run plans those 3,595 rows too; without it they stay
+# held as in .4.
+BOOT_WRITER_REMOVED = [False]
 
 
 # ----------------------------------------------------------------- loading
@@ -582,6 +590,8 @@ def main():
     ap.add_argument("--undo", metavar="BACKUP")
     ap.add_argument("--confirm-undo", action="store_true")
     ap.add_argument("--approved-by")
+    ap.add_argument("--boot-writer-removed", action="store_true",
+                    help="dry run: plan the rows held only because the removed boot block would undo them (PR 224)")
     a = ap.parse_args()
     if a.apply:
         return apply(a.apply, a.confirm, a.approved_by)
@@ -589,6 +599,7 @@ def main():
         return undo(a.undo, a.confirm_undo, a.approved_by)
     if not a.out:
         ap.error("--out, --apply or --undo")
+    BOOT_WRITER_REMOVED[0] = a.boot_writer_removed
     out = os.path.expanduser(a.out)
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -615,7 +626,7 @@ def main():
                     if not p["hold"] and p["status"] == "rescored")
     rebuild_ok = [p["rebuilt_old_matches_stored"] for p in plan if "rebuilt_old_matches_stored" in p]
     summary = {
-        "script": SCRIPT_VERSION, "started": started,
+        "script": SCRIPT_VERSION, "started": started, "boot_writer_removed": BOOT_WRITER_REMOVED[0],
         "finished": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "read_only_session": ro, "investigate": inv,
         "plan": {"rows_on_site": len(plan), "status": dict(st), "needs_review": dict(reasons),
