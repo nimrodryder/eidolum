@@ -371,10 +371,17 @@ class TestOnPostgres(unittest.TestCase):
                  exact_quote="Someone: Bullish on DLNG")
         self.add(ticker="AAPL", direction="neutral", source_type="article", verified_by="fmp_grades",
                  context="Argus: Neutral — Upgraded to Accumulate on AAPL.")
+        # A hidden Wall St copy: left out even when HIDE_DUPLICATE_COPIES is
+        # not set (12-25: the first PC run counted 196k hidden copies).
+        self.add(ticker="AAPL", direction="neutral", source_type="article", verified_by="fmp_grades",
+                 context="Argus: Neutral — Upgraded to Accumulate on AAPL.", is_duplicate_copy=True)
         self.db.execute(self.text("SET TRANSACTION READ ONLY"))
-        res = rc.check_row_text(self.db)
+        with patch.object(__import__("routers._prediction_filters", fromlist=["x"]),
+                          "HIDE_DUPLICATE_COPIES", False):
+            res = rc.check_row_text(self.db)
         self.db.rollback()
         self.assertEqual(res["rows_checked"], {"spoken": 2, "wallst": 1})
+        self.assertTrue(res["copies_left_out"])
         self.assertEqual(res["by_reason"], {"target_missing": 1, "other_company": 1, "direction_vs_rating": 1})
         n = self.db.execute(self.text("SELECT COUNT(*) FROM config")).scalar()
         self.assertEqual(n, 0)
