@@ -1166,7 +1166,71 @@ def _classify_tweet(tweet_text: str) -> dict:
     return result
 
 
+# Owner rule (2026-12-23, same as YouTube): a call is scored only when the
+# author stated the time. A call with no time, a vague one ("long-term",
+# "short-term") or a fixed fallback horizon is kept on the site as
+# "No date given, not scored" (evaluation_deferred, reason 'no_date').
+# Set X_SCORE_ONLY_STATED_TIME=0 to go back to scoring guessed windows.
+X_SCORE_ONLY_STATED_TIME = os.getenv("X_SCORE_ONLY_STATED_TIME", "1") != "0"
+
+# Phrases that name a real time. "short/medium/long-term" are left out on
+# purpose: they say how long, not by when.
+_STATED_TIMEFRAMES = {"today": 1, "tomorrow": 2, "this week": 7, "next week": 14,
+                      "this month": 30, "next month": 60}
+_UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
+_TIMEFRAME_UNSET = object()
+
+
+def _days_to(now: datetime, year: int, month: int, day: int) -> int:
+    return max((datetime(year, month, day, tzinfo=timezone.utc) - now).days, 1)
+
+
+def _stated_timeframe_days(tf_str, now: datetime | None = None) -> int | None:
+    """Days to the time the author stated, or None when no time was stated.
+
+    Understands "30d", "3 weeks", "6 months", "2 years", "today", "this/next
+    week", "this/next month", "EOY" / "year-end" / "by end of year",
+    "Q2" / "Q2 2026" and a year like "2027" (end of that year). Vague words
+    ("long-term", "soon", "eventually") return None.
+    """
+    if not tf_str or not isinstance(tf_str, str):
+        return None
+    tf = tf_str.strip().lower()
+    if not tf:
+        return None
+    now = now or datetime.now(timezone.utc)
+    m = re.match(r"^(\d+)\s*d$", tf)
+    if m:
+        return max(int(m.group(1)), 1)
+    m = re.search(r"\b(\d+)\s*-?\s*(day|week|month|year)s?\b", tf)
+    if m:
+        return max(int(m.group(1)) * _UNIT_DAYS[m.group(2)], 1)
+    for name, days in _STATED_TIMEFRAMES.items():
+        if name in tf:
+            return days
+    if re.search(r"\beoy\b|year[- ]end|end of (the )?year", tf):
+        return _days_to(now, now.year, 12, 31)
+    m = re.search(r"\bq([1-4])\b(?:\s*(?:of\s*)?'?(\d{4}|\d{2})\b)?", tf)
+    if m:
+        q = int(m.group(1))
+        year = now.year
+        if m.group(2):
+            y = int(m.group(2))
+            year = y + 2000 if y < 100 else y
+        elif q * 3 < now.month:
+            year += 1
+        month, day = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}[q]
+        return _days_to(now, year, month, day)
+    m = re.search(r"\b(20\d{2})\b", tf)
+    if m and int(m.group(1)) >= now.year:
+        return _days_to(now, int(m.group(1)), 12, 31)
+    return None
+
+
 def _parse_ai_timeframe(tf_str: str) -> int:
+    stated = _stated_timeframe_days(tf_str)
+    if stated is not None:
+        return stated
     if not tf_str:
         return 90
     tf = tf_str.strip().lower()
@@ -1321,8 +1385,13 @@ def _insert_prediction(db, ticker: str, direction: str, target_price, timeframe_
                        author: str, body: str, tid: str, tweet_url: str, pred_date: datetime,
                        prediction_type: str = "price_target",
                        position_action: str | None = None,
-                       confidence_tier: float = 1.0) -> bool:
+                       confidence_tier: float = 1.0,
+                       timeframe_text=_TIMEFRAME_UNSET) -> bool:
     """Insert a single prediction. Returns True on success.
+
+    timeframe_text is the time the classifier read in the post (or None).
+    Without a stated time the row is stored unscored ("no_date"); a caller
+    that does not pass it is treated the same way.
 
     For position disclosures (prediction_type='position_disclosure',
     position_action in {open, add}): target_price stays None, evaluation_date
@@ -1392,8 +1461,15 @@ def _insert_prediction(db, ticker: str, direction: str, target_price, timeframe_
             except Exception:
                 is_ambiguous = False
 
+        no_date = False
+        if X_SCORE_ONLY_STATED_TIME:
+            _tf = None if timeframe_text is _TIMEFRAME_UNSET else timeframe_text
+            no_date = _stated_timeframe_days(_tf) is None
+
         from models import Prediction
         db.add(Prediction(
+            evaluation_deferred=no_date,
+            evaluation_deferred_reason="no_date" if no_date else None,
             forecaster_id=forecaster.id, ticker=ticker, direction=direction,
             prediction_date=pred_date,
             evaluation_date=pred_date + timedelta(days=timeframe_days),
@@ -1885,6 +1961,7 @@ def run_x_scraper(db=None):
                             prediction_type="sector_call",
                             position_action=None,
                             confidence_tier=0.85,
+                            timeframe_text=result.get("timeframe"),
                         )
                     elif is_vibes:
                         # Vibes: 30-day default window, no target, conf 0.5
@@ -1895,6 +1972,7 @@ def run_x_scraper(db=None):
                             prediction_type="vibes",
                             position_action=None,
                             confidence_tier=0.5,
+                            timeframe_text=result.get("timeframe"),
                         )
                     elif ptype == "position_disclosure" and paction in ("open", "add"):
                         # Position open/add: 365-day fallback horizon, lower confidence
@@ -1904,11 +1982,13 @@ def run_x_scraper(db=None):
                             prediction_type="position_disclosure",
                             position_action=paction,
                             confidence_tier=0.85,
+                            timeframe_text=None,  # a holding, no time
                         )
                     else:
                         ok = _insert_prediction(
                             db, ticker, direction, target_price, tf_days,
                             handle, body, tid, tweet_url, pred_date,
+                            timeframe_text=result.get("timeframe"),
                         )
                     if ok:
                         total_stats["inserted"] += 1
