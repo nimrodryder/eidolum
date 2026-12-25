@@ -192,6 +192,12 @@ def check_row_text(db, collect: list | None = None) -> dict:
     index = rtc.NameIndex(db.execute(sql_text(
         "SELECT ticker, company_name FROM ticker_sectors WHERE company_name IS NOT NULL")).fetchall())
     heads = ", ".join(f"'{x}'" for x in HEADLINE_SOURCES)
+    # Hidden Wall St copies (12-23) are left out whatever the environment
+    # says, as checks 1 and 2 already do. HIDE_DUPLICATE_COPIES defaults to off, so a run on the PC with
+    # only the database address counted the ~196k hidden copies as shown
+    # (12-25 first run: 572,425 "shown" while the site showed 378,667).
+    copies = _has_column(db, "is_duplicate_copy")
+    skip_copies = " AND COALESCE(p.is_duplicate_copy, FALSE) = FALSE" if copies else ""
     res = db.execute(sql_text(f"""
         SELECT p.id, UPPER(p.ticker), p.direction, p.target_price, p.entry_price,
                COALESCE(p.source_type, ''), COALESCE(p.verified_by, ''),
@@ -201,7 +207,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
         FROM predictions p
         WHERE {visible_where_sql("p")}
           AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
-          AND COALESCE(p.verified_by, '') NOT IN ({heads})
+          AND COALESCE(p.verified_by, '') NOT IN ({heads}){skip_copies}
     """).execution_options(stream_results=True))
     by_reason, scored, by_src = Counter(), Counter(), defaultdict(Counter)
     samples = defaultdict(list)
@@ -242,7 +248,8 @@ def check_row_text(db, collect: list | None = None) -> dict:
     many = rtc.many_tickers(moments)
     groups = {g: sum(by_reason[r] for r in codes) for g, codes in TEXT_GROUPS.items()}
     groups["text_same_moment"] = len(many)
-    return {"rows_checked": dict(checked), "by_reason": dict(by_reason), "by_reason_scored": dict(scored),
+    return {"copies_left_out": copies,
+            "rows_checked": dict(checked), "by_reason": dict(by_reason), "by_reason_scored": dict(scored),
             "by_reason_source": {r: dict(c) for r, c in by_src.items()},
             "samples": {r: v for r, v in samples.items()}, "groups": groups,
             "same_moment_rows": sum(len(ids) for v in many.values() for ids in v.values()),
