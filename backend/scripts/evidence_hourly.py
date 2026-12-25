@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Hourly housekeeping for the caption-time files. Files only: no database,
+no network (the optional report to the database is a separate script,
+evidence_report.py, fed by --report-json).
+
+1. CHECK. Reads the video reader's own log and, for every video it finished
+   reading in the last --hours, looks for that video's times file. A video
+   that was read with no times on disk means the gate was bypassed: the
+   script writes the alert file and exits 1. The result line always goes to
+   the status file, with the time, so a stale status is visible too.
+   READER (--ops-dir). Also says whether the video reader is running. A
+   reader that has been gone for more than --down-hours (default 2), while
+   nobody stopped it on purpose (the recovery.disabled file) is a fault too,
+   and so is the shared YouTube stop file (YT_BLOCKED), which only a person
+   removes. The moment the reader was last seen is kept in
+   <EVIDENCE_DIR>/reader_seen.json.
+2. EXPORT (--export-dir). Writes each kept video once as <id>.json in the
+   shape the timed-caption fetch uses ({segments: [{text, start, duration}],
+   text}, seconds), so a page that needs the second of a quote does not ask
+   YouTube again. A file that is already there is never replaced.
+
+  python3 backend/scripts/evidence_hourly.py --worker-log PATH \
+      --not-before "2026-12-25 16:00:00" \
+      --status-file PATH --alert-file PATH --export-dir DIR
+"""
+import argparse
+import gzip
+import json
+import os
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from jobs import evidence_files  # noqa: E402
+
+# "2026-12-24 17:03:11 [recover] video=abc -> ok_inserted, 2 preds (attempt 1)"
+LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[recover\] video=(\S+) -> ([^,\s]+)")
+# Statuses that mean the video's words were read by the reader.
+READ_STATUSES = {"ok_inserted", "ok_no_predictions", "classifier_error"}
+
+
+def check(worker_log: Path, hours: float, now: datetime | None = None,
+          not_before: datetime | None = None) -> dict:
+    """``not_before``: ignore reads older than this (the moment the gate was
+    switched on; videos read before it have no times and are not a fault)."""
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(hours=hours)
+    if not_before is not None and not_before > since:
+        since = not_before
+    out = {"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "hours": hours, "read": 0,
+           "with_times": 0, "missing": [], "held": 0, "problem": None}
+    base = evidence_files.evidence_dir()
+    if base is None:
+        out["problem"] = "EVIDENCE_DIR is not set"
+        return out
+    try:
+        lines = worker_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as e:
+        out["problem"] = f"cannot read the reader log: {type(e).__name__}"
+        return out
+    seen = set()
+    for raw in lines:
+        m = LINE.match(raw)
+        if not m or m.group(3) not in READ_STATUSES:
+            continue
+        at = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        vid = m.group(2)
+        if at < since or vid in seen:
+            continue
+        seen.add(vid)
+        out["read"] += 1
+        if evidence_files.has_times(vid):
+            out["with_times"] += 1
+        else:
+            out["missing"].append(vid)
+    try:
+        with open(base / evidence_files.HELD_LOG_NAME, encoding="utf-8") as fh:
+            for raw in fh:
+                try:
+                    at = datetime.strptime(json.loads(raw)["at"], "%Y-%m-%dT%H:%M:%SZ")
+                    if at.replace(tzinfo=timezone.utc) >= since:
+                        out["held"] += 1
+                except Exception:
+                    continue
+    except FileNotFoundError:
+        pass
+    return out
+
+
+READER_PATTERN = "cc_recover_classifier_errors.py"
+SEEN_NAME = "reader_seen.json"
+FMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def reader_alive(proc_root: Path = Path("/proc"), pattern: str = READER_PATTERN) -> bool | None:
+    """True when a python process runs the reader script. Looks at the name
+    of the program and of its script only; nothing of a command line is
+    printed or kept. None when the process list cannot be read."""
+    try:
+        entries = [p for p in proc_root.iterdir() if p.name.isdigit()]
+    except OSError:
+        return None
+    for entry in entries:
+        try:
+            parts = (entry / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if not parts or b"python" not in os.path.basename(parts[0]):
+            continue
+        if any(os.path.basename(a).decode("utf-8", "replace") == pattern for a in parts[1:4]):
+            return True
+    return False
+
+
+def reader_state(ops_dir: Path, now: datetime | None = None, down_hours: float = 2.0,
+                 alive: bool | None = None, proc_root: Path = Path("/proc")) -> dict:
+    """Is the video reader running, and if not, for how long and why.
+
+    ``fault`` is a short English reason or None. Not a fault: a reader that
+    was stopped on purpose (recovery.disabled), and a reader gone for less
+    than ``down_hours``."""
+    now = now or datetime.now(timezone.utc)
+    if alive is None:
+        alive = reader_alive(proc_root)
+    out = {"alive": alive, "stopped_on_purpose": (ops_dir / "recovery.disabled").exists(),
+           "last_seen": None, "down_hours": None, "yt_blocked_since": None, "fault": None}
+    try:
+        blocked = ops_dir / "YT_BLOCKED"
+        if blocked.exists():
+            out["yt_blocked_since"] = datetime.fromtimestamp(
+                blocked.stat().st_mtime, timezone.utc).strftime(FMT)
+    except OSError:
+        pass
+    base = evidence_files.evidence_dir()
+    seen = {}
+    if base is not None:
+        try:
+            seen = json.loads((base / SEEN_NAME).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            seen = {}
+    if alive:
+        seen["last_seen"] = now.strftime(FMT)
+    seen.setdefault("first_checked", now.strftime(FMT))
+    if base is not None:
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            tmp = base / (SEEN_NAME + f".tmp{os.getpid()}")
+            tmp.write_text(json.dumps(seen), encoding="utf-8")
+            os.replace(tmp, base / SEEN_NAME)
+        except OSError:
+            pass
+    out["last_seen"] = seen.get("last_seen")
+    if alive is False:
+        try:
+            since = datetime.strptime(seen.get("last_seen") or seen["first_checked"], FMT)
+            out["down_hours"] = round(
+                (now - since.replace(tzinfo=timezone.utc)).total_seconds() / 3600, 1)
+        except (KeyError, ValueError):
+            out["down_hours"] = None
+    faults = []
+    if alive is None:
+        faults.append("cannot read the process list")
+    elif (alive is False and not out["stopped_on_purpose"]
+          and (out["down_hours"] is None or out["down_hours"] > down_hours)):
+        faults.append(f"the video reader has not been running for {out['down_hours']} h")
+    if out["yt_blocked_since"]:
+        faults.append(f"YouTube stop file present since {out['yt_blocked_since']}: every "
+                      f"YouTube request from this machine waits until a person removes it")
+    out["fault"] = "; ".join(faults) or None
+    return out
+
+
+def status_line(r: dict) -> str:
+    if r["problem"]:
+        return f"{r['at']} CANNOT CHECK: {r['problem']}"
+    rd = r.get("reader") or {}
+    head = "ALERT" if (r["missing"] or rd.get("fault")) else "ok"
+    line = (f"{r['at']} {head}: last {r['hours']:g} h the reader read {r['read']} videos, "
+            f"{r['with_times']} have their caption times on disk, {len(r['missing'])} do not; "
+            f"{r['held']} held back by the gate")
+    if r["missing"]:
+        line += " | read without times: " + " ".join(r["missing"][:40])
+    if rd:
+        if rd.get("fault"):
+            line += " | READER: " + rd["fault"]
+        elif rd.get("alive"):
+            line += " | reader running"
+        elif rd.get("stopped_on_purpose"):
+            line += " | reader stopped on purpose (recovery.disabled)"
+        else:
+            line += f" | reader not running for {rd.get('down_hours')} h"
+    return line
+
+
+def export(export_dir: Path) -> int:
+    """Write kept videos in the timed-caption shape; returns how many."""
+    base = evidence_files.evidence_dir()
+    if base is None:
+        return 0
+    export_dir.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for path in sorted((base / "segments").glob("*/*.json.gz")):
+        vid = path.name[:-len(".json.gz")]
+        if "." in vid:            # a later capture with changed captions
+            continue
+        target = export_dir / f"{vid}.json"
+        if target.exists():
+            continue
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                rec = json.load(fh)
+            segs = [{"text": t, "start": s / 1000.0, "duration": d / 1000.0}
+                    for s, d, t in rec["segments"]]
+            doc = {"video_id": vid, "lang": rec.get("lang"), "segments": segs,
+                   "text": " ".join(s["text"] for s in segs),
+                   "fetched_at": rec.get("captured_at"),
+                   "source": "eidolum video reader (evidence_files)"}
+            tmp = target.with_name(target.name + f".tmp{os.getpid()}")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh, ensure_ascii=False)
+            os.replace(tmp, target)
+            n += 1
+        except Exception as e:
+            print(f"[evidence-hourly] export failed for {vid}: {type(e).__name__}: {e}", flush=True)
+    return n
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--worker-log", required=True)
+    ap.add_argument("--hours", type=float, default=24.0)
+    ap.add_argument("--not-before", help='UTC, "YYYY-MM-DD HH:MM:SS": ignore older reads')
+    ap.add_argument("--status-file")
+    ap.add_argument("--alert-file")
+    ap.add_argument("--export-dir")
+    ap.add_argument("--ops-dir", help="folder with recovery.disabled and YT_BLOCKED; "
+                                      "switches the reader check on")
+    ap.add_argument("--down-hours", type=float, default=2.0)
+    ap.add_argument("--report-json", help="write the whole result here as JSON")
+    a = ap.parse_args(argv)
+
+    nb = None
+    if a.not_before:
+        nb = datetime.strptime(a.not_before, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    r = check(Path(a.worker_log).expanduser(), a.hours, not_before=nb)
+    if a.ops_dir:
+        r["reader"] = reader_state(Path(a.ops_dir).expanduser(), down_hours=a.down_hours)
+    line = status_line(r)
+    print(line, flush=True)
+    for name in filter(None, [a.status_file]):
+        p = Path(name).expanduser()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(line + "\n", encoding="utf-8")
+    bad = bool(r["missing"]) or bool(r["problem"]) or bool((r.get("reader") or {}).get("fault"))
+    if a.report_json:
+        p = Path(a.report_json).expanduser()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + f".tmp{os.getpid()}")
+        tmp.write_text(json.dumps({**r, "missing": r["missing"][:40],
+                                   "missing_n": len(r["missing"])}), encoding="utf-8")
+        os.replace(tmp, p)
+    if a.alert_file:
+        p = Path(a.alert_file).expanduser()
+        if bad:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+    if a.export_dir:
+        n = export(Path(a.export_dir).expanduser())
+        print(f"[evidence-hourly] exported {n} new caption files", flush=True)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

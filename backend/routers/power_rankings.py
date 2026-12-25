@@ -36,6 +36,7 @@ def _compute_rankings(db: Session, period_days: int = 30):
                 .filter(
                     Prediction.forecaster_id == f.id,
                     Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
+                    visible_clause(),
                 )
                 .all()
             )

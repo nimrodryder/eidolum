@@ -1,0 +1,56 @@
+--- a/backend/scripts/cc_recover_classifier_errors.py
++++ b/backend/scripts/cc_recover_classifier_errors.py
+@@ -1386,7 +1386,15 @@
+         for vid in ([] if use_apify else batch_ids):
+             if _stop["flag"]:
+                 break
+-            if use_home:
++            # A video whose caption times are already on disk from an earlier
++            # fetch that was never read (a restart in between) is taken from
++            # that file: no second request, no turn, no pause, not counted.
++            _kept = evidence_files.load_rich(vid)
++            if _kept is not None:
++                _TRANSCRIPT_CACHE[vid] = _kept
++                _log(f"[recover] video={vid}: captions taken from the kept "
++                     f"times file, YouTube not asked again")
++            if use_home and _kept is None:
+                 # Persisted pacing: never faster than HOME_PACING, even
+                 # across restarts. Release the DB connection while waiting.
+                 _w = _home_wait_seconds()
+@@ -1405,7 +1413,8 @@
+                 if not yt_share.take_turn("worker", vid, stop=lambda: _stop["flag"]):
+                     break
+             try:
+-                _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
++                if _kept is None:
++                    _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
+             except Exception as e:
+                 _TRANSCRIPT_CACHE[vid] = {
+                     "text": "", "lang": None,
+@@ -1413,7 +1422,7 @@
+                     "segments": [], "words": None, "has_word_level": False,
+                     "is_generated": False, "fetched_at": datetime.utcnow(),
+                 }
+-            if use_home:
++            if use_home and _kept is None:
+                 _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
+                 if _home_record(_st):
+                     # First block: stop home fetching now; the video stays
+@@ -1423,7 +1432,7 @@
+                     blocked_ids.add(vid)
+                     by_id[vid]["cooldown_at"] = _now()
+                     break
+-            if DIRECT_FETCH:
++            if DIRECT_FETCH and _kept is None:
+                 _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
+                 if _is_block_status(_st):
+                     # YouTube anti-bot block on the home IP: don't write it
+@@ -1468,7 +1477,7 @@
+             # Pace the live fetches — hammering YouTube back-to-back trips
+             # Google's /sorry anti-bot block even through the proxy.
+             # (Home mode paces itself before each fetch, above.)
+-            if not use_home:
++            if not use_home and _kept is None:
+                 time.sleep(TRANSCRIPT_FETCH_PACING)
+ 
+         # Trim the batch to a char budget — classify only good transcripts.

@@ -1022,6 +1022,17 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _handle_sigterm)
     signal.signal(signal.SIGINT, _handle_sigterm)
 
+    # Gate: video collection does not start without the time-keeping
+    # (EVIDENCE_DIR set and writable, gate lines present in the reader code).
+    from jobs import evidence_files
+    try:
+        evidence_files.require_ready(
+            "cc_recover", own_source=os.path.abspath(__file__),
+            own_marks=("evidence_files.times_kept(::3", "yt_share.take_turn(::2"))
+    except evidence_files.EvidenceNotReady as e:
+        _log(f"[recover] NOT STARTING: {e}")
+        return 78
+
     from sqlalchemy import text as sql_text
     from jobs.youtube_channel_monitor import _process_one_video, _record_processed_video
 
@@ -1220,6 +1231,16 @@ def main() -> int:
                     by_id[vid]["cooldown_at"] = _now()
                     continue
                 _TRANSCRIPT_CACHE[vid] = d
+                if d.get("status") == "ok" and d.get("text"):
+                    # Gate: the caption times go to disk first. If they are
+                    # not there, the video is not read and not written back;
+                    # it stays queued and is tried again after the cooldown.
+                    from jobs import evidence_files
+                    if not evidence_files.times_kept(vid, d):
+                        _TRANSCRIPT_CACHE[vid] = evidence_files.withheld(d)
+                        blocked_ids.add(vid)
+                        by_id[vid]["cooldown_at"] = _now()
+                        continue
                 if vid in res and d.get("status") == "ok" and d.get("text"):
                     try:
                         from jobs.video_transcript_store import persist_transcript
@@ -1238,11 +1259,40 @@ def main() -> int:
                  f"{len(blocked_ids)} left queued | today {_daily_used()}/"
                  f"{DAILY_VIDEO_CAP or '-'}")
             save_checkpoint(cp)
+        if DIRECT_FETCH and not APIFY_MODE:
+            # This address is shared with other YouTube fetches (jobs/yt_share,
+            # off unless YT_SHARE_DIR is set): wait while the shared stop file
+            # is there or the day's shared budget is used.
+            from jobs import yt_share
+            if yt_share.may_request("worker")[1] in ("blocked", "budget", "error"):
+                try:
+                    db.commit()
+                except Exception:
+                    pass
+                _release_db(db)
+                yt_share.wait_until_free("worker", stop=lambda: _stop["flag"],
+                                         sleep=_sleep_interruptible, log=_log)
         for vid in ([] if APIFY_MODE else batch_ids):
             if _stop["flag"]:
                 break
+            # A video whose caption times are already on disk from an earlier
+            # fetch that was never read (a restart in between) is taken from
+            # that file: no second request, no turn, no pause.
+            from jobs import evidence_files
+            _kept = evidence_files.load_rich(vid)
+            if _kept is not None:
+                _TRANSCRIPT_CACHE[vid] = _kept
+                _log(f"[recover] video={vid}: captions taken from the kept "
+                     f"times file, YouTube not asked again")
+            if DIRECT_FETCH and _kept is None:
+                # One request line per fetch, at least a minute after anyone
+                # else's. No turn: the rest of the batch stays queued.
+                from jobs import yt_share
+                if not yt_share.take_turn("worker", vid, stop=lambda: _stop["flag"]):
+                    break
             try:
-                _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
+                if _kept is None:
+                    _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
             except Exception as e:
                 _TRANSCRIPT_CACHE[vid] = {
                     "text": "", "lang": None,
@@ -1250,13 +1300,15 @@ def main() -> int:
                     "segments": [], "words": None, "has_word_level": False,
                     "is_generated": False, "fetched_at": datetime.utcnow(),
                 }
-            if DIRECT_FETCH:
+            if DIRECT_FETCH and _kept is None:
                 _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
                 if _is_block_status(_st):
                     # YouTube anti-bot block on the home IP: don't write it
                     # back (video stays queued, attempt not burned).
                     blocked_ids.add(vid)
                     by_id[vid]["cooldown_at"] = _now()   # don't head the queue again
+                    from jobs import yt_share
+                    yt_share.mark_blocked("worker", vid, _st)   # shared stop file
                     block_streak += 1
                     _log(f"[recover] BLOCKED fetch video={vid} "
                          f"(streak {block_streak}/{BLOCK_STREAK_LIMIT}): {_st[:90]}")
@@ -1272,6 +1324,15 @@ def main() -> int:
             # for it. Idempotent (first capture wins); never raises.
             _d = _TRANSCRIPT_CACHE.get(vid) or {}
             if _d.get("status") == "ok" and _d.get("text"):
+                # Gate: the caption times go to disk first. If they are not
+                # there, the video is not read and not written back; it
+                # stays queued and is tried again after the cooldown.
+                from jobs import evidence_files
+                if not evidence_files.times_kept(vid, _d):
+                    _d = _TRANSCRIPT_CACHE[vid] = evidence_files.withheld(_d)
+                    blocked_ids.add(vid)
+                    by_id[vid]["cooldown_at"] = _now()
+            if _d.get("status") == "ok" and _d.get("text"):
                 try:
                     from jobs.video_transcript_store import persist_transcript
                     _m = meta.get(vid, {})
@@ -1286,7 +1347,8 @@ def main() -> int:
                     _log(f"[recover] transcript persist failed for {vid}: {_pe}")
             # Pace the live fetches — hammering YouTube back-to-back trips
             # Google's /sorry anti-bot block even through the proxy.
-            time.sleep(TRANSCRIPT_FETCH_PACING)
+            if _kept is None:
+                time.sleep(TRANSCRIPT_FETCH_PACING)
 
         # Trim the batch to a char budget — classify only good transcripts.
         good: dict = {}
@@ -1378,6 +1440,8 @@ def main() -> int:
             # (batch cut short by a block pause) — both stay queued as-is.
             process_ids = [vid for vid in process_ids
                            if vid not in blocked_ids and vid in _TRANSCRIPT_CACHE]
+        # Held by the time-keeping gate (any fetch mode): never written back.
+        process_ids = [vid for vid in process_ids if vid not in blocked_ids]
         for vid in process_ids:
             if _stop["flag"]:
                 break

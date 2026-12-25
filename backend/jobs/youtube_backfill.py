@@ -436,13 +436,22 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_st
     # match verbatim quotes to video timecodes and produce deep-links.
     transcript_data: dict | None = None
     rich = fetch_transcript_with_timestamps(video_id)
+    from jobs import evidence_files
     if rich.get("status") == "ok" and rich.get("text"):
+        # Gate (same as the channel monitor): the time of every caption line
+        # is kept first (a file, see jobs/evidence_files.py). A video whose
+        # times are not on disk is not read here.
+        if not evidence_files.times_kept(video_id, rich):
+            return 0, 0, evidence_files.held_status()
         transcript_data = rich
         text = rich["text"]
         transcript_status = rich.get("lang") or "ok"
     else:
         # Fallback to plain fetch if rich fails
         text, transcript_status = fetch_transcript(video_id)
+        # Plain text carries no line times. Same gate.
+        if text and not evidence_files.text_without_times(video_id):
+            return 0, 0, evidence_files.held_status()
 
     if not text:
         return 0, 0, transcript_status or "no_transcript"
@@ -545,6 +554,11 @@ def _record_skipped(db, video_id, channel_name, title, status):
 
 def _record_processed_video(db, video_id, channel_name, title, description,
                             publish_str, transcript_status, transcript_chars, prediction_count):
+    from jobs import evidence_files
+    if transcript_status == evidence_files.HELD_STATUS:
+        # Held by the time-keeping gate: nothing is recorded, so the video
+        # is tried again on a later run.
+        return
     try:
         db.execute(sql_text("""
             INSERT INTO youtube_videos

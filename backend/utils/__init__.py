@@ -56,8 +56,10 @@ def compute_forecaster_stats(
     period_days: int = None,
     direction: str = None,
 ) -> dict:
+    from services.prediction_visibility import visible_clause
     query = db.query(Prediction).filter(
         Prediction.forecaster_id == forecaster.id,
+        visible_clause(),
     )
 
     if sector:
@@ -116,10 +118,12 @@ def compute_forecaster_stats(
 
 def compute_streak(forecaster_id: int, db: Session) -> dict:
     """Compute current hot/cold streak from most recent evaluated predictions."""
+    from services.prediction_visibility import visible_clause
     recent = (
         db.query(Prediction)
         .filter(Prediction.forecaster_id == forecaster_id)
         .filter(Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]))
+        .filter(visible_clause())
         .order_by(Prediction.prediction_date.desc())
         .limit(20)
         .all()
@@ -152,23 +156,21 @@ def recalculate_forecaster_stats(forecaster_id: int, db: Session):
         return
 
     from feature_flags import is_x_evaluation_enabled
-    from sqlalchemy import and_, or_
+    from sqlalchemy import or_
+    from services.prediction_visibility import visible_clause
+    # Same rows as the nightly refresh_all_forecaster_stats: every hide flag,
+    # the YouTube-second rule (stored-transcript calls kept) and no
+    # insider/congress rows. This per-forecaster recount runs after each
+    # evaluation; it used to count hidden rows and, with an older YouTube
+    # rule, give different totals than the nightly run until the next night.
     eval_q = db.query(Prediction).filter(
         Prediction.forecaster_id == forecaster_id,
         Prediction.outcome.in_(["hit", "near", "miss", "correct", "incorrect"]),
         Prediction.actual_return.isnot(None),
+        visible_clause(),
     )
     if not is_x_evaluation_enabled(db):
         eval_q = eval_q.filter(or_(Prediction.source_type.is_(None), Prediction.source_type != "x"))
-    # Exclude YouTube predictions without a resolved source timestamp.
-    # Once the backfill or live scraper populates source_timestamp_seconds,
-    # the prediction becomes eligible for leaderboard inclusion.
-    eval_q = eval_q.filter(
-        ~and_(
-            Prediction.verified_by == "youtube_haiku_v1",
-            Prediction.source_timestamp_seconds.is_(None),
-        )
-    )
     evaluated = eval_q.order_by(Prediction.prediction_date.desc()).all()
 
     total = len(evaluated)

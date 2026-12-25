@@ -158,6 +158,23 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 20064,
     },
+    {
+        "date": "2026-12-25",
+        "title": "Gave 3,506 Wall Street calls back the up or down of their own rating",
+        "what": (
+            "Until 25 December, each restart of our server set some Wall Street "
+            "calls to neutral when the price target sat within 3% of the start "
+            "price, whatever the analyst's rating said, and did not check their "
+            "result again. We removed that step on 25 December and gave these "
+            "3,506 calls back the direction of their own rating (2,423 up, "
+            "1,083 down). Their results had been checked with that direction "
+            "before, so only 3 changed (2 from right to wrong, 1 from wrong to "
+            "right). 89 calls whose prices need a closer look were left as they "
+            "were for review."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 3506,
+    },
 ]
 
 

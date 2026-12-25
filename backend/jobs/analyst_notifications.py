@@ -25,9 +25,10 @@ def run_analyst_notifications(db=None):
         cutoff = datetime.utcnow() - timedelta(hours=1)
 
         # Find predictions created in the last hour
+        from services.prediction_visibility import visible_clause
         new_preds = (
             db.query(Prediction)
-            .filter(Prediction.created_at >= cutoff)
+            .filter(Prediction.created_at >= cutoff, visible_clause())
             .order_by(Prediction.forecaster_id, Prediction.created_at.desc())
             .all()
         )
