@@ -22,7 +22,13 @@ const boards = [
   ['tech+year up', `${UP}&sector=Technology&date_from=${y}-01-01&date_to=${today}`],
   ['x+energy acc', `${ACC}&source=x&sector=Energy`],
   ['site 100 rows default', `min_predictions=30`],
-  ['x+tech+short acc (not in list)', `${ACC}&source=x&sector=Technology&timeframe=short`],
+  ['x+tech+short acc', `${ACC}&source=x&sector=Technology&timeframe=short`],
+  ['youtube+healthcare+long up', `${UP}&source=youtube&sector=Healthcare&timeframe=long`],
+  ['x+energy+medium acc', `${ACC}&source=x&sector=Energy&timeframe=medium`],
+  ['wallst+financials+long up', `${UP}&source=wallst&sector=Financial%20Services&timeframe=long`],
+  ['wallst+utilities+medium acc', `${ACC}&source=wallst&sector=Utilities&timeframe=medium`],
+  ['2025+drops up', `${UP}&direction=bearish&date_from=${y - 1}-01-01&date_to=${y - 1}-12-31`],
+  ['not in list: wallst+tech+short+drops', `${UP}&source=wallst&sector=Technology&timeframe=short&direction=bearish`],
 ];
 const one = async (q) => {
   const t = Date.now();
