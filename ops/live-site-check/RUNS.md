@@ -4,3 +4,4 @@
 - 2026-12-25T01:53:41Z after Plan B v2c + insert 511 + PR 211 (main 8d6b760), with API dump
 - 2026-12-25T07:02:57Z after PR 214 + price fix + PR 213 (main e418433), with admin 404 + robots checks
 - 2026-12-25T07:19:40Z after merges 212/216/217 (main 44128cc), with /record + corrections list
+- 2026-12-25T10:04:15Z after notes restore (414) + 784528 re-check, main 3e15a07
