@@ -723,21 +723,28 @@ def build_sector_summary(direction: str, etf_ticker: str, sector_phrase: str | N
 
 
 def _calc_spy_return(pred_date, eval_date) -> float | None:
-    """Estimate S&P 500 return over the prediction window.
-    Uses SPY annualized avg of ~10%/year as benchmark since we can't
-    get historical prices on Railway (yfinance blocked, Finnhub candles blocked)."""
+    """S&P 500 (SPY) return over the call's window, in percent, from real
+    SPY closes (price_bars first, then the live price chain).
+
+    Until 2026-12 this returned a fixed ~10%/year estimate (0.038% a day)
+    for every window, so a call in a falling market was compared with a
+    made-up rise. It now returns None when either close is missing: no
+    index figure is better than an invented one. Do not reintroduce a
+    constant: tests/test_spy_return_real.py fails if the result depends
+    only on the number of days."""
     if not pred_date or not eval_date:
         return None
     try:
         d1 = pred_date.date() if hasattr(pred_date, 'date') else pred_date
         d2 = eval_date.date() if hasattr(eval_date, 'date') else eval_date
-        days = (d2 - d1).days
-        if days <= 0:
+        if (d2 - d1).days <= 0:
             return 0.0
-        # SPY ~10% annual = ~0.038% daily (compound)
-        daily_return = 0.00038
-        spy_return = round(((1 + daily_return) ** days - 1) * 100, 2)
-        return spy_return
+        prices = _fetch_history("SPY", None, None)
+        start = _closest_price(prices, d1)
+        end = _closest_price(prices, d2)
+        if not start or not end or start <= 0:
+            return None
+        return round((end / start - 1) * 100, 2)
     except Exception:
         return None
 
