@@ -60,6 +60,7 @@ def _f(x):
 
 def load_grouped(gdir):
     out = {}
+    closed = []
     for name in sorted(os.listdir(gdir)):
         if not (name.startswith("grouped_") and name.endswith(".json.gz")):
             continue
@@ -67,10 +68,18 @@ def load_grouped(gdir):
         with gzip.open(os.path.join(gdir, name), "rt") as f:
             payload = json.load(f)
         if "results" not in payload:
+            # A market holiday (e.g. Thanksgiving) comes back as a valid empty
+            # answer: status OK, resultsCount 0, no "results" key. Skip it as a
+            # closed day; anything else is still an unknown format.
+            if payload.get("status") == "OK" and payload.get("resultsCount") == 0:
+                closed.append(day)
+                continue
             raise SystemExit(f"unknown grouped format in {name}: keys {sorted(payload)[:5]}")
         out[day] = {r["T"]: float(r["c"]) for r in (payload.get("results") or []) if r.get("c") is not None}
     if not out:
         raise SystemExit(f"no grouped_*.json.gz files in {gdir}")
+    print(f"grouped: {len(out)} trading days loaded, {len(closed)} closed days skipped: "
+          f"{', '.join(d.isoformat() for d in closed) or 'none'}", flush=True)
     return out
 
 
