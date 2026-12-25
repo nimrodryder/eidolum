@@ -82,19 +82,36 @@ class TestWarmList(unittest.TestCase):
         boards = bw.warm_list(TODAY)
         keys = {lb.board_key(lb.board_args(**b)) for b in boards}
         self.assertEqual(len(keys), len(boards))
-        self.assertLessEqual(len(boards), lb.BOARD_ANSWERS_MAX // 2)
 
-    def test_the_slow_boards_from_the_live_sweep_are_in_it(self):
+    def test_the_cache_holds_every_warmed_and_asked_board_with_room_to_spare(self):
+        # Past the cap the oldest builds are dropped; the warmed boards must
+        # never be the ones that go.
+        room = len(bw.warm_list(TODAY)) + bw.ASKED_MAX
+        self.assertLessEqual(room + 50, lb.BOARD_ANSWERS_MAX)
+
+    def test_two_filter_boards_from_the_live_check_are_in_it(self):
+        # Live 2026-12-25: cold, 3.3-7.8 s each, two of them a 503 first.
         keys = {lb.board_key(lb.board_args(**b)) for b in bw.warm_list(TODAY)}
+        up = dict(limit=25, min_predictions=30)
+        acc = dict(limit=25, sort="accuracy")
         for b in (
-            dict(limit=25, min_predictions=30, sector="Utilities", direction="bearish"),
-            dict(limit=25, sort="accuracy", sector="Energy"),
-            dict(limit=25, sort="accuracy", source="wallst", sector="Healthcare"),
-            dict(limit=25, sort="accuracy", date_from="2026-01-01", date_to="2026-12-16"),
-            dict(limit=25, min_predictions=30, date_from="2025-01-01", date_to="2025-12-31"),
-            dict(min_predictions=30, sector="Technology"),  # the site's page
+            dict(acc, source="youtube", sector="Technology"),
+            dict(up, source="youtube", sector="Technology"),
+            dict(up, source="x", sector="Technology"),
+            dict(up, source="youtube", timeframe="short"),
+            dict(acc, sector="Healthcare", timeframe="short"),
+            dict(acc, source="x", sector="Energy"),
+            dict(up, source="wallst", date_from="2026-01-01", date_to="2026-12-16"),
         ):
             self.assertIn(lb.board_key(lb.board_args(**b)), keys, b)
+
+    def test_single_filter_boards_come_before_two_filter_boards(self):
+        boards = bw.warm_list(TODAY)
+        n = [sum(k in b for k in ("source", "sector", "timeframe", "direction", "date_from"))
+             for b in boards]
+        last_single = max(i for i, k in enumerate(n) if k <= 1)
+        first_new_pair = min(i for i, b in enumerate(boards) if n[i] == 2 and "timeframe" in b)
+        self.assertLess(last_single, first_new_pair)
 
     def test_the_plugin_sends_these_names_and_numbers(self):
         if not os.path.exists(SHAPE):
@@ -120,9 +137,54 @@ class TestWarmList(unittest.TestCase):
                 raise RuntimeError("boom")
             return True
 
+        bw._asked.clear()
         built, asked = bw.warm_once(TODAY, warm=warm)
         self.assertEqual(asked, len(bw.warm_list(TODAY)))
         self.assertEqual(built, asked - 1)
+
+    def test_a_board_someone_asked_for_is_built_in_the_next_round(self):
+        bw._asked.clear()
+        bw._listed = None
+        odd = lb.board_args(limit=25, sort="accuracy", source="x", sector="Energy",
+                            timeframe="short")
+        listed = lb.board_args(limit=25, sort="accuracy", source="x")
+        bw.note_asked(lb.board_key(odd), odd)
+        bw.note_asked(lb.board_key(listed), listed)  # already warmed: not kept twice
+        self.assertEqual(bw.asked_boards(), [odd])
+        boards = bw.round_list(TODAY)
+        self.assertEqual(boards[-1], odd)
+        self.assertEqual(len(boards), len(bw.warm_list(TODAY)) + 1)
+        bw._asked.clear()
+
+    def test_asked_boards_keep_the_newest(self):
+        bw._asked.clear()
+        bw._listed = set()
+        for i in range(bw.ASKED_MAX + 5):
+            a = lb.board_args(limit=26 + i % 75, period_days=i + 1)
+            bw.note_asked(lb.board_key(a), a)
+        got = bw.asked_boards()
+        self.assertEqual(len(got), bw.ASKED_MAX)
+        self.assertEqual(got[0]["period_days"], bw.ASKED_MAX + 5)  # newest first
+        self.assertNotIn(1, [g["period_days"] for g in got])
+        bw._asked.clear()
+        bw._listed = None
+
+    def test_a_request_is_noted_for_the_next_round(self):
+        bw._asked.clear()
+        bw._listed = set()
+        lb._board_answers.clear()
+        orig = hc._heavy
+        hc._heavy = lambda fn, gate: fn("bg-db")
+        try:
+            with patch.object(lb, "leaderboard_answer", return_value=[{"id": 1}]):
+                _endpoint(limit=25, source="youtube", sector="Technology", sort="accuracy")
+        finally:
+            hc._heavy = orig
+            lb._board_answers.clear()
+        self.assertEqual([(a["source"], a["sector"]) for a in bw.asked_boards()],
+                         [("youtube", "Technology")])
+        bw._asked.clear()
+        bw._listed = None
 
     def test_off_switch(self):
         with patch.dict(os.environ, {"BOARD_WARMUP": "off"}), \

@@ -121,10 +121,19 @@ class TestCachedHeavy(unittest.TestCase):
         self.assertEqual(out, ["x"] * 3)
         self.assertLess(time.time() - t0, 0.8)  # not one after another
 
-    def test_cache_size_is_capped(self):
-        cache = {i: ("x", time.time()) for i in range(3)}
+    def test_cache_size_is_capped_by_dropping_the_oldest_build(self):
+        # It used to empty the whole cache, warmed boards and all (2026-12-25).
+        now = time.time()
+        cache = {0: ("x", now - 30), 1: ("x", now - 90), 2: ("x", now - 10)}
         hc.cached_heavy(cache, "new", 60, SlowBuild(0, "y"), max_size=3, wait_s=1)
-        self.assertEqual(cache, {"new": cache["new"]})
+        self.assertEqual(sorted(cache, key=str), [0, 2, "new"])
+
+    def test_rebuilding_a_key_that_is_there_drops_nothing(self):
+        now = time.time()
+        cache = {0: ("x", now - 900), 1: ("x", now - 900), 2: ("x", now - 900)}
+        hc.build_now(cache, 1, SlowBuild(0, "y"), max_size=3, timeout=2)
+        self.assertEqual(sorted(cache), [0, 1, 2])
+        self.assertEqual(cache[1][0], "y")
 
 
 if __name__ == "__main__":
