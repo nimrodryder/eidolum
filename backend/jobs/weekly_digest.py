@@ -227,14 +227,18 @@ def send_weekly_digest(db: Session):
 
 def _gather_site_digest(db: Session) -> dict:
     week_ago = datetime.utcnow() - timedelta(days=7)
+    from services.prediction_visibility import visible_where_sql
+    vis = visible_where_sql("p")
+    vis_t = visible_where_sql("predictions")
 
     # Best calls this week (top 5 by actual_return)
-    best_rows = db.execute(sql_text("""
+    best_rows = db.execute(sql_text(f"""
         SELECT p.ticker, p.direction, p.target_price, p.entry_price,
                p.actual_return, p.outcome, f.name as forecaster, f.id as fid
         FROM predictions p JOIN forecasters f ON f.id = p.forecaster_id
         WHERE p.evaluated_at >= :since AND p.actual_return IS NOT NULL
           AND p.outcome IN ('correct', 'hit')
+          AND {vis}
         ORDER BY p.actual_return DESC LIMIT 5
     """), {"since": week_ago}).fetchall()
 
@@ -243,11 +247,12 @@ def _gather_site_digest(db: Session) -> dict:
              "outcome": r[5], "forecaster": r[6], "forecaster_id": r[7]} for r in best_rows]
 
     # Biggest misses (bottom 3 by actual_return)
-    worst_rows = db.execute(sql_text("""
+    worst_rows = db.execute(sql_text(f"""
         SELECT p.ticker, p.direction, p.actual_return, p.outcome, f.name, f.id
         FROM predictions p JOIN forecasters f ON f.id = p.forecaster_id
         WHERE p.evaluated_at >= :since AND p.actual_return IS NOT NULL
           AND p.outcome IN ('incorrect', 'miss')
+          AND {vis}
         ORDER BY p.actual_return ASC LIMIT 3
     """), {"since": week_ago}).fetchall()
 
@@ -271,12 +276,12 @@ def _gather_site_digest(db: Session) -> dict:
     # Most divided ticker (closest to 50/50)
     divided = None
     try:
-        div_rows = db.execute(sql_text("""
+        div_rows = db.execute(sql_text(f"""
             SELECT ticker, COUNT(*) as total,
                    SUM(CASE WHEN direction='bullish' THEN 1 ELSE 0 END) as bull,
                    SUM(CASE WHEN direction='bearish' THEN 1 ELSE 0 END) as bear,
                    SUM(CASE WHEN direction='neutral' THEN 1 ELSE 0 END) as hold
-            FROM predictions WHERE outcome = 'pending'
+            FROM predictions WHERE outcome = 'pending' AND {vis_t}
             GROUP BY ticker HAVING COUNT(*) >= 10
             ORDER BY ABS(SUM(CASE WHEN direction='bullish' THEN 1 ELSE 0 END) * 1.0 / COUNT(*) - 0.5) ASC
             LIMIT 1
@@ -292,14 +297,14 @@ def _gather_site_digest(db: Session) -> dict:
 
     # Quick stats
     new_preds = db.execute(sql_text(
-        "SELECT COUNT(*) FROM predictions WHERE prediction_date >= :since"
+        f"SELECT COUNT(*) FROM predictions WHERE prediction_date >= :since AND {vis_t}"
     ), {"since": week_ago}).scalar() or 0
     scored_count = db.execute(sql_text(
-        "SELECT COUNT(*) FROM predictions WHERE evaluated_at >= :since AND outcome != 'pending'"
+        f"SELECT COUNT(*) FROM predictions WHERE evaluated_at >= :since AND outcome != 'pending' AND {vis_t}"
     ), {"since": week_ago}).scalar() or 0
-    most_predicted = db.execute(sql_text("""
+    most_predicted = db.execute(sql_text(f"""
         SELECT ticker, COUNT(*) as c FROM predictions
-        WHERE prediction_date >= :since GROUP BY ticker ORDER BY c DESC LIMIT 1
+        WHERE prediction_date >= :since AND {vis_t} GROUP BY ticker ORDER BY c DESC LIMIT 1
     """), {"since": week_ago}).first()
 
     return {

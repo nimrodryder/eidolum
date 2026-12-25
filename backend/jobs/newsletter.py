@@ -102,9 +102,10 @@ def run_newsletter(db: Session):
 
     # Recent predictions (last 24h)
     since = datetime.utcnow() - timedelta(days=1)
+    from services.prediction_visibility import visible_clause
     recent = (
         db.query(Prediction)
-        .filter(Prediction.prediction_date >= since)
+        .filter(Prediction.prediction_date >= since, visible_clause())
         .order_by(Prediction.prediction_date.desc())
         .limit(10)
         .all()

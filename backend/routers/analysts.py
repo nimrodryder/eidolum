@@ -404,6 +404,7 @@ def analyst_accuracy_history(request: Request, name: str, db: Session = Depends(
             Prediction.forecaster_id == f.id,
             Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
             Prediction.evaluation_date.isnot(None),
+            visible_clause(include_alt_sources=True),
         )
         .order_by(Prediction.evaluation_date.asc())
         .all()

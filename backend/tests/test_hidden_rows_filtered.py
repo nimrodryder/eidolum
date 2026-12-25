@@ -166,3 +166,65 @@ def test_rechecked_calls_get_no_vote_in_investor_picks():
     assert "not_rechecking_sql('p')" in src
     from services.prediction_visibility import not_rechecking_sql
     assert "LIKE 'rechecking%'" in not_rechecking_sql("p")
+
+
+# 2026-12-25: ORM chains and jobs the SQL-string scan above does not reach.
+# Each one counted or mailed hidden rows: per-forecaster cached stats (run
+# after every evaluation, so the nightly filtered refresh was undone until
+# the next night), the hot/cold streak and overall stats behind power
+# rankings / newsletter / bet-against, the follower alert email, the weekly
+# digest's best and worst calls, the newsletter's recent calls, the new-call
+# notification, the hourly rank snapshot and the accuracy-history chart.
+ORM_AND_JOB_CASES = [
+    ("utils/__init__.py", "compute_forecaster_stats"),
+    ("utils/__init__.py", "compute_streak"),
+    ("utils/__init__.py", "recalculate_forecaster_stats"),
+    ("jobs/leaderboard_refresh.py", "run_leaderboard_refresh"),
+    ("routers/follows.py", "trigger_alerts"),
+    ("routers/power_rankings.py", "_compute_rankings"),
+    ("routers/analysts.py", "analyst_accuracy_history"),
+    ("jobs/weekly_digest.py", "_gather_site_digest"),
+    ("jobs/newsletter.py", "run_newsletter"),
+    ("jobs/analyst_notifications.py", "run_analyst_notifications"),
+]
+
+
+def _prediction_query_chains(body):
+    """Each db.query(Prediction) chain up to its .all()/.first()/.count()."""
+    for m in re.finditer(r"db\.query\(Prediction\)", body):
+        end = re.search(r"\.(all|first|count|one|scalar)\(\)", body[m.end():])
+        yield body[m.start(): m.end() + (end.end() if end else 600)]
+
+
+def test_orm_queries_and_jobs_use_the_rule():
+    for rel, fn in ORM_AND_JOB_CASES:
+        body = _func_source(rel, fn)
+        chains = list(_prediction_query_chains(body))
+        # Triple-quoted SQL and one-line "SELECT ..." strings alike.
+        sqls = [a or b for a, b in re.findall(r'"""(.*?)"""|"(SELECT [^"\n]*)"', body, re.S)]
+        sqls = [s for s in sqls if re.search(r"FROM\s+predictions", s, re.I)]
+        assert chains or sqls, (rel, fn, "no query on predictions found")
+        for c in chains:
+            assert "visible_clause(" in c, (rel, fn, c[:120])
+        for s in sqls:
+            assert "{vis" in s or "visible_where_sql" in s, (rel, fn, s[:120])
+
+
+def test_cached_stats_keep_the_nightly_rows():
+    """The per-forecaster recount must count the same rows as the nightly
+    refresh_all_forecaster_stats: every hide flag, the YouTube-second rule
+    with stored-transcript calls kept, no insider/congress rows."""
+    body = _func_source("utils/__init__.py", "recalculate_forecaster_stats")
+    assert "visible_clause()" in body
+    assert "youtube_haiku_v1" not in body      # older, stricter YouTube rule: totals flip-flopped
+    nightly = _func_source("jobs/historical_evaluator.py", "refresh_all_forecaster_stats")
+    assert "alt_source_exclusion_sql" in nightly and "YT_VISIBLE_FILTER_SQL" in nightly
+
+
+def test_visible_clause_compiles_into_an_orm_query():
+    from sqlalchemy import select
+    from models import Prediction
+    from services.prediction_visibility import visible_clause
+    sql = str(select(Prediction.id).where(visible_clause()))
+    assert "predictions.is_no_gradeable_claim" in sql
+    assert "'insider', 'congress'" in sql
