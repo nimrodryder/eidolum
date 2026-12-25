@@ -67,7 +67,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.5"
+SCRIPT_VERSION = "2026-12-25.6"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -138,6 +138,21 @@ def plan_hold(r: dict, new_dir: str, sentiment: str | None) -> str | None:
 # (version .5) the dry run plans those 3,595 rows too; without it they stay
 # held as in .4.
 BOOT_WRITER_REMOVED = [False]
+
+
+def verdict_explained(r: dict, writer_fit: str, rebuilt_old, rebuilt_new) -> bool:
+    """Does a rebuild explain the stored verdict?
+
+    Normally: the rebuild with the OLD direction gives the stored verdict.
+    The boot block set direction = 'neutral' WITHOUT re-scoring (12-25 run 4:
+    1,421 of 1,430 held boot rows), so their stored verdict was scored with the
+    rating's direction: for those, a rebuild with the NEW (rating) direction
+    that gives the stored verdict explains it too, and the fix is direction
+    only (the verdict does not change)."""
+    if rebuilt_old == r["outcome"]:
+        return True
+    return (writer_fit == "boot_phase3" and r["direction"] == "neutral"
+            and rebuilt_new == r["outcome"])
 
 
 # ----------------------------------------------------------------- loading
@@ -272,7 +287,8 @@ def build_plan(cur, mism, splits):
                 else:
                     line["status"] = "rescored"
                     line["new_outcome"] = res["outcome"]
-                    line["rebuilt_old_matches_stored"] = old.get("outcome") == r["outcome"]
+                    line["rebuilt_old_matches_stored"] = verdict_explained(r, line["writer_fit"], old.get("outcome"),
+                                                                           res["outcome"])
                     from services.call_alpha import call_alpha
                     from services.eval_caps import bounded_return
                     ret = bounded_return(-res["raw_move"] if new == "bearish" else res["raw_move"], r["window_days"])
@@ -535,6 +551,20 @@ def _refresh_stats():
     if os.environ.get("SKIP_STATS_REFRESH") == "1":
         wf.log("stats refresh skipped (SKIP_STATS_REFRESH=1): boards show stale accuracy until the worker refresh ends")
         return
+    try:
+        # A call that goes neutral -> bullish/bearish has no 13-week row yet
+        # (12-25 run 4: 159 in the board window). The worker's job fills
+        # missing rows every 6 h; run that same job now so boards and the
+        # live re-check see them. Insert-only, idempotent.
+        from database import BgSessionLocal
+        from jobs.refresh_alpha_13w import refresh_alpha_13w
+        db = BgSessionLocal()
+        try:
+            wf.log(f"alpha_13w fill: {refresh_alpha_13w(db)}")
+        finally:
+            db.close()
+    except Exception as e:
+        wf.log(f"alpha_13w fill FAILED ({e}); the worker job fills missing rows within 6 h")
     try:
         from jobs.historical_evaluator import refresh_all_forecaster_stats
         wf.log("refreshing cached forecaster stats (can take a while) ...")

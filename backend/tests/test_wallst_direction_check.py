@@ -45,6 +45,17 @@ class TestPure(unittest.TestCase):
         self.assertEqual(wd.plan_hold(row(target_price=15.0), "bullish", "bullish"), "rating_and_target_disagree")
         self.assertEqual(wd.plan_hold(row(entry_price=23.6), "bullish", "bullish"), "boot_phase3_would_undo")
 
+    def test_boot_row_scored_before_it_was_set_neutral(self):
+        """12-25 run 4: the boot block set direction neutral without a
+        re-score, so the stored verdict matches a rebuild with the RATING's
+        direction, not with 'neutral' (1,421 of 1,430 rows were held)."""
+        r = row(direction="neutral", entry_price=23.5, outcome="hit")
+        self.assertTrue(wd.verdict_explained(r, "boot_phase3", "miss", "hit"))
+        self.assertFalse(wd.verdict_explained(r, "boot_phase3", "miss", "miss"))
+        # other writers keep the strict rule
+        self.assertFalse(wd.verdict_explained(row(outcome="hit"), "old_target_rule", "miss", "hit"))
+        self.assertTrue(wd.verdict_explained(row(outcome="hit"), "old_target_rule", "hit", "miss"))
+
     def test_boot_hold_lifts_only_with_the_flag(self):
         """12-25: PR 224 removed the boot block; .5 plans its 3,595 rows only
         when --boot-writer-removed is given. The other holds stay."""
