@@ -179,7 +179,8 @@ class ReaderGate(_Tmp):
     def test_a_video_is_not_read_when_the_folder_is_not_named(self):
         self.env(EVIDENCE_DIR=None, EVIDENCE_GATE=None)
         result, classify = self._run(rich())
-        self.assertEqual(result, (0, 0, ef.HELD_STATUS))
+        # not read; what is recorded for it is pinned in test_evidence_server.py
+        self.assertIn(result, ((0, 0, ef.HELD_STATUS), (0, 0, ef.HANDED_OVER_STATUS)))
         classify.assert_not_called()
 
     def test_a_video_is_not_read_when_its_fetch_has_no_times(self):

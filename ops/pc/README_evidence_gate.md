@@ -107,3 +107,20 @@ daily health email (`jobs/health_alert.py`):
    command that provides the database address in the environment). It is one
    small upsert an hour into the production database, so it needs the owner's
    own approval; until then the email shows only line 1.
+
+## The server (no evidence folder)
+
+The server worker runs the channel monitor every 30 minutes and the history
+backfill every hour (`backend/worker.py`). Checked 2026-12-25 (read only, the
+database and the server's log): every transcript fetch there fails at the
+proxy, the video is recorded with its ProxyError status, nothing is read and
+no call is inserted; those rows are the queue the collection PC's reader
+works through. The gate does not touch that path.
+
+If a fetch on the server ever succeeds, the server still may not read the
+video, because it has nowhere to keep the caption times. It records the video
+as `queued_pc` (`evidence_files.held_status()`), which the PC's reader takes
+first, and stores nothing else. The history backfill has its own copy of the
+per-video function; it carries the same gate, and a test fails if any reader
+in `jobs/` fetches and classifies without it. Reading videos on the server
+again needs a durable place for the times first (not the container's disk).

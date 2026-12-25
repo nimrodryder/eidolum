@@ -1517,7 +1517,7 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
         # jobs/evidence_files.py). A video whose times are not on disk is
         # not read and not recorded; it stays queued and is tried again.
         if not evidence_files.times_kept(video_id, rich):
-            return 0, 0, evidence_files.HELD_STATUS
+            return 0, 0, evidence_files.held_status()
         transcript_data = rich
         text = rich["text"]
         transcript_status = rich.get("lang") or "ok"
@@ -1527,7 +1527,7 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
         text, transcript_status = fetch_transcript(video_id)
         # Plain text carries no line times. Same gate.
         if text and not evidence_files.text_without_times(video_id):
-            return 0, 0, evidence_files.HELD_STATUS
+            return 0, 0, evidence_files.held_status()
 
     # Evidence preservation (ship #13) — store the full transcript with
     # a SHA256 hash at capture time. Safe to call every run: ON CONFLICT

@@ -24,6 +24,11 @@ happen without it"). Video collection may not run without the time-keeping:
     the caption lines are not on disk afterwards, the video is not passed on
     to reading or to the database. It is written to held_no_times.jsonl and
     stays in the queue, so it is tried again.
+  - A reader on a machine with no evidence folder at all (the server's
+    channel monitor and history backfill) cannot keep times, so it reads no
+    video: one it managed to fetch is recorded as "queued_pc" (held_status())
+    and the collection machine's reader takes it from there. A fetch that
+    failed is recorded with its error exactly as before the gate.
 
 A video whose times are already on disk and that was never read (a restart
 between the fetch and the reading) is taken from that file by load_rich(),
@@ -64,6 +69,11 @@ HELD_LOG_NAME = "held_no_times.jsonl"
 # What _process_one_video returns for a held video. It is never written to
 # youtube_videos, so the video keeps the status it had and is read again.
 HELD_STATUS = "times_not_kept"
+# What a reader with no evidence folder at all (the server) records for a
+# video it fetched and may not read. It is the status the collection
+# machine's reader takes into its queue first, so the video is read there,
+# with its times, and is not fetched here again every cycle.
+HANDED_OVER_STATUS = "queued_pc"
 TAG = "[evidence-files]"
 
 
@@ -305,13 +315,30 @@ def _real_times(rich: dict | None) -> bool:
     return len(starts) == 1 or any(s > 0 for s in starts)
 
 
+def held_status() -> str:
+    """The status a reader returns for a video the gate did not let through.
+
+    HELD_STATUS on a machine that has an evidence folder (the video is not
+    recorded and is tried again, e.g. after a full disk). HANDED_OVER_STATUS
+    on a machine with no folder at all: that reader can never keep the
+    times, so the video is recorded for the collection machine instead of
+    being fetched again and again here.
+    """
+    if gate_on() and evidence_dir() is None:
+        return HANDED_OVER_STATUS
+    return HELD_STATUS
+
+
 def hold(video_id: str, reason: str) -> None:
     """Write down that a video was held back. Never raises."""
-    print(f"{TAG} HELD video={video_id}: {reason}. Not read, not written to the "
-          f"database; it stays queued and is tried again.", flush=True)
     base = evidence_dir()
     if base is None:
+        print(f"{TAG} NOT READ HERE video={video_id}: {reason}. This reader has no "
+              f"evidence folder; the video is recorded as {HANDED_OVER_STATUS} for "
+              f"the collection machine.", flush=True)
         return
+    print(f"{TAG} HELD video={video_id}: {reason}. Not read, not written to the "
+          f"database; it stays queued and is tried again.", flush=True)
     try:
         base.mkdir(parents=True, exist_ok=True)
         with open(base / HELD_LOG_NAME, "a", encoding="utf-8") as fh:
