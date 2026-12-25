@@ -109,6 +109,23 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
         flush=True,
     )
 
+    # Scoring brake (2026-12-25, off unless PRICE_BARS_CHECK_BRAKE=on): when
+    # the last daily price_bars check failed (weekend rows, a repeated day,
+    # missing days, or SPY disagreeing with a second source), score nothing
+    # rather than lock verdicts on a broken price table.
+    try:
+        from services.price_bars_check import brake_on
+        _bdb = SessionLocal()
+        try:
+            if brake_on(_bdb):
+                print("[HistEval] BRAKE: last price_bars check failed — scoring nothing this run", flush=True)
+                return {"braked": True, "tickers_processed": 0, "predictions_scored": 0,
+                        "correct": 0, "incorrect": 0, "remaining_tickers": 0}
+        finally:
+            _bdb.close()
+    except Exception as e:
+        print(f"[HistEval] price_bars brake read failed (scoring continues): {e}", flush=True)
+
     _history_cache.clear()  # Clear between batches
     now = datetime.utcnow()
 
@@ -1048,11 +1065,14 @@ def _fetch_history(ticker: str, start, end, force_equity: bool = False) -> dict:
         prices = fetch(ticker)
         if prices:
             # Write-through to price_bars so future calls hit the L2 cache.
-            try:
-                from services.price_store import persist_bars_bulk
-                persist_bars_bulk(ticker, prices, source="live_eval")
-            except Exception as e:
-                print(f"[HistEval] price_store write failed for {ticker}: {e}", flush=True)
+            # Never for a live quote (Finnhub, marked "_current"): it is
+            # today's intraday or yesterday's price, not today's close.
+            if "_current" not in prices:
+                try:
+                    from services.price_store import persist_bars_bulk
+                    persist_bars_bulk(ticker, prices, source="live_eval")
+                except Exception as e:
+                    print(f"[HistEval] price_store write failed for {ticker}: {e}", flush=True)
             if local:
                 prices = {**local, **prices}
             _history_cache[cache_key] = prices

@@ -1,0 +1,235 @@
+"""Daily sanity check of price_bars, the table every verdict is scored from.
+
+Why (2026-12-25): from 10 Dec 2026 the nightly Massive job stored each day's
+bars one calendar day late (bar date read from the feed's end-of-window
+timestamp in UTC). Saturdays got Friday's close, weekdays got the previous
+day's close, and Mondays went missing. Nothing noticed for two weeks; a
+hand comparison with Yahoo found it. Each of these checks alone would have
+fired on the first bad night:
+
+  1. weekend rows      no US stock has a Saturday or Sunday close
+  2. full repeats      a guard ticker's bar equal in open, high, low, close
+                       AND volume to its previous bar (two real trading days
+                       never match on all five)
+  3. missing days      a trading day (weekday, not an NYSE holiday) with no
+                       SPY bar, older than the nightly job's normal lag
+  4. second source     SPY's last closes compared with Tiingo (free key we
+                       already hold); a date-shifted table disagrees on
+                       nearly every day
+
+Read-only on price_bars. The worker job keeps the result in
+config['price_bars_check_last'] (JSON) and the daily health email shows each
+check as a red/green line. PRICE_BARS_CHECK_BRAKE=on makes the evaluator
+score nothing while the last check failed (off by default).
+
+Run by hand: python -m services.price_bars_check
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import text as sql_text
+
+GUARD_TICKERS = ("SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META")
+LOOKBACK_DAYS = 21
+SECOND_SOURCE_TICKER = "SPY"
+SECOND_SOURCE_TOL = 0.0025          # 0.25%: same close from two feeds agrees to cents
+CONFIG_KEY = "price_bars_check_last"
+
+# NYSE full-day closures. Update once a year (source: nyse.com holidays page).
+NYSE_HOLIDAYS = {
+    date(2026, 1, 1), date(2026, 1, 19), date(2026, 2, 16), date(2026, 4, 3),
+    date(2026, 5, 25), date(2026, 6, 19), date(2026, 7, 3), date(2026, 9, 7),
+    date(2026, 11, 26), date(2026, 12, 25),
+    date(2027, 1, 1), date(2027, 1, 18), date(2027, 2, 15), date(2027, 3, 26),
+    date(2027, 5, 31), date(2027, 6, 18), date(2027, 7, 5), date(2027, 9, 6),
+    date(2027, 11, 25), date(2027, 12, 24),
+}
+
+
+def is_trading_day(d: date) -> bool:
+    return d.weekday() < 5 and d not in NYSE_HOLIDAYS
+
+
+def expected_trading_days(start: date, end: date) -> list[date]:
+    out, d = [], start
+    while d <= end:
+        if is_trading_day(d):
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+# ---------------------------------------------------------------- pure checks
+# Each takes plain rows so it can be unit-tested without a database.
+
+def find_weekend_rows(rows) -> list:
+    """rows: iterable of (ticker, bar_date). Returns the weekend ones."""
+    return [(t, d) for t, d in rows if d.weekday() >= 5]
+
+
+def find_full_repeats(rows) -> list:
+    """rows: (ticker, bar_date, open, high, low, close, volume) sorted by
+    ticker, bar_date. Returns (ticker, bar_date, prev_date) where all five
+    values equal the ticker's previous bar."""
+    out, prev = [], {}
+    for t, d, o, h, l, c, v in rows:
+        p = prev.get(t)
+        if p is not None and v is not None and v > 0:
+            po, ph, pl, pc, pv, pd = p
+            if (o, h, l, c, v) == (po, ph, pl, pc, pv) and None not in (o, h, l):
+                out.append((t, d, pd))
+        prev[t] = (o, h, l, c, v, d)
+    return out
+
+
+def find_missing_days(have: set, start: date, end: date) -> list[date]:
+    return [d for d in expected_trading_days(start, end) if d not in have]
+
+
+def compare_second_source(ours: dict, theirs: dict, tol: float = SECOND_SOURCE_TOL) -> list:
+    """ours/theirs: {date: close}. Returns (date, ours, theirs) that disagree
+    by more than tol, for dates both sides have."""
+    bad = []
+    for d in sorted(set(ours) & set(theirs)):
+        a, b = float(ours[d]), float(theirs[d])
+        if b > 0 and abs(a - b) / b > tol:
+            bad.append((d, a, b))
+    return bad
+
+
+# ---------------------------------------------------------------- DB + feed
+
+def _tiingo_closes(ticker: str, start: date, end: date) -> dict | None:
+    key = os.getenv("TIINGO_API_KEY", "").strip()
+    if not key:
+        return None
+    try:
+        import httpx
+        r = httpx.get(
+            f"https://api.tiingo.com/tiingo/daily/{ticker}/prices",
+            params={"startDate": start.isoformat(), "endDate": end.isoformat(),
+                    "columns": "date,close", "token": key},
+            headers={"Content-Type": "application/json"}, timeout=20,
+        )
+        if r.status_code != 200:
+            return None
+        out = {}
+        for row in r.json() or []:
+            ds = (row.get("date") or "")[:10]
+            if ds and row.get("close"):
+                out[date.fromisoformat(ds)] = float(row["close"])
+        return out
+    except Exception:
+        return None
+
+
+def run_check(db, today: date | None = None, second_source=_tiingo_closes) -> dict:
+    today = today or datetime.utcnow().date()
+    since = today - timedelta(days=LOOKBACK_DAYS)
+    res: dict = {"checked_at": datetime.utcnow().isoformat(timespec="seconds"),
+                 "since": since.isoformat(), "checks": {}}
+
+    n_weekend = db.execute(sql_text("""
+        SELECT COUNT(*) FROM price_bars
+         WHERE bar_date >= :s AND EXTRACT(ISODOW FROM bar_date) IN (6, 7)
+    """), {"s": since}).scalar() or 0
+    sample = db.execute(sql_text("""
+        SELECT bar_date, COUNT(*) FROM price_bars
+         WHERE bar_date >= :s AND EXTRACT(ISODOW FROM bar_date) IN (6, 7)
+         GROUP BY 1 ORDER BY 1
+    """), {"s": since}).fetchall()
+    res["checks"]["weekend_rows"] = {
+        "ok": n_weekend == 0, "count": int(n_weekend),
+        "dates": {str(d): int(n) for d, n in sample}}
+
+    rows = db.execute(sql_text("""
+        SELECT ticker, bar_date, open, high, low, close, volume FROM price_bars
+         WHERE ticker = ANY(:t) AND bar_date >= :s ORDER BY ticker, bar_date
+    """), {"t": list(GUARD_TICKERS), "s": since - timedelta(days=7)}).fetchall()
+    norm = [(r[0], r[1], *(float(x) if x is not None else None for x in r[2:6]),
+             int(r[6]) if r[6] is not None else None) for r in rows]
+    reps = [x for x in find_full_repeats(norm) if x[1] >= since]
+    res["checks"]["full_repeats"] = {
+        "ok": not reps, "count": len(reps),
+        "rows": [f"{t} {d} = {pd}" for t, d, pd in reps[:20]]}
+
+    spy = {r[1]: r[5] for r in norm if r[0] == SECOND_SOURCE_TICKER}
+    # The nightly job stores day D at ~02:00 UTC on D+1; allow two days.
+    missing = find_missing_days(set(spy), since, today - timedelta(days=2))
+    res["checks"]["missing_days"] = {
+        "ok": not missing, "count": len(missing), "dates": [str(d) for d in missing]}
+
+    theirs = second_source(SECOND_SOURCE_TICKER, since, today) if second_source else None
+    if theirs is None:
+        res["checks"]["second_source"] = {"ok": True, "skipped": "no second source reachable"}
+    else:
+        bad = compare_second_source({d: c for d, c in spy.items() if c is not None}, theirs)
+        res["checks"]["second_source"] = {
+            "ok": not bad, "count": len(bad), "compared": len(set(spy) & set(theirs)),
+            "rows": [f"{d} ours {a:.2f} vs {b:.2f}" for d, a, b in bad[:20]]}
+
+    res["ok"] = all(c.get("ok") for c in res["checks"].values())
+    return res
+
+
+def save_result(db, res: dict) -> None:
+    db.execute(sql_text("""
+        INSERT INTO config (key, value) VALUES (:k, :v)
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+    """), {"k": CONFIG_KEY, "v": json.dumps(res, default=str)})
+    db.commit()
+
+
+def last_result(db) -> dict | None:
+    try:
+        row = db.execute(sql_text("SELECT value FROM config WHERE key = :k"),
+                         {"k": CONFIG_KEY}).first()
+        return json.loads(row[0]) if row and row[0] else None
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def brake_on(db) -> bool:
+    """True when PRICE_BARS_CHECK_BRAKE=on and the last check failed."""
+    if os.getenv("PRICE_BARS_CHECK_BRAKE", "off").lower() not in ("on", "true", "1", "yes"):
+        return False
+    last = last_result(db)
+    return bool(last) and not last.get("ok", True)
+
+
+def health_lines(db) -> list[tuple[str, bool, str]]:
+    """(name, ok, detail) for the daily health email."""
+    last = last_result(db)
+    if not last:
+        if os.getenv("PRICE_BARS_CHECK_ENABLED", "off").lower() in ("on", "true", "1", "yes"):
+            return [("טבלת המחירים: בדיקה יומית", False, "הבדיקה לא רצה עדיין")]
+        return []
+    out = []
+    names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
+             "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני"}
+    for k, c in last.get("checks", {}).items():
+        if c.get("skipped"):
+            detail = c["skipped"]
+        else:
+            items = c.get("rows") or c.get("dates") or []
+            if isinstance(items, dict):
+                items = list(items)
+            detail = f"{c.get('count', 0)}" + (": " + ", ".join(items[:5]) if items else "")
+        out.append((f"טבלת המחירים: {names.get(k, k)}", bool(c.get("ok")), detail))
+    return out
+
+
+if __name__ == "__main__":
+    from database import BgSessionLocal
+    _db = BgSessionLocal()
+    try:
+        print(json.dumps(run_check(_db), indent=1, default=str))
+    finally:
+        _db.close()
