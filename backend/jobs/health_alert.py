@@ -136,6 +136,19 @@ def build_report(db, now: datetime | None = None) -> dict:
         except Exception:
             pass
 
+    # 8. price_bars sanity (weekend rows, repeated days, missing days, SPY vs a
+    # second source). Added 2026-12-25 after a two-week one-day shift.
+    try:
+        from services.price_bars_check import health_lines
+        for name, ok, detail in health_lines(db):
+            checks.append(_check(name, ok, detail))
+    except Exception as e:
+        log.warning(f"[HealthAlert] price_bars check read failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
     red = [c for c in checks if not c["ok"]]
     info = []
     # Info only (never red): is anyone using the AI-assistant plug-in?
