@@ -19,7 +19,10 @@ Writes nothing to the database: one READ ONLY transaction, 60 s per statement.
 Output: OUT/a_calls.csv, OUT/b_relabel.csv, OUT/b_calls.csv, OUT/summary.txt.
 
     python3 scripts/price_bars_followup_readonly.py PLAN_DIR --grouped GDIR --out OUT
-        [--stage-a ~/wallst-fix/run5/backup_20261223T120003Z.json.gz]
+        [--stage-a ~/wallst-fix/run5/backup_20261223T120003Z.json.gz] [--files-only]
+
+Every input file is read and checked before the first database query;
+--files-only stops there and never connects.
 """
 import argparse
 import csv
@@ -105,20 +108,67 @@ def implied_exit(entry, ret, direction):
     return x if x > 0 else None
 
 
+def _need_cols(path, rows_iter_header, cols):
+    missing = [c for c in cols if c not in (rows_iter_header or [])]
+    if missing:
+        raise SystemExit(f"{path}: missing columns {missing} (has {rows_iter_header})")
+
+
+def load_files(a):
+    """Read and check every input file before any database contact."""
+    p = os.path.join(a.plan_dir, "rescore_plan.csv")
+    rd = csv.DictReader(open(p))
+    _need_cols(p, rd.fieldnames, ["id", "ticker", "kind", "old_outcome", "old_return", "new_outcome", "new_return"])
+    resc = [r for r in rd if r["kind"] in ("held_not_reproduced", "held_hand_check", "held_ticker")]
+    for r in resc:
+        int(r["id"])
+    p = os.path.join(a.plan_dir, "held_bars.csv")
+    rd = csv.DictReader(open(p))
+    _need_cols(p, rd.fieldnames, ["ticker"])
+    held_t = sorted({r["ticker"] for r in rd})
+    grouped = load_grouped(a.grouped)
+    sa = stage_a_ids(a.stage_a)
+
+    # the old (pre-fix) values of rows the repair changed. Inserts carry
+    # old = null (there was no row before): nothing to compare, skip them.
+    tks = {r["ticker"].upper() for r in resc}
+    p = os.path.join(a.plan_dir, "bars_plan.csv")
+    rd = csv.DictReader(open(p))
+    _need_cols(p, rd.fieldnames, ["action", "ticker", "bar_date", "old", "new"])
+    old_bars = defaultdict(list)
+    n_by_action = Counter()
+    for row in rd:
+        n_by_action[row["action"]] += 1
+        o = json.loads(row["old"]) if row.get("old") else None
+        if row["action"] == "insert":
+            if o is not None:
+                raise SystemExit(f"{p}: insert row with old values: {row}")
+            continue
+        if not (isinstance(o, list) and len(o) >= 6 and o[3] is not None):
+            raise SystemExit(f"{p}: {row['action']} row without old values: {row}")
+        if row["ticker"].upper() in tks:
+            old_bars[row["ticker"].upper()].append((date.fromisoformat(row["bar_date"]), float(o[3]), f"old:{o[5]}"))
+    print(f"files: rescore held {len(resc)} ({dict(Counter(r['kind'] for r in resc))}), held tickers {len(held_t)}, "
+          f"bars_plan {dict(n_by_action)}, old bars on held-call tickers {sum(map(len, old_bars.values()))}, "
+          f"stage A ids {len(sa) if sa is not None else 'not given'}", flush=True)
+    return resc, held_t, grouped, sa, old_bars
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("plan_dir")
     ap.add_argument("--grouped", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--stage-a")
+    ap.add_argument("--files-only", action="store_true",
+                    help="read and check every input file, then stop before connecting to the database")
     a = ap.parse_args()
-    os.makedirs(a.out, exist_ok=True)
 
-    resc = [r for r in csv.DictReader(open(os.path.join(a.plan_dir, "rescore_plan.csv")))
-            if r["kind"] in ("held_not_reproduced", "held_hand_check", "held_ticker")]
-    held_t = sorted({r["ticker"] for r in csv.DictReader(open(os.path.join(a.plan_dir, "held_bars.csv")))})
-    grouped = load_grouped(a.grouped)
-    sa = stage_a_ids(a.stage_a)
+    resc, held_t, grouped, sa, old_bars = load_files(a)
+    if a.files_only:
+        print("files-only: all input files read and checked; no database connection made.", flush=True)
+        return
+    os.makedirs(a.out, exist_ok=True)
 
     con = psycopg2.connect(os.environ["DATABASE_URL"])
     con.set_session(readonly=True)
@@ -142,18 +192,12 @@ def main():
     closes = defaultdict(list)
     for r in cur.fetchall():
         closes[r["tk"]].append((r["bar_date"], float(r["close"]), f"{r['tbl']}:{r['source']}"))
-    # the old (pre-fix) values of rows the repair changed
-    old_bars = defaultdict(list)
-    for row in csv.DictReader(open(os.path.join(a.plan_dir, "bars_plan.csv"))):
-        if row.get("old") and row["ticker"] in closes:
-            o = json.loads(row["old"])
-            old_bars[row["ticker"]].append((date.fromisoformat(row["bar_date"]), float(o[3]), f"old:{o[5]}"))
 
     a_rows = []
     for r in resc:
         p = live.get(int(r["id"]))
         if p is None:
-            a_rows.append({"id": r["id"], "ticker": r["ticker"], "class": "row gone"})
+            a_rows.append({"id": r["id"], "ticker": r["ticker"], "kind": r["kind"], "class": "row gone"})
             continue
         ed = _d(p["evaluation_date"])
         ret, entry = _f(p["actual_return"]), _f(p["entry_price"])
@@ -165,6 +209,8 @@ def main():
             if hits:
                 match = min(hits, key=lambda c: (abs((c[0] - ed).days), c[2]))
         ev = p["evaluated_at"]
+        if ev is not None and getattr(ev, "tzinfo", None) is not None:
+            ev = ev.astimezone(timezone.utc).replace(tzinfo=None)
         before_close = bool(ev and ed and ev < datetime(ed.year, ed.month, ed.day, 21, 0))
         if r["kind"] != "held_not_reproduced":
             cls = r["kind"]
@@ -265,9 +311,11 @@ def main():
     con.close()
 
     # ---------------------------------------------------------------- summary
-    A = [x for x in a_rows if x.get("kind") == "held_not_reproduced"]
+    gone = [x for x in a_rows if x["class"] == "row gone"]
+    A = [x for x in a_rows if x.get("kind") == "held_not_reproduced" and x["class"] != "row gone"]
     lines = [f"READ-ONLY follow-up, {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}, plan dir {a.plan_dir}", "",
              f"A. calls held by the repair: {len(a_rows)} ({dict(Counter(x.get('kind') for x in a_rows))})",
+             f" rows no longer in predictions: {len(gone)} {[x['id'] for x in gone][:20]}",
              f" not reproduced: {len(A)} by class {dict(Counter(x['class'] for x in A))}",
              f" by source_type {dict(Counter(x['source_type'] for x in A))}",
              f" scored before that day's close: {sum(1 for x in A if x['scored_before_close'])}",
