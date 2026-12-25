@@ -67,7 +67,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.6"
+SCRIPT_VERSION = "2026-12-25.7"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -539,11 +539,11 @@ def apply(run_dir, confirm, approved_by):
     wf._append_block(clp, wf.change_log_header(FIX, sha, os.path.basename(bp), lines, "applied", _now(), approved_by), [])
     wf.log(f"applied {n} rows + {len(plan['alpha13w'])} alpha_13w rows from plan {sha[:12]}; "
            f"backup {bp} (sha256 {wf.sha256_file(bp)}); change log {clp}")
-    _refresh_stats()
+    _refresh_stats([c["id"] for c in plan["changes"]])
     return n
 
 
-def _refresh_stats():
+def _refresh_stats(ids=None):
     """Rewrite the cached forecasters.accuracy_score right after a write that
     moves verdicts. Boards read that cache next to live counts; on 12-25 the
     worker's 30-minute refresh had not finished 30 minutes after the apply
@@ -551,26 +551,60 @@ def _refresh_stats():
     if os.environ.get("SKIP_STATS_REFRESH") == "1":
         wf.log("stats refresh skipped (SKIP_STATS_REFRESH=1): boards show stale accuracy until the worker refresh ends")
         return
-    try:
-        # A call that goes neutral -> bullish/bearish has no 13-week row yet
-        # (12-25 run 4: 159 in the board window). The worker's job fills
-        # missing rows every 6 h; run that same job now so boards and the
-        # live re-check see them. Insert-only, idempotent.
-        from database import BgSessionLocal
-        from jobs.refresh_alpha_13w import refresh_alpha_13w
-        db = BgSessionLocal()
+    if ids:
         try:
-            wf.log(f"alpha_13w fill: {refresh_alpha_13w(db)}")
-        finally:
-            db.close()
-    except Exception as e:
-        wf.log(f"alpha_13w fill FAILED ({e}); the worker job fills missing rows within 6 h")
+            wf.log(f"alpha_13w fill: {fill_alpha_13w_for_ids(ids, commit=True)}")
+        except Exception as e:
+            wf.log(f"alpha_13w fill FAILED ({e}); re-run: --fill-alpha RUN_DIR --confirm-fill --approved-by <id>")
     try:
         from jobs.historical_evaluator import refresh_all_forecaster_stats
         wf.log("refreshing cached forecaster stats (can take a while) ...")
         wf.log(f"stats refresh: {refresh_all_forecaster_stats()}")
     except Exception as e:     # the write is committed; say so and go on
         wf.log(f"stats refresh FAILED ({e}); the worker refresh_stats job will redo it within 30 min")
+
+
+def alpha_fill_sql() -> str:
+    """The worker job's own fill statement (jobs/refresh_alpha_13w._FILL_SQL),
+    narrowed to the given call ids. The job itself only looks back 3 years,
+    so on 12-25 it left 1,785 older calls of plan 27c613aa without a row."""
+    from jobs.refresh_alpha_13w import _FILL_SQL
+    anchor = "AND p.prediction_date >= :lo"
+    assert _FILL_SQL.count(anchor) == 1, "refresh_alpha_13w._FILL_SQL changed; update alpha_fill_sql"
+    return _FILL_SQL.replace(anchor, "AND p.id = ANY(:ids)\n      " + anchor)
+
+
+def fill_alpha_13w_for_ids(ids, commit: bool) -> dict:
+    """Insert the missing 13-week rows for these calls only, over their whole
+    date range (insert-only, ON CONFLICT DO NOTHING). commit=False counts and
+    rolls back."""
+    from sqlalchemy import text as sql_text
+    from database import BgSessionLocal
+    from services.alpha_rank import ALPHA_HORIZON_DAYS
+    ids = sorted({int(i) for i in ids})
+    hi = dt.date.today() - dt.timedelta(days=ALPHA_HORIZON_DAYS + 1)
+    db = BgSessionLocal()
+    try:
+        res = db.execute(sql_text(alpha_fill_sql()), {"ids": ids, "lo": dt.date(1900, 1, 1), "hi": hi})
+        n = max(res.rowcount or 0, 0)
+        (db.commit if commit else db.rollback)()
+        return {"ids": len(ids), "inserted": n, "committed": commit, "window_closed_before": str(hi)}
+    finally:
+        db.close()
+
+
+def fill_alpha(run_dir, really, approved_by):
+    """--fill-alpha RUN_DIR: the 13-week rows for an applied plan's calls."""
+    run_dir = os.path.expanduser(run_dir)
+    with gzip.open(os.path.join(run_dir, "plan_direction.json.gz"), "rt") as fh:
+        plan = json.load(fh)
+    ids = [c["id"] for c in plan["changes"]]
+    if really and not approved_by:
+        sys.exit("--approved-by <id of Nimrod's typed approval message> is required with --confirm-fill.")
+    r = fill_alpha_13w_for_ids(ids, commit=really)
+    wf.log(f"alpha_13w fill for plan {wf.sha256_file(os.path.join(run_dir, 'plan_direction.json.gz'))[:12]}: {r}"
+           + (f" approved by {approved_by}" if really else " (counted, rolled back)"))
+    return r
 
 
 def undo(backup, really, approved_by):
@@ -596,6 +630,12 @@ def undo(backup, really, approved_by):
         n = wf._write(conn, b["changes"], "before")
         if b.get("alpha13w"):
             _alpha_write(conn.cursor(), b["alpha13w"], "before")
+        # 13-week rows filled after the apply for calls that now go back to
+        # neutral: neutral calls have none (the job fills bullish/bearish only).
+        c2 = conn.cursor()
+        c2.execute("DELETE FROM prediction_alpha_13w a USING predictions p WHERE p.id = a.prediction_id "
+                   "AND p.direction = 'neutral' AND a.prediction_id = ANY(%s)", ([c["id"] for c in b["changes"]],))
+        wf.log(f"undo: removed {c2.rowcount} 13-week rows of calls put back to neutral")
     except SystemExit:
         conn.rollback()
         raise
@@ -620,6 +660,9 @@ def main():
     ap.add_argument("--undo", metavar="BACKUP")
     ap.add_argument("--confirm-undo", action="store_true")
     ap.add_argument("--approved-by")
+    ap.add_argument("--fill-alpha", metavar="RUN_DIR", help="13-week rows for an applied plan's calls (counts only "
+                                                            "unless --confirm-fill)")
+    ap.add_argument("--confirm-fill", action="store_true")
     ap.add_argument("--boot-writer-removed", action="store_true",
                     help="dry run: plan the rows held only because the removed boot block would undo them (PR 224)")
     a = ap.parse_args()
@@ -627,6 +670,8 @@ def main():
         return apply(a.apply, a.confirm, a.approved_by)
     if a.undo:
         return undo(a.undo, a.confirm_undo, a.approved_by)
+    if a.fill_alpha:
+        return fill_alpha(a.fill_alpha, a.confirm_fill, a.approved_by)
     if not a.out:
         ap.error("--out, --apply or --undo")
     BOOT_WRITER_REMOVED[0] = a.boot_writer_removed

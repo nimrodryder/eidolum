@@ -56,6 +56,15 @@ class TestPure(unittest.TestCase):
         self.assertFalse(wd.verdict_explained(row(outcome="hit"), "old_target_rule", "miss", "hit"))
         self.assertTrue(wd.verdict_explained(row(outcome="hit"), "old_target_rule", "hit", "miss"))
 
+    def test_alpha_fill_is_the_job_sql_narrowed_to_ids(self):
+        """12-25: the job's 3-year lookback left 1,785 older calls of plan
+        27c613aa without a 13-week row; the fill takes the plan's ids instead."""
+        from jobs.refresh_alpha_13w import _FILL_SQL
+        sql = wd.alpha_fill_sql()
+        self.assertIn("AND p.id = ANY(:ids)", sql)
+        self.assertEqual(sql.replace("AND p.id = ANY(:ids)\n      ", ""), _FILL_SQL)
+        self.assertIn("ON CONFLICT (prediction_id) DO NOTHING", sql)
+
     def test_boot_hold_lifts_only_with_the_flag(self):
         """12-25: PR 224 removed the boot block; .5 plans its 3,595 rows only
         when --boot-writer-removed is given. The other holds stay."""
