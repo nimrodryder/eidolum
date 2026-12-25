@@ -67,7 +67,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.3"
+SCRIPT_VERSION = "2026-12-25.4"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -515,7 +515,24 @@ def apply(run_dir, confirm, approved_by):
     wf._append_block(clp, wf.change_log_header(FIX, sha, os.path.basename(bp), lines, "applied", _now(), approved_by), [])
     wf.log(f"applied {n} rows + {len(plan['alpha13w'])} alpha_13w rows from plan {sha[:12]}; "
            f"backup {bp} (sha256 {wf.sha256_file(bp)}); change log {clp}")
+    _refresh_stats()
     return n
+
+
+def _refresh_stats():
+    """Rewrite the cached forecasters.accuracy_score right after a write that
+    moves verdicts. Boards read that cache next to live counts; on 12-25 the
+    worker's 30-minute refresh had not finished 30 minutes after the apply
+    and the plug-in check failed on 'accuracy does not match its counts'."""
+    if os.environ.get("SKIP_STATS_REFRESH") == "1":
+        wf.log("stats refresh skipped (SKIP_STATS_REFRESH=1): boards show stale accuracy until the worker refresh ends")
+        return
+    try:
+        from jobs.historical_evaluator import refresh_all_forecaster_stats
+        wf.log("refreshing cached forecaster stats (can take a while) ...")
+        wf.log(f"stats refresh: {refresh_all_forecaster_stats()}")
+    except Exception as e:     # the write is committed; say so and go on
+        wf.log(f"stats refresh FAILED ({e}); the worker refresh_stats job will redo it within 30 min")
 
 
 def undo(backup, really, approved_by):
@@ -553,6 +570,7 @@ def undo(backup, really, approved_by):
                                                approved_by), lines)
     conn.commit()
     wf.log(f"undone: {n} rows put back; change log {clp}")
+    _refresh_stats()
     return n
 
 
