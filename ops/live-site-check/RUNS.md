@@ -5,3 +5,4 @@
 - 2026-12-25T07:02:57Z after PR 214 + price fix + PR 213 (main e418433), with admin 404 + robots checks
 - 2026-12-25T07:19:40Z after merges 212/216/217 (main 44128cc), with /record + corrections list
 - 2026-12-25T10:04:15Z after notes restore (414) + 784528 re-check, main 3e15a07
+- 2026-12-25 11:4x UTC: re-run after PR 219 (board warm-up) + PR 220 (replay check 5) deploy.
