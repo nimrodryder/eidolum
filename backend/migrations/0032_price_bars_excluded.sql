@@ -25,3 +25,10 @@ CREATE TABLE IF NOT EXISTS price_bars_excluded (
     excluded_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ix_price_bars_excluded_tk_date ON price_bars_excluded (ticker, bar_date);
+
+-- The app connects as the least-privilege role (see .claude/skills/database-safety.md).
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_worker') THEN
+    GRANT SELECT, INSERT ON price_bars_excluded TO app_worker;
+  END IF;
+END $$;
