@@ -65,6 +65,12 @@ def _coerce_date(d) -> Optional[_date]:
     return None
 
 
+def _is_weekday_str(ds: str) -> bool:
+    """True for a valid YYYY-MM-DD that is Monday-Friday."""
+    d = _coerce_date(ds)
+    return d is not None and d.weekday() < 5
+
+
 def get_close(ticker: str, target_date, window_days: int = _DEFAULT_LOOKUP_WINDOW_DAYS,
               db=None) -> Optional[float]:
     """Closest close to `target_date` for `ticker` within ±window_days.
@@ -150,6 +156,10 @@ def persist_bar(ticker: str, bar_date, close: float, source: str = "live",
     bd = _coerce_date(bar_date)
     if bd is None:
         return False
+    if bd.weekday() >= 5:
+        # US stocks have no Saturday/Sunday close. A weekend row is always a
+        # quote stamped with the wrong day (2026-12-25 fix).
+        return False
     try:
         close_f = float(close)
     except (TypeError, ValueError):
@@ -209,6 +219,8 @@ def persist_bars_bulk(ticker: str, bars, source: str = "live", db=None) -> int:
             if close_f <= 0:
                 continue
             rows.append({"date": ds[:10], "close": close_f})
+        # Keys like "_current" (a live quote, not a bar) are not dates.
+        rows = [r for r in rows if _is_weekday_str(r["date"])]
     elif isinstance(bars, list):
         for b in bars:
             if not isinstance(b, dict):
@@ -231,6 +243,7 @@ def persist_bars_bulk(ticker: str, bars, source: str = "live", db=None) -> int:
             })
     else:
         return 0
+    rows = [r for r in rows if _is_weekday_str(r["date"])]
     if not rows:
         return 0
 
