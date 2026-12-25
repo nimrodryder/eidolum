@@ -58,7 +58,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.1"
+SCRIPT_VERSION = "2026-12-25.2"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -130,13 +130,14 @@ def load(cur):
     vis = "TRUE" + hedged_filter_sql("p")
     dup = "COALESCE(p.is_duplicate_copy, FALSE)" if wf.has_column(cur, "predictions", "is_duplicate_copy") else "FALSE"
     created = "p.created_at::date" if wf.has_column(cur, "predictions", "created_at") else "NULL::date"
+    dup_of = "p.duplicate_of_id" if wf.has_column(cur, "predictions", "duplicate_of_id") else "NULL::int"
     return wf.fetch_dicts(cur, f"""
         SELECT p.id, p.forecaster_id, UPPER(p.ticker) AS ticker, p.direction, p.outcome, p.verified_by,
                COALESCE(p.context, '') AS context, p.target_price, p.entry_price, p.actual_return,
                p.window_days, p.prediction_date::date AS prediction_date,
                p.evaluation_date::date AS evaluation_date, p.evaluated_at::date AS evaluated_day,
                {created} AS created_day, LEFT(COALESCE(p.evaluation_summary, ''), 300) AS summary,
-               {dup} AS is_copy, ({vis}) AS visible,
+               {dup} AS is_copy, {dup_of} AS duplicate_of_id, ({vis}) AS visible,
                COALESCE(p.prediction_category, 'ticker_call') AS prediction_category,
                COALESCE(p.sector, '') AS sector
         FROM predictions p
@@ -248,12 +249,19 @@ def build_plan(cur, mism, splits):
                           target=wf.f(r["target_price"]), window_days=r["window_days"], series=s, splits=sp)
                 old = vr.rescore_from_bars(direction=r["direction"], **kw)
                 res = vr.rescore_from_bars(direction=new, **kw)
+                line["rebuilt_old_outcome"] = old.get("outcome")
                 if res["status"] != "ok":
                     line["status"] = "needs_review:" + res["reason"]
                 else:
                     line["status"] = "rescored"
                     line["new_outcome"] = res["outcome"]
                     line["rebuilt_old_matches_stored"] = old.get("outcome") == r["outcome"]
+                    if not line["rebuilt_old_matches_stored"] and not line["hold"]:
+                        # the rebuild disagrees with the stored verdict even
+                        # with the OLD direction: a verdict change here would
+                        # not come from the direction alone (12-25 run 1:
+                        # 3,420 of 25,499)
+                        line["hold"] = "rebuild_old_differs_from_stored"
         lines.append(line)
     return lines
 
@@ -319,11 +327,14 @@ def impact(cur, rows, plan):
         if d1 == "bullish":
             after.append((x["fid"], a if d0 == "bullish" else -a if d0 == "bearish" else a))
     have = {x["pid"] for x in al}
-    no_alpha_row = sum(1 for pid, d in final_dir.items() if d == "bullish" and pid not in have)
+    recent = {r["id"] for r in rows if r["prediction_date"]
+              and r["prediction_date"] > dt.date.today() - dt.timedelta(days=730 + 91)}
+    no_alpha_row = sum(1 for pid, d in final_dir.items() if d == "bullish" and pid not in have and pid in recent)
     b0, b1 = board(before), board(after)
     imp["alpha_top20_same_people"] = len(set(b0[:20]) & set(b1[:20]))
     imp["alpha_top100_same_people"] = len(set(b0[:100]) & set(b1[:100]))
-    imp["alpha_new_bullish_rows_without_alpha_row"] = no_alpha_row
+    imp["alpha_new_bullish_rows_in_board_window_without_alpha_row"] = no_alpha_row
+    imp["hidden_copies_of_changed_rows"] = sum(1 for r in rows if r.get("is_copy") and r.get("duplicate_of_id") in final_dir)
     return imp
 
 
@@ -363,7 +374,10 @@ def main():
                  "holds": dict(Counter(p["hold"] or "in_plan" for p in plan)),
                  "in_plan_by_writer_fit": dict(Counter(p["writer_fit"] for p in plan if not p["hold"])),
                  "outcome_changes_in_plan": dict(flips.most_common()),
-                 "rebuild_with_old_direction_matches_stored": f"{sum(rebuild_ok)}/{len(rebuild_ok)}"},
+                 "rebuild_with_old_direction_matches_stored": f"{sum(rebuild_ok)}/{len(rebuild_ok)}",
+                 "held_rebuild_differs_by_stored_to_rebuilt_old": dict(Counter(
+                     f"{p['old_outcome']}->{p.get('rebuilt_old_outcome')}" for p in plan
+                     if p["hold"] == "rebuild_old_differs_from_stored").most_common(12))},
         "impact_in_plan_only": imp,
     }
     with open(os.path.join(out, "summary.json"), "w") as fh:
@@ -371,7 +385,7 @@ def main():
     with gzip.open(os.path.join(out, "plan.csv.gz"), "wt", newline="") as fh:
         import csv
         keys = ["id", "forecaster_id", "ticker", "source", "old_direction", "new_direction", "old_outcome",
-                "new_outcome", "status", "hold", "writer_fit", "target", "entry", "context"]
+                "new_outcome", "rebuilt_old_outcome", "status", "hold", "writer_fit", "target", "entry", "context"]
         w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         w.writeheader()
         w.writerows(plan)

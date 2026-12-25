@@ -61,7 +61,7 @@ class TestEndToEnd(unittest.TestCase):
                 "CREATE TABLE predictions (id serial PRIMARY KEY, forecaster_id int, ticker text, direction text, "
                 "outcome text, verified_by text, source_type text, context text, target_price real, entry_price real, "
                 "actual_return real, window_days int, prediction_date timestamp, evaluation_date timestamp, "
-                "evaluated_at timestamp, created_at timestamp, evaluation_summary text, is_duplicate_copy boolean, "
+                "evaluated_at timestamp, created_at timestamp, evaluation_summary text, is_duplicate_copy boolean, duplicate_of_id int, "
                 "prediction_category text, sector text, conviction_level text, is_reported_speech boolean, "
                 "is_ambiguous_symbol boolean, is_weak_basket_call boolean, is_holding_disclosure boolean, "
                 "is_no_claim boolean, is_no_gradeable_claim boolean, source_timestamp_seconds int, "
@@ -83,10 +83,11 @@ class TestEndToEnd(unittest.TestCase):
                 c.execute(text(f"INSERT INTO predictions ({k}) VALUES ({v})"), cols)
             add(direction="bearish", outcome="hit")                       # flipped, scored
             add(direction="bearish", outcome="pending")                   # flipped, pending
-            add(direction="bearish", outcome="unresolved", is_duplicate_copy=True)  # hidden copy
+            add(direction="bearish", outcome="unresolved", is_duplicate_copy=True, duplicate_of_id=1)  # hidden copy of 1
             add(direction="bullish", outcome="hit")                       # fine
             add(direction="bullish", outcome="miss", is_duplicate_copy=True, context="")  # hidden copy, scored
             add(direction="bearish", outcome="hit", created_at=dt.datetime(2026, 7, 1))  # flipped, later
+            add(direction="bearish", outcome="miss")   # flipped, but its stored verdict is not the rebuild's
 
     def test_dry_run_reads_only_and_counts(self):
         out = tempfile.mkdtemp()
@@ -97,20 +98,23 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
         s = json.load(open(os.path.join(out, "summary.json")))
         inv = s["investigate"]
-        self.assertEqual(inv["mismatch_all"], 4)
+        self.assertEqual(inv["mismatch_all"], 5)
         self.assertEqual(inv["mismatch_copies"], 1)
-        self.assertEqual(inv["mismatch_on_site"], 3)
-        self.assertEqual(inv["mismatch_on_site_scored"], 2)
-        self.assertEqual(inv["on_site_by_writer_fit"], {"old_target_rule": 2, "other": 1})
-        self.assertEqual(inv["summary_entry_test"], {"summary_entry_side_matches_stored": 3})
-        self.assertEqual(s["plan"]["status"], {"rescored": 2, "direction_only": 1})
+        self.assertEqual(inv["mismatch_on_site"], 4)
+        self.assertEqual(inv["mismatch_on_site_scored"], 3)
+        self.assertEqual(inv["on_site_by_writer_fit"], {"old_target_rule": 3, "other": 1})
+        self.assertEqual(inv["summary_entry_test"], {"summary_entry_side_matches_stored": 4})
+        self.assertEqual(s["plan"]["status"], {"rescored": 3, "direction_only": 1})
+        self.assertEqual(s["plan"]["holds"], {"in_plan": 3, "rebuild_old_differs_from_stored": 1})
+        self.assertEqual(s["plan"]["rebuild_with_old_direction_matches_stored"], "2/3")
+        self.assertEqual(s["impact_in_plan_only"]["hidden_copies_of_changed_rows"], 1)
         self.assertEqual(s["read_only_session"], "on")
         # the scored hidden copy (a miss) stays out of the site accuracy
-        self.assertEqual(s["impact_in_plan_only"]["site_accuracy_before"], 100.0)
+        self.assertEqual(s["impact_in_plan_only"]["site_accuracy_before"], 75.0)  # 60.0 with the copy
         from sqlalchemy import text
         with self.engine.connect() as c:
             dirs = [r[0] for r in c.execute(text("SELECT direction FROM predictions ORDER BY id"))]
-        self.assertEqual(dirs, ["bearish", "bearish", "bearish", "bullish", "bullish", "bearish"])
+        self.assertEqual(dirs, ["bearish", "bearish", "bearish", "bullish", "bullish", "bearish", "bearish"])
 
 
 if __name__ == "__main__":
