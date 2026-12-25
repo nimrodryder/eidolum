@@ -4122,6 +4122,8 @@ app.include_router(follow_email_router.router, prefix="/api")
 
 from routers import company_pages as company_pages_router  # private company pages, admin only
 app.include_router(company_pages_router.router, prefix="/api")
+from routers import private_pages as private_pages_router  # private admin tools, admin only
+app.include_router(private_pages_router.router, prefix="/api")
 
 
 @app.get("/health")

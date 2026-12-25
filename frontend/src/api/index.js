@@ -1455,3 +1455,13 @@ export function getCompanyPages() {
 export function getCompanyPage(ticker) {
   return api.get(`/admin/company-pages/${encodeURIComponent(ticker)}`, { headers: authHeaders() }).then(r => r.data);
 }
+
+// Private admin tools (admin only), e.g. the pre-earnings brief. Same rule:
+// 404 to anyone else, and the content is never part of this bundle.
+export function getPrivatePages() {
+  return api.get('/admin/private-pages', { headers: authHeaders() }).then(r => r.data);
+}
+
+export function getPrivatePage(slug) {
+  return api.get(`/admin/private-pages/${encodeURIComponent(slug)}`, { headers: authHeaders() }).then(r => r.data);
+}

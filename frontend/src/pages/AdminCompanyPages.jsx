@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from '../components/LoadingSpinner';
 import NotFound from './NotFound';
-import { getCompanyPages, getCompanyPage } from '../api';
+import { getCompanyPages, getCompanyPage, getPrivatePages } from '../api';
 
 // Private company pages, admin only.
 //   /admin/companies          list of companies in the active upload
@@ -15,7 +15,7 @@ import { getCompanyPages, getCompanyPage } from '../api';
 
 // Never indexed. The admin's tab says "Admin"; anyone else keeps the
 // not-found screen's own title.
-function useNoIndex(isAdmin) {
+export function useNoIndex(isAdmin) {
   useEffect(() => {
     const tag = document.createElement('meta');
     tag.setAttribute('name', 'robots');
@@ -48,13 +48,31 @@ function Count({ label, value }) {
   );
 }
 
+// Private tools (e.g. the pre-earnings brief), listed above the companies.
+function ToolLinks({ tools }) {
+  if (!tools?.length) return null;
+  return (
+    <ul className="mb-6 flex flex-wrap gap-2">
+      {tools.map(t => (
+        <li key={t.slug}>
+          <Link to={`/admin/tools/${encodeURIComponent(t.slug)}`}
+            className="inline-flex items-center min-h-[44px] px-4 rounded-lg border border-accent text-accent font-semibold hover:bg-accent/10">
+            {t.title} →
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function CompanyList({ data }) {
   const { bundle, companies } = data;
   if (!bundle || companies.length === 0) {
-    return <p className="text-text-secondary">Nothing loaded yet.</p>;
+    return <><ToolLinks tools={data.tools} /><p className="text-text-secondary">Nothing loaded yet.</p></>;
   }
   return (
     <>
+      <ToolLinks tools={data.tools} />
       <p className="text-sm text-text-secondary mb-4">
         {companies.length} companies
         {bundle.window?.from && bundle.window?.to && <> · {bundle.window.from} to {bundle.window.to}</>}
@@ -117,7 +135,10 @@ export default function AdminCompanyPages() {
     if (authLoading || !isAdmin) return;
     let live = true;
     setState({ status: 'loading', data: null });
-    (ticker ? getCompanyPage(ticker) : getCompanyPages())
+    (ticker
+      ? getCompanyPage(ticker)
+      : Promise.all([getCompanyPages(), getPrivatePages().catch(() => ({ pages: [] }))])
+          .then(([list, tools]) => ({ ...list, tools: tools.pages })))
       .then(data => { if (live) setState({ status: 'ok', data }); })
       .catch(err => {
         if (!live) return;
