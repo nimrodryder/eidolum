@@ -10,6 +10,7 @@ from routers._prediction_filters import (
     hedged_filter_clause, reported_speech_filter_clause, weak_basket_filter_clause,
 )
 from rate_limit import limiter
+from utils.list_depth import list_max_rows, page_within_depth
 
 router = APIRouter()
 
@@ -88,12 +89,15 @@ def get_today_predictions(request: Request, db: Session = Depends(get_db)):
 def get_recent_predictions(
     request: Request,
     page: int = Query(1, ge=1),
-    per_page: int = Query(20, ge=1, le=100),
+    per_page: int = Query(20, ge=1, le=50),
     ticker: str = Query(None),
     direction: str = Query(None),
     db: Session = Depends(get_db),
 ):
-    """Get all recent predictions, paginated, newest first."""
+    """Get all recent predictions, paginated, newest first.
+
+    Only the newest PUBLIC_LIST_MAX_ROWS rows can be paged through (see
+    utils/list_depth.py); older calls stay on each expert's and stock's page."""
     query = db.query(Prediction).filter(_VISIBLE).filter(_HEDGED).filter(_NOT_REPORTED).filter(_NOT_WEAK_BASKET)
 
     if ticker:
@@ -102,6 +106,12 @@ def get_recent_predictions(
         query = query.filter(Prediction.direction == direction)
 
     total = query.count()
+    max_rows = list_max_rows()
+    reachable = min(total, max_rows) if max_rows else total
+    total_pages = (reachable + per_page - 1) // per_page if reachable > 0 else 0
+    if not page_within_depth(page, per_page, max_rows):
+        return {"predictions": [], "total": total, "page": page,
+                "per_page": per_page, "total_pages": total_pages}
     offset = (page - 1) * per_page
 
     predictions = (
@@ -137,5 +147,5 @@ def get_recent_predictions(
         "total": total,
         "page": page,
         "per_page": per_page,
-        "total_pages": (total + per_page - 1) // per_page if total > 0 else 0,
+        "total_pages": total_pages,
     }

@@ -3986,6 +3986,11 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+# Per-visitor hourly read budget across public GETs (API_HOURLY_BUDGET, off
+# when unset). Added before CORS so its 429 still carries CORS headers.
+from middleware.read_budget import ReadBudgetMiddleware
+app.add_middleware(ReadBudgetMiddleware)
+
 # Request tracking for security reports
 app.add_middleware(RequestTrackingMiddleware)
 
@@ -4122,6 +4127,8 @@ app.include_router(follow_email_router.router, prefix="/api")
 
 from routers import company_pages as company_pages_router  # private company pages, admin only
 app.include_router(company_pages_router.router, prefix="/api")
+from routers import client_address as client_address_router  # admin only: which address the API sees
+app.include_router(client_address_router.router, prefix="/api")
 
 
 @app.get("/health")
