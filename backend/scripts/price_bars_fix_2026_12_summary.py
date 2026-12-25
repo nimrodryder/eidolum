@@ -19,7 +19,7 @@ print("old source of updated/moved:", dict(src))
 
 rows = list(csv.DictReader(open(os.path.join(d, "rescore_plan.csv"))))
 print("\n== rescore rows by kind ==", dict(Counter(r["kind"] for r in rows)))
-for kind in ("scored", "held_not_reproduced"):
+for kind in ("scored", "held_not_reproduced", "held_hand_check"):
     rs = [r for r in rows if r["kind"] == kind]
     print(f"\n-- {kind}: {len(rs)}")
     print(" by source_type:", dict(Counter(r["source_type"] or "?" for r in rs)))
@@ -40,6 +40,16 @@ for kind in ("scored", "held_not_reproduced"):
         for r in rs[:15]:
             print("  ", {k: r[k] for k in ("id", "ticker", "source_type", "status", "old_calc_outcome", "old_calc_return",
                                            "old_return", "old_entry", "old_calc_entry", "old_calc_exit", "old_exit_date", "evaluated_at")})
+print("\n== held for a hand check (all) ==")
+for r in rows:
+    if r["kind"] == "held_hand_check":
+        print(" ", r["id"], r["ticker"], r["source_type"], r.get("hold_reason"), f"{r['old_outcome']}->{r['new_outcome']}",
+              f"ret {r['old_return']}->{r['new_return']}", f"entry {r['old_entry']}->{r['new_entry']}",
+              f"exit {r['old_exit']}->{r['new_exit']} on {r['old_exit_date']}")
+hb = list(csv.DictReader(open(os.path.join(d, "held_bars.csv"))))
+print(f"\n== held bars: {len(hb)} on {len({r['ticker'] for r in hb})} tickers; first 30 ==")
+for r in hb[:30]:
+    print(" ", r)
 print("\n== flipped scored rows (all) ==")
 for r in rows:
     if r["kind"] == "scored" and r["old_outcome"] != r["new_outcome"]:

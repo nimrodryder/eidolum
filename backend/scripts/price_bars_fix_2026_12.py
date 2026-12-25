@@ -161,50 +161,75 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
             bars_plan.append({"action": "move", "ticker": t, "bar_date": bd.isoformat(),
                               "old": [_f(r["open"]), _f(r["high"]), _f(r["low"]), _f(r["close"]),
                                       r["volume"], r["source"]], "new": None})
+    # Per-bar scale guard. The feed is split-adjusted as of today, our stored
+    # bars are as of the day after each bar. A split since then changes the
+    # feed's scale for every earlier day, and writing that would put a fake
+    # jump into the series (split_price_scale). The date shift is NOT a scale
+    # change: the feed's close for day D is already stored, a day or two later.
+    # So a feed bar is written only when
+    #   * its close is found among the ticker's stored closes D-1..D+3, or
+    #   * it replaces a provisional row ('live' quote, 'live_eval') within 20%,
+    #   * or (insert) the nearest stored close within 5 days is within 20%,
+    #     or the ticker has no stored close within 5 days at all.
+    # Everything else is held for a person (held_bars.csv).
+    stored_by_t = defaultdict(dict)
+    for (t, bd), r in stored.items():
+        stored_by_t[t][bd] = _f(r["close"])
+    # neighbours outside the range too (for the first/last days)
+    cur.execute("""SELECT ticker, bar_date, close FROM price_bars
+                    WHERE bar_date BETWEEN %s AND %s AND bar_date NOT BETWEEN %s AND %s""",
+                (d0 - timedelta(days=6), d1 + timedelta(days=6), d0, d1))
+    for t, bd, c in cur.fetchall():
+        stored_by_t[t][bd] = float(c)
+
+    def _found(t, bd, c):
+        st = stored_by_t.get(t) or {}
+        for k in range(-1, 4):
+            oc = st.get(bd + timedelta(days=k))
+            if oc is not None and abs(oc - c) <= max(0.0001, 0.00005 * c):
+                return True
+        return False
+
+    def _nearest(t, bd):
+        st = stored_by_t.get(t) or {}
+        for g in range(1, 6):
+            for k in (-g, g):
+                if bd + timedelta(days=k) in st:
+                    return st[bd + timedelta(days=k)]
+        return None
+
+    held_bars = []
     for bd, day in sorted(grouped.items()):
         for t, (o, h, l, c, v) in day.items():
             r = stored.get((t, bd))
+            new = [o, h, l, c, v, FIX_SOURCE]
             if r is None:
-                bars_plan.append({"action": "insert", "ticker": t, "bar_date": bd.isoformat(),
-                                  "old": None, "new": [o, h, l, c, v, FIX_SOURCE]})
+                ok = _found(t, bd, c)
+                if not ok:
+                    nb = _nearest(t, bd)
+                    ok = nb is None or 0.8 <= c / nb <= 1.25
+                if ok:
+                    bars_plan.append({"action": "insert", "ticker": t, "bar_date": bd.isoformat(),
+                                      "old": None, "new": new})
+                else:
+                    held_bars.append((t, bd.isoformat(), "insert", None, c))
                 continue
             oc = _f(r["close"])
             same = abs(oc - c) <= max(TOL, 0.00005 * c) and (
                 r["volume"] is None or v is None or int(r["volume"]) == int(v))
-            if not same:
+            if same:
+                continue
+            ok = _found(t, bd, c) or (r["source"] in ("live", "live_eval") and oc > 0 and 0.8 <= c / oc <= 1.25)
+            if ok:
                 bars_plan.append({"action": "update", "ticker": t, "bar_date": bd.isoformat(),
                                   "old": [_f(r["open"]), _f(r["high"]), _f(r["low"]), oc,
                                           r["volume"], r["source"]],
-                                  "new": [o, h, l, c, v, FIX_SOURCE]})
+                                  "new": new})
+            else:
+                held_bars.append((t, bd.isoformat(), "update", oc, c))
+    split_like = sorted({t for t, *_ in held_bars})
     changed = {(b["ticker"], date.fromisoformat(b["bar_date"])) for b in bars_plan}
     tickers = sorted({t for t, _ in changed} | {"SPY"})
-
-    # Scale check (a split after the day makes the feed's adjusted close differ
-    # in scale from what we stored). The shift itself is NOT a scale change: the
-    # feed's close for day D is still stored, one or two calendar days later.
-    # A ticker is on the same scale when most of its feed closes in the range
-    # are found exactly among its stored closes from D-1 to D+3. Tickers that
-    # fail are kept out of the bar update and listed for a person.
-    stored_by_t = defaultdict(dict)
-    for (t, bd), r in stored.items():
-        stored_by_t[t][bd] = _f(r["close"])
-    hits, tries = defaultdict(int), defaultdict(int)
-    for bd, day in grouped.items():
-        for t, (_o, _h, _l, c, _v) in day.items():
-            st = stored_by_t.get(t)
-            if not st:
-                continue
-            tries[t] += 1
-            for k in range(-1, 4):
-                oc = st.get(bd + timedelta(days=k))
-                if oc is not None and abs(oc - c) <= max(0.0001, 0.00005 * c):
-                    hits[t] += 1
-                    break
-    split_like = {t for t, n in tries.items() if n >= 3 and hits[t] / n < 0.5}
-    if split_like:
-        bars_plan = [b for b in bars_plan if not (b["ticker"] in split_like and b["action"] == "update")]
-        changed = {(b["ticker"], date.fromisoformat(b["bar_date"])) for b in bars_plan}
-        tickers = sorted({t for t, _ in changed} | {"SPY"})
 
     # 2. full old and new series for affected tickers, wide enough for 13w
     lo = d0 - timedelta(days=HORIZON + 30)
@@ -306,6 +331,12 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
                    old_summary=p["evaluation_summary"])
         if not reproduced:
             not_reproduced += 1
+        elif ne_d is not None and ne_d == nx_d:
+            # entry and exit now read the same bar (call made and checked on
+            # the same day, or a weekend call): a person decides
+            row["kind"] = "held_hand_check"; row["hold_reason"] = "entry bar == exit bar"
+        elif p["actual_return"] is not None and abs(ret_n - float(p["actual_return"])) > 25:
+            row["kind"] = "held_hand_check"; row["hold_reason"] = "return moves > 25 pts"
         rescore.append(row)
 
     # 4. 13-week rows touching a changed bar
@@ -354,10 +385,12 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         "grouped_days": len(grouped),
         "bars": {k: sum(1 for b in bars_plan if b["action"] == k) for k in ("move", "update", "insert")},
         "bars_tickers": len({b["ticker"] for b in bars_plan}),
-        "split_like_tickers_kept_out": sorted(split_like),
+        "held_bar_tickers": split_like[:200],
         "bars_by_source_updated": _count(b["old"][5] for b in bars_plan if b["action"] in ("update", "move")),
         "scored_changed": sum(1 for r in rescore if r["kind"] == "scored"),
         "held_not_reproduced": sum(1 for r in rescore if r["kind"] == "held_not_reproduced"),
+        "held_hand_check": sum(1 for r in rescore if r["kind"] == "held_hand_check"),
+        "held_bars": len(held_bars),
         "held_outcome_flips": _count(f"{r['old_outcome']}->{r['new_outcome']}" for r in rescore
                                      if r["kind"] == "held_not_reproduced" and r["old_outcome"] != r["new_outcome"]),
         "scored_outcome_flips": _count(f"{r['old_outcome']}->{r['new_outcome']}" for r in rescore
@@ -367,6 +400,7 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         "skipped_types": dict(skipped_types),
         "alpha13w_changed": len(a13),
     }
+    summary["_held_bars"] = held_bars
     return bars_plan, rescore, a13, summary
 
 
@@ -387,7 +421,7 @@ def write_plan(out: str, bars_plan, rescore, a13, summary) -> str:
             w.writerow([b["action"], b["ticker"], b["bar_date"], json.dumps(b["old"]), json.dumps(b["new"])])
     keys = ["id", "kind", "ticker", "direction", "status", "source_type", "verified_by", "created_at",
             "evaluated_at", "reproduced", "old_calc_outcome", "old_calc_return", "old_calc_entry",
-            "old_calc_exit", "old_outcome", "new_outcome",
+            "old_calc_exit", "hold_reason", "old_outcome", "new_outcome",
             "old_return", "new_return", "old_alpha", "new_alpha", "old_entry", "new_entry",
             "old_exit", "new_exit", "old_exit_date", "new_exit_date", "old_bar_date", "new_bar_date",
             "new_summary"]
@@ -401,6 +435,11 @@ def write_plan(out: str, bars_plan, rescore, a13, summary) -> str:
         w.writerow(["prediction_id", "ticker", "stored", "old_calc", "new"])
         for r in sorted(a13, key=lambda r: r["prediction_id"]):
             w.writerow([r["prediction_id"], r["ticker"], json.dumps(r["stored"]), json.dumps(r["old_calc"]), json.dumps(r["new"])])
+    held = summary.pop("_held_bars", [])
+    with open(os.path.join(out, "held_bars.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["ticker", "bar_date", "action", "stored_close", "feed_close"])
+        w.writerows(held)
     sha = sha_of([p1, p2, p3])
     summary["plan_sha256"] = sha
     with open(os.path.join(out, "summary.json"), "w") as f:
