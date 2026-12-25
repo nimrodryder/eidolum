@@ -125,3 +125,29 @@ def test_report(judge):
     assert "hedged 1" in out
     assert "direction != extractor direction: 1" in out
     assert "calls: 1" in out
+
+
+def test_rows_from_the_stored_transcript_reader_are_not_judged(judge):
+    # The visibility rule is plain SQL, so it is run here as written.
+    import sqlite3
+    db = sqlite3.connect(":memory:")
+    db.execute("""CREATE TABLE predictions (
+        id INTEGER, source_type TEXT, claim_type TEXT, conviction_level TEXT,
+        is_reported_speech, is_ambiguous_symbol, is_weak_basket_call,
+        is_holding_disclosure, is_no_claim, is_no_gradeable_claim,
+        source_timestamp_method TEXT, generating_model TEXT)""")
+    rows = [
+        (1, "youtube", "stored_text", "stored_reader_v1.3+haiku"),   # skipped
+        (2, "youtube", "word_level", "sonnet"),                       # judged
+        (3, "x", None, None),                                         # judged
+        (4, "youtube", "stored_text", "sonnet"),                      # judged
+        (5, "youtube", None, "stored_reader_v1.3+haiku"),             # judged
+        (6, "youtube", "stored_text", "stored_reader_v1"),            # skipped
+    ]
+    for rid, src, method, model in rows:
+        db.execute(
+            "INSERT INTO predictions (id, source_type, source_timestamp_method,"
+            " generating_model) VALUES (?,?,?,?)", (rid, src, method, model))
+    got = [r[0] for r in db.execute(
+        f"SELECT id FROM predictions WHERE {judge.VISIBLE_YT_X} ORDER BY id")]
+    assert got == [2, 3, 4, 5]
