@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -277,9 +278,38 @@ class TestUploadScript(unittest.TestCase):
             clean = cp.validate_bundle(payload)
             self.assertEqual((clean["window_from"], clean["window_to"]), ("2026-11-24", "2026-12-22"))
             self.assertEqual(clean["pages"][0]["summary"]["window"]["to"], "2026-12-21")
-            self.assertEqual(up.main([d, "--dry-run"]), 0)
+            ready = {"EIDOLUM_ADMIN_SECRET": "x", "COMPANY_PAGES_BLOCKED_TERMS": "nothing-here"}
+            with mock.patch.dict(os.environ, ready):
+                self.assertEqual(up.main([d, "--dry-run"]), 0)
             os.remove(os.path.join(d, "ZZZQ", "index.html"))
             self.assertEqual(up.main([d, "--dry-run"]), 2)        # a page is missing
+
+    def test_dry_run_flags_missing_secret_and_blocked_words(self):
+        """Prevention (12-25): prod had no ADMIN_SECRET and no blocked-words list,
+        and the old dry run still said all good."""
+        import contextlib
+        import io
+        from scripts import upload_company_pages as up
+        keys = ("EIDOLUM_ADMIN_SECRET", "ADMIN_SECRET", "COMPANY_PAGES_BLOCKED_TERMS")
+        cases = [
+            ({}, 3, ["ADMIN_SECRET", "COMPANY_PAGES_BLOCKED_TERMS"]),
+            ({"COMPANY_PAGES_BLOCKED_TERMS": "a,b"}, 3, ["ADMIN_SECRET"]),
+            ({"ADMIN_SECRET": "s3cr3t-value"}, 3, ["COMPANY_PAGES_BLOCKED_TERMS"]),
+            ({"EIDOLUM_ADMIN_SECRET": "s3cr3t-value", "COMPANY_PAGES_BLOCKED_TERMS": "  "}, 3,
+             ["COMPANY_PAGES_BLOCKED_TERMS"]),
+            ({"EIDOLUM_ADMIN_SECRET": "s3cr3t-value", "COMPANY_PAGES_BLOCKED_TERMS": "a"}, 0, []),
+        ]
+        for env, code, named in cases:
+            clean = {k: v for k, v in os.environ.items() if k not in keys}
+            clean.update(env)
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, clean, clear=True), contextlib.redirect_stdout(out):
+                self.assertEqual(up.dry_run_gaps(), code, env)
+            text = out.getvalue()
+            self.assertNotIn("s3cr3t-value", text)            # never print the value
+            self.assertEqual(text.count("NOT READY"), len(named), text)
+            for n in named:
+                self.assertIn(n, text)
 
 
 class TestOnlyRouterTouchesTables(unittest.TestCase):

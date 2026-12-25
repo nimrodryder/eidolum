@@ -15,6 +15,8 @@ EIDOLUM_API (default https://api.eidolum.com).
 
 --dry-run runs the same checks the server runs (sizes, every company has a
 page, blocked words from COMPANY_PAGES_BLOCKED_TERMS) and sends nothing.
+It exits 3 when the checks pass but the admin secret or the blocked-words
+list is not set, so a missing setting shows before upload time.
 
 Loading new weeks of data is only a new upload; no code change.
 """
@@ -28,6 +30,29 @@ import urllib.request
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from services.company_pages import BundleError, validate_bundle  # noqa: E402
+
+
+def dry_run_gaps() -> int:
+    """After a passing dry run, say what would still stop or weaken the real upload.
+
+    Exit 3 (not 0) when the admin secret is missing, or when no blocked-words
+    list is set (so the dry run did not screen partner names). Values are
+    never printed, only whether they are set.
+    """
+    gaps = []
+    if not (os.getenv("EIDOLUM_ADMIN_SECRET") or os.getenv("ADMIN_SECRET")):
+        gaps.append("EIDOLUM_ADMIN_SECRET / ADMIN_SECRET is not set here: the real "
+                    "upload would stop. The API service must have ADMIN_SECRET set too, "
+                    "or the route answers 404.")
+    if not os.getenv("COMPANY_PAGES_BLOCKED_TERMS", "").strip():
+        gaps.append("COMPANY_PAGES_BLOCKED_TERMS is not set here: this dry run did not "
+                    "screen for blocked words (partner names).")
+    for g in gaps:
+        print(f"NOT READY: {g}")
+    if gaps:
+        return 3
+    print("ready: admin secret set, blocked-words list set")
+    return 0
 
 
 def build_payload(folder: str, note: str = None) -> dict:
@@ -70,7 +95,7 @@ def main(argv=None) -> int:
           f"window {clean['window_from']} to {clean['window_to']}")
     if args.dry_run:
         print("dry run: nothing sent")
-        return 0
+        return dry_run_gaps()
 
     secret = os.getenv("EIDOLUM_ADMIN_SECRET") or os.getenv("ADMIN_SECRET") or ""
     if not secret:
