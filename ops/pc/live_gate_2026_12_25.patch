@@ -1,0 +1,151 @@
+--- a/backend/jobs/youtube_channel_monitor.py	2026-12-25 15:41:13.753688108 +0000
++++ b/backend/jobs/youtube_channel_monitor.py	2026-12-25 15:43:28.720138146 +0000
+@@ -1505,7 +1505,13 @@
+     transcript_data: dict | None = None
+     transcript_lang: str | None = None
+     rich = fetch_transcript_with_timestamps(video_id)
++    from jobs import evidence_files
+     if rich.get("status") == "ok" and rich.get("text"):
++        # Gate: the time of every caption line is kept first (a file, see
++        # jobs/evidence_files.py). A video whose times are not on disk is
++        # not read and not recorded; it stays queued and is tried again.
++        if not evidence_files.times_kept(video_id, rich):
++            return 0, 0, evidence_files.HELD_STATUS
+         transcript_data = rich
+         text = rich["text"]
+         transcript_status = rich.get("lang") or "ok"
+@@ -1513,6 +1519,9 @@
+     else:
+         # Fallback to plain fetch if rich fails
+         text, transcript_status = fetch_transcript(video_id)
++        # Plain text carries no line times. Same gate.
++        if text and not evidence_files.text_without_times(video_id):
++            return 0, 0, evidence_files.HELD_STATUS
+ 
+     # Evidence preservation (ship #13) — store the full transcript with
+     # a SHA256 hash at capture time. Safe to call every run: ON CONFLICT
+@@ -1987,6 +1996,21 @@
+     Uses ON CONFLICT (youtube_video_id) DO UPDATE so V1 rows (without
+     pipeline_version) get re-stamped with V2 once they're re-processed.
+     """
++    from jobs import evidence_files
++    if transcript_status == evidence_files.HELD_STATUS:
++        # Held by the time-keeping gate: nothing is recorded, so the video
++        # keeps the status it had and is read again later.
++        return
++    # The upsert below replaces the old status and its date. Write both to
++    # the status log first (files only, off unless EVIDENCE_DIR is set).
++    if evidence_files.evidence_dir() is not None:
++        _prev_status, _prev_at = evidence_files.previous_status(db, video_id)
++        evidence_files.log_status(
++            video_id, transcript_status, _prev_status, _prev_at,
++            seen_before=_prev_at is not None or _prev_status is not None,
++            transcript_chars=transcript_chars, predictions=prediction_count,
++            pipeline_version=PIPELINE_VERSION,
++        )
+     try:
+         db.execute(sql_text("""
+             INSERT INTO youtube_videos
+--- a/backend/scripts/cc_recover_classifier_errors.py	2026-12-25 15:41:13.755517220 +0000
++++ b/backend/scripts/cc_recover_classifier_errors.py	2026-12-25 15:43:50.873705804 +0000
+@@ -1114,6 +1114,18 @@
+     signal.signal(signal.SIGTERM, _handle_sigterm)
+     signal.signal(signal.SIGINT, _handle_sigterm)
+ 
++    # Gate (2026-12-25): video collection does not start without the
++    # time-keeping (EVIDENCE_DIR set and writable, gate lines present in the
++    # reader code and in this file).
++    from jobs import evidence_files, yt_share
++    try:
++        evidence_files.require_ready(
++            "cc_recover", own_source=os.path.abspath(__file__),
++            own_marks=("evidence_files.times_kept(::3", "yt_share.take_turn(::2"))
++    except evidence_files.EvidenceNotReady as e:
++        _log(f"[recover] NOT STARTING: {e}")
++        return 78
++
+     from sqlalchemy import text as sql_text
+     from jobs.youtube_channel_monitor import _process_one_video, _record_processed_video
+ 
+@@ -1198,7 +1210,20 @@
+         # Apify free-tier budget: daily video cap + real-meter guard. Checked
+         # BEFORE the queue query; the DB connection is released while idling.
+         lim_now = q_lim
+-        use_home = HYBRID_MODE and _home_available()
++        # This address is shared with the timed-caption fetch (jobs/yt_share,
++        # off unless YT_SHARE_DIR is set). While the day's shared budget is
++        # used or kept for that fetch, wait: no home request and no switch to
++        # the paid route. While the shared stop file is there, the home route
++        # counts as blocked.
++        if HYBRID_MODE and _home_available():
++            _sh_ok, _sh_why, _sh_wait = yt_share.may_request("worker")
++            if not _sh_ok and _sh_why in ("budget", "error"):
++                _log(f"[recover] home fetch waits ({_sh_why}): shared YouTube budget "
++                     f"for today is used or kept for the priority caption fetch")
++                _release_db(db)
++                _sleep_interruptible(min(600.0, max(30.0, _sh_wait)))
++                continue
++        use_home = HYBRID_MODE and _home_available() and not yt_share.blocked()
+         use_apify = APIFY_MODE or (HYBRID_MODE and not use_home)
+         if use_home:
+             lim_now = max(1, min(q_lim, HOME_BATCH,
+@@ -1331,6 +1356,15 @@
+                     by_id[vid]["cooldown_at"] = _now()
+                     continue
+                 _TRANSCRIPT_CACHE[vid] = d
++                if d.get("status") == "ok" and d.get("text"):
++                    # Gate: the caption times go to disk first. If they are
++                    # not there, the video is not read and not written back;
++                    # it stays queued and is tried again after the cooldown.
++                    if not evidence_files.times_kept(vid, d):
++                        _TRANSCRIPT_CACHE[vid] = evidence_files.withheld(d)
++                        blocked_ids.add(vid)
++                        by_id[vid]["cooldown_at"] = _now()
++                        continue
+                 if vid in res and d.get("status") == "ok" and d.get("text"):
+                     try:
+                         from jobs.video_transcript_store import persist_transcript
+@@ -1365,6 +1399,11 @@
+                     _sleep_interruptible(_w)
+                     if _stop["flag"]:
+                         break
++                # Shared allowance: one request line per fetch, at least a
++                # minute after anyone else's. No turn (stop file, budget):
++                # the rest of the batch stays queued.
++                if not yt_share.take_turn("worker", vid, stop=lambda: _stop["flag"]):
++                    break
+             try:
+                 _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
+             except Exception as e:
+@@ -1380,6 +1419,7 @@
+                     # First block: stop home fetching now; the video stays
+                     # queued (not written back), the rest of the batch is
+                     # left for the Apify fallback on the next loop.
++                    yt_share.mark_blocked("worker", vid, _st)   # shared stop file
+                     blocked_ids.add(vid)
+                     by_id[vid]["cooldown_at"] = _now()
+                     break
+@@ -1405,6 +1445,14 @@
+             # for it. Idempotent (first capture wins); never raises.
+             _d = _TRANSCRIPT_CACHE.get(vid) or {}
+             if _d.get("status") == "ok" and _d.get("text"):
++                # Gate: the caption times go to disk first. If they are not
++                # there, the video is not read and not written back; it
++                # stays queued and is tried again after the cooldown.
++                if not evidence_files.times_kept(vid, _d):
++                    _d = _TRANSCRIPT_CACHE[vid] = evidence_files.withheld(_d)
++                    blocked_ids.add(vid)
++                    by_id[vid]["cooldown_at"] = _now()
++            if _d.get("status") == "ok" and _d.get("text"):
+                 try:
+                     from jobs.video_transcript_store import persist_transcript
+                     _m = meta.get(vid, {})
+@@ -1513,6 +1561,8 @@
+             # (batch cut short by a block pause) — both stay queued as-is.
+             process_ids = [vid for vid in process_ids
+                            if vid not in blocked_ids and vid in _TRANSCRIPT_CACHE]
++        # Held by the time-keeping gate (any fetch mode): never written back.
++        process_ids = [vid for vid in process_ids if vid not in blocked_ids]
+         for vid in process_ids:
+             if _stop["flag"]:
+                 break
