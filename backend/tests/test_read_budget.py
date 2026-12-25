@@ -75,15 +75,18 @@ class TestHourlyBudget(unittest.TestCase):
 
 
 class TestMiddleware(unittest.TestCase):
-    def test_off_by_default(self):
-        with patch.dict(os.environ, {"API_HOURLY_BUDGET": ""}):
+    def test_watch_by_default_and_zero_is_off(self):
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "", "API_HOURLY_BUDGET_MODE": ""}):
+            mw = ReadBudgetMiddleware(_ok_app)
+        self.assertEqual((mw.budget.per_hour, mw.mode), (1200, "watch"))
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0"}):
             mw = ReadBudgetMiddleware(_ok_app)
         self.assertIsNone(mw.budget)
         for _ in range(5):
             self.assertEqual(_run(mw, _scope())[0]["status"], 200)
 
     def test_429_with_retry_after_when_over(self):
-        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(2, clock=Clock()))
+        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(2, clock=Clock()), mode="enforce")
         h = {"x-forwarded-for": "203.0.113.7"}
         statuses = [_run(mw, _scope(headers=h))[0]["status"] for _ in range(3)]
         self.assertEqual(statuses, [200, 200, 429])
@@ -93,7 +96,7 @@ class TestMiddleware(unittest.TestCase):
         self.assertEqual(_run(mw, _scope(headers={"x-forwarded-for": "203.0.113.8"}))[0]["status"], 200)
 
     def test_site_render_refreshes_not_counted(self):
-        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(1, clock=Clock()))
+        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(1, clock=Clock()), mode="enforce")
         with patch.dict(os.environ, {"SITE_SERVER_KEY": "k"}):
             h = {"x-eidolum-site-key": "k", "x-forwarded-for": "198.51.100.1"}
             statuses = [_run(mw, _scope(headers=h))[0]["status"] for _ in range(3)]
@@ -192,12 +195,12 @@ class TestWatchModeAndCheckPage(unittest.TestCase):
         self.assertEqual(codes, [200] * 5)
         self.assertEqual(mw.budget.over_budget(), 1)
 
-    def test_enforce_is_default_mode(self):
-        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "3", "API_HOURLY_BUDGET_MODE": ""}):
+    def test_modes(self):
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "3", "API_HOURLY_BUDGET_MODE": "enforce"}):
             self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "enforce")
         with patch.dict(os.environ, {"API_HOURLY_BUDGET": "3", "API_HOURLY_BUDGET_MODE": "nonsense"}):
-            self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "enforce")
-        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "", "API_HOURLY_BUDGET_MODE": "watch"}):
+            self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "watch")
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0", "API_HOURLY_BUDGET_MODE": "enforce"}):
             self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "off")
 
     def test_busiest_masked(self):

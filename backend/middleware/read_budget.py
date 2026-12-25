@@ -8,13 +8,14 @@ routes: past API_HOURLY_BUDGET requests in the current hour the visitor gets
 
 Settings (environment):
   API_HOURLY_BUDGET   requests one visitor may make per hour across /api/*
-                      GETs. 0 or unset = off (the default).
+                      GETs. Default 1200. 0 = off (no counting at all).
   API_HOURLY_BUDGET_MODE
-                      "enforce" (the default) answers 429 past the budget.
-                      "watch" only counts and logs: nobody is refused, and
+                      "watch" (the default) only counts and logs: nobody is
+                      refused, and
                       the admin check page (/api/admin/client-address) shows
                       the busiest visitors this hour, so the budget can be
                       tried for a day before it refuses anyone.
+                      "enforce" answers 429 past the budget.
   API_BUDGET_MAX_KEYS visitors tracked per hour before new ones share one
                       "overflow" bucket (default 50000), so memory stays small.
 
@@ -42,6 +43,7 @@ log = logging.getLogger(__name__)
 
 SKIP_PREFIXES = ("/api/admin", "/api/auth", "/api/health", "/api/public/flags")
 MODES = ("enforce", "watch")
+DEFAULT_PER_HOUR = 1200
 
 # The budget the running app uses, for the admin check page. None = off.
 current_budget: "HourlyBudget | None" = None
@@ -50,7 +52,7 @@ current_mode: str = "off"
 
 def budget_mode() -> str:
     raw = (os.environ.get("API_HOURLY_BUDGET_MODE") or "").strip().lower()
-    return raw if raw in MODES else "enforce"
+    return raw if raw in MODES else "watch"
 
 
 def mask_address(key: str) -> str:
@@ -131,7 +133,7 @@ class ReadBudgetMiddleware:
         global current_budget, current_mode
         self.app = app
         if budget is None:
-            per_hour = _int_env("API_HOURLY_BUDGET", 0)
+            per_hour = _int_env("API_HOURLY_BUDGET", DEFAULT_PER_HOUR)
             budget = HourlyBudget(per_hour, _int_env("API_BUDGET_MAX_KEYS", 50_000)) if per_hour else None
         self.budget = budget
         self.mode = (mode or budget_mode()) if budget is not None else "off"
