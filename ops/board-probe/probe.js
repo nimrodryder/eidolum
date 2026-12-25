@@ -6,14 +6,14 @@ const y = today.slice(0, 4);
 const UP = 'limit=25&min_predictions=30';
 const ACC = 'limit=25&sort=accuracy';
 const boards = [
-  ['wallst+tech+short acc (asked earlier)', `${ACC}&source=wallst&sector=Technology&timeframe=short`],
-  ['wallst+healthcare+long acc', `${ACC}&source=wallst&sector=Healthcare&timeframe=long`],
-  ['youtube+tech+medium acc', `${ACC}&source=youtube&sector=Technology&timeframe=medium`],
-  ['x+financials+short acc', `${ACC}&source=x&sector=Financial%20Services&timeframe=short`],
-  ['wallst+energy+short acc', `${ACC}&source=wallst&sector=Energy&timeframe=short`],
-  ['wallst+crypto+long acc', `${ACC}&source=wallst&sector=Crypto&timeframe=long`],
-  ['youtube+consumer cyc+short acc', `${ACC}&source=youtube&sector=Consumer%20Cyclical&timeframe=short`],
-  ['wallst+industrials+medium up', `${UP}&source=wallst&sector=Industrials&timeframe=medium`],
+  ['last in round: x+crypto+long acc', `${ACC}&source=x&sector=Crypto&timeframe=long`],
+  ['x+basic materials+medium acc', `${ACC}&source=x&sector=Basic%20Materials&timeframe=medium`],
+  ['x+utilities+short acc', `${ACC}&source=x&sector=Utilities&timeframe=short`],
+  ['youtube+real estate+long acc', `${ACC}&source=youtube&sector=Real%20Estate&timeframe=long`],
+  ['wallst+comm services+medium acc', `${ACC}&source=wallst&sector=Communication%20Services&timeframe=medium`],
+  ['wallst+consumer def+short up', `${UP}&source=wallst&sector=Consumer%20Defensive&timeframe=short`],
+  ['wallst+tech+short up', `${UP}&source=wallst&sector=Technology&timeframe=short`],
+  ['youtube+tech acc', `${ACC}&source=youtube&sector=Technology`],
 ];
 const one = async (q) => {
   const t = Date.now();
