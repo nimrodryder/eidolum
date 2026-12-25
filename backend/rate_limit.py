@@ -31,13 +31,50 @@ def _render_buckets() -> int:
         return 20
 
 
+# Which request header names the caller (RATE_LIMIT_IP_SOURCE):
+#   xff-first  leftmost X-Forwarded-For entry (the default, unchanged)
+#   xff-last   rightmost X-Forwarded-For entry, the one our host's edge adds
+#   x-real-ip  the X-Real-IP header our host sets
+# A caller can send its own X-Forwarded-For, and an edge that appends keeps
+# that value on the left. Check /api/admin/client-address (see
+# routers/client_address.py) on the live host before changing this.
+IP_SOURCES = ("xff-first", "xff-last", "x-real-ip")
+
+
+def ip_source() -> str:
+    raw = os.environ.get("RATE_LIMIT_IP_SOURCE", "").strip().lower()
+    return raw if raw in IP_SOURCES else "xff-first"
+
+
+def _valid_ip(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
+def address_candidates(request) -> dict:
+    """Every place the caller's address could come from, for the check page."""
+    xff = request.headers.get("x-forwarded-for", "") or ""
+    parts = [p.strip() for p in xff.split(",") if p.strip()]
+    return {
+        "xff-first": parts[0] if parts else None,
+        "xff-last": parts[-1] if parts else None,
+        "x-real-ip": (request.headers.get("x-real-ip") or "").strip() or None,
+        "xff_entries": len(parts),
+    }
+
+
 def _forwarded_ip(request) -> str | None:
     try:
-        xff = request.headers.get("x-forwarded-for")
-        if xff:
-            first = xff.split(",")[0].strip()
-            if first:
-                return first
+        source = ip_source()
+        found = address_candidates(request)
+        if source == "xff-first":
+            # Unchanged behaviour: any non-empty leftmost entry.
+            return found["xff-first"]
+        return _valid_ip(found.get(source)) or _valid_ip(found["xff-last"])
     except Exception:
         pass
     return None
