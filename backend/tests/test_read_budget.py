@@ -177,3 +177,50 @@ class TestFeedsUseFullVisibilityRule(unittest.TestCase):
         today = self._filters_used(pr.get_today_predictions)
         self.assertIn(expected, recent)
         self.assertIn(expected, today)
+
+
+class TestWatchModeAndCheckPage(unittest.TestCase):
+    """Watch mode counts but never refuses; the admin page sees the counts."""
+
+    def _mw(self, per_hour, mode):
+        return ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(per_hour, clock=Clock()), mode=mode)
+
+    def test_watch_never_refuses(self):
+        mw = self._mw(2, "watch")
+        h = {"x-forwarded-for": "203.0.113.5"}
+        codes = [_run(mw, _scope(headers=h))[0]["status"] for _ in range(5)]
+        self.assertEqual(codes, [200] * 5)
+        self.assertEqual(mw.budget.over_budget(), 1)
+
+    def test_enforce_is_default_mode(self):
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "3", "API_HOURLY_BUDGET_MODE": ""}):
+            self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "enforce")
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "3", "API_HOURLY_BUDGET_MODE": "nonsense"}):
+            self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "enforce")
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "", "API_HOURLY_BUDGET_MODE": "watch"}):
+            self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "off")
+
+    def test_busiest_masked(self):
+        from middleware.read_budget import mask_address
+        b = HourlyBudget(100, clock=Clock())
+        for _ in range(3):
+            b.take("203.0.113.5")
+        b.take("2001:db8:1:2::9")
+        top = b.busiest(5)
+        self.assertEqual(top[0], {"who": "203.0.113.x", "requests": 3})
+        self.assertEqual(top[1]["who"], "2001:0db8:0001:…")
+        self.assertEqual(mask_address("overflow"), "overflow")
+        self.assertEqual(mask_address("site-render:3"), "other")
+
+    def test_check_page_reports_budget(self):
+        from middleware import read_budget
+        from routers import client_address
+        mw = self._mw(10, "watch")
+        _run(mw, _scope(headers={"x-forwarded-for": "203.0.113.5"}))
+        req = Request(_scope(path="/api/admin/client-address", headers={"x-forwarded-for": "203.0.113.5"}))
+        with patch.object(client_address, "_is_admin_request", return_value=True):
+            out = client_address.client_address(req)
+        self.assertIs(read_budget.current_budget, mw.budget)
+        self.assertEqual(out["budget"]["mode"], "watch")
+        self.assertEqual(out["budget"]["per_hour"], 10)
+        self.assertEqual(out["budget"]["busiest_this_hour"], [{"who": "203.0.113.x", "requests": 1}])

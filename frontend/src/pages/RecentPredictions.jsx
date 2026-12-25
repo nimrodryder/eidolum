@@ -25,10 +25,20 @@ export default function RecentPredictions() {
     if (dirFilter) params.direction = dirFilter;
 
     getRecentPredictions(params)
-      .then(setData)
+      .then(d => {
+        // The list only goes back so far (newest calls first). A page past
+        // the last one, e.g. typed into the address bar, goes to the last page.
+        if (d && d.total_pages > 0 && page > d.total_pages) {
+          const next = new URLSearchParams(searchParams);
+          next.set('page', String(d.total_pages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        setData(d);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [page, tickerFilter, dirFilter]);
+  }, [page, tickerFilter, dirFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function goToPage(p) {
     const params = new URLSearchParams(searchParams);

@@ -9,6 +9,12 @@ routes: past API_HOURLY_BUDGET requests in the current hour the visitor gets
 Settings (environment):
   API_HOURLY_BUDGET   requests one visitor may make per hour across /api/*
                       GETs. 0 or unset = off (the default).
+  API_HOURLY_BUDGET_MODE
+                      "enforce" (the default) answers 429 past the budget.
+                      "watch" only counts and logs: nobody is refused, and
+                      the admin check page (/api/admin/client-address) shows
+                      the busiest visitors this hour, so the budget can be
+                      tried for a day before it refuses anyone.
   API_BUDGET_MAX_KEYS visitors tracked per hour before new ones share one
                       "overflow" bucket (default 50000), so memory stays small.
 
@@ -21,6 +27,7 @@ with several workers each worker keeps its own count.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import math
@@ -34,6 +41,27 @@ from rate_limit import client_ip_key
 log = logging.getLogger(__name__)
 
 SKIP_PREFIXES = ("/api/admin", "/api/auth", "/api/health", "/api/public/flags")
+MODES = ("enforce", "watch")
+
+# The budget the running app uses, for the admin check page. None = off.
+current_budget: "HourlyBudget | None" = None
+current_mode: str = "off"
+
+
+def budget_mode() -> str:
+    raw = (os.environ.get("API_HOURLY_BUDGET_MODE") or "").strip().lower()
+    return raw if raw in MODES else "enforce"
+
+
+def mask_address(key: str) -> str:
+    """Enough of an address to tell visitors apart on a screenshot, no more."""
+    try:
+        ip = ipaddress.ip_address(key)
+    except ValueError:
+        return key if key == "overflow" else "other"
+    if ip.version == 4:
+        return ".".join(str(ip).split(".")[:3]) + ".x"
+    return ":".join(ip.exploded.split(":")[:3]) + ":…"
 
 
 def _int_env(name: str, default: int) -> int:
@@ -77,6 +105,20 @@ class HourlyBudget:
         self._counts[key] = count + 1
         return True
 
+    def busiest(self, n: int = 5) -> list[dict]:
+        """Top visitors in the current hour, addresses masked."""
+        now = self.clock()
+        if now - (now % 3600) != self._window:
+            return []
+        top = sorted(self._counts.items(), key=lambda kv: kv[1], reverse=True)[:n]
+        return [{"who": mask_address(k), "requests": c} for k, c in top]
+
+    def over_budget(self) -> int:
+        now = self.clock()
+        if now - (now % 3600) != self._window:
+            return 0
+        return sum(1 for c in self._counts.values() if c >= self.per_hour)
+
 
 def counted(method: str, path: str) -> bool:
     if method != "GET" or not path.startswith("/api/"):
@@ -85,12 +127,15 @@ def counted(method: str, path: str) -> bool:
 
 
 class ReadBudgetMiddleware:
-    def __init__(self, app, budget: HourlyBudget | None = None):
+    def __init__(self, app, budget: HourlyBudget | None = None, mode: str | None = None):
+        global current_budget, current_mode
         self.app = app
         if budget is None:
             per_hour = _int_env("API_HOURLY_BUDGET", 0)
             budget = HourlyBudget(per_hour, _int_env("API_BUDGET_MAX_KEYS", 50_000)) if per_hour else None
         self.budget = budget
+        self.mode = (mode or budget_mode()) if budget is not None else "off"
+        current_budget, current_mode = self.budget, self.mode
 
     async def __call__(self, scope, receive, send):
         if (
@@ -104,7 +149,12 @@ class ReadBudgetMiddleware:
             key = client_ip_key(Request(scope))
         except Exception:
             key = None
-        if not key or str(key).startswith("site-render:") or self.budget.take(str(key)):
+        if (
+            not key
+            or str(key).startswith("site-render:")
+            or self.budget.take(str(key))
+            or self.mode == "watch"
+        ):
             await self.app(scope, receive, send)
             return
         body = json.dumps({
