@@ -4083,6 +4083,8 @@ from routers import prediction_detail
 app.include_router(prediction_detail.router, prefix="/api")
 from routers import record_lock as record_lock_router  # locked record: was a call edited after we saw it?
 app.include_router(record_lock_router.router, prefix="/api")
+from routers import quality_sample as quality_sample_router  # weekly random sample for the quality check (read only)
+app.include_router(quality_sample_router.router, prefix="/api")
 from routers import simple_views as simple_views_router  # simple-mode home picks + stock verdict
 app.include_router(simple_views_router.router, prefix="/api")
 app.include_router(watchlist_router.router, prefix="/api")
