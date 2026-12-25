@@ -38,3 +38,22 @@ for everyone, and room kept for the priority caption fetch while
 
 Way back (needs the owner's word): remove the launcher lines above and start
 the reader with `EVIDENCE_GATE=off`, or reverse the patch with `patch -R -p1`.
+
+## Installing on the PC: two commands
+
+The install is two scripts, so the owner approves two readable commands and
+not a long list of small ones. Each prints what it does and stops at the
+first thing that is not as expected.
+
+1. `bash ops/pc/gate_1_install_and_prove.sh SECOND_COPY_FOLDER` while the
+   reader is off. Tries the change on a throw-away copy, backs up, installs,
+   and proves the gate (launcher check and the reader itself must exit 78 with
+   the time-keeping off; the tests must pass in the installed code). Starts
+   nothing, touches no database, sends nothing to YouTube.
+2. `bash ops/pc/gate_2_reader_back.sh` brings the reader back: removes the two
+   off switches, starts the keeper, waits for the launcher check's "ok" line
+   (on a refusal it puts the off switches back), re-enables the restart task,
+   brings back the two extra-channels schedule lines and adds the hourly check.
+
+Both were tried on a rebuilt stand-in of the PC's folders (pass case, re-run,
+and a refusing launcher).
