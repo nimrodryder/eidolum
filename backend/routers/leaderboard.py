@@ -1477,7 +1477,11 @@ def _mark_fallback(rows: list, fell_back: bool) -> list:
 # limit) on 6 such boards, each asked again after 1.5 s and cut again.
 _board_answers: dict = {}
 BOARD_BUILDS_AT_ONCE = 3
-BOARD_ANSWERS_MAX = 200  # whole answers kept; each is at most 100 rows
+# Whole answers kept; each is at most 100 rows (~210 KB as JSON, a plug-in
+# board of 25 rows ~50 KB). Room for every board services/board_warmup builds
+# (its list plus the boards people asked for) and the odd one on top, so a
+# board nobody asked for lately never pushes a warmed one out.
+BOARD_ANSWERS_MAX = 480
 
 
 @router.get("/leaderboard")
@@ -1513,8 +1517,11 @@ def get_leaderboard(
         parse_period(date_from, date_to, datetime.date.today())
     except BadPeriod as e:
         raise HTTPException(status_code=400, detail=str(e))
+    key = board_key(args)
+    from services.board_warmup import note_asked
+    note_asked(key, args)  # a board people ask for is kept warm from now on
     return cached_heavy(
-        _board_answers, board_key(args), FILTERED_CACHE_TTL,
+        _board_answers, key, FILTERED_CACHE_TTL,
         lambda bdb: leaderboard_answer(bdb, **args),
         max_size=BOARD_ANSWERS_MAX, parallel=BOARD_BUILDS_AT_ONCE,
     )
