@@ -154,7 +154,12 @@ export default function AdminCompanyPages() {
 
   return (
     <div className={`${ticker ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-4 py-6`}>
-      {!ticker && <h1 className="text-xl font-bold text-accent mb-2">Company pages (private)</h1>}
+      {!ticker && (
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+          <h1 className="text-xl font-bold text-accent">Company pages (private)</h1>
+          <Link to="/admin/address-check" className="text-sm text-accent hover:underline">Address check →</Link>
+        </div>
+      )}
       {state.status === 'error' && <p className="text-text-secondary">Could not load. Try again in a minute.</p>}
       {state.status === 'ok' && (ticker ? <CompanyPage page={state.data} /> : <CompanyList data={state.data} />)}
     </div>
