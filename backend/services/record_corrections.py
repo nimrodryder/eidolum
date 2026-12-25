@@ -139,6 +139,25 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-25",
+        "title": "Set 20,064 Wall Street calls back to the direction of their own rating",
+        "what": (
+            "From 29 March to 11 April 2026 our checker set the up or down of "
+            "some Wall Street calls from the price target against a start price "
+            "that, for one feed, still held the analyst's previous target. So "
+            "calls rated Buy or Outperform could be stored as calls for a fall, "
+            "and the other way round. A fix on 11 April stopped new cases but "
+            "did not repair the calls already stored. We set these 20,064 calls "
+            "to the direction of their own rating and checked their result again "
+            "from stored prices: 17,522 results changed (10,089 from right to "
+            "wrong, 5,093 from wrong to right, 2,340 to close). Calls whose "
+            "rating, target or wording disagree, or whose prices need a closer "
+            "look, were left as they were for review."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 20064,
+    },
 ]
 
 
