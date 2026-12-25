@@ -146,3 +146,34 @@ class TestListDepth(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFeedsUseFullVisibilityRule(unittest.TestCase):
+    """/predictions/recent and /today apply the one site-wide rule, not a
+    partial set of hide flags (until 2026-12-25 they skipped duplicates,
+    no-claim, no-gradeable-claim, ambiguous symbols, holding disclosures and
+    insider/congress rows)."""
+
+    def _filters_used(self, fn, **kwargs):
+        from unittest.mock import MagicMock
+        q = MagicMock()
+        q.filter.return_value = q
+        q.order_by.return_value = q
+        q.offset.return_value = q
+        q.limit.return_value = q
+        q.all.return_value = []
+        q.count.return_value = 0
+        db = MagicMock()
+        db.query.return_value = q
+        target = getattr(fn, "__wrapped__", fn)
+        target(request=MagicMock(), db=db, **kwargs)
+        return " ".join(str(c.args[0]) for c in q.filter.call_args_list if c.args)
+
+    def test_recent_and_today(self):
+        from routers import predictions as pr
+        from services.prediction_visibility import visible_where_sql
+        expected = visible_where_sql("predictions")
+        recent = self._filters_used(pr.get_recent_predictions, page=1, per_page=20, ticker=None, direction=None)
+        today = self._filters_used(pr.get_today_predictions)
+        self.assertIn(expected, recent)
+        self.assertIn(expected, today)
