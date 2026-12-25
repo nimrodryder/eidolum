@@ -101,9 +101,10 @@ def parse_grouped(payload: dict, day: _date | None = None) -> list:
 
     The bar date is the trading day we ASKED for (`day`). It is never derived
     from the row's `t` timestamp: Massive documents `t` as the END of the
-    aggregate window, and a UTC reading of an end-of-window time falls on the
-    NEXT calendar day. That is how December 2026 bars ended up one trading day
-    late, two of them on Saturdays (see 2026-12-25 fix). `day=None` keeps the
+    aggregate window. Through 2026-12-04 that was 21:00 UTC the same day
+    (16:00 New York); from 2026-12-07 it is 01:00 UTC the NEXT day (20:00 New
+    York, end of after-hours), and a UTC reading files Monday's bar under
+    Tuesday and Friday's under Saturday (raw feed checked 2026-12-25). `day=None` keeps the
     old behaviour for callers that have no requested day (tests only), but
     reads `t` in New York time, not UTC.
     """

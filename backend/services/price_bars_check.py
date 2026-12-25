@@ -1,8 +1,8 @@
 """Daily sanity check of price_bars, the table every verdict is scored from.
 
-Why (2026-12-25): from 10 Dec 2026 the nightly Massive job stored each day's
+Why (2026-12-25): from 7 Dec 2026 the nightly Massive job stored each day's
 bars one calendar day late (bar date read from the feed's end-of-window
-timestamp in UTC). Saturdays got Friday's close, weekdays got the previous
+timestamp in UTC; Massive moved that timestamp from 16:00 to 20:00 New York). Saturdays got Friday's close, weekdays got the previous
 day's close, and Mondays went missing. Nothing noticed for two weeks; a
 hand comparison with Yahoo found it. Each of these checks alone would have
 fired on the first bad night:
