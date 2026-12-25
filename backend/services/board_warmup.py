@@ -103,6 +103,9 @@ def two_filter_boards(years: list[dict]) -> list[dict]:
             out.append(dict(base, source=src, direction="bearish"))
             out += [dict(base, source=src, date_from=y["date_from"], date_to=y["date_to"])
                     for y in years]
+        # "who called the drops best last year" (live sweep 2026-12-25: 7.6 s, 503 first)
+        out += [dict(base, direction="bearish", date_from=y["date_from"], date_to=y["date_to"])
+                for y in years]
         for s in SECTORS:
             out += [dict(base, sector=s, timeframe=t) for t in TIMEFRAMES]
             out += [dict(base, sector=s, date_from=y["date_from"], date_to=y["date_to"])

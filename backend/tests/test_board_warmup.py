@@ -105,6 +105,7 @@ class TestWarmList(unittest.TestCase):
             # three filters, live 2026-12-25 after the two-filter boards: 12.2 s / 9.5 s
             dict(up, source="wallst", sector="Technology", timeframe="short"),
             dict(acc, source="x", sector="Technology", timeframe="short"),
+            dict(up, direction="bearish", date_from="2025-01-01", date_to="2025-12-31"),
         ):
             self.assertIn(lb.board_key(lb.board_args(**b)), keys, b)
 
