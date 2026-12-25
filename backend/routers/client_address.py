@@ -28,7 +28,9 @@ def client_address(request: Request):
         "budget": {
             "mode": read_budget.current_mode,
             "per_hour": budget.per_hour if budget else 0,
-            "visitors_at_or_over": budget.over_budget() if budget else 0,
+            "visitors_over": budget.over_budget() if budget else 0,
             "busiest_this_hour": budget.busiest(5) if budget else [],
+            "counting_since": int(budget.started) if budget else None,
+            "hours": budget.history() if budget else [],
         },
     }
