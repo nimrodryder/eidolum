@@ -51,6 +51,8 @@ def write_direct(clean: dict) -> dict:
         raise SystemExit("set DATABASE_PUBLIC_URL or DATABASE_URL first")
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):   # name the driver: SQLAlchemy 2.1 defaults to psycopg (v3)
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from services.private_pages import save_page
