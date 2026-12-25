@@ -14,6 +14,7 @@ from services.prediction_visibility import (
     yt_visible_filter, YT_VISIBLE_FILTER_SQL,
 )
 from routers._prediction_filters import hedged_filter_sql
+from services.prediction_visibility import visible_clause  # noqa: E402
 from feature_flags import is_insider_congress_sources_enabled
 from services.alpha_rank import (
     ALPHA_TABLE, ALPHA_WINDOW_DAYS, ALPHA_SHRINK_K, ALPHA_MIN_CALLS,
@@ -625,7 +626,7 @@ def _refresh_leaderboard(db: Session) -> list | dict:
                 SELECT forecaster_id, outcome, direction, COUNT(*) as cnt
                 FROM predictions
                 WHERE forecaster_id = ANY(:fids)
-                  AND NOT (source_type = 'youtube' AND source_timestamp_seconds IS NULL){_HEDGED_NA}
+                  AND {_YT_VIS_BARE}{_HEDGED_NA}
                 GROUP BY forecaster_id, outcome, direction
             """), {"fids": fids}).fetchall()
 
@@ -680,7 +681,7 @@ def _check_stats_integrity(db: Session):
                    (SELECT COUNT(*) FROM predictions p
                     WHERE p.forecaster_id = f.id
                       AND p.outcome IN ('hit','near','miss','correct','incorrect')
-                      AND NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL){_HEDGED_P}
+                      AND {yt_visible_filter('p')}{_HEDGED_P}
                    ) as actual
             FROM forecasters f
             WHERE f.total_predictions > 0
@@ -897,7 +898,7 @@ def _leaderboard_filter_clauses(db: Session, sector=None, call_type=None, direct
     13-week alpha ranking does not — it prices every call the same way).
     """
     where_clauses = [
-        "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)",
+        yt_visible_filter("p"),
     ]
     if scored_only:
         where_clauses.insert(0, "p.outcome IN ('hit','near','miss','correct','incorrect')")
@@ -1180,6 +1181,12 @@ _ALPHA_KEY_RETRY_AFTER = 60       # seconds before one board is tried again afte
 _ALPHA_BUILD_TIMEOUT_MS = 15000   # the build runs about once per 10 minutes per board
 _alpha_last_good: dict[str, tuple] = {}     # cache_key -> (results, built_at), kept past the TTL
 _alpha_key_retry_at: dict[str, float] = {}  # cache_key -> time of the next try after an error
+# Boards whose last build worked but had too few rows to rank by alpha. They
+# fall back to accuracy on purpose and must not be marked "accuracy_fallback"
+# (which clients read as "the ranking failed, ask again"). Live 2026-12-24:
+# after a data clean-up the YouTube and X calls-to-fall boards became thin and
+# the plug-in kept saying "being rebuilt, ask again in a minute".
+_alpha_thin_keys: set[str] = set()
 
 
 def _alpha_table_missing(e: Exception) -> bool:
@@ -1340,7 +1347,7 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
                 cnt_params = dict(params)
             else:
                 cnt_sql = (
-                    "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+                    yt_visible_filter("p")
                     + (_HEDGED_P_ALT if _is_alt_source else _HEDGED_P)
                 )
                 cnt_params = {}
@@ -1377,6 +1384,18 @@ def _build_alpha_leaderboard(db: Session, sector=None, call_type=None, limit=100
     return results
 
 
+def _alpha_cache_key(sector=None, call_type=None, limit=100, min_predictions=None,
+                     direction=None, timeframe=None, source=None, period=None) -> str:
+    limit = min(max(int(limit or 100), ALPHA_MIN_BOARD), 100)
+    return f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}|{period}"
+
+
+def _alpha_board_was_thin(**kw) -> bool:
+    """True when the last build of this alpha board worked but was too thin
+    to rank by alpha (not a failure)."""
+    return _alpha_cache_key(**kw) in _alpha_thin_keys
+
+
 def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=100,
                               min_predictions=None, direction=None, timeframe=None,
                               source=None, period=None) -> list | None:
@@ -1388,8 +1407,9 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
     # the "too thin" check below counts the built rows, so a small limit
     # (e.g. ?limit=5) used to fail it and always fell back to accuracy.
     # Callers slice the board to their own limit.
+    cache_key = _alpha_cache_key(sector, call_type, limit, min_predictions,
+                                 direction, timeframe, source, period)
     limit = min(max(int(limit or 100), ALPHA_MIN_BOARD), 100)
-    cache_key = f"alpha|{sector}|{call_type}|{limit}|{min_predictions}|{direction}|{timeframe}|{source}|{period}"
     cached = _filtered_cache.get(cache_key)
     if cached and (_time.time() - cached[1]) < FILTERED_CACHE_TTL:
         return cached[0]
@@ -1428,6 +1448,9 @@ def _alpha_leaderboard_cached(db: Session, sector=None, call_type=None, limit=10
         return last_good[0] if last_good else None
     if results is not None and len(results) < ALPHA_MIN_BOARD:
         results = None
+        _alpha_thin_keys.add(cache_key)
+    else:
+        _alpha_thin_keys.discard(cache_key)
     _alpha_key_retry_at.pop(cache_key, None)
     _filtered_cache_put(cache_key, results)
     if results is not None:
@@ -1454,7 +1477,11 @@ def _mark_fallback(rows: list, fell_back: bool) -> list:
 # limit) on 6 such boards, each asked again after 1.5 s and cut again.
 _board_answers: dict = {}
 BOARD_BUILDS_AT_ONCE = 3
-BOARD_ANSWERS_MAX = 200  # whole answers kept; each is at most 100 rows
+# Whole answers kept; each is at most 100 rows (~210 KB as JSON, a plug-in
+# board of 25 rows ~50 KB). Room for every board services/board_warmup builds
+# (its list plus the boards people asked for) and the odd one on top, so a
+# board nobody asked for lately never pushes a warmed one out.
+BOARD_ANSWERS_MAX = 700
 
 
 @router.get("/leaderboard")
@@ -1490,8 +1517,11 @@ def get_leaderboard(
         parse_period(date_from, date_to, datetime.date.today())
     except BadPeriod as e:
         raise HTTPException(status_code=400, detail=str(e))
+    key = board_key(args)
+    from services.board_warmup import note_asked
+    note_asked(key, args)  # a board people ask for is kept warm from now on
     return cached_heavy(
-        _board_answers, board_key(args), FILTERED_CACHE_TTL,
+        _board_answers, key, FILTERED_CACHE_TTL,
         lambda bdb: leaderboard_answer(bdb, **args),
         max_size=BOARD_ANSWERS_MAX, parallel=BOARD_BUILDS_AT_ONCE,
     )
@@ -1605,7 +1635,13 @@ def _leaderboard_answer(
                 r["rank"] = i + 1
             return _apply_dormancy(db, shown, True)[:limit]
         eff_sort = "accuracy"
-        fell_back = True
+        # A thin slice is ranked by accuracy on purpose; only a board that
+        # could not be built is a fallback.
+        fell_back = not _alpha_board_was_thin(
+            sector=sector, call_type=call_type, limit=limit,
+            min_predictions=alpha_min, direction=direction,
+            timeframe=timeframe, source=source, period=period,
+        )
     sort = eff_sort
 
     # Any filter/sort beyond default -> use SQL-based filtered leaderboard
@@ -2341,6 +2377,7 @@ def get_latest_quote(request: Request, forecaster_id: int, db: Session = Depends
     pred = db.query(Prediction).filter(
         Prediction.forecaster_id == forecaster_id,
         Prediction.exact_quote.isnot(None),
+        visible_clause(include_alt_sources=True),
     ).order_by(Prediction.prediction_date.desc()).first()
     if not pred:
         return None

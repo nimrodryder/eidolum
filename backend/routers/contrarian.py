@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Forecaster, Prediction
+from services.prediction_visibility import visible_clause
 from utils import compute_forecaster_stats
 from rate_limit import limiter
 
@@ -12,7 +13,7 @@ router = APIRouter()
 
 def _build_signals(db: Session, ticker_filter: str = None):
     """Build contrarian signals from prediction consensus data."""
-    predictions = db.query(Prediction).all()
+    predictions = db.query(Prediction).filter(visible_clause()).all()
     forecasters_map = {f.id: f for f in db.query(Forecaster).all()}
     acc_cache = {}
 

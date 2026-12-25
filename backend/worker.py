@@ -356,6 +356,19 @@ def _health_alert():
     except Exception as e:
         log.error(f"[health_alert] {e}", exc_info=True)
 
+def _replay_check():
+    """Nightly read-only replay of verdicts + copy sweep (jobs/replay_check.py).
+    REPLAY_CHECK_ENABLED=on turns it on (default off)."""
+    try:
+        from jobs.replay_check import enabled, run
+        if not enabled():
+            return
+        db = BgSessionLocal()
+        try: log.info(f"[replay_check] alerts={run(db).get('alerts')}")
+        finally: db.close()
+    except Exception as e:
+        log.error(f"[replay_check] {e}", exc_info=True)
+
 def _plugin_video_pickup():
     """Requested videos (plug-in / site check) -> YouTube queue (jobs/plugin_demand_pickup.py)."""
     try:
@@ -2784,6 +2797,32 @@ def main():
         executor='maintenance',
     )
 
+    # price_bars sanity check (services/price_bars_check.py), 02:40 UTC, after
+    # the 02:00 nightly feed. Read-only on price_bars; keeps its result in
+    # config for the 05:30 health email and for the optional scoring brake
+    # (PRICE_BARS_CHECK_BRAKE=on). Off unless PRICE_BARS_CHECK_ENABLED=on.
+    def _price_bars_check():
+        if os.getenv("PRICE_BARS_CHECK_ENABLED", "off").lower() not in ("on", "true", "1", "yes"):
+            return
+        try:
+            from services.price_bars_check import run_check, save_result
+            db = BgSessionLocal()
+            try:
+                res = run_check(db)
+                save_result(db, res)
+                (log.info if res.get("ok") else log.error)(f"[price_bars_check] {res}")
+            finally:
+                db.close()
+        except Exception as e:
+            log.error(f"[price_bars_check] {e}", exc_info=True)
+    sched.add_job(
+        _standalone("price_bars_check", _price_bars_check),
+        "cron", hour=2, minute=40, timezone="UTC",
+        id="price_bars_check",
+        misfire_grace_time=3600, max_instances=1, coalesce=True,
+        executor='maintenance',
+    )
+
     # Operational freshness refresher — need-based: refreshes local FMP actuals ONLY for the
     # distinct tickers that have pending operational predictions (NOT a blanket re-harvest), via
     # per-ticker /stable/ endpoints (never bulk — bulk is 429-blocked on the downgraded plan).
@@ -2952,6 +2991,11 @@ def main():
     sched.add_job(_weekly_digest, "cron", day_of_week="mon", hour=13, minute=0, id="site_weekly_digest", executor='default')
     # Daily data-health email (read-only). 05:30 UTC, after the 02:00 price job.
     sched.add_job(_health_alert, "cron", hour=5, minute=30, timezone="UTC", id="health_alert",
+                  misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
+    # Nightly replay check (read-only): verdicts follow from stored numbers,
+    # no Wall St copies got in. 04:40 UTC, before the health email. Off unless
+    # REPLAY_CHECK_ENABLED=on.
+    sched.add_job(_replay_check, "cron", hour=4, minute=40, timezone="UTC", id="replay_check",
                   misfire_grace_time=3600, max_instances=1, coalesce=True, executor='maintenance')
     # Most-asked videos from the plug-in / site check -> YouTube queue, capped
     # per day (PLUGIN_VIDEO_PICKUP=off stops it). 05:00 UTC, before the health email.

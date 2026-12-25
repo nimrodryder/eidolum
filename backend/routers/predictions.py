@@ -1,34 +1,20 @@
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 from database import get_db
 from models import Prediction, Forecaster
 from utils import append_youtube_timestamp
-from services.prediction_visibility import yt_visible_filter
-from routers._prediction_filters import (
-    hedged_filter_clause, reported_speech_filter_clause, weak_basket_filter_clause,
-)
+from services.prediction_visibility import visible_clause
 from rate_limit import limiter
+from utils.list_depth import list_max_rows, page_within_depth
 
 router = APIRouter()
 
-# User-facing visibility policy: hide NULL-timestamp YouTube rows
-# (2026-04-18 policy). not_excluded_filter and non_qwen_filter were
-# previously folded in here but are training-data filters, not user
-# filters — removing them recovers 348K legitimate Wall St rating
-# rows on user-facing feeds.
-_VISIBLE = text(yt_visible_filter('predictions'))
-
-# T2 hedged/hypothetical filter (2026-06-02 sweep completion). No-op when
-# HIDE_HEDGED_PREDICTIONS is off, so the .filter() call is unconditional.
-_HEDGED = hedged_filter_clause(Prediction.conviction_level)
-# Reported-speech filter (2026-06-02 audit). No-op when
-# HIDE_REPORTED_SPEECH is off. Chained alongside _HEDGED at each call site.
-_NOT_REPORTED = reported_speech_filter_clause(Prediction.is_reported_speech)
-# Weak-basket filter (2026-06-10 audit). No-op when
-# HIDE_WEAK_BASKET_CALLS is off. Chained alongside _HEDGED at each call site.
-_NOT_WEAK_BASKET = weak_basket_filter_clause(Prediction.is_weak_basket_call)
+# Both feeds use the one site-wide visibility rule (visible_clause): every
+# hide flag (hedged, reported speech, ambiguous symbol, weak basket, holding
+# disclosure, no claim, no gradeable claim, duplicate copy, YouTube without a
+# second) plus insider/congress rows. Until 2026-12-25 these two feeds applied
+# only four of them.
 
 
 @router.get("/predictions/today")
@@ -40,10 +26,7 @@ def get_today_predictions(request: Request, db: Session = Depends(get_db)):
     predictions = (
         db.query(Prediction)
         .filter(Prediction.prediction_date >= today_start)
-        .filter(_VISIBLE)
-        .filter(_HEDGED)
-        .filter(_NOT_REPORTED)
-        .filter(_NOT_WEAK_BASKET)
+        .filter(visible_clause())
         .order_by(Prediction.prediction_date.desc())
         .limit(5)
         .all()
@@ -53,10 +36,7 @@ def get_today_predictions(request: Request, db: Session = Depends(get_db)):
     if not predictions:
         predictions = (
             db.query(Prediction)
-            .filter(_VISIBLE)
-            .filter(_HEDGED)
-            .filter(_NOT_REPORTED)
-            .filter(_NOT_WEAK_BASKET)
+            .filter(visible_clause())
             .order_by(Prediction.prediction_date.desc())
             .limit(5)
             .all()
@@ -88,13 +68,16 @@ def get_today_predictions(request: Request, db: Session = Depends(get_db)):
 def get_recent_predictions(
     request: Request,
     page: int = Query(1, ge=1),
-    per_page: int = Query(20, ge=1, le=100),
+    per_page: int = Query(20, ge=1, le=50),
     ticker: str = Query(None),
     direction: str = Query(None),
     db: Session = Depends(get_db),
 ):
-    """Get all recent predictions, paginated, newest first."""
-    query = db.query(Prediction).filter(_VISIBLE).filter(_HEDGED).filter(_NOT_REPORTED).filter(_NOT_WEAK_BASKET)
+    """Get all recent predictions, paginated, newest first.
+
+    Only the newest PUBLIC_LIST_MAX_ROWS rows can be paged through (see
+    utils/list_depth.py); older calls stay on each expert's and stock's page."""
+    query = db.query(Prediction).filter(visible_clause())
 
     if ticker:
         query = query.filter(Prediction.ticker == ticker.upper())
@@ -102,6 +85,12 @@ def get_recent_predictions(
         query = query.filter(Prediction.direction == direction)
 
     total = query.count()
+    max_rows = list_max_rows()
+    reachable = min(total, max_rows) if max_rows else total
+    total_pages = (reachable + per_page - 1) // per_page if reachable > 0 else 0
+    if not page_within_depth(page, per_page, max_rows):
+        return {"predictions": [], "total": total, "page": page,
+                "per_page": per_page, "total_pages": total_pages}
     offset = (page - 1) * per_page
 
     predictions = (
@@ -137,5 +126,5 @@ def get_recent_predictions(
         "total": total,
         "page": page,
         "per_page": per_page,
-        "total_pages": (total + per_page - 1) // per_page if total > 0 else 0,
+        "total_pages": total_pages,
     }

@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Forecaster, Prediction
+from services.prediction_visibility import visible_clause
 from utils import compute_forecaster_stats, compute_streak
 from rate_limit import limiter
 
@@ -24,6 +25,7 @@ def _compute_rankings(db: Session, period_days: int = 30):
                 Prediction.forecaster_id == f.id,
                 Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
                 Prediction.evaluation_date >= cutoff,
+                visible_clause(),
             )
             .all()
         )

@@ -21,6 +21,7 @@ class TestAlphaBoardResilience(unittest.TestCase):
         lb._filtered_cache.clear()
         lb._alpha_last_good.clear()
         lb._alpha_key_retry_at.clear()
+        lb._alpha_thin_keys.clear()
         lb._alpha_unavailable_until = 0
 
     tearDown = setUp
@@ -54,6 +55,31 @@ class TestAlphaBoardResilience(unittest.TestCase):
         good = _board()
         with patch.object(lb, "_build_alpha_leaderboard", return_value=good):
             self.assertIs(lb._alpha_leaderboard_cached(MagicMock(), min_predictions=30), good)
+
+    def test_a_thin_board_is_told_apart_from_a_failed_one(self):
+        # Too few rows to rank by alpha: accuracy on purpose, not "rebuilding".
+        kw = dict(min_predictions=10, direction="bearish", source="youtube")
+        with patch.object(lb, "_build_alpha_leaderboard", return_value=_board(3)):
+            self.assertIsNone(lb._alpha_leaderboard_cached(MagicMock(), **kw))
+        self.assertTrue(lb._alpha_board_was_thin(**kw))
+        # A failed build of another board is not thin.
+        other = dict(min_predictions=10, direction="bearish", source="x")
+        boom = MagicMock(side_effect=Exception("canceling statement due to statement timeout"))
+        with patch.object(lb, "_build_alpha_leaderboard", boom):
+            self.assertIsNone(lb._alpha_leaderboard_cached(MagicMock(), **other))
+        self.assertFalse(lb._alpha_board_was_thin(**other))
+        # Once the slice fills up again it is no longer thin.
+        self._expire_cache()
+        with patch.object(lb, "_build_alpha_leaderboard", return_value=_board(15)):
+            self.assertIsNotNone(lb._alpha_leaderboard_cached(MagicMock(), **kw))
+        self.assertFalse(lb._alpha_board_was_thin(**kw))
+
+    def test_thin_key_ignores_the_asked_limit(self):
+        # The build always asks at least ALPHA_MIN_BOARD rows, so limit=5 and
+        # limit=10 are the same board.
+        with patch.object(lb, "_build_alpha_leaderboard", return_value=_board(2)):
+            lb._alpha_leaderboard_cached(MagicMock(), limit=5, min_predictions=10, source="x")
+        self.assertTrue(lb._alpha_board_was_thin(limit=10, min_predictions=10, source="x"))
 
     def test_a_missing_table_still_backs_off_for_every_board(self):
         boom = MagicMock(side_effect=Exception(

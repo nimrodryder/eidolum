@@ -48,6 +48,116 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
         "calls": 6574,
     },
+    {
+        "date": "2026-12-23",
+        "title": "Corrected the result of 6,374 Wall Street calls on stocks that split",
+        "what": (
+            "When a stock splits, its past prices are restated on the new scale, "
+            "but an analyst's price target stays in the money of its day. Our "
+            "checker compared old targets with restated prices, so some calls "
+            "were marked wrong or right by mistake. We checked these 6,374 calls "
+            "again with the price and the target on the same scale. Calls where the "
+            "split could not be read clearly were left as they were for review. "
+            "We also hid 15 X posts about a coin or a futures contract that had "
+            "been checked against a stock with the same letters."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        # Date = the day stage B is applied; change it if it goes in later.
+        "date": "2026-12-23",
+        "title": "Hid 195,881 Wall Street calls that were stored twice",
+        "what": (
+            "One of our Wall Street data feeds stored many analyst actions twice: "
+            "once a day apart, or again under another listing of the same company "
+            "(for example a German or London ticker). Both copies were being "
+            "checked, so one action counted twice. We kept one row for each action "
+            "and hid the 195,881 copies, so they no longer show or count. Nothing "
+            "was deleted: each hidden copy points to the row that was kept."
+        ),
+        "unchanged": "The kept calls are unchanged, and the hidden copies are still stored as they were locked, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-24",
+        "title": "Hid 4,640 YouTube and X comments that were not forecasts",
+        "what": (
+            "We read every live YouTube and X call again against a written rule "
+            "for what counts as a forecast. 4,640 were opinions, business news, "
+            "words of another speaker or other remarks, not forecasts, so we hid "
+            "them. Another 739 are marked \"being re-checked\" and are not scored "
+            "until they are read again. Nothing was deleted."
+        ),
+        "unchanged": "The stored person, stock, up or down, price target and date of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-24",
+        "title": "Corrected the date on 581 more YouTube calls",
+        "what": (
+            "Our video reader on one machine still saved some YouTube calls with "
+            "the day it read the video instead of the day it came out. We "
+            "set these 581 calls to the day their video was published and fixed "
+            "the reader so it does not happen again."
+        ),
+        "unchanged": "The person, stock, up or down, price target and source of each call stayed the same.",
+        "calls": 581,
+    },
+    {
+        "date": "2026-12-25",
+        "title": "Stopped scoring 1,956 YouTube calls that gave no date or hung on an \"if\"",
+        "what": (
+            "A call is scored only when the speaker said what will happen and by "
+            "when. 1,956 YouTube calls did not: 1,160 were a view of fair value, "
+            "375 gave no time, and 421 were \"if\" calls, \"probably\" calls or "
+            "similar, which we are reading again. They stay on the site with the "
+            "reason shown and no longer count for or against anyone. New YouTube "
+            "and X calls without a stated time are now stored the same way. "
+            "Separately, we added 511 new YouTube calls that do give a date, "
+            "found by reading stored video transcripts; each links to its video."
+        ),
+        "unchanged": "The person, stock, up or down, price target and date of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-25",
+        "title": "Corrected stock prices filed a day late from 7 to 24 December",
+        "what": (
+            "Our price feed changed the time stamp on its daily prices on "
+            "7 December, and our import read it as the next day. So from then on "
+            "each day's closing price was stored one day late, some days were "
+            "missed, and a few live quotes had been stored as closing prices. "
+            "The prices themselves were right; their dates were not. We put "
+            "every price back on its own day for 17 November to 24 December and "
+            "checked again the 807 calls whose result had read a moved price: "
+            "31 changed between right, close and wrong (15 better, 16 worse). "
+            "We also fixed the start price of 9 open calls and 68 rows of the "
+            "13-week measure. Weekend rows were moved aside, not deleted. "
+            "Stocks that split in this period were left for a separate check."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-25",
+        "title": "Set 20,064 Wall Street calls back to the direction of their own rating",
+        "what": (
+            "From 29 March to 11 April 2026 our checker set the up or down of "
+            "some Wall Street calls from the price target against a start price "
+            "that, for one feed, still held the analyst's previous target. So "
+            "calls rated Buy or Outperform could be stored as calls for a fall, "
+            "and the other way round. A fix on 11 April stopped new cases but "
+            "did not repair the calls already stored. We set these 20,064 calls "
+            "to the direction of their own rating and checked their result again "
+            "from stored prices: 17,522 results changed (10,089 from right to "
+            "wrong, 5,093 from wrong to right, 2,340 to close). Calls whose "
+            "rating, target or wording disagree, or whose prices need a closer "
+            "look, were left as they were for review."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 20064,
+    },
 ]
 
 

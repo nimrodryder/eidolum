@@ -162,6 +162,12 @@ def _finnhub_upgrades_inner(db: Session):
                     skipped += 1
                     continue
 
+                from services.wallst_copies import copy_reason
+                if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                               prediction_date=pred_date, context=context):
+                    skipped += 1
+                    continue
+
                 db.add(Prediction(
                     forecaster_id=forecaster.id, ticker=ticker, direction=direction,
                     prediction_date=pred_date, evaluation_date=pred_date + timedelta(days=90),
@@ -242,6 +248,11 @@ def _process_fmp_grade(item, db, source_prefix="fmp"):
         archive_url=arch, context=context, forecaster_id=forecaster.id,
     )
     if not is_valid:
+        return None
+
+    from services.wallst_copies import copy_reason
+    if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                   prediction_date=pred_date, context=context):
         return None
 
     return Prediction(
@@ -406,6 +417,12 @@ def _fmp_pt_inner(db: Session):
             archive_url=arch, context=context, forecaster_id=forecaster.id,
         )
         if not is_valid:
+            continue
+
+        from services.wallst_copies import copy_reason
+        if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                       prediction_date=pred_date, context=context,
+                       target_price=float(price_target) if price_target else None):
             continue
 
         db.add(Prediction(
@@ -593,6 +610,12 @@ def _fmp_grades_inner(db: Session, max_tickers=300, days_back=0):
                     arc_url = result.get("archive_url", arc_url)
 
                 call_type = "upgrade" if "upgrade" in action else "downgrade" if "downgrade" in action else "new_coverage" if "init" in action else "rating"
+
+                from services.wallst_copies import copy_reason
+                if copy_reason(db, ticker=ticker, forecaster_id=forecaster.id, direction=direction,
+                               prediction_date=grade_date, context=context):
+                    skipped += 1
+                    continue
 
                 pred = Prediction(
                     forecaster_id=forecaster.id, ticker=ticker, direction=direction,

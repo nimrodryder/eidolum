@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from models import Prediction, Forecaster
+from services.article_ticker import title_is_about, company_names_for
 from jobs.prediction_validator import (
     is_real_prediction,
     get_direction,
@@ -178,7 +179,13 @@ def find_forecaster(name, db):
 
 
 def merge_duplicate_forecasters(db):
-    """Merge forecasters that are the same firm with different names."""
+    """Move the calls of a firm stored under an alias name to the firm's main row.
+
+    2026-12-23: this used to DELETE the alias forecaster row on every API start
+    (Nimrod's rule: nothing is deleted). The alias row is now kept with no
+    calls (boards need 30+ calls, so it does not show), and every move is
+    logged with the call ids so it can be put back.
+    """
     merged = 0
     for canonical, aliases in FORECASTER_ALIASES.items():
         main = db.query(Forecaster).filter(Forecaster.name == canonical).first()
@@ -190,13 +197,17 @@ def merge_duplicate_forecasters(db):
                 Forecaster.id != main.id,
             ).all()
             for dupe in dupes:
-                db.execute(
-                    text("UPDATE predictions SET forecaster_id = :main_id WHERE forecaster_id = :dupe_id"),
+                moved = [r[0] for r in db.execute(
+                    text("UPDATE predictions SET forecaster_id = :main_id "
+                         "WHERE forecaster_id = :dupe_id RETURNING id"),
                     {"main_id": main.id, "dupe_id": dupe.id},
-                )
-                db.delete(dupe)
+                ).fetchall()]
+                if not moved:
+                    continue
                 merged += 1
-                print(f"[Merge] Merged '{dupe.name}' into '{canonical}'")
+                print(f"[Merge] Moved {len(moved)} calls from '{dupe.name}' (id {dupe.id}) "
+                      f"to '{canonical}' (id {main.id}); alias row kept. "
+                      f"Call ids: {sorted(moved)}")
     if merged:
         db.commit()
         print(f"[Merge] Merged {merged} duplicate forecasters")
@@ -241,6 +252,7 @@ def _scrape_news_predictions_inner(db: Session):
     tickers = ensure_tickers()
 
     seen_urls = set()
+    name_cache = {}  # ticker -> company name spellings, looked up once per run
     existing = db.execute(text("SELECT source_url FROM predictions WHERE source_url IS NOT NULL"))
     for row in existing:
         if row[0]:
@@ -284,6 +296,14 @@ def _scrape_news_predictions_inner(db: Session):
 
                 direction = get_direction(headline, summary)
                 if not direction:
+                    rejected_l1 += 1
+                    continue
+
+                # Finnhub company-news returns every article that LISTS the
+                # symbol, also ones about other companies (the 12-14
+                # Alpha Vantage mistake). Keep it only when the headline
+                # names this stock (2026-12-23).
+                if not title_is_about(headline, ticker, company_names_for(db, ticker, name_cache)):
                     rejected_l1 += 1
                     continue
 
@@ -418,6 +438,7 @@ def _scrape_fast_inner(db: Session):
     added = 0
 
     seen_urls = set()
+    name_cache = {}  # ticker -> company name spellings, looked up once per run
     existing = db.execute(text("SELECT source_url FROM predictions WHERE source_url IS NOT NULL"))
     for row in existing:
         if row[0]:
@@ -459,6 +480,8 @@ def _scrape_fast_inner(db: Session):
                 direction = get_direction(headline, summary)
                 if not direction:
                     continue
+                if not title_is_about(headline, ticker, company_names_for(db, ticker, name_cache)):
+                    continue  # article lists the symbol but is about another stock
 
                 forecaster_name = extract_forecaster_name(headline, source, ticker)
                 if not forecaster_name:
@@ -584,11 +607,12 @@ def _newsapi_inner(db: Session):
                 if not direction:
                     continue
 
-                # Extract ticker from title: (AAPL) or (NYSE:AAPL)
-                ticker_match = re.search(r"\((?:NYSE|NASDAQ|NASD)?:?\s*([A-Z]{1,5})\)", title)
-                if not ticker_match:
+                # Ticker from title: (AAPL) or (NYSE:AAPL), and only when the
+                # title writes out one symbol (2026-12-23).
+                from services.article_ticker import single_symbol_in_title
+                ticker = single_symbol_in_title(title)
+                if not ticker:
                     continue
-                ticker = ticker_match.group(1)
 
                 # Extract forecaster
                 forecaster_name = extract_forecaster_name(title, "", ticker)

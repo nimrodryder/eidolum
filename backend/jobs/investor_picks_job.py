@@ -55,12 +55,15 @@ MIN_CORE_PICKS = 8
 BENCHMARK = "SPY"
 
 _RUNS, _PICKS = "investor_pick_runs", "investor_picks"
-_YT_VISIBLE = "NOT (p.source_type = 'youtube' AND p.source_timestamp_seconds IS NULL)"
+from services.prediction_visibility import yt_visible_filter as _ytvf  # noqa: E402
+_YT_VISIBLE = _ytvf("p")
 
 
 def _visible() -> str:
-    """Same visibility bundle as the leaderboard: hidden rows never vote."""
-    return f"{_YT_VISIBLE}{hedged_filter_sql('p')}"
+    """Same visibility bundle as the leaderboard: hidden rows never vote,
+    and neither do calls labelled "being re-checked"."""
+    from services.prediction_visibility import not_rechecking_sql
+    return f"{_YT_VISIBLE}{hedged_filter_sql('p')} AND {not_rechecking_sql('p')}"
 
 
 def tables_ready(db) -> bool:

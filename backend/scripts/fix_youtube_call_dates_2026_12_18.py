@@ -20,8 +20,9 @@ What it does:
      publish time, evaluation_date = publish time + window_days, and the old
      result is cleared so the evaluator scores it again from the right day
      (outcome 'pending' unless it was not a scored outcome, entry_price,
-     actual_return, sp500_return, alpha, current_return, evaluated_at,
-     evaluation_summary). Its 13-week row in prediction_alpha_13w is deleted;
+     actual_return, sp500_return, alpha, current_return, and for scored
+     calls only evaluated_at and evaluation_summary; a call that was never
+     scored keeps its note, which says why it is hidden or held). Its 13-week row in prediction_alpha_13w is deleted;
      jobs/refresh_alpha_13w.py measures it again on its next run.
      Before writing, every touched row (both tables) goes to backup.json.gz.
   5. --undo puts the backup back.
@@ -54,6 +55,19 @@ TOLERANCE = timedelta(hours=36)
 SCORED = ("hit", "near", "miss", "correct", "incorrect", "no_data", "delisted")
 CLEARED = ("entry_price", "actual_return", "sp500_return", "alpha", "current_return",
            "evaluated_at", "evaluation_summary")
+# A call that was never scored keeps its note and time: on those rows the
+# summary is the reason it is hidden, held or re-checked (judge, guards,
+# "rechecking:" labels), and an undo of an earlier change matches on it.
+# Only a scored result is cleared, because it was measured from the wrong day.
+KEEP_UNLESS_SCORED = ("evaluated_at", "evaluation_summary")
+
+
+def _cleared_sql(col: str) -> str:
+    if col in KEEP_UNLESS_SCORED:
+        return f"CASE WHEN outcome IN %s THEN NULL ELSE {col} END"
+    return "NULL"
+
+
 _VID = re.compile(r"(?:v=|youtu\.be/|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
 
 
@@ -217,9 +231,10 @@ def main(argv=None) -> int:
                 prediction_date = %s,
                 evaluation_date = %s + make_interval(days => COALESCE(window_days, 30)),
                 outcome = CASE WHEN outcome IN %s THEN 'pending' ELSE outcome END,
-                {", ".join(f"{c} = NULL" for c in CLEARED)}
+                {", ".join(f"{c} = {_cleared_sql(c)}" for c in CLEARED)}
             WHERE id = %s
-        """, [b["published"], b["published"], SCORED, b["id"]])
+        """, [b["published"], b["published"], SCORED,
+              *([SCORED] * len(KEEP_UNLESS_SCORED)), b["id"]])
     cur.execute("DELETE FROM prediction_alpha_13w WHERE prediction_id = ANY(%s)", [bad_ids])
     conn.commit()
     print(f"applied: {len(bad)} calls re-dated, {len(arows)} 13-week rows cleared")

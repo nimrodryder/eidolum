@@ -3559,68 +3559,14 @@ async def lifespan(app):
         # on every boot. Live URL enrichment (enrich_source_urls) still runs hourly
         # in the worker and is unaffected.
 
-        # ── Reclassify hold/neutral predictions ────────────────────────
-        # Phase 1: Context says "Neutral —" (sentiment function got it right)
-        # Phase 2: Context contains neutral rating names (Hold, Equal-Weight, etc.)
-        # Phase 3: Price target within 3% of entry = likely hold
-        try:
-            with engine.connect() as _nc:
-                total_reclass = 0
-
-                # Phase 1: "Firm: Neutral —" in context
-                r1 = _nc.execute(sql_text(
-                    """UPDATE predictions SET direction = 'neutral'
-                    WHERE direction != 'neutral'
-                    AND (context LIKE '%: Neutral%' OR exact_quote LIKE '%: Neutral%')"""
-                )).rowcount
-                _nc.commit()
-                total_reclass += r1
-
-                # Phase 2: Context contains neutral rating names
-                # Catches "Maintains Hold rating", "Equal-Weight rating", etc.
-                # even when sentiment label was wrong ("Bullish — Maintains Hold")
-                r2 = _nc.execute(sql_text(
-                    """UPDATE predictions SET direction = 'neutral'
-                    WHERE direction != 'neutral' AND (
-                        context LIKE '%Hold rating%'
-                        OR context LIKE '%Neutral rating%'
-                        OR context LIKE '%Market Perform rating%'
-                        OR context LIKE '%Equal Weight rating%'
-                        OR context LIKE '%Equal-Weight rating%'
-                        OR context LIKE '%Sector Perform rating%'
-                        OR context LIKE '%In-Line rating%'
-                        OR context LIKE '%In Line rating%'
-                        OR context LIKE '%Peer Perform rating%'
-                        OR context LIKE '%Market Weight rating%'
-                        OR context LIKE '%Sector Weight rating%'
-                        OR context LIKE '% to Hold%'
-                        OR context LIKE '% to Neutral%'
-                        OR context LIKE '% to Market Perform%'
-                        OR context LIKE '% to Equal Weight%'
-                        OR context LIKE '% to Equal-Weight%'
-                        OR context LIKE '% to Sector Perform%'
-                        OR context LIKE '% to In-Line%'
-                        OR context LIKE '% to Peer Perform%'
-                    )"""
-                )).rowcount
-                _nc.commit()
-                total_reclass += r2
-
-                # Phase 3: Price target within 3% of entry = effectively hold
-                r3 = _nc.execute(sql_text(
-                    """UPDATE predictions SET direction = 'neutral'
-                    WHERE direction != 'neutral'
-                    AND target_price IS NOT NULL AND entry_price IS NOT NULL AND entry_price > 0
-                    AND ABS(target_price - entry_price) / entry_price < 0.03
-                    AND (context LIKE '%Maintains%' OR context LIKE '%Reaffirms%')"""
-                )).rowcount
-                _nc.commit()
-                total_reclass += r3
-
-                if total_reclass:
-                    print(f"[Startup] Reclassified {total_reclass} to neutral (sentiment:{r1} + rating:{r2} + target:{r3})")
-        except Exception as _ne:
-            print(f"[Startup] Neutral reclassification error: {_ne}")
+        # (Removed 2026-12-25) "Reclassify hold/neutral predictions": three
+        # UPDATEs that set direction = 'neutral' on EVERY boot, without
+        # re-scoring. Phase 3 (target within 3% of entry + "Maintains") turned
+        # Buy/Sell ratings neutral (3,595 shown Wall St calls, read-only check
+        # 12-25); phases 1-2 matched words anywhere in context/exact_quote.
+        # direction is set once at insert (rating first: massive_benzinga.
+        # _get_direction, fmp_scraper) and is in the record-seal fingerprint,
+        # so no startup code may rewrite it. tests/test_no_boot_direction_writes.py
 
         # ── Fix bad source URLs ──────────────────────────────────────────
         try:
@@ -3739,62 +3685,9 @@ async def lifespan(app):
         except Exception as e:
             print(f"[Startup] Admin promote error: {e}")
 
-        # Neutral reclassification — runs every startup until neutrals exist
-        try:
-            from sqlalchemy import text as _rcl_t
-            _rcl_db = BgSessionLocal()
-            count_before = _rcl_db.execute(_rcl_t(
-                "SELECT COUNT(*) FROM predictions WHERE direction = 'neutral'"
-            )).scalar() or 0
-            print(f"[Startup] Neutral predictions before: {count_before}")
-
-            if count_before < 100:
-                result = _rcl_db.execute(_rcl_t("""
-                    UPDATE predictions SET direction = 'neutral'
-                    WHERE direction != 'neutral' AND (
-                        LOWER(context) LIKE '%maintains hold%'
-                        OR LOWER(context) LIKE '%maintains neutral%'
-                        OR LOWER(context) LIKE '%maintains equal%'
-                        OR LOWER(context) LIKE '%maintains market perform%'
-                        OR LOWER(context) LIKE '%maintains sector perform%'
-                        OR LOWER(context) LIKE '%maintains in-line%'
-                        OR LOWER(context) LIKE '%maintains peer perform%'
-                        OR LOWER(context) LIKE '%reaffirms hold%'
-                        OR LOWER(context) LIKE '%reaffirms neutral%'
-                        OR LOWER(context) LIKE '%reaffirms equal%'
-                        OR LOWER(context) LIKE '%to hold%'
-                        OR LOWER(context) LIKE '%to neutral%'
-                        OR LOWER(context) LIKE '%to equal-weight%'
-                        OR LOWER(context) LIKE '%to equal weight%'
-                        OR LOWER(context) LIKE '%to market perform%'
-                        OR LOWER(context) LIKE '%to sector perform%'
-                        OR LOWER(context) LIKE '%to in-line%'
-                        OR LOWER(context) LIKE '%to peer perform%'
-                        OR LOWER(context) LIKE '%hold rating%'
-                        OR LOWER(context) LIKE '%neutral rating%'
-                        OR LOWER(context) LIKE '%equal-weight rating%'
-                        OR LOWER(context) LIKE '%equal weight rating%'
-                        OR LOWER(context) LIKE '% hold on %'
-                        OR LOWER(context) LIKE '% neutral on %'
-                        OR LOWER(context) LIKE '% equal-weight on %'
-                        OR LOWER(context) LIKE '% market perform on %'
-                        OR LOWER(context) LIKE '%: neutral —%'
-                        OR LOWER(context) LIKE '%coverage with hold%'
-                        OR LOWER(context) LIKE '%coverage with neutral%'
-                        OR LOWER(context) LIKE '%coverage with equal%'
-                        OR LOWER(context) LIKE '%coverage with market perform%'
-                    )
-                """))
-                _rcl_db.commit()
-                count_after = _rcl_db.execute(_rcl_t(
-                    "SELECT COUNT(*) FROM predictions WHERE direction = 'neutral'"
-                )).scalar() or 0
-                print(f"[Startup] Neutral reclassified: {count_after - count_before} new, {count_after} total")
-            else:
-                print(f"[Startup] Neutral predictions already exist: {count_before}")
-            _rcl_db.close()
-        except Exception as e:
-            print(f"[Startup] Neutral reclassification error: {e}")
+        # (Removed 2026-12-25) one-off "Neutral reclassification" that ran when
+        # fewer than 100 neutral rows existed: a startup write of direction
+        # (see the note above at "Reclassify hold/neutral").
 
         # Run migrations (add columns that models.py defines but create_all might miss)
         try:
@@ -4093,6 +3986,11 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+# Per-visitor hourly read budget across public GETs (API_HOURLY_BUDGET, off
+# when unset). Added before CORS so its 429 still carries CORS headers.
+from middleware.read_budget import ReadBudgetMiddleware
+app.add_middleware(ReadBudgetMiddleware)
+
 # Request tracking for security reports
 app.add_middleware(RequestTrackingMiddleware)
 
@@ -4126,7 +4024,10 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Admin-Secret"],
+    # X-Forwarded-For / X-Real-IP: only the admin address check page sends
+    # them (made-up values, to see which address our host keeps). Any non-browser caller can
+    # send it anyway, so allowing it from our own pages opens nothing new.
+    allow_headers=["Authorization", "Content-Type", "X-Admin-Secret", "X-Forwarded-For", "X-Real-IP"],
     # Pagination totals (e.g. /api/analysts) ride in a response header so
     # the body can stay a bare array; expose it or cross-origin JS can't
     # read it.
@@ -4227,6 +4128,13 @@ app.include_router(investor_router.router, prefix="/api")
 from routers import follow_email as follow_email_router  # follow an expert with just an email
 app.include_router(follow_email_router.router, prefix="/api")
 
+from routers import company_pages as company_pages_router  # private company pages, admin only
+app.include_router(company_pages_router.router, prefix="/api")
+from routers import client_address as client_address_router  # admin only: which address the API sees
+app.include_router(client_address_router.router, prefix="/api")
+from routers import private_pages as private_pages_router  # private admin tools, admin only
+app.include_router(private_pages_router.router, prefix="/api")
+
 
 @app.get("/health")
 @app.get("/api/health")
@@ -4234,8 +4142,19 @@ def health():
     return {"status": "ok", "app": "Eidolum API"}
 
 
+@app.get("/api/health/board-warmup")
+@limiter.limit("30/minute")
+def board_warmup_health(request: Request):
+    """Counts only: how far the leaderboard warm-up got since this API
+    started. The live checks wait for first_round_done after a deploy, so a
+    board still being built is not reported as a fault (2026-12-25)."""
+    from services.board_warmup import status as _warm_status
+    return _warm_status()
+
+
 @app.get("/api/health/scraper-activity")
-def scraper_activity_health():
+@limiter.limit("30/minute")
+def scraper_activity_health(request: Request):
     """Public counts-only health signal for background scrapers. Surfaces
     the per-source scraper_runs activity over the last 24h so we can tell
     whether the worker is alive without needing admin auth. No PII, no
@@ -5197,13 +5116,14 @@ def sitemap_xml():
 @app.get("/robots.txt")
 def robots_txt():
     return _RawResponse(
-        content="User-agent: *\nAllow: /\nSitemap: https://www.eidolum.com/sitemap.xml\n",
+        content="User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://www.eidolum.com/sitemap.xml\n",
         media_type="text/plain",
     )
 
 
 @app.get("/api/health/infra")
-def health_infra():
+@limiter.limit("30/minute")
+def health_infra(request: Request):
     """Infrastructure health check — DB connectivity, connection pools, circuit breaker.
     Returns status: "ok", "degraded", or "down"."""
     import time as _t
@@ -5274,7 +5194,8 @@ def health_infra():
 
 
 @app.get("/api/scheduler-status")
-def scheduler_status():
+@limiter.limit("30/minute")
+def scheduler_status(request: Request):
     """Show all scheduled jobs and their last run times."""
     from admin_panel import scheduler_last_run
     jobs = []

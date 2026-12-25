@@ -185,6 +185,7 @@ export default function Leaderboard() {
   // at a time. The setExpandedId(curr === id ? null : ...) guard inside
   // the leave callback keeps a freshly-hovered different row open even if
   // a previous row's leave timer fires after.
+  const loadFailedRef = useRef(false);
   const hoverTimerRef = useRef(null);
   const leaveTimerRef = useRef(null);
   const expandOnHover = (id) => {
@@ -290,6 +291,7 @@ export default function Leaderboard() {
     const params = buildParams();
     getLeaderboard(params)
       .then(result => {
+        loadFailedRef.current = false;
         if (activeTab === 'week' && result && !Array.isArray(result)) {
           setWeekData(result);
           setData(result.scored_this_week || []);
@@ -313,28 +315,47 @@ export default function Leaderboard() {
         }
       })
       .catch(() => {
-        setEmptyMessage('Could not load leaderboard. Retrying...');
+        // Usually a 503 "still being built" for a rare filter mix after a
+        // restart: the server finishes it in the background within seconds.
+        loadFailedRef.current = true;
+        setEmptyMessage('Getting this list ready. One moment...');
       })
       .finally(() => setLoading(false));
   }, [activeTab, sector, direction, metric, timeframe, source, minPreds, showDormant]);
 
-  // Auto-retry every 30 seconds when leaderboard is empty
+  // Auto-retry while the leaderboard is empty. After a failed load (a board
+  // the server is still building) try again after 4, 8 and 15 s, then every
+  // 30 s; an empty but successful answer keeps the 30 s pace. 2026-12-23: a
+  // sector + source mix answered 503 on the first visit and the page waited
+  // 30 s, though the board was ready a few seconds later.
   useEffect(() => {
     if (!emptyMessage || loading) return;
-    const timer = setInterval(() => {
+    const quick = loadFailedRef.current;
+    let n = 0;
+    let stopped = false;
+    let timer;
+    const delay = () => (quick ? ([4000, 8000, 15000][n] ?? 30000) : 30000);
+    const tick = () => {
       getLeaderboard(buildParams())
         .then(result => {
-          if (result && result.message && result.forecasters) return;
+          if (stopped || (result && result.message && result.forecasters)) return;
           const arr = Array.isArray(result) ? result : (result?.scored_this_week || []);
           if (arr.length > 0) {
+            loadFailedRef.current = false;
             if (activeTab === 'week') setWeekData(result);
             setData(arr);
             setEmptyMessage(null);
           }
         })
-        .catch(() => {});
-    }, 30000);
-    return () => clearInterval(timer);
+        .catch(() => {})
+        .finally(() => {
+          if (stopped) return;
+          n += 1;
+          timer = setTimeout(tick, delay());
+        });
+    };
+    timer = setTimeout(tick, delay());
+    return () => { stopped = true; clearTimeout(timer); };
   }, [emptyMessage, loading, activeTab, sector, direction, metric, timeframe, source]);
 
   // Close metric dropdown on outside click

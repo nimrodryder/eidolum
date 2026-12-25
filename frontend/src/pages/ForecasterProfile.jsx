@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { pw, GOOD_PCT, wp } from '../constants/plainWords';
+import { pw, GOOD_PCT, wp, unscoredLabel } from '../constants/plainWords';
 import { plainReturns } from '../components/simple/SimpleBits';
 import { SIMPLE_MODE } from '../config/uiSwitches';
 import { useParams, Link } from 'react-router-dom';
@@ -275,13 +275,22 @@ export default function ForecasterProfile() {
     return ld;
   })() : undefined;
 
+  // 2026-12-23: a forecaster with no checked calls showed a red "0% Right"
+  // and the title "right on 0% of 0 checked calls", which reads as a bad
+  // record. With nothing checked there is no score to show.
+  const noChecked = !!data && !(data.total_predictions > 0);
+
   useSEO({
     title: data
       ? (SIMPLE_MODE
-        ? `${data.name}: right on ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% of ${data.total_predictions || 0} checked calls | Eidolum`
+        ? (noChecked
+          ? `${data.name}: no checked calls yet | Eidolum`
+          : `${data.name}: right on ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% of ${data.total_predictions || 0} checked calls | Eidolum`)
         : `${data.name}'s Vault — ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% on ${data.total_predictions || 0} predictions | Eidolum`)
       : (SIMPLE_MODE ? 'Expert | Eidolum' : 'The Vault | Eidolum'),
-    description: data ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.` : undefined,
+    description: data ? (noChecked
+      ? `${data.name}${data.firm ? ` at ${data.firm}` : ''}: no calls checked against market data yet.`
+      : `${data.name}${data.firm ? ` at ${data.firm}` : ''}: ${data.accuracy_rate?.toFixed(0).replace(/^-0$/, "0")}% accuracy on ${data.total_predictions || 0} predictions scored against real market data.`) : undefined,
     url: `https://www.eidolum.com/forecaster/${id}`,
     image: data ? `${import.meta.env.VITE_API_BASE}/api/og-image/forecaster/${id}` : undefined,
     jsonLd: forecasterJsonLd,
@@ -431,11 +440,15 @@ export default function ForecasterProfile() {
                       />
                     </div>
                   )}
-                  <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
-                    {data.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
-                  </div>
+                  {noChecked ? (
+                    <div className="font-mono text-xl sm:text-2xl font-bold text-muted">—</div>
+                  ) : (
+                    <div className={`font-mono text-xl sm:text-2xl font-bold ${data.accuracy_rate >= GOOD_PCT ? 'text-positive' : 'text-negative'}`}>
+                      {data.accuracy_rate.toFixed(0).replace(/^-0$/, "0")}%
+                    </div>
+                  )}
                 </div>
-                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{SIMPLE_MODE ? 'Right' : 'Accuracy'} <InfoTip term="accuracy" /></div>
+                <div className="text-muted text-[11px] sm:text-xs inline-flex items-center gap-1">{noChecked ? 'No checked calls yet' : (SIMPLE_MODE ? 'Right' : 'Accuracy')} <InfoTip term="accuracy" /></div>
                 {/* Mobile-only inline disclaimer. Desktop reads the
                     same line once in the card footer below — keeps
                     the per-tile chrome to a minimum on the wider
@@ -446,7 +459,7 @@ export default function ForecasterProfile() {
               </div>
               <div className="text-center p-3 sm:p-0">
                 {(() => {
-                  const r = formatReturn(data.avg_return ?? 0, { decimals: 2, capLabel: false });
+                  const r = noChecked ? null : formatReturn(data.avg_return ?? 0, { decimals: 2, capLabel: false });
                   return (
                     <div className={`font-mono text-xl sm:text-2xl font-bold ${r && r.positive ? 'text-positive' : r ? 'text-negative' : 'text-muted'}`}>
                       {r ? r.text : '—'}
@@ -1384,7 +1397,9 @@ function TriggerFiredBadge({ p }) {
 }
 
 function UnresolvedBadge({ p }) {
-  if (!p || p.outcome !== 'unresolved') return null;
+  // Calls kept on the site without a score carry their own label in the
+  // outcome column; the trigger wording below is for conditional calls only.
+  if (!p || p.outcome !== 'unresolved' || unscoredLabel(p)) return null;
   return (
     <span
       className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ml-1"
@@ -1498,7 +1513,8 @@ function _regimeMissText(rt, instrument) {
 
 function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
   const [expanded, setExpanded] = useState(false);
-  const evalDate = p.evaluation_date || p.resolution_date;
+  const unscored = unscoredLabel(p);
+  const evalDate = unscored ? null : (p.evaluation_date || p.resolution_date);
   // Prefer source_verbatim_quote (Ship #9 transcript-matched real words) over
   // exact_quote (may be template-generated for YouTube predictions).
   const quoteText = p.source_verbatim_quote || p.exact_quote || p.context || p.statement || 'No quote available';
@@ -1546,7 +1562,7 @@ function PredictionRow({ p, forecaster: fc, lockLabel = null }) {
         <td className="px-3 py-3 text-center"><PredictionBadge outcome={p.outcome} evaluationDeferred={p.evaluation_deferred} evaluationDeferredReason={p.evaluation_deferred_reason} /></td>
         <td className="px-3 py-3 text-right font-mono text-sm">
           {(() => {
-            const r = formatReturn(p.actual_return, { decimals: 1 });
+            const r = unscored ? null : formatReturn(p.actual_return, { decimals: 1 });
             return r
               ? <span className={r.positive ? 'text-positive' : 'text-negative'}>{r.text}</span>
               : <span className="text-muted">—</span>;

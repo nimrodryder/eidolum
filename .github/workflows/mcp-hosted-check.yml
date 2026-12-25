@@ -12,10 +12,10 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Connector address to ask (e.g. https://mcp.eidolum.com/mcp-test, the Railway domain + /mcp-test, or 'local' to serve this branch on the runner with python app.py)"
+        description: "Connector address to ask (default: the live Vercel host; after the move to Railway, https://mcp.eidolum.com/mcp-test (only once that name resolves), the Railway domain + /mcp-test, or 'local' to serve this branch on the runner with python app.py)"
         type: string
         required: true
-        default: "https://mcp.eidolum.com/mcp-test"
+        default: "https://eidolum-mcp.vercel.app/mcp-test"
       questions:
         description: "Which questions"
         type: choice
@@ -57,8 +57,15 @@ jobs:
           echo "EIDOLUM_SWEEP_URL=http://127.0.0.1:8765/mcp-test" >> "$GITHUB_ENV"
       - name: Health check
         run: |
+          # Stops here, with a plain reason, when the address is wrong (for
+          # example a name that does not resolve yet), instead of failing
+          # later inside the question run with a long traceback.
+          set -o pipefail
           base="${EIDOLUM_SWEEP_URL%/mcp*}"
-          curl -fsS "$base/healthz" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! curl -fsS "$base/healthz" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "Health check FAILED: $base/healthz did not answer. Check the url input (the default is the live Vercel host)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           echo >> "$GITHUB_STEP_SUMMARY"
       - name: Ask the hosted connector
         env:

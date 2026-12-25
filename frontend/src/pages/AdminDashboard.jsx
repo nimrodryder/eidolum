@@ -89,6 +89,10 @@ export default function AdminDashboard() {
           className="px-4 py-2 min-h-[40px] inline-flex items-center rounded-lg text-sm font-medium whitespace-nowrap text-text-secondary border border-border hover:text-accent transition-colors">
           Macro Concepts
         </Link>
+        <Link to="/admin/companies"
+          className="px-4 py-2 min-h-[40px] inline-flex items-center rounded-lg text-sm font-medium whitespace-nowrap text-text-secondary border border-border hover:text-accent transition-colors">
+          Company Pages
+        </Link>
       </div>
 
       {tab === 'Overview' && <><LivePresencePanel /><PlatformHitRatePanel /><OverviewTab dashboard={dashboard} /></>}

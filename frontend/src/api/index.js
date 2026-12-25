@@ -1445,3 +1445,28 @@ export function getRecordLabels(ids) {
 
 export default api;
 export { API_BASE };
+
+// Private company pages (admin only). The server answers 404 to anyone else;
+// the page content is never part of this bundle.
+export function getCompanyPages() {
+  return api.get('/admin/company-pages', { headers: authHeaders() }).then(r => r.data);
+}
+
+export function getCompanyPage(ticker) {
+  return api.get(`/admin/company-pages/${encodeURIComponent(ticker)}`, { headers: authHeaders() }).then(r => r.data);
+}
+
+// Private admin tools (admin only), e.g. the pre-earnings brief. Same rule:
+// 404 to anyone else, and the content is never part of this bundle.
+export function getPrivatePages() {
+  return api.get('/admin/private-pages', { headers: authHeaders() }).then(r => r.data);
+}
+
+export function getPrivatePage(slug) {
+  return api.get(`/admin/private-pages/${encodeURIComponent(slug)}`, { headers: authHeaders() }).then(r => r.data);
+}
+
+// Admin: which address the API sees for this browser (see AdminAddressCheck).
+export function getClientAddress(extraHeaders = {}) {
+  return api.get('/admin/client-address', { headers: { ...authHeaders(), ...extraHeaders } }).then(r => r.data);
+}

@@ -14,10 +14,26 @@ import { getPredictionDetail } from '../api';
 import { formatDate } from '../utils/formatDate';
 import { DIRECTION_PLAIN, pw, wp } from '../constants/plainWords';
 
+// Wall St / YouTube / X calls are scored hit / near / miss (user calls use
+// correct / incorrect, drawn below). Without this the status card was empty
+// on every forecaster call page (live re-check 2026-12-23).
+const SCORED_LABEL = {
+  hit: { text: 'RIGHT', cls: 'bg-positive/10 text-positive border-positive/20' },
+  near: { text: 'CLOSE', cls: 'bg-accent/10 text-accent border-accent/20' },
+  miss: { text: 'WRONG', cls: 'bg-negative/10 text-negative border-negative/20' },
+};
+
+// Any other stored outcome (unresolved, needs_review, ...) gets a plain
+// "not scored" card; before, the status card was empty (re-check 12-23).
+const KNOWN_OUTCOMES = new Set(['hit', 'near', 'miss', 'pending', 'correct', 'incorrect']);
+
 export default function PredictionView() {
   const { predictionId } = useParams();
   const [searchParams] = useSearchParams();
-  const source = searchParams.get('source') || 'user';
+  // Every public link to a call (home, activity, stock, forecaster pages) is to
+  // a forecaster call and carries no ?source; links to a member's own call pass
+  // ?source=user. Defaulting to 'user' sent those links to the wrong table.
+  const source = searchParams.get('source') || 'analyst';
   const { isAuthenticated } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -37,6 +53,12 @@ export default function PredictionView() {
   return (
     <div>
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+
+        {data.shown_instead_of && (
+          <div className="card mb-4 text-xs text-text-secondary">
+            This call was stored twice. The copy you opened is hidden, so this page shows the one we kept.
+          </div>
+        )}
 
         {/* ── HEADER ──────────────────────────────────────────────────── */}
         <div className="card mb-4">
@@ -71,6 +93,9 @@ export default function PredictionView() {
         </div>
 
         {/* ── PRICE SECTION ───────────────────────────────────────────── */}
+        {/* Only when there is a price to show: calls with no entry price and no
+            target (delisted, no data) drew an empty box (re-check 12-23). */}
+        {(data.price_at_call != null || data.current_price != null || data.price_target) && (
         <div className="card mb-4">
           <div className="flex items-center justify-between">
             {data.price_at_call != null && (
@@ -102,14 +127,39 @@ export default function PredictionView() {
             </div>
           )}
         </div>
+        )}
 
         {/* ── STATUS ──────────────────────────────────────────────────── */}
         <div className="card mb-4">
+          {SCORED_LABEL[data.outcome] && (
+            <div className="text-center">
+              <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-bold text-lg mb-2 border ${SCORED_LABEL[data.outcome].cls}`}>
+                {data.outcome === 'hit' ? <Check className="w-5 h-5" /> : data.outcome === 'miss' ? <X className="w-5 h-5" /> : null}
+                {SCORED_LABEL[data.outcome].text}
+              </div>
+              {data.call_return != null && (
+                <div className={`font-mono text-sm font-bold ${data.call_return >= 0 ? 'text-positive' : 'text-negative'}`}>
+                  {data.call_return >= 0 ? '+' : ''}{wp(data.call_return)}% for this call
+                </div>
+              )}
+              {data.evaluated_at && <div className="text-xs text-muted mt-1">{pw('Checked', 'Scored')} {formatDate(data.evaluated_at)}</div>}
+            </div>
+          )}
           {data.outcome === 'pending' && data.expires_at && (
             <div className="text-center">
               <div className="text-[10px] text-muted uppercase mb-1">Scoring in</div>
               <Countdown expiresAt={data.expires_at} className="text-2xl" />
               <div className="text-xs text-muted mt-2">{data.evaluation_window_days} day window &middot; Expires {formatDate(data.expires_at)}</div>
+            </div>
+          )}
+          {data.outcome && !KNOWN_OUTCOMES.has(data.outcome) && (
+            <div className="text-center">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-bold text-lg mb-2 border border-border text-text-secondary">
+                NOT SCORED
+              </div>
+              <div className="text-xs text-muted max-w-sm mx-auto">
+                This call could not be checked, so it does not count toward any record.
+              </div>
             </div>
           )}
           {data.outcome === 'correct' && (
@@ -140,7 +190,9 @@ export default function PredictionView() {
         </div>
 
         {/* ── REACTIONS ───────────────────────────────────────────────── */}
-        <div className="card mb-4">
+        {/* empty:hidden — ReactionBar draws nothing for a signed-out visitor
+            when no one has reacted; the card was an empty box (re-check 12-23). */}
+        <div className="card mb-4 empty:hidden">
           <ReactionBar predictionId={parseInt(predictionId)} source={source} outcome={data.outcome} />
         </div>
 

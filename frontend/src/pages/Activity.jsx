@@ -20,7 +20,7 @@ import timeLeft from '../utils/timeLeft';
 import PlatformBadge from '../components/PlatformBadge';
 import { getSourceBadgeKey } from '../utils/getSourceBadgeKey';
 import { formatDate } from '../utils/formatDate';
-import { OUTCOME_TEXT, DIRECTION_WORD, wp } from '../constants/plainWords';
+import { OUTCOME_TEXT, DIRECTION_WORD, UNSCORED_LABEL, wp } from '../constants/plainWords';
 
 const TABS = [
   { key: 'all', label: 'All' },
@@ -53,12 +53,13 @@ function DirectionBadge({ direction }) {
 
 function OutcomeBadge({ outcome, actualReturn, evaluationDeferred, evaluationDeferredReason }) {
   if (evaluationDeferred) {
+    const unscored = UNSCORED_LABEL[evaluationDeferredReason];
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title={evaluationDeferredReason || 'Evaluation deferred'}
+        title={unscored || evaluationDeferredReason || 'Evaluation deferred'}
       >
-        Long-term call, not checked yet
+        {unscored || 'Long-term call, not checked yet'}
       </span>
     );
   }
