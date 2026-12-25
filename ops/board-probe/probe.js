@@ -6,29 +6,14 @@ const y = today.slice(0, 4);
 const UP = 'limit=25&min_predictions=30';
 const ACC = 'limit=25&sort=accuracy';
 const boards = [
-  ['warm control: youtube up', `${UP}&source=youtube`],
-  ['warm control: tech acc', `${ACC}&sector=Technology`],
-  ['youtube+tech up', `${UP}&source=youtube&sector=Technology`],
-  ['youtube+tech acc', `${ACC}&source=youtube&sector=Technology`],
-  ['x+tech up', `${UP}&source=x&sector=Technology`],
-  ['wallst+tech up', `${UP}&source=wallst&sector=Technology`],
-  ['wallst+tech+short up', `${UP}&source=wallst&sector=Technology&timeframe=short`],
-  ['wallst+tech+short acc', `${ACC}&source=wallst&sector=Technology&timeframe=short`],
-  ['youtube+short up', `${UP}&source=youtube&timeframe=short`],
-  ['youtube+bearish up', `${UP}&source=youtube&direction=bearish`],
-  ['wallst+year up', `${UP}&source=wallst&date_from=${y}-01-01&date_to=${today}`],
-  ['youtube+year acc', `${ACC}&source=youtube&date_from=${y}-01-01&date_to=${today}`],
-  ['healthcare+short acc', `${ACC}&sector=Healthcare&timeframe=short`],
-  ['tech+year up', `${UP}&sector=Technology&date_from=${y}-01-01&date_to=${today}`],
-  ['x+energy acc', `${ACC}&source=x&sector=Energy`],
-  ['site 100 rows default', `min_predictions=30`],
-  ['x+tech+short acc', `${ACC}&source=x&sector=Technology&timeframe=short`],
-  ['youtube+healthcare+long up', `${UP}&source=youtube&sector=Healthcare&timeframe=long`],
-  ['x+energy+medium acc', `${ACC}&source=x&sector=Energy&timeframe=medium`],
-  ['wallst+financials+long up', `${UP}&source=wallst&sector=Financial%20Services&timeframe=long`],
-  ['wallst+utilities+medium acc', `${ACC}&source=wallst&sector=Utilities&timeframe=medium`],
-  ['2025+drops up', `${UP}&direction=bearish&date_from=${y - 1}-01-01&date_to=${y - 1}-12-31`],
-  ['not in list: wallst+tech+short+drops', `${UP}&source=wallst&sector=Technology&timeframe=short&direction=bearish`],
+  ['wallst+tech+short acc (asked earlier)', `${ACC}&source=wallst&sector=Technology&timeframe=short`],
+  ['wallst+healthcare+long acc', `${ACC}&source=wallst&sector=Healthcare&timeframe=long`],
+  ['youtube+tech+medium acc', `${ACC}&source=youtube&sector=Technology&timeframe=medium`],
+  ['x+financials+short acc', `${ACC}&source=x&sector=Financial%20Services&timeframe=short`],
+  ['wallst+energy+short acc', `${ACC}&source=wallst&sector=Energy&timeframe=short`],
+  ['wallst+crypto+long acc', `${ACC}&source=wallst&sector=Crypto&timeframe=long`],
+  ['youtube+consumer cyc+short acc', `${ACC}&source=youtube&sector=Consumer%20Cyclical&timeframe=short`],
+  ['wallst+industrials+medium up', `${UP}&source=wallst&sector=Industrials&timeframe=medium`],
 ];
 const one = async (q) => {
   const t = Date.now();
