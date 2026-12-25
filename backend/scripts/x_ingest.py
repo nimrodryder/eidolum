@@ -123,7 +123,9 @@ def build_row(result, body, handle, tid, url, pred_date):
         target = None
     else:
         kind, window, conf = "price_target", tf_days, 1.0
+    tf_text = None if kind == "position_disclosure" else result.get("timeframe")
     return ({"ticker": ticker, "direction": direction, "target": target, "window": window,
+             "tf_text": tf_text,
              "kind": kind, "paction": paction if kind == "position_disclosure" else None,
              "conf": conf, "tf_days": tf_days, "body": body, "tid": tid, "url": url,
              "date": pred_date, "handle": handle}, None)
@@ -304,7 +306,8 @@ def main(commit):
             ok = _insert_prediction(db, r["ticker"], r["direction"], r["target"], r["window"],
                                     r["handle"], r["body"], r["tid"], r["url"], r["date"],
                                     prediction_type=r["kind"] if r["kind"] != "price_target" else "price_target",
-                                    position_action=r["paction"], confidence_tier=r["conf"])
+                                    position_action=r["paction"], confidence_tier=r["conf"],
+                                    timeframe_text=r.get("tf_text"))
             if ok:
                 inserted[r["handle"]] += 1
         except Exception as e:
