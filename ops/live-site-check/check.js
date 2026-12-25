@@ -13,7 +13,7 @@ const PAGES = [
   '/forecaster/9891', '/forecaster/9978', '/forecaster/9911', '/forecaster/12569',
   '/asset/NVDA', '/asset/TSLA', '/asset/AAPL', '/forecasters', '/analysts',
   '/predictions', '/how-it-works', '/methodology',
-  '/admin/companies', '/admin/companies/MU',
+  '/admin/companies', '/admin/companies/MU', '/record',
 ];
 const BAD = /(something went wrong|failed to load|\bundefined\b|\bNaN\b|\bnull\b|error loading)/;
 (async () => {

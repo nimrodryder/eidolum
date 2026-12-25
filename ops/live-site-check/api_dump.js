@@ -21,6 +21,10 @@ const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && k in o).map(k
   const rb = await fetch('https://www.eidolum.com/robots.txt');
   const rbt = await rb.text();
   out('robots.txt', { status: rb.status, disallow_admin: /Disallow:\s*\/admin/i.test(rbt) });
+  const rs = await get('/api/record/status');
+  const corr = (rs.body && (rs.body.corrections || [])) || [];
+  out('record/status', { status: rs.status, corrections: corr.length,
+    newest: corr.slice(0, 6).map(c => [c.date || c.when, c.title || c.headline || c.summary]) });
   const hs = await get('/api/homepage-stats');
   out('homepage-stats', { status: hs.status, body: hs.body });
   for (const q of ['source=youtube', 'source=x', 'source=youtube&direction=bearish', '']) {
