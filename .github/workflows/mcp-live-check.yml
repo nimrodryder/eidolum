@@ -33,7 +33,7 @@ permissions:
 jobs:
   live-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mcp
@@ -46,6 +46,22 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: pip install -e ".[test]"
+      # Right after a deploy the API is still building its cached boards
+      # (services/board_warmup.py); a board it has not reached yet is slow,
+      # not broken (2026-12-25: Utilities + down, 12.7 s, twice). Wait for the
+      # first round, at most 15 minutes, and print how far it got.
+      - name: Wait for the board warm-up
+        run: |
+          for i in $(seq 1 30); do
+            s=$(curl -s -m 10 https://api.eidolum.com/api/health/board-warmup || true)
+            echo "warm-up: $s"
+            case "$s" in
+              *'"first_round_done":true'*) exit 0 ;;
+              *'"on":false'*|*'Not Found'*|'') echo "no warm-up status; going on"; exit 0 ;;
+            esac
+            sleep 30
+          done
+          echo "warm-up not finished after 15 min; checking anyway" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Ask every tool a real question
         run: |
           set -o pipefail

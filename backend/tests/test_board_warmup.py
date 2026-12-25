@@ -205,3 +205,34 @@ class TestWarmList(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWarmupStatus(unittest.TestCase):
+    """2026-12-25: live checks right after a deploy reported a board that the
+    first warm-up round had not reached yet (Utilities + down, index 57 of
+    530) as a fault. The round's progress is counted so a check can wait."""
+
+    def test_progress_is_counted_and_the_first_round_marked_done(self):
+        seen = []
+
+        def warm(**b):
+            seen.append(bw.status()["done_in_round"])
+            return True
+
+        with patch.object(bw, "round_list", return_value=[{"a": 1}, {"a": 2}, {"a": 3}]):
+            before = bw.status()["round"]
+            bw._set(first_round_done=False)
+            self.assertEqual(bw.warm_once(TODAY, warm=warm), (3, 3))
+        st = bw.status()
+        self.assertEqual(seen, [0, 1, 2])            # counted after each board
+        self.assertEqual(st["round"], before + 1)
+        self.assertEqual((st["done_in_round"], st["total"]), (3, 3))
+        self.assertTrue(st["first_round_done"])
+        self.assertIsInstance(st["last_round_seconds"], int)
+
+    def test_status_holds_counts_only(self):
+        st = bw.status()
+        self.assertEqual(set(st), {"on", "round", "done_in_round", "total",
+                                   "first_round_done", "last_round_seconds"})
+        st["round"] = -5                              # a copy, not the live dict
+        self.assertNotEqual(bw.status()["round"], -5)

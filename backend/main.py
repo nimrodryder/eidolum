@@ -4142,6 +4142,16 @@ def health():
     return {"status": "ok", "app": "Eidolum API"}
 
 
+@app.get("/api/health/board-warmup")
+@limiter.limit("30/minute")
+def board_warmup_health(request: Request):
+    """Counts only: how far the leaderboard warm-up got since this API
+    started. The live checks wait for first_round_done after a deploy, so a
+    board still being built is not reported as a fault (2026-12-25)."""
+    from services.board_warmup import status as _warm_status
+    return _warm_status()
+
+
 @app.get("/api/health/scraper-activity")
 @limiter.limit("30/minute")
 def scraper_activity_health(request: Request):

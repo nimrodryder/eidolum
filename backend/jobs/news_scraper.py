@@ -179,7 +179,13 @@ def find_forecaster(name, db):
 
 
 def merge_duplicate_forecasters(db):
-    """Merge forecasters that are the same firm with different names."""
+    """Move the calls of a firm stored under an alias name to the firm's main row.
+
+    2026-12-23: this used to DELETE the alias forecaster row on every API start
+    (Nimrod's rule: nothing is deleted). The alias row is now kept with no
+    calls (boards need 30+ calls, so it does not show), and every move is
+    logged with the call ids so it can be put back.
+    """
     merged = 0
     for canonical, aliases in FORECASTER_ALIASES.items():
         main = db.query(Forecaster).filter(Forecaster.name == canonical).first()
@@ -191,13 +197,17 @@ def merge_duplicate_forecasters(db):
                 Forecaster.id != main.id,
             ).all()
             for dupe in dupes:
-                db.execute(
-                    text("UPDATE predictions SET forecaster_id = :main_id WHERE forecaster_id = :dupe_id"),
+                moved = [r[0] for r in db.execute(
+                    text("UPDATE predictions SET forecaster_id = :main_id "
+                         "WHERE forecaster_id = :dupe_id RETURNING id"),
                     {"main_id": main.id, "dupe_id": dupe.id},
-                )
-                db.delete(dupe)
+                ).fetchall()]
+                if not moved:
+                    continue
                 merged += 1
-                print(f"[Merge] Merged '{dupe.name}' into '{canonical}'")
+                print(f"[Merge] Moved {len(moved)} calls from '{dupe.name}' (id {dupe.id}) "
+                      f"to '{canonical}' (id {main.id}); alias row kept. "
+                      f"Call ids: {sorted(moved)}")
     if merged:
         db.commit()
         print(f"[Merge] Merged {merged} duplicate forecasters")
