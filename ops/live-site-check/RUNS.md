@@ -7,3 +7,4 @@
 - 2026-12-25T10:04:15Z after notes restore (414) + 784528 re-check, main 3e15a07
 - 2026-12-25 11:4x UTC: re-run after PR 219 (board warm-up) + PR 220 (replay check 5) deploy.
 - 2026-12-25 12:3x UTC: re-run after PR 222 (three-filter board warm-up), main f7ce5fc.
+- 2026-12-25 12:4x UTC: re-run after PR 224 (startup no longer rewrites direction), main 05e6750.
