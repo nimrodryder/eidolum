@@ -57,3 +57,11 @@ first thing that is not as expected.
 
 Both were tried on a rebuilt stand-in of the PC's folders (pass case, re-run,
 and a refusing launcher).
+
+Stopping the reader: `bash ops/pc/reader_stop.sh` (step 2 copies it to
+`~/eidolum-ops/youtube_reader_stop.sh`). The two off-switch files stop only
+the reader's keepers; a reader that is already running goes on until it gets
+the stop signal, which this script sends by process id. Step 2 uses the same
+script when the gate refuses. Step 2 was tried against a stand-in keeper that
+empties the reader's log at launch and leaves a reader running (ok, refusal,
+reader without the evidence folder, and an old "ok" line in an old log).

@@ -55,7 +55,9 @@ echo "code: $(git -C "$SRC" log -1 --format='%h %s' 2>/dev/null)"
 [ -f "$OPS/PAUSED" ] && stop "$OPS/PAUSED exists (all PC work is paused)"
 [ -n "$SECOND" ] && [ -d "$SECOND" ] || stop "give the second-copy folder as the first argument"
 [ -f "$OPS/recovery.disabled" ] || stop "the reader's off switch ($OPS/recovery.disabled) is not there; run this only while the reader is off"
-pgrep -f cc_recover_classifier_errors.py >/dev/null && stop "a reader process is running"
+for p in $(pgrep -f cc_recover_classifier_errors.py); do
+  case "$(ps -o comm= -p "$p" 2>/dev/null)" in python*) stop "a reader process is running (process id $p)" ;; esac
+done
 [ "$(sha "$PATCH")" = "$PATCH_SHA" ] || stop "the patch file is not the tested one"
 [ -f "$LAUNCHER" ] || stop "launcher not found"
 

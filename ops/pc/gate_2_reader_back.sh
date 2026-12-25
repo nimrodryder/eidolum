@@ -11,15 +11,16 @@
 #   2. removes the reader's two off switches and starts its keeper (ensure.sh);
 #      the reader then reads new videos and writes forecasts to the database as
 #      it did before the pause
-#   3. waits for the launcher check's "ok" line; if the gate refuses, or the
-#      reader fails, it puts both off switches back and stops
+#   3. waits for the launcher check's "ok" line and checks that the running
+#      reader has the time-keeping set; if the gate refuses, or the reader
+#      fails, it puts both off switches back and stops the reader itself
 #   4. turns the 15-minute restart task back on (Windows)
 #   5. schedule: brings back the two "extra channels" lines and adds the hourly
 #      caption-time check; the schedule as it was is saved first
 #   6. writes the notes (what runs, how to stop it, way back)
 #
-# To stop the reader again at any time:
-#   touch ~/eidolum-ops/recovery.disabled ~/eidolum-ops/recovery_watchdog.stop
+# To stop the reader again at any time: bash ops/pc/reader_stop.sh
+# (the two off switches alone stop only its keepers, not a running reader)
 set -u
 
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -39,9 +40,13 @@ HOURLY_LINE="47 * * * * /bin/bash $OPS/evidence_hourly_run.sh"
 say()  { echo; echo "== $*"; }
 stop() { echo "STOP: $*"; echo "RESULT: STOPPED."; exit 1; }
 sha()  { sha256sum "$1" | cut -d' ' -f1; }
-off_again() {
-  touch "$OPS/recovery.disabled" "$OPS/recovery_watchdog.stop"
-  echo "both off switches are back; the reader stops within about 90 seconds"
+reader_pids() {  # the reader itself (python), never a shell that only names it
+  for p in $(pgrep -f cc_recover_classifier_errors.py); do
+    case "$(ps -o comm= -p "$p" 2>/dev/null)" in python*) echo "$p" ;; esac
+  done
+}
+off_again() {  # put the off switches back AND stop the reader itself
+  bash "$SRC/ops/pc/reader_stop.sh"
   stop "$*"
 }
 
@@ -50,6 +55,7 @@ date -u +"%F %T UTC"
 [ -f "$OPS/PAUSED" ] && stop "$OPS/PAUSED exists (all PC work is paused)"
 [ -f "$MARKER" ] || stop "step 1 has not passed on this PC ($MARKER is missing)"
 [ -f "$OPS/recovery.disabled" ] || stop "the reader's off switch is already gone; nothing to do here"
+[ -z "$(reader_pids)" ] || stop "a reader process is still running; stop it first: bash $SRC/ops/pc/reader_stop.sh"
 [ -e "$OPS/YT_BLOCKED" ] && stop "$OPS/YT_BLOCKED exists: YouTube blocked this address; only a person clears it"
 grep -q "monitor_after=$(sha "$LIVE/$MONITOR")" "$MARKER" || stop "the channel-monitor file changed since step 1"
 grep -q "reader_after=$(sha "$LIVE/$READER")" "$MARKER" || stop "the reader file changed since step 1"
@@ -72,7 +78,12 @@ echo "$o" | tail -1
 
 say "2. Start the reader"
 gate_on="$(date -u +'%F %T')"
-before=0; [ -f "$READER_LOG" ] && before="$(wc -l < "$READER_LOG")"
+# The keeper empties the reader's log at every launch. So that only lines of
+# this start are read, the old log is kept aside and the log starts empty.
+mkdir -p "$OPS/logs"
+if [ -s "$READER_LOG" ]; then
+  cp -p "$READER_LOG" "$OPS/logs/full_recovery_before_$(date -u +%Y%m%dT%H%M%SZ).out" && : > "$READER_LOG"
+fi
 rm -f "$OPS/recovery.disabled" "$OPS/recovery_watchdog.stop"
 bash "$OPS/ensure.sh"
 echo "started at $gate_on UTC; waiting up to $WAIT_S s for the launcher check's line"
@@ -80,21 +91,31 @@ echo "started at $gate_on UTC; waiting up to $WAIT_S s for the launcher check's 
 say "3. Wait for the gate's answer"
 ok=no; waited=0
 while [ "$waited" -lt "$WAIT_S" ]; do
-  new="$(tail -n +"$((before + 1))" "$READER_LOG" 2>/dev/null)"
+  new="$(cat "$READER_LOG" 2>/dev/null)"
   echo "$new" | grep -q 'evidence-preflight\] REFUSED\|NOT STARTING' \
     && off_again "the gate refused: $(echo "$new" | grep 'REFUSED\|NOT STARTING' | tail -1 | cut -c1-200)"
   echo "$new" | grep -q 'evidence-preflight\] ok' && { ok=yes; break; }
-  sleep 10; waited=$((waited + 10))
+  sleep 5; waited=$((waited + 5))
 done
 [ "$ok" = yes ] || off_again "no line from the launcher check within $WAIT_S s"
 [ -f "$EVID/GATE_ON.txt" ] || echo "$gate_on" > "$EVID/GATE_ON.txt"   # the hourly check counts from here
 echo "$new" | grep 'evidence-preflight\] ok' | tail -1
 sleep "${GATE_SETTLE_S:-45}"
-new="$(tail -n +"$((before + 1))" "$READER_LOG" 2>/dev/null)"
+new="$(cat "$READER_LOG" 2>/dev/null)"
 echo "$new" | grep -q 'Traceback\|NOT STARTING' \
   && off_again "the reader failed right after starting: $(echo "$new" | grep -A3 'Traceback\|NOT STARTING' | tail -4 | cut -c1-200)"
-pids="$(pgrep -f cc_recover_classifier_errors.py | tr '\n' ' ')"
-[ -n "$pids" ] && echo "reader process id: $pids" || echo "NOTE: no reader process seen yet (its keeper retries every 90 s)"
+pids="$(reader_pids | tr '\n' ' ')"
+if [ -n "$pids" ]; then
+  echo "reader process id: $pids"
+  for p in $pids; do   # counts only; the values are never printed
+    has_dir="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -c '^EVIDENCE_DIR=')"
+    gate_off="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -c '^EVIDENCE_GATE=off$')"
+    echo "the running reader $p: evidence folder set = $has_dir (must be 1), gate switched off = $gate_off (must be 0)"
+    [ "$has_dir" = 1 ] && [ "$gate_off" = 0 ] || off_again "the running reader does not have the time-keeping set"
+  done
+else
+  echo "NOTE: no reader process seen yet (its keeper retries every 90 s)"
+fi
 
 say "4. The 15-minute restart task (Windows)"
 if command -v schtasks.exe >/dev/null 2>&1; then
@@ -142,11 +163,12 @@ fi
 rm -f "$cron_new"
 
 say "6. Notes"
+cp "$SRC/ops/pc/reader_stop.sh" "$OPS/youtube_reader_stop.sh"
 cat >> "$OPS/RUNNING_JOBS.md" <<EOF
 
 ## YouTube reader, back on $gate_on UTC (with the caption-time gate)
 - Chain: Windows task $TASK (every 15 min) and logon, then ensure.sh, supervise.sh, recovery_watchdog.py, launch_worker.sh, the reader.
-  Stop: touch $OPS/recovery.disabled $OPS/recovery_watchdog.stop
+  Stop: bash $OPS/youtube_reader_stop.sh (sets the two off switches AND tells the reader itself to stop; the off switches alone leave a running reader running)
 - Schedule lines "pc_extra_channels_once.sh" (06:00 and every 2 h at :15): queue new videos. Stop: comment the two lines out.
 - Hourly caption-time check (minute 47): $OPS/evidence_hourly_run.sh. Files only. Stop: comment its line out.
 - Schedule before this step: $cron_before
@@ -163,7 +185,10 @@ cat > "$EVID/ROLLBACK.txt" <<EOF
 Caption-time gate, installed $(grep '^installed_at=' "$MARKER" | cut -d= -f2-) UTC, reader back $gate_on UTC.
 
 Stop the reader (no approval needed to stop):
-  touch $OPS/recovery.disabled $OPS/recovery_watchdog.stop
+  bash $OPS/youtube_reader_stop.sh
+It sets the two off switches (recovery.disabled, recovery_watchdog.stop) and
+sends the reader itself the normal stop signal. The off switches alone only
+stop its keepers; a reader that is already running would go on.
 
 Take the gate out (needs the owner's word, because video collection would
 then run without keeping the caption times): with the reader stopped, copy
