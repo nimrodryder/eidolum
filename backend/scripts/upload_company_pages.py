@@ -8,7 +8,9 @@ rows are used when present). The upload becomes the active set at once;
 the previous set stays stored and can be switched back on.
 
 Auth: the X-Admin-Secret header, read from the EIDOLUM_ADMIN_SECRET
-environment variable (never pass it on the command line). API base from
+environment variable, or ADMIN_SECRET as the API service has it (so
+`railway run --service eidolum -- python scripts/upload_company_pages.py ...`
+works). Never pass it on the command line. API base from
 EIDOLUM_API (default https://api.eidolum.com).
 
 --dry-run runs the same checks the server runs (sizes, every company has a
@@ -70,9 +72,9 @@ def main(argv=None) -> int:
         print("dry run: nothing sent")
         return 0
 
-    secret = os.getenv("EIDOLUM_ADMIN_SECRET", "")
+    secret = os.getenv("EIDOLUM_ADMIN_SECRET") or os.getenv("ADMIN_SECRET") or ""
     if not secret:
-        print("set EIDOLUM_ADMIN_SECRET first")
+        print("set EIDOLUM_ADMIN_SECRET (or ADMIN_SECRET) first")
         return 2
     base = os.getenv("EIDOLUM_API", "https://api.eidolum.com").rstrip("/")
     req = urllib.request.Request(
