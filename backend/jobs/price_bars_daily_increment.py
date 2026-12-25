@@ -64,9 +64,11 @@ def _read_date(db, key: str, default: _date) -> _date:
 
 def _last_fetched_day(db):
     """Newest bar_date this job wrote, looking back at most ~2 years."""
+    # 'massive_fix_1225' = bars re-fetched by scripts/price_bars_fix_2026_12.py
+    # (same feed, right dates); counting them keeps the job from re-walking.
     row = db.execute(sql_text("""
         SELECT MAX(bar_date) FROM price_bars
-         WHERE source = :s AND bar_date >= CURRENT_DATE - 800
+         WHERE source IN (:s, 'massive_fix_1225') AND bar_date >= CURRENT_DATE - 800
     """), {"s": SOURCE}).first()
     return row[0] if row and row[0] else None
 
@@ -85,14 +87,34 @@ def days_to_fetch(last_done, backfill_start: _date, today: _date, max_days: int)
     return out
 
 
-def parse_grouped(payload: dict) -> list:
-    """Massive grouped-daily JSON -> list of bar dicts (ticker, date, ohlcv)."""
+def _ny_date(ts_ms) -> str | None:
+    """Calendar date of a Unix-ms timestamp in New York (the exchange's day)."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def parse_grouped(payload: dict, day: _date | None = None) -> list:
+    """Massive grouped-daily JSON -> list of bar dicts (ticker, date, ohlcv).
+
+    The bar date is the trading day we ASKED for (`day`). It is never derived
+    from the row's `t` timestamp: Massive documents `t` as the END of the
+    aggregate window. Through 2026-12-04 that was 21:00 UTC the same day
+    (16:00 New York); from 2026-12-07 it is 01:00 UTC the NEXT day (20:00 New
+    York, end of after-hours), and a UTC reading files Monday's bar under
+    Tuesday and Friday's under Saturday (raw feed checked 2026-12-25). `day=None` keeps the
+    old behaviour for callers that have no requested day (tests only), but
+    reads `t` in New York time, not UTC.
+    """
     out = []
+    want = day.isoformat() if day is not None else None
     for r in (payload or {}).get("results") or []:
         t = (r.get("T") or "").strip().upper()
         c = r.get("c")
         ts = r.get("t")
-        if not t or len(t) > 20 or c is None or ts is None:
+        if not t or len(t) > 20 or c is None:
             continue
         try:
             close = float(c)
@@ -100,14 +122,28 @@ def parse_grouped(payload: dict) -> list:
             continue
         if close <= 0:
             continue
+        if want is not None:
+            bar_date = want
+        else:
+            if ts is None:
+                continue
+            bar_date = _ny_date(ts)
+            if bar_date is None:
+                continue
         out.append({
             "ticker": t,
-            "date": datetime.utcfromtimestamp(ts / 1000).strftime("%Y-%m-%d"),
+            "date": bar_date,
             "open": r.get("o"), "high": r.get("h"), "low": r.get("l"),
             "close": close,
             "volume": int(r["v"]) if r.get("v") is not None else None,
         })
     return out
+
+
+def is_weekend(day) -> bool:
+    if isinstance(day, str):
+        day = _date.fromisoformat(day[:10])
+    return day.weekday() >= 5
 
 
 def _fetch_day(day: _date):
@@ -123,7 +159,7 @@ def _fetch_day(day: _date):
         print(f"{TAG} {day} exception: {e}", flush=True)
         return "error", []
     if r.status_code == 200:
-        return "ok", parse_grouped(r.json())
+        return "ok", parse_grouped(r.json(), day)
     if r.status_code == 403:
         return "not_ready", []
     if r.status_code == 429:
@@ -149,9 +185,50 @@ def _insert_bars(db, bars: list) -> int:
         params["s"] = SOURCE
         db.execute(sql_text(
             "INSERT INTO price_bars (ticker, bar_date, open, high, low, close, volume, source) "
-            "VALUES " + ",".join(values) + " ON CONFLICT (ticker, bar_date) DO NOTHING"
+            "VALUES " + ",".join(values) +
+            # A 'live' row is an intraday quote written by a page view, never
+            # a real close: the day's real bar replaces it. Every other row is
+            # kept (scale of older bars must not change; see split_price_scale).
+            " ON CONFLICT (ticker, bar_date) DO UPDATE SET open = EXCLUDED.open,"
+            " high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close,"
+            " volume = EXCLUDED.volume, source = EXCLUDED.source, fetched_at = NOW()"
+            " WHERE price_bars.source = 'live'"
         ), params)
     return len(bars)
+
+
+GUARD_TICKERS = ("SPY", "QQQ", "AAPL", "MSFT", "NVDA")
+
+
+def _repeat_guard(db, day: _date, bars: list) -> str | None:
+    """Refuse a day whose guard tickers repeat the previous stored bar exactly.
+
+    Two different trading days never share open, high, low, close AND volume
+    for SPY/QQQ/AAPL/MSFT/NVDA. If three or more do, the feed handed us the
+    previous day again (or our dates are shifted) and storing it would score
+    calls on the wrong close."""
+    by_t = {b["ticker"]: b for b in bars if b["ticker"] in GUARD_TICKERS}
+    if not by_t:
+        return None
+    rows = db.execute(sql_text("""
+        SELECT DISTINCT ON (ticker) ticker, open, high, low, close, volume
+          FROM price_bars
+         WHERE ticker = ANY(:t) AND bar_date < :d AND bar_date >= :d - 10
+         ORDER BY ticker, bar_date DESC
+    """), {"t": list(by_t), "d": day}).fetchall()
+    same = []
+    for r in rows:
+        b = by_t.get(r[0])
+        if not b or r[5] is None or b["volume"] is None:
+            continue
+        def _eq(a, x):
+            return a is not None and x is not None and abs(float(a) - float(x)) < 1e-6
+        if (_eq(r[1], b["open"]) and _eq(r[2], b["high"]) and _eq(r[3], b["low"])
+                and _eq(r[4], b["close"]) and int(r[5]) == int(b["volume"])):
+            same.append(r[0])
+    if len(same) >= 3:
+        return f"{len(same)} guard tickers repeat the previous bar ({', '.join(sorted(same))})"
+    return None
 
 
 def run_daily_increment():
@@ -192,6 +269,13 @@ def run_daily_increment():
             fetched += 1
             if not bars:
                 continue  # market holiday
+            if is_weekend(day):
+                print(f"{TAG} {day} is a weekend day — refusing to store bars", flush=True)
+                continue
+            rep = _repeat_guard(db, day, bars)
+            if rep:
+                print(f"{TAG} {day} ALERT: {rep} — not stored, will retry next run", flush=True)
+                break
             try:
                 bars_total += _insert_bars(db, bars)
                 db.commit()

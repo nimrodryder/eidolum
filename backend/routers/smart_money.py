@@ -219,15 +219,10 @@ def get_smart_money(
                 pass  # deadline hit — stragglers use stale_closes below
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
-            if fetched:
-                try:
-                    import datetime as _dt
-                    from services.price_store import persist_bar
-                    today = _dt.date.today()
-                    for ticker, price in fetched:
-                        persist_bar(ticker, today, price, source="live")
-                except Exception:
-                    pass
+            # Not written to price_bars any more (2026-12-25): a live quote
+            # is an intraday or previous-day price, and stamping it with
+            # today's date put wrong closes (and Saturday rows) into the
+            # table that scores calls. The nightly feed fills real closes.
 
     # Anything still unresolved uses its last known close (better than the
     # old behavior of silently reusing a years-old entry_price).
