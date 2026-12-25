@@ -11,7 +11,8 @@ folder named in YT_SHARE_DIR:
       nobody sends a request. Only a person removes it.
   yt_requests/<UTC date>.jsonl
       One line appended just before every request:
-      {"at": "...Z", "who": "worker" | "captions", "video_id": "..."}.
+      {"at": "<UTC time>", "who": "worker" | "captions", "video_id": "..."}.
+      The time is read in either spelling: "...Z" or "...+00:00".
       Gap rule: no request until MIN_GAP_S seconds after the last line.
       Budget rule: at most DAILY_BUDGET lines per UTC day, both together.
   YT_PRIORITY_LEFT
@@ -82,6 +83,25 @@ def _day_file(base: Path, day: datetime) -> Path:
     return base / REQUESTS_DIR / f"{day.strftime('%Y-%m-%d')}.jsonl"
 
 
+def _parse_at(raw) -> datetime | None:
+    """The time of a request line, in UTC, or None when it cannot be read.
+
+    The two programs write the time differently: the reader ends it in "Z",
+    the caption fetch writes Python's isoformat ("+00:00", sometimes with
+    fractions of a second). Both must be understood, or the gap rule would
+    silently ignore the other program's requests."""
+    try:
+        text = str(raw).strip()
+        if text[-1:] in ("Z", "z"):
+            text = text[:-1] + "+00:00"
+        at = datetime.fromisoformat(text)
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        return at.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
 def _read_day(base: Path, day: datetime) -> list:
     """The lines of one day, as (time, who). Unreadable lines still count as
     a request (time None): better to count one too many than one too few."""
@@ -94,9 +114,7 @@ def _read_day(base: Path, day: datetime) -> list:
                     continue
                 try:
                     row = json.loads(raw)
-                    at = datetime.strptime(row["at"], "%Y-%m-%dT%H:%M:%SZ").replace(
-                        tzinfo=timezone.utc)
-                    out.append((at, row.get("who")))
+                    out.append((_parse_at(row["at"]), row.get("who")))
                 except Exception:
                     out.append((None, None))
     except FileNotFoundError:
@@ -163,6 +181,12 @@ def may_request(who: str, now: datetime | None = None) -> tuple:
         if (base / BLOCK_FILE).exists():
             return False, "blocked", 300.0
         today = _read_day(base, now)
+        if today and today[-1][0] is None:
+            # The newest line cannot be read, so nobody knows when the last
+            # request went out. Do not ask until a readable line follows.
+            print(f"{TAG} the newest line of today's request log has no readable "
+                  f"time; not asking YouTube", flush=True)
+            return False, "error", 300.0
         times = [t for t, _ in today if t is not None]
         if not times:
             times = [t for t, _ in _read_day(base, now - timedelta(days=1)) if t is not None]

@@ -284,6 +284,55 @@ class Share(_Tmp):
         self.assertAlmostEqual(wait, 40, delta=1)
         self.assertTrue(yt_share.may_request("worker", self.NOW + timedelta(seconds=41))[0])
 
+    # A line exactly as the caption fetch wrote it on the collection PC on
+    # 2026-12-25. The first version read only times ending in "Z", so the gap
+    # rule ignored every request of the caption fetch (found on the PC before
+    # the reader was started).
+    CAPTION_LINE = ('{"at": "2026-12-25T16:24:25+00:00", "who": "captions", '
+                    '"video_id": "fRMSeZ7L2u0"}')
+
+    def _raw_line(self, line, day="2026-12-25"):
+        folder = self.dir / yt_share.REQUESTS_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / f"{day}.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+    def test_gap_after_a_line_written_by_the_caption_fetch(self):
+        self._raw_line(self.CAPTION_LINE)
+        now = datetime(2026, 12, 25, 16, 24, 45, tzinfo=timezone.utc)
+        ok, why, wait = yt_share.may_request("worker", now)
+        self.assertEqual((ok, why), (False, "gap"))
+        self.assertAlmostEqual(wait, 40, delta=1)
+        self.assertTrue(yt_share.may_request("worker", now + timedelta(seconds=41))[0])
+
+    def test_every_spelling_of_the_time_is_read(self):
+        want = datetime(2026, 12, 25, 16, 24, 25, tzinfo=timezone.utc)
+        for text in ("2026-12-25T16:24:25Z", "2026-12-25T16:24:25+00:00",
+                     "2026-12-25T18:24:25+02:00", "2026-12-25T16:24:25",
+                     "2026-12-25 16:24:25+00:00"):
+            self.assertEqual(yt_share._parse_at(text), want, text)
+        self.assertEqual(yt_share._parse_at("2026-12-25T16:24:25.500000+00:00"),
+                         want + timedelta(milliseconds=500))
+        for text in ("", None, "yesterday", 12):
+            self.assertIsNone(yt_share._parse_at(text), text)
+
+    def test_both_programs_lines_in_one_file(self):
+        self._raw_line(self.CAPTION_LINE)
+        at = datetime(2026, 12, 25, 16, 30, 0, tzinfo=timezone.utc)
+        self.assertTrue(yt_share.note_request("worker", VID, at))
+        rows = yt_share._read_day(self.dir, at)
+        self.assertEqual([who for _, who in rows], ["captions", "worker"])
+        self.assertTrue(all(t is not None for t, _ in rows))
+        self.assertEqual(yt_share.may_request("captions", at + timedelta(seconds=30))[1], "gap")
+
+    def test_an_unreadable_newest_line_stops_requests(self):
+        self._raw_line(self.CAPTION_LINE)
+        self._raw_line('{"at": "soon", "who": "captions", "video_id": "x"}')
+        now = datetime(2026, 12, 25, 17, 0, 0, tzinfo=timezone.utc)
+        self.assertEqual(yt_share.may_request("worker", now)[:2], (False, "error"))
+        self._raw_line(self.CAPTION_LINE.replace("16:24:25", "16:40:00"))
+        self.assertTrue(yt_share.may_request("worker", now)[0])
+
     def test_gap_holds_across_midnight(self):
         yt_share.note_request("captions", "v", datetime(2026, 12, 24, 23, 59, 50,
                                                         tzinfo=timezone.utc))
@@ -317,9 +366,8 @@ class Share(_Tmp):
         self.assertEqual(yt_share.may_request("worker", self.NOW)[1], "budget")
 
     def test_a_broken_line_still_counts_as_a_request(self):
+        self._raw_line("not json")
         self._lines(149)
-        with open(self.dir / yt_share.REQUESTS_DIR / "2026-12-25.jsonl", "a") as fh:
-            fh.write("not json\n")
         self.assertEqual(yt_share.may_request("captions", self.NOW)[1], "budget")
 
     def test_stop_file_stops_everyone_and_the_first_writer_wins(self):

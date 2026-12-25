@@ -17,6 +17,8 @@
 #      start when the time-keeping is off, and the tests must pass in the
 #      installed code
 #   5. reads the shared YouTube files
+# Run again after a fix to the gate's own files: it then only updates those
+# files (keeping the ones before) and proves the gate again.
 #
 # What it does NOT do: it starts nothing, changes no schedule, reads and writes
 # no database, and sends nothing to YouTube. Step 2 (gate_2_reader_back.sh)
@@ -148,9 +150,23 @@ EOF
   bash -n "$OPS/evidence_hourly_run.sh" || stop "the hourly wrapper has a syntax error"
   echo "hourly check files written (not scheduled yet)"
 else
+  say "1-2. Already installed: bring the gate's own files up to this code"
   tests_copy="(not re-run)"
   monitor_after="$monitor_now"; reader_after="$reader_now"
   backup="$(grep '^backup=' "$MARKER" | cut -d= -f2-)"
+  replaced="$backup/replaced_$(date -u +%Y%m%dT%H%M%SZ)"
+  changed=0
+  for f in $NEW_FILES $TEST_FILES; do
+    cmp -s "$SRC/backend/$f" "$LIVE/backend/$f" && continue
+    mkdir -p "$replaced" && cp "$LIVE/backend/$f" "$replaced/" 2>/dev/null
+    cp "$SRC/backend/$f" "$LIVE/backend/$f" || stop "cannot update $f"
+    echo "updated: backend/$f (the one before is in $replaced)"
+    changed=$((changed + 1))
+  done
+  echo "$changed file(s) updated; the two patched files and the launcher are unchanged"
+  (cd "$LIVE" && python3 -m py_compile $(for f in $NEW_FILES; do echo "backend/$f"; done)) \
+    || stop "compile error after the update"
+  cp "$SRC/ops/pc/evidence_hourly.sh" "$OPS/evidence_hourly.sh"
 fi
 
 say "3. Proof: with the time-keeping off, nothing starts"

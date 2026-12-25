@@ -22,6 +22,7 @@
 #   touch ~/eidolum-ops/recovery.disabled ~/eidolum-ops/recovery_watchdog.stop
 set -u
 
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 OPS="$HOME/eidolum-ops"
 LIVE="$HOME/quantanalytics"
 EVID="$OPS/evidence"
@@ -54,6 +55,16 @@ grep -q "monitor_after=$(sha "$LIVE/$MONITOR")" "$MARKER" || stop "the channel-m
 grep -q "reader_after=$(sha "$LIVE/$READER")" "$MARKER" || stop "the reader file changed since step 1"
 grep -q "launcher_after=$(sha "$LAUNCHER")" "$MARKER" || stop "the launcher changed since step 1"
 second="$(grep '^second_copy=' "$MARKER" | cut -d= -f2-)"
+for f in jobs/evidence_files.py jobs/yt_share.py scripts/evidence_preflight.py scripts/evidence_hourly.py; do
+  cmp -s "$SRC/backend/$f" "$LIVE/backend/$f" || stop "backend/$f is not the one in this code; run step 1 again first"
+done
+unread="$(cd "$LIVE/backend" && YT_SHARE_DIR="$OPS" python3 -c "
+from datetime import datetime, timezone
+from jobs import yt_share
+rows = yt_share._read_day(yt_share.share_dir(), datetime.now(timezone.utc))
+print(len(rows), sum(1 for t, _ in rows if t is None))" 2>&1 | tail -1)"
+echo "today's shared request log: ${unread% *} lines, ${unread#* } with a time the reader cannot read"
+[ "${unread#* }" = 0 ] || stop "the reader cannot read every line of today's request log, so the one-minute gap would not hold"
 o="$(cd "$LIVE" && env -u EVIDENCE_GATE EVIDENCE_DIR="$EVID" YT_SHARE_DIR="$OPS" \
      python3 backend/scripts/evidence_preflight.py --reader "$READER" --need-share 2>&1)" \
   || stop "the launcher check refuses: $(echo "$o" | tail -1)"
@@ -147,6 +158,7 @@ The YouTube reader, its restart task and the two extra-channels lines are back, 
 for f in "$OPS/PAUSED_2026-12-24.md" "$second/PAUSED_2026-12-24.md"; do
   [ -f "$f" ] && echo "$note" >> "$f"
 done
+[ -f "$EVID/ROLLBACK.txt" ] && cp -p "$EVID/ROLLBACK.txt" "$EVID/ROLLBACK_before_$stamp.txt"
 cat > "$EVID/ROLLBACK.txt" <<EOF
 Caption-time gate, installed $(grep '^installed_at=' "$MARKER" | cut -d= -f2-) UTC, reader back $gate_on UTC.
 
