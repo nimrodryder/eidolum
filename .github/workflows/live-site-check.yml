@@ -22,3 +22,4 @@ jobs:
             ops/live-site-check/results.json
             ops/live-site-check/check.log
             ops/live-site-check/shots/
+      - run: cd ops/live-site-check && node admin_brief_checks.js | tee admin.log
