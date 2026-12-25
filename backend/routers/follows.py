@@ -135,9 +135,11 @@ def trigger_alerts(request: Request, db: Session = Depends(get_db)):
     """Queue alert emails for recent events. Called after sync."""
     # Find recently resolved predictions (last 24h)
     cutoff = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+    from services.prediction_visibility import visible_clause
     resolved = db.query(Prediction).filter(
         Prediction.evaluation_date >= cutoff,
-        Prediction.outcome.in_(["hit","near","miss","correct","incorrect"])
+        Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
+        visible_clause(),
     ).all()
 
     queued = 0

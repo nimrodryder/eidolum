@@ -21,6 +21,8 @@ def run_leaderboard_refresh(db: Session):
         Prediction.source_timestamp_seconds.is_(None),
     )
 
+    from services.prediction_visibility import visible_clause
+
     forecasters = db.query(Forecaster).all()
     rank_data = []
 
@@ -29,6 +31,7 @@ def run_leaderboard_refresh(db: Session):
             Prediction.forecaster_id == f.id,
             Prediction.outcome.in_(["hit","near","miss","correct","incorrect"]),
             ~_yt_no_timestamp,
+            visible_clause(),
         )
         if skip_x:
             pred_q = pred_q.filter(or_(Prediction.source_type.is_(None), Prediction.source_type != "x"))
