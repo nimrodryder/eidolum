@@ -133,6 +133,82 @@ class Segments(unittest.TestCase):
         self.assertEqual(names, [f"{VID}.json.gz"])
 
 
+class Reuse(unittest.TestCase):
+    """load_rich(): a kept times file stands in for a second fetch only when
+    it rebuilds the very text that was fetched."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        p = patch.dict(os.environ, {ef.ENV_DIR: self.tmp.name})
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop(ef.ENV_REUSE, None)
+
+    def test_the_kept_file_gives_back_what_was_fetched(self):
+        r = rich(words=[{"start_ms": 1200, "text": "Tesla"}, {"start_ms": 1500, "text": " will"}],
+                 has_word_level=True)
+        ef.save_segments(VID, r)
+        back = ef.load_rich(VID)
+        self.assertEqual(back["text"], r["text"])
+        self.assertEqual(back["status"], "ok")
+        self.assertEqual(back["segments"], [
+            {"start_ms": 1200, "duration_ms": 3000, "text": "Tesla will hit 500 by June."},
+            {"start_ms": 4200, "duration_ms": 1500, "text": "I own it."}])
+        self.assertEqual(back["words"], r["words"])
+        self.assertTrue(back["has_word_level"])
+        self.assertTrue(back["is_generated"])
+        self.assertEqual(back["lang"], "en")
+        self.assertEqual(back["fetched_at"], datetime(2026, 12, 23, 12, 0, 0))
+        self.assertTrue(back["reused_from_disk"])
+        # and it passes the gate without a new file
+        self.assertTrue(ef.times_kept(VID, back))
+        self.assertEqual(len(list((Path(self.tmp.name) / "segments" / "ab").iterdir())), 1)
+
+    def test_text_joined_the_way_the_fetch_joins_it(self):
+        # the fetch joins trimmed lines with one space and squeezes blanks
+        lines = ["so  the\nstock", "is going", "to 500"]
+        text_ = "so the stock is going to 500"
+        ef.save_segments(VID, rich(text_=text_, segments=[
+            {"start_ms": 1000 * i + 500, "duration_ms": 900, "text": t}
+            for i, t in enumerate(lines)]))
+        self.assertEqual(ef.load_rich(VID)["text"], text_)
+
+    def test_no_file_no_reuse(self):
+        self.assertIsNone(ef.load_rich(VID))
+        self.assertIsNone(ef.load_rich(""))
+
+    def test_a_file_that_does_not_rebuild_its_text_is_not_used(self):
+        path = Path(ef.save_segments(VID, rich()))
+        rec = read_gz(path)
+        for change in ({"text_sha256": "0" * 64}, {"text_chars": 3}, {"video_id": "other"},
+                       {"segments": rec["segments"][:1]}, {"segments": []}):
+            with gzip.open(path, "wt", encoding="utf-8") as fh:
+                json.dump({**rec, **change}, fh)
+            self.assertIsNone(ef.load_rich(VID), change)
+        path.write_bytes(b"not a gzip file")
+        self.assertIsNone(ef.load_rich(VID))
+
+    def test_a_file_without_real_line_times_is_not_used(self):
+        ef.save_segments(VID, rich(text_="a b", segments=[
+            {"start_ms": 0, "duration_ms": 0, "text": "a"},
+            {"start_ms": 0, "duration_ms": 0, "text": "b"}]))
+        self.assertIsNone(ef.load_rich(VID))
+
+    def test_only_the_first_capture_is_used(self):
+        ef.save_segments(VID, rich())
+        ef.save_segments(VID, rich(text_="Tesla will hit 300 by June.", segments=[
+            {"start_ms": 1200, "duration_ms": 3000, "text": "Tesla will hit 300 by June."}]))
+        self.assertEqual(ef.load_rich(VID)["text"], rich()["text"])
+
+    def test_off_switch_and_no_folder(self):
+        ef.save_segments(VID, rich())
+        with patch.dict(os.environ, {ef.ENV_REUSE: "off"}):
+            self.assertIsNone(ef.load_rich(VID))
+        with patch.dict(os.environ, {ef.ENV_DIR: ""}):
+            self.assertIsNone(ef.load_rich(VID))
+
+
 class StatusLog(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

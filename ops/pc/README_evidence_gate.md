@@ -65,3 +65,45 @@ the stop signal, which this script sends by process id. Step 2 uses the same
 script when the gate refuses. Step 2 was tried against a stand-in keeper that
 empties the reader's log at launch and leaves a reader running (ok, refusal,
 reader without the evidence folder, and an old "ok" line in an old log).
+
+## Step 3 (optional, the reader may be running): `bash ops/pc/gate_3_update.sh`
+
+Adds two things on top of steps 1 and 2 and stops or starts nothing:
+
+- **No second request for a video already fetched.** The reader looks for the
+  video's kept times file first (`evidence_files.load_rich`). The file is used
+  only when its caption lines rebuild exactly the text that was fetched (same
+  sha256 and length); otherwise the reader fetches as before. Before this, a
+  restart between the fetch and the reading cost one request of the shared
+  150 a day per video. Switch: `EVIDENCE_REUSE=off`.
+- **The hourly check says when the reader is down.** It looks for the reader
+  among the running programs (script name only, nothing of a command line is
+  kept), remembers when it last saw it (`reader_seen.json` in the evidence
+  folder), and reports a fault when the reader has been gone for more than two
+  hours and was not stopped on purpose (`recovery.disabled`). The shared
+  YouTube stop file (`YT_BLOCKED`) is reported the same way. A fault goes to
+  CHECK_STATUS.txt and the alert file, as a video without times does.
+
+The script tries the change on a throw-away copy (tests, launcher check, and
+every kept file on the PC must rebuild its own text), keeps the replaced files
+under the install's backup folder, installs the gate's own files first and the
+reader last, and runs the hourly check once. A running reader keeps its code
+until its next start. Tried on the stand-in: first run, re-run, reader
+running, reader gone for 1 h and 3 h, stop file, PAUSED.
+
+## Who reads the hourly check: the daily health email
+
+Two lines of defence, both in `backend/jobs/evidence_health.py`, shown in the
+daily health email (`jobs/health_alert.py`):
+
+1. From the database alone: when a YouTube video was last read. Red after 24
+   hours (`HEALTH_YT_SILENT_HOURS`). Works from the merge on, needs nothing
+   from the PC, and also catches a PC that is off.
+2. From one row the PC writes each hour (config key `evidence_hourly_last`,
+   `backend/scripts/evidence_report.py`): videos read without caption times,
+   a reader down for more than two hours, the stop file, and a check that
+   stopped reporting (red after 4 hours). **Off** until the PC's hourly run
+   script sets `EVIDENCE_REPORT_TO_DB=on` and `EVIDENCE_REPORT_RUNNER` (the
+   command that provides the database address in the environment). It is one
+   small upsert an hour into the production database, so it needs the owner's
+   own approval; until then the email shows only line 1.

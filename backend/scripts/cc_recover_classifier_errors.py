@@ -1275,14 +1275,24 @@ def main() -> int:
         for vid in ([] if APIFY_MODE else batch_ids):
             if _stop["flag"]:
                 break
-            if DIRECT_FETCH:
+            # A video whose caption times are already on disk from an earlier
+            # fetch that was never read (a restart in between) is taken from
+            # that file: no second request, no turn, no pause.
+            from jobs import evidence_files
+            _kept = evidence_files.load_rich(vid)
+            if _kept is not None:
+                _TRANSCRIPT_CACHE[vid] = _kept
+                _log(f"[recover] video={vid}: captions taken from the kept "
+                     f"times file, YouTube not asked again")
+            if DIRECT_FETCH and _kept is None:
                 # One request line per fetch, at least a minute after anyone
                 # else's. No turn: the rest of the batch stays queued.
                 from jobs import yt_share
                 if not yt_share.take_turn("worker", vid, stop=lambda: _stop["flag"]):
                     break
             try:
-                _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
+                if _kept is None:
+                    _TRANSCRIPT_CACHE[vid] = fetch_transcript_guarded(vid)
             except Exception as e:
                 _TRANSCRIPT_CACHE[vid] = {
                     "text": "", "lang": None,
@@ -1290,7 +1300,7 @@ def main() -> int:
                     "segments": [], "words": None, "has_word_level": False,
                     "is_generated": False, "fetched_at": datetime.utcnow(),
                 }
-            if DIRECT_FETCH:
+            if DIRECT_FETCH and _kept is None:
                 _st = (_TRANSCRIPT_CACHE.get(vid) or {}).get("status") or ""
                 if _is_block_status(_st):
                     # YouTube anti-bot block on the home IP: don't write it
@@ -1337,7 +1347,8 @@ def main() -> int:
                     _log(f"[recover] transcript persist failed for {vid}: {_pe}")
             # Pace the live fetches — hammering YouTube back-to-back trips
             # Google's /sorry anti-bot block even through the proxy.
-            time.sleep(TRANSCRIPT_FETCH_PACING)
+            if _kept is None:
+                time.sleep(TRANSCRIPT_FETCH_PACING)
 
         # Trim the batch to a char budget — classify only good transcripts.
         good: dict = {}

@@ -38,7 +38,12 @@ MONITOR=backend/jobs/youtube_channel_monitor.py
 READER=backend/scripts/cc_recover_classifier_errors.py
 MONITOR_BEFORE=cad7bffefb714274ae8862cb971adfcf2e8a7a310fc26588f4f0b62694b1b33c
 READER_BEFORE=5cb86b99af9a93614b120be4941339b354e75e19be9cb887f73f491068746e48
-NEW_FILES="jobs/evidence_files.py jobs/yt_share.py scripts/evidence_preflight.py scripts/evidence_hourly.py scripts/evidence_trial.py"
+# Second, small patch on top of the first: the reader takes a video's captions
+# from its kept times file instead of asking YouTube again (see gate_3_update.sh,
+# which adds it to a PC where only the first patch is installed).
+PATCH2="$SRC/ops/pc/live_reuse_kept_times_2026_12_25.patch"
+PATCH2_SHA=77213c49620a0ec5e331303423441301eaee89231b62f333eef6cd3399b24d8f
+NEW_FILES="jobs/evidence_files.py jobs/yt_share.py scripts/evidence_preflight.py scripts/evidence_hourly.py scripts/evidence_trial.py scripts/evidence_report.py"
 TEST_FILES="tests/test_evidence_gate.py tests/test_evidence_files.py"
 LAUNCHER="$OPS/launch_worker.sh"
 ANCHOR="cd $LIVE || exit 1"
@@ -59,6 +64,7 @@ for p in $(pgrep -f cc_recover_classifier_errors.py); do
   case "$(ps -o comm= -p "$p" 2>/dev/null)" in python*) stop "a reader process is running (process id $p)" ;; esac
 done
 [ "$(sha "$PATCH")" = "$PATCH_SHA" ] || stop "the patch file is not the tested one"
+[ "$(sha "$PATCH2")" = "$PATCH2_SHA" ] || stop "the second patch file is not the tested one"
 [ -f "$LAUNCHER" ] || stop "launcher not found"
 
 monitor_now="$(sha "$LIVE/$MONITOR")"
@@ -81,7 +87,8 @@ if [ "$already" = no ]; then
   for f in $NEW_FILES $TEST_FILES; do
     cp "$SRC/backend/$f" "$SCRATCH/backend/$f" || stop "cannot copy $f"
   done
-  out="$(cd "$SCRATCH" && patch -p1 --no-backup-if-mismatch < "$PATCH" 2>&1)"; rc=$?
+  out="$(cd "$SCRATCH" && patch -p1 --no-backup-if-mismatch < "$PATCH" 2>&1 \
+         && patch -p1 --no-backup-if-mismatch < "$PATCH2" 2>&1)"; rc=$?
   echo "$out"
   [ $rc -eq 0 ] || stop "the patch did not apply on the copy"
   echo "$out" | grep -qi 'fuzz\|FAILED\|reject' && stop "the patch applied only loosely on the copy"
@@ -104,11 +111,12 @@ if [ "$already" = no ]; then
   for f in $NEW_FILES $TEST_FILES; do
     cp "$SRC/backend/$f" "$LIVE/backend/$f" || stop "cannot install $f"
   done
-  (cd "$LIVE" && patch -p1 --no-backup-if-mismatch < "$PATCH" >/dev/null 2>&1) \
+  (cd "$LIVE" && patch -p1 --no-backup-if-mismatch < "$PATCH" >/dev/null 2>&1 \
+     && patch -p1 --no-backup-if-mismatch < "$PATCH2" >/dev/null 2>&1) \
     || stop "the patch did not apply on the live files; copy the two files back from $backup"
   [ "$(sha "$LIVE/$MONITOR")" = "$monitor_after" ] && [ "$(sha "$LIVE/$READER")" = "$reader_after" ] \
     || stop "the installed files differ from the tested copy; copy the two files back from $backup"
-  echo "installed: 5 new files, 2 test files, 2 patched files (same as the tested copy)"
+  echo "installed: 6 new files, 2 test files, 2 patched files (same as the tested copy)"
 
   if grep -q 'evidence_preflight.py' "$LAUNCHER"; then
     echo "the launcher already has the gate lines"

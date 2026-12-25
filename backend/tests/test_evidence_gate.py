@@ -460,6 +460,132 @@ class Hourly(_Tmp):
         self.assertEqual(eh.export(out), 0)                       # never replaced
         self.assertEqual((out / f"{VID}.json").read_text(), "theirs")
 
+    # the reader itself: gone for over two hours is a fault
+    def _proc(self, *cmdlines):
+        root = self.dir / "proc"
+        for i, parts in enumerate(cmdlines, start=100):
+            (root / str(i)).mkdir(parents=True)
+            (root / str(i) / "cmdline").write_bytes(b"\0".join(p.encode() for p in parts) + b"\0")
+        (root / "self").mkdir(parents=True, exist_ok=True)
+        return root
+
+    def test_the_reader_is_found_by_its_script_name_only(self):
+        from scripts import evidence_hourly as eh
+        reader = ["/usr/bin/python3", "backend/scripts/cc_recover_classifier_errors.py",
+                  "--checkpoint-path", "x"]
+        self.assertTrue(eh.reader_alive(self._proc(["bash", "launch_worker.sh"], reader)))
+        self.tmp.cleanup(); self.dir.mkdir()
+        # an editor or a tail on the same file is not the reader
+        self.assertFalse(eh.reader_alive(self._proc(
+            ["tail", "-f", "cc_recover_classifier_errors.py"],
+            ["python3", "other.py", "--note", "about cc_recover_classifier_errors.py"])))
+        self.assertIsNone(eh.reader_alive(self.dir / "no_such_proc"))
+
+    def test_a_reader_gone_for_over_two_hours_is_a_fault(self):
+        from scripts import evidence_hourly as eh
+        ops = self.dir / "ops"
+        ops.mkdir()
+        t = self.now
+        self.assertIsNone(eh.reader_state(ops, t, alive=True)["fault"])
+        st = eh.reader_state(ops, t + timedelta(hours=1), alive=False)
+        self.assertEqual((st["down_hours"], st["fault"]), (1.0, None))
+        st = eh.reader_state(ops, t + timedelta(hours=2, minutes=30), alive=False)
+        self.assertEqual(st["down_hours"], 2.5)
+        self.assertIn("not been running for 2.5 h", st["fault"])
+        self.assertEqual(st["last_seen"], "2026-12-25T18:00:00Z")
+        # stopped on purpose is said, and is not a fault
+        (ops / "recovery.disabled").write_text("")
+        st = eh.reader_state(ops, t + timedelta(hours=9), alive=False)
+        self.assertTrue(st["stopped_on_purpose"])
+        self.assertIsNone(st["fault"])
+        # back again: the clock starts over
+        (ops / "recovery.disabled").unlink()
+        self.assertIsNone(eh.reader_state(ops, t + timedelta(hours=10), alive=True)["fault"])
+        self.assertIsNone(eh.reader_state(ops, t + timedelta(hours=11), alive=False)["fault"])
+
+    def test_a_reader_never_seen_counts_from_the_first_check(self):
+        from scripts import evidence_hourly as eh
+        ops = self.dir / "ops"
+        ops.mkdir()
+        self.assertIsNone(eh.reader_state(ops, self.now, alive=False)["fault"])
+        self.assertTrue(eh.reader_state(ops, self.now + timedelta(hours=3), alive=False)["fault"])
+
+    def test_the_shared_stop_file_and_an_unreadable_process_list_are_faults(self):
+        from scripts import evidence_hourly as eh
+        ops = self.dir / "ops"
+        ops.mkdir()
+        (ops / "YT_BLOCKED").write_text("{}")
+        st = eh.reader_state(ops, self.now, alive=True)
+        self.assertIn("YouTube stop file", st["fault"])
+        (ops / "YT_BLOCKED").unlink()
+        st = eh.reader_state(ops, self.now, proc_root=self.dir / "no_such_proc")
+        self.assertIn("process list", st["fault"])
+
+    def test_main_reports_a_missing_reader_and_writes_the_result_file(self):
+        from scripts import evidence_hourly as eh
+        ops = self.dir / "ops"
+        ops.mkdir()
+        self.log.write_text("")
+        (self.dir / eh.SEEN_NAME).write_text(json.dumps({"last_seen": "2026-12-20T00:00:00Z"}))
+        status, alert, rep = self.dir / "s.txt", self.dir / "a.txt", self.dir / "r.json"
+        with patch.object(eh, "reader_alive", return_value=False):
+            rc = eh.main(["--worker-log", str(self.log), "--ops-dir", str(ops),
+                          "--status-file", str(status), "--alert-file", str(alert),
+                          "--report-json", str(rep)])
+        self.assertEqual(rc, 1)
+        self.assertIn("ALERT", status.read_text())
+        self.assertIn("READER: the video reader has not been running", alert.read_text())
+        doc = json.loads(rep.read_text())
+        self.assertFalse(doc["reader"]["alive"])
+        self.assertEqual(doc["missing_n"], 0)
+        with patch.object(eh, "reader_alive", return_value=True):
+            rc = eh.main(["--worker-log", str(self.log), "--ops-dir", str(ops),
+                          "--status-file", str(status), "--report-json", str(rep)])
+        self.assertEqual(rc, 0)
+        self.assertIn("reader running", status.read_text())
+
+    def test_the_report_row_carries_the_check_and_its_time(self):
+        from scripts import evidence_report as er
+        value = json.loads(er.build_value(
+            {"at": "2026-12-25T18:47:00Z", "read": 3, "with_times": 3, "missing": [],
+             "missing_n": 0, "held": 0, "problem": None, "hours": 24,
+             "reader": {"alive": True}, "something_else": "dropped"}, self.now))
+        self.assertEqual(value["reported_at"], "2026-12-25T18:00:00Z")
+        self.assertEqual(value["read"], 3)
+        self.assertNotIn("something_else", value)
+        bad = self.dir / "bad.json"
+        bad.write_text("{")
+        self.assertEqual(er.main(["--json", str(bad)]), 1)
+        good = self.dir / "good.json"
+        good.write_text("{}")
+        self.assertEqual(er.main(["--json", str(good), "--dry-run"]), 0)
+        with patch.dict(os.environ, {"DATABASE_URL": "", "DATABASE_PUBLIC_URL": ""}):
+            self.assertEqual(er.main(["--json", str(good)]), 1)
+
+
+class ReuseInTheReader(unittest.TestCase):
+    """The reader looks for a kept times file before it asks YouTube."""
+
+    def test_the_kept_file_is_tried_before_the_request(self):
+        # works on the repository's reader and on the collection PC's own copy
+        import re
+        src = (BACKEND / "scripts" / "cc_recover_classifier_errors.py").read_text(encoding="utf-8")
+        start = re.search(r"for vid in \(\[\] if \w+ else batch_ids\):", src)
+        self.assertIsNotNone(start)
+        loop = src[start.start():]
+        loop = loop[:loop.index("# Trim the batch to a char budget")]
+        kept = loop.index("_kept = evidence_files.load_rich(vid)")
+        turn = loop.index('yt_share.take_turn("worker", vid')
+        fetch = loop.index("fetch_transcript_guarded(vid)")
+        self.assertLess(kept, turn)
+        self.assertLess(turn, fetch)
+        # no turn, no request and no pause for a video taken from disk
+        self.assertRegex(loop[kept:turn], r"if \w+ and _kept is None:")
+        self.assertIn("if _kept is None:", loop[turn:fetch])
+        self.assertRegex(loop[fetch:], r"_kept is None:\n\s+time\.sleep\(TRANSCRIPT_FETCH_PACING\)")
+        # the gate still runs on what was taken from disk
+        self.assertLess(fetch, loop.index("evidence_files.times_kept(vid, _d)"))
+
 
 if __name__ == "__main__":
     unittest.main()

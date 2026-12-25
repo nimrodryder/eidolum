@@ -25,6 +25,10 @@ happen without it"). Video collection may not run without the time-keeping:
     to reading or to the database. It is written to held_no_times.jsonl and
     stays in the queue, so it is tried again.
 
+A video whose times are already on disk and that was never read (a restart
+between the fetch and the reading) is taken from that file by load_rich(),
+so YouTube is not asked twice for it.
+
 The gate is on unless EVIDENCE_GATE=off. That switch is the way back and is
 printed loudly at every start; with it off and EVIDENCE_DIR unset the reader
 behaves exactly as it did before this file existed.
@@ -48,11 +52,13 @@ import gzip
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 ENV_DIR = "EVIDENCE_DIR"
 ENV_GATE = "EVIDENCE_GATE"
+ENV_REUSE = "EVIDENCE_REUSE"
 STATUS_LOG_NAME = "video_status_log.jsonl"
 HELD_LOG_NAME = "held_no_times.jsonl"
 # What _process_one_video returns for a held video. It is never written to
@@ -163,6 +169,57 @@ def _stored_sha(path: Path) -> str | None:
         with gzip.open(path, "rt", encoding="utf-8") as fh:
             return json.load(fh).get("text_sha256")
     except Exception:
+        return None
+
+
+def load_rich(video_id: str) -> dict | None:
+    """The transcript of an earlier fetch, rebuilt from the times file on disk
+    in the shape fetch_transcript_with_timestamps returns, or None.
+
+    For a video that was fetched and then never read (a restart between the
+    fetch and the reading): the reader takes this instead of asking YouTube a
+    second time. The file does not hold the joined text, so it is rebuilt
+    from the caption lines the same way the fetch builds it and compared with
+    the stored sha256 and length; any difference, an unreadable file or a
+    file without real line times gives None and the reader fetches as usual.
+    Only the first capture of a video is used. Off with EVIDENCE_REUSE=off.
+    Never raises.
+    """
+    base = evidence_dir()
+    vid = (video_id or "").strip()
+    if base is None or not vid:
+        return None
+    if (os.environ.get(ENV_REUSE) or "").strip().lower() == "off":
+        return None
+    path = base / "segments" / vid[:2] / f"{vid}.json.gz"
+    try:
+        if not path.is_file():
+            return None
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            rec = json.load(fh)
+        if rec.get("video_id") != vid:
+            return None
+        segments = [{"start_ms": int(r[0]), "duration_ms": int(r[1]), "text": str(r[2])}
+                    for r in (rec.get("segments") or [])]
+        text = re.sub(r"\s+", " ", " ".join(seg["text"] for seg in segments)).strip()
+        if (not text or text_sha256(text) != rec.get("text_sha256")
+                or len(text) != rec.get("text_chars")):
+            return None
+        words = rec.get("words") or None
+        if words:
+            words = [{"start_ms": int(w[0]), "text": str(w[1])} for w in words]
+        try:
+            fetched_at = datetime.strptime(rec.get("captured_at") or "", "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            fetched_at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).replace(tzinfo=None)
+        rich = {"text": text, "lang": rec.get("lang"), "status": "ok",
+                "segments": segments, "words": words,
+                "has_word_level": bool(rec.get("has_word_level")) and bool(words),
+                "is_generated": bool(rec.get("is_generated")),
+                "fetched_at": fetched_at, "reused_from_disk": True}
+        return rich if _real_times(rich) else None
+    except Exception as e:
+        print(f"{TAG} load_rich failed for {vid}: {type(e).__name__}: {e}", flush=True)
         return None
 
 
