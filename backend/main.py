@@ -4227,6 +4227,9 @@ app.include_router(investor_router.router, prefix="/api")
 from routers import follow_email as follow_email_router  # follow an expert with just an email
 app.include_router(follow_email_router.router, prefix="/api")
 
+from routers import company_pages as company_pages_router  # private company pages, admin only
+app.include_router(company_pages_router.router, prefix="/api")
+
 
 @app.get("/health")
 @app.get("/api/health")
@@ -5197,7 +5200,7 @@ def sitemap_xml():
 @app.get("/robots.txt")
 def robots_txt():
     return _RawResponse(
-        content="User-agent: *\nAllow: /\nSitemap: https://www.eidolum.com/sitemap.xml\n",
+        content="User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://www.eidolum.com/sitemap.xml\n",
         media_type="text/plain",
     )
 

@@ -57,6 +57,7 @@ const AdminXAccounts         = lazy(() => import('./pages/AdminXAccounts'));
 const AdminYouTubeChannels   = lazy(() => import('./pages/AdminYouTubeChannels'));
 const AdminSectorAliases     = lazy(() => import('./pages/AdminSectorAliases'));
 const AdminMacroConcepts     = lazy(() => import('./pages/AdminMacroConcepts'));
+const AdminCompanyPages      = lazy(() => import('./pages/AdminCompanyPages'));
 const ForgotPassword         = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword          = lazy(() => import('./pages/ResetPassword'));
 const Terms                  = lazy(() => import('./pages/Terms'));
@@ -222,6 +223,8 @@ export default function App() {
         <Route path="/admin/youtube-channels" element={<AdminYouTubeChannels />} />
         <Route path="/admin/sector-aliases" element={<AdminSectorAliases />} />
         <Route path="/admin/macro-concepts" element={<AdminMacroConcepts />} />
+        <Route path="/admin/companies" element={<AdminCompanyPages />} />
+        <Route path="/admin/companies/:ticker" element={<AdminCompanyPages />} />
         {/* Phase 2 */}
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />

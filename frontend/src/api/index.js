@@ -1445,3 +1445,13 @@ export function getRecordLabels(ids) {
 
 export default api;
 export { API_BASE };
+
+// Private company pages (admin only). The server answers 404 to anyone else;
+// the page content is never part of this bundle.
+export function getCompanyPages() {
+  return api.get('/admin/company-pages', { headers: authHeaders() }).then(r => r.data);
+}
+
+export function getCompanyPage(ticker) {
+  return api.get(`/admin/company-pages/${encodeURIComponent(ticker)}`, { headers: authHeaders() }).then(r => r.data);
+}
