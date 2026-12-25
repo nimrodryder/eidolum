@@ -29,6 +29,11 @@ export function addressVerdict(plain, faked) {
   return { mine, fakeable, safe, pick: safe[0] || null };
 }
 
+function fmtUtc(seconds) {
+  if (!seconds) return '—';
+  return new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
 function Row({ label, value }) {
   return (
     <div className="flex justify-between gap-3 py-1 border-b border-border text-sm">
@@ -105,10 +110,33 @@ export default function AdminAddressCheck() {
       <h2 className="font-semibold text-text-primary mt-6 mb-1">Hourly read budget</h2>
       <Row label="Mode" value={budget.mode} />
       <Row label="Requests per visitor per hour" value={budget.per_hour || 'off'} />
-      <Row label="Visitors at or over it this hour" value={budget.visitors_at_or_over} />
+      <Row label="Visitors over it this hour" value={budget.visitors_over ?? budget.visitors_at_or_over} />
       {(budget.busiest_this_hour || []).map((b, i) => (
         <Row key={i} label={`Busiest #${i + 1}: ${b.who}`} value={b.requests} />
       ))}
+
+      {budget.hours?.length > 0 && (
+        <>
+          <h2 className="font-semibold text-text-primary mt-6 mb-1">Last 24 hours</h2>
+          <p className="text-xs text-text-secondary mb-2">
+            Counting since {fmtUtc(budget.counting_since)} UTC (each server restart starts it again).
+            Busiest = the most requests one visitor made in that hour.
+          </p>
+          <div className="grid grid-cols-4 gap-x-2 text-xs text-text-secondary border-b border-border py-1">
+            <span>Hour (UTC)</span><span className="text-right">Visitors</span>
+            <span className="text-right">Busiest</span><span className="text-right">Over</span>
+          </div>
+          {budget.hours.map(h => (
+            <div key={h.hour_start}
+              className={`grid grid-cols-4 gap-x-2 text-sm font-mono border-b border-border py-1 ${h.over ? 'text-negative' : 'text-text-primary'}`}>
+              <span>{fmtUtc(h.hour_start).slice(11)}{h.current ? ' now' : ''}</span>
+              <span className="text-right">{h.visitors}</span>
+              <span className="text-right">{h.busiest}</span>
+              <span className="text-right">{h.over}</span>
+            </div>
+          ))}
+        </>
+      )}
     </div>
   );
 }

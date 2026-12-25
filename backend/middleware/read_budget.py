@@ -28,6 +28,7 @@ with several workers each worker keeps its own count.
 """
 from __future__ import annotations
 
+import collections
 import ipaddress
 import json
 import logging
@@ -86,6 +87,10 @@ class HourlyBudget:
         self._window = -1.0
         self._counts: dict[str, int] = {}
         self._warned: set[str] = set()
+        self.started = clock()
+        # One line per finished hour, newest last, so a single look at the
+        # admin page covers the last day (memory only: a restart clears it).
+        self._history: collections.deque = collections.deque(maxlen=24)
 
     def seconds_left(self) -> int:
         return max(1, math.ceil(3600 - (self.clock() - self._window)))
@@ -95,17 +100,39 @@ class HourlyBudget:
         now = self.clock()
         window = now - (now % 3600)
         if window != self._window:
+            if self._window >= 0:
+                self._history.append(self._summary())
             self._window, self._counts, self._warned = window, {}, set()
         if key not in self._counts and len(self._counts) >= self.max_keys:
             key = "overflow"
-        count = self._counts.get(key, 0)
-        if count >= self.per_hour:
+        # Every request is counted, also past the budget, so watch mode and
+        # the admin page see the real peak.
+        count = self._counts.get(key, 0) + 1
+        self._counts[key] = count
+        if count > self.per_hour:
             if key not in self._warned:
                 self._warned.add(key)
                 log.warning("[read-budget] visitor over %d requests this hour", self.per_hour)
             return False
-        self._counts[key] = count + 1
         return True
+
+    def _summary(self) -> dict:
+        top_key, top = max(self._counts.items(), key=lambda kv: kv[1], default=(None, 0))
+        return {
+            "hour_start": int(self._window),
+            "visitors": len(self._counts),
+            "busiest": top,
+            "busiest_who": mask_address(top_key) if top_key else None,
+            "over": sum(1 for c in self._counts.values() if c > self.per_hour),
+        }
+
+    def history(self) -> list[dict]:
+        """Finished hours (up to 24) plus the current one, newest first."""
+        rows = list(self._history)
+        now = self.clock()
+        if self._window >= 0 and now - (now % 3600) == self._window:
+            rows.append({**self._summary(), "current": True})
+        return list(reversed(rows))
 
     def busiest(self, n: int = 5) -> list[dict]:
         """Top visitors in the current hour, addresses masked."""
@@ -119,7 +146,7 @@ class HourlyBudget:
         now = self.clock()
         if now - (now % 3600) != self._window:
             return 0
-        return sum(1 for c in self._counts.values() if c >= self.per_hour)
+        return sum(1 for c in self._counts.values() if c > self.per_hour)
 
 
 def counted(method: str, path: str) -> bool:
