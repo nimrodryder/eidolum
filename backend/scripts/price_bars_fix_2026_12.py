@@ -170,8 +170,15 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
     #   * its close is found among the ticker's stored closes D-1..D+3, or
     #   * it replaces a provisional row ('live' quote, 'live_eval') within 20%,
     #   * or (insert) the nearest stored close within 5 days is within 20%,
-    #     or the ticker has no stored close within 5 days at all.
-    # Everything else is held for a person (held_bars.csv).
+    #     or the ticker has no stored close within 5 days at all,
+    #   * or (update) the stored close on that date is within 20%. Needed
+    #     because after 12-12 the job skipped every other day (its "last day
+    #     fetched" was the shifted date), so the true close of 12-15, 12-17,
+    #     12-22, 12-24 was never stored anywhere and cannot be found exactly;
+    #     the stored row there holds the day before (plan 3 held 49k bars).
+    # A split moves the scale by far more than 20%. If ANY bar of a ticker is
+    # held, every feed bar of that ticker is held, so a series never mixes
+    # two scales. Weekend rows are still moved. Held bars go to held_bars.csv.
     stored_by_t = defaultdict(dict)
     for (t, bd), r in stored.items():
         stored_by_t[t][bd] = _f(r["close"])
@@ -219,7 +226,7 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
                 r["volume"] is None or v is None or int(r["volume"]) == int(v))
             if same:
                 continue
-            ok = _found(t, bd, c) or (r["source"] in ("live", "live_eval") and oc > 0 and 0.8 <= c / oc <= 1.25)
+            ok = _found(t, bd, c) or (oc is not None and oc > 0 and 0.8 <= c / oc <= 1.25)
             if ok:
                 bars_plan.append({"action": "update", "ticker": t, "bar_date": bd.isoformat(),
                                   "old": [_f(r["open"]), _f(r["high"]), _f(r["low"]), oc,
@@ -227,7 +234,17 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
                                   "new": new})
             else:
                 held_bars.append((t, bd.isoformat(), "update", oc, c))
-    split_like = sorted({t for t, *_ in held_bars})
+    # whole-ticker hold: no mixed scales inside one series
+    held_t = {t for t, *_ in held_bars}
+    keep = []
+    for b in bars_plan:
+        if b["action"] != "move" and b["ticker"] in held_t:
+            held_bars.append((b["ticker"], b["bar_date"], b["action"] + "_ticker_held",
+                              b["old"][3] if b["old"] else None, b["new"][3]))
+        else:
+            keep.append(b)
+    bars_plan = keep
+    split_like = sorted(held_t)
     changed = {(b["ticker"], date.fromisoformat(b["bar_date"])) for b in bars_plan}
     tickers = sorted({t for t, _ in changed} | {"SPY"})
 
@@ -386,6 +403,7 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         "bars": {k: sum(1 for b in bars_plan if b["action"] == k) for k in ("move", "update", "insert")},
         "bars_tickers": len({b["ticker"] for b in bars_plan}),
         "held_bar_tickers": split_like[:200],
+        "held_tickers": len(split_like),
         "bars_by_source_updated": _count(b["old"][5] for b in bars_plan if b["action"] in ("update", "move")),
         "scored_changed": sum(1 for r in rescore if r["kind"] == "scored"),
         "held_not_reproduced": sum(1 for r in rescore if r["kind"] == "held_not_reproduced"),
