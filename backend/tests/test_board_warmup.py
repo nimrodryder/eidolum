@@ -102,8 +102,18 @@ class TestWarmList(unittest.TestCase):
             dict(acc, sector="Healthcare", timeframe="short"),
             dict(acc, source="x", sector="Energy"),
             dict(up, source="wallst", date_from="2026-01-01", date_to="2026-12-16"),
+            # three filters, live 2026-12-25 after the two-filter boards: 12.2 s / 9.5 s
+            dict(up, source="wallst", sector="Technology", timeframe="short"),
+            dict(acc, source="x", sector="Technology", timeframe="short"),
+            dict(up, direction="bearish", date_from="2025-01-01", date_to="2025-12-31"),
         ):
             self.assertIn(lb.board_key(lb.board_args(**b)), keys, b)
+
+    def test_boards_with_fewer_filters_come_first(self):
+        boards = bw.warm_list(TODAY)
+        three = [i for i, b in enumerate(boards)
+                 if all(k in b for k in ("source", "sector", "timeframe"))]
+        self.assertEqual(three, list(range(len(boards) - len(three), len(boards))))
 
     def test_single_filter_boards_come_before_two_filter_boards(self):
         boards = bw.warm_list(TODAY)
@@ -146,7 +156,7 @@ class TestWarmList(unittest.TestCase):
         bw._asked.clear()
         bw._listed = None
         odd = lb.board_args(limit=25, sort="accuracy", source="x", sector="Energy",
-                            timeframe="short")
+                            timeframe="short", direction="bearish")
         listed = lb.board_args(limit=25, sort="accuracy", source="x")
         bw.note_asked(lb.board_key(odd), odd)
         bw.note_asked(lb.board_key(listed), listed)  # already warmed: not kept twice

@@ -1481,7 +1481,7 @@ BOARD_BUILDS_AT_ONCE = 3
 # board of 25 rows ~50 KB). Room for every board services/board_warmup builds
 # (its list plus the boards people asked for) and the odd one on top, so a
 # board nobody asked for lately never pushes a warmed one out.
-BOARD_ANSWERS_MAX = 480
+BOARD_ANSWERS_MAX = 700
 
 
 @router.get("/leaderboard")
