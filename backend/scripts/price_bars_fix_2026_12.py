@@ -179,16 +179,32 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
     changed = {(b["ticker"], date.fromisoformat(b["bar_date"])) for b in bars_plan}
     tickers = sorted({t for t, _ in changed} | {"SPY"})
 
-    # Split-like jumps (feed re-adjusted for a split after the day): flag, keep out.
-    split_like = set()
-    for b in bars_plan:
-        if b["action"] == "update" and b["old"][3] and b["new"][3]:
-            ratio = b["new"][3] / b["old"][3]
-            if ratio > 1.35 or ratio < 0.74:
-                split_like.add(b["ticker"])
+    # Scale check (a split after the day makes the feed's adjusted close differ
+    # in scale from what we stored). The shift itself is NOT a scale change: the
+    # feed's close for day D is still stored, one or two calendar days later.
+    # A ticker is on the same scale when most of its feed closes in the range
+    # are found exactly among its stored closes from D-1 to D+3. Tickers that
+    # fail are kept out of the bar update and listed for a person.
+    stored_by_t = defaultdict(dict)
+    for (t, bd), r in stored.items():
+        stored_by_t[t][bd] = _f(r["close"])
+    hits, tries = defaultdict(int), defaultdict(int)
+    for bd, day in grouped.items():
+        for t, (_o, _h, _l, c, _v) in day.items():
+            st = stored_by_t.get(t)
+            if not st:
+                continue
+            tries[t] += 1
+            for k in range(-1, 4):
+                oc = st.get(bd + timedelta(days=k))
+                if oc is not None and abs(oc - c) <= max(0.0001, 0.00005 * c):
+                    hits[t] += 1
+                    break
+    split_like = {t for t, n in tries.items() if n >= 3 and hits[t] / n < 0.5}
     if split_like:
         bars_plan = [b for b in bars_plan if not (b["ticker"] in split_like and b["action"] == "update")]
         changed = {(b["ticker"], date.fromisoformat(b["bar_date"])) for b in bars_plan}
+        tickers = sorted({t for t, _ in changed} | {"SPY"})
 
     # 2. full old and new series for affected tickers, wide enough for 13w
     lo = d0 - timedelta(days=HORIZON + 30)
@@ -219,7 +235,8 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
     cur.execute("""
         SELECT id, UPPER(ticker) AS tk, direction, target_price, entry_price, prediction_date,
                evaluation_date, window_days, outcome, actual_return, sp500_return, alpha,
-               prediction_type, prediction_category, evaluation_summary, sector
+               prediction_type, prediction_category, evaluation_summary, sector,
+               source_type, verified_by, created_at, evaluated_at
           FROM predictions
          WHERE UPPER(ticker) = ANY(%s)
            AND ((evaluation_date::date BETWEEN %s AND %s) OR (prediction_date::date BETWEEN %s AND %s))
@@ -240,7 +257,9 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         oe_d, oe = O[t].closest(pdt)
         ne_d, ne = N[t].closest(pdt)
         stored_entry = _f(p["entry_price"])
-        row = {"id": p["id"], "ticker": t, "direction": p["direction"], "status": p["outcome"]}
+        row = {"id": p["id"], "ticker": t, "direction": p["direction"], "status": p["outcome"],
+               "source_type": p["source_type"] or "", "verified_by": p["verified_by"] or "",
+               "created_at": str(p["created_at"])[:19], "evaluated_at": str(p["evaluated_at"])[:19]}
 
         if p["outcome"] not in SCORED:
             # pending: only fix an entry that IS a wrong bar
@@ -276,7 +295,8 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         ret_n = bounded_return(-raw_n if p["direction"] == "bearish" else raw_n, p["window_days"])
         spy = _f(p["sp500_return"])
         alpha_n = call_alpha(p["direction"], ret_n, spy) if spy is not None else _f(p["alpha"])
-        row.update(kind="scored", reproduced=bool(reproduced),
+        row.update(kind="scored" if reproduced else "held_not_reproduced", reproduced=bool(reproduced),
+                   old_calc_outcome=out_o, old_calc_return=ret_o, old_calc_entry=ref_o, old_calc_exit=ox,
                    old_outcome=p["outcome"], new_outcome=out_n,
                    old_return=_f(p["actual_return"]), new_return=ret_n,
                    old_alpha=_f(p["alpha"]), new_alpha=alpha_n,
@@ -337,6 +357,9 @@ def build_plan(con, grouped: dict, d0: date, d1: date):
         "split_like_tickers_kept_out": sorted(split_like),
         "bars_by_source_updated": _count(b["old"][5] for b in bars_plan if b["action"] in ("update", "move")),
         "scored_changed": sum(1 for r in rescore if r["kind"] == "scored"),
+        "held_not_reproduced": sum(1 for r in rescore if r["kind"] == "held_not_reproduced"),
+        "held_outcome_flips": _count(f"{r['old_outcome']}->{r['new_outcome']}" for r in rescore
+                                     if r["kind"] == "held_not_reproduced" and r["old_outcome"] != r["new_outcome"]),
         "scored_outcome_flips": _count(f"{r['old_outcome']}->{r['new_outcome']}" for r in rescore
                                        if r["kind"] == "scored" and r["old_outcome"] != r["new_outcome"]),
         "scored_not_reproduced_by_old_bars": not_reproduced,
@@ -362,7 +385,9 @@ def write_plan(out: str, bars_plan, rescore, a13, summary) -> str:
         w.writerow(["action", "ticker", "bar_date", "old", "new"])
         for b in sorted(bars_plan, key=lambda b: (b["ticker"], b["bar_date"], b["action"])):
             w.writerow([b["action"], b["ticker"], b["bar_date"], json.dumps(b["old"]), json.dumps(b["new"])])
-    keys = ["id", "kind", "ticker", "direction", "status", "reproduced", "old_outcome", "new_outcome",
+    keys = ["id", "kind", "ticker", "direction", "status", "source_type", "verified_by", "created_at",
+            "evaluated_at", "reproduced", "old_calc_outcome", "old_calc_return", "old_calc_entry",
+            "old_calc_exit", "old_outcome", "new_outcome",
             "old_return", "new_return", "old_alpha", "new_alpha", "old_entry", "new_entry",
             "old_exit", "new_exit", "old_exit_date", "new_exit_date", "old_bar_date", "new_bar_date",
             "new_summary"]
