@@ -10,9 +10,24 @@ Two things were lost on every read (found 2026-12-23):
      video and every retry replaces it and its date, so the day a video
      stopped being available is gone.
 
-Both are written to files, never to the database, and only when the folder
-is named in EVIDENCE_DIR. With EVIDENCE_DIR unset every function here returns
-at once, so the reader behaves exactly as before: that is the way back.
+Both are written to files, never to the database, in the folder named in
+EVIDENCE_DIR.
+
+The gate (2026-12-25, the owner's rule: "the collection must not be able to
+happen without it"). Video collection may not run without the time-keeping:
+
+  - require_ready() is called when a video reader starts. It raises when
+    EVIDENCE_DIR is unset or cannot be written, or when the reader code that
+    is about to run does not carry the gate lines. The reader then refuses to
+    start.
+  - times_kept() is called for every fetched transcript. When the times of
+    the caption lines are not on disk afterwards, the video is not passed on
+    to reading or to the database. It is written to held_no_times.jsonl and
+    stays in the queue, so it is tried again.
+
+The gate is on unless EVIDENCE_GATE=off. That switch is the way back and is
+printed loudly at every start; with it off and EVIDENCE_DIR unset the reader
+behaves exactly as it did before this file existed.
 
 Layout under EVIDENCE_DIR:
   segments/<first two chars of the id>/<video id>.json.gz
@@ -22,9 +37,12 @@ Layout under EVIDENCE_DIR:
   video_status_log.jsonl
       one line per recorded read of a video: the status and date it had
       before, and the status it has now. Append only.
+  held_no_times.jsonl
+      one line per video the gate held back, with the reason. Append only.
 
-Nothing here may raise into the reader: a full disk or a bad path costs a
-log line, never a video.
+Nothing here may raise into the reader except require_ready(), which is
+meant to stop it. A full disk or a bad path never breaks a read half way:
+with the gate on it holds the video back, whole, to be tried again.
 """
 import gzip
 import hashlib
@@ -34,8 +52,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ENV_DIR = "EVIDENCE_DIR"
+ENV_GATE = "EVIDENCE_GATE"
 STATUS_LOG_NAME = "video_status_log.jsonl"
+HELD_LOG_NAME = "held_no_times.jsonl"
+# What _process_one_video returns for a held video. It is never written to
+# youtube_videos, so the video keeps the status it had and is read again.
+HELD_STATUS = "times_not_kept"
 TAG = "[evidence-files]"
+
+
+class EvidenceNotReady(RuntimeError):
+    """Video collection may not start: the time-keeping is missing or off."""
+
+
+def gate_on() -> bool:
+    """True unless EVIDENCE_GATE=off (the way back)."""
+    return (os.environ.get(ENV_GATE) or "").strip().lower() != "off"
 
 
 def evidence_dir() -> Path | None:
@@ -189,3 +221,166 @@ def log_status(video_id: str, new_status, prev_status, prev_at, *,
     except Exception as e:
         print(f"{TAG} log_status failed for {video_id}: {type(e).__name__}: {e}", flush=True)
         return False
+
+
+# ── The gate ────────────────────────────────────────────────────────────────
+
+def has_times(video_id: str) -> bool:
+    """True when a file with this video's caption times is on disk."""
+    base = evidence_dir()
+    vid = (video_id or "").strip()
+    if base is None or not vid:
+        return False
+    try:
+        first = base / "segments" / vid[:2] / f"{vid}.json.gz"
+        return first.is_file() and first.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _real_times(rich: dict | None) -> bool:
+    """The fetch came with usable times: at least one spoken line, and when
+    there are several, at least one that does not start at zero."""
+    starts = [int(seg.get("start_ms") or 0) for seg in ((rich or {}).get("segments") or [])
+              if (seg.get("text") or "").strip()]
+    if not starts:
+        return False
+    return len(starts) == 1 or any(s > 0 for s in starts)
+
+
+def hold(video_id: str, reason: str) -> None:
+    """Write down that a video was held back. Never raises."""
+    print(f"{TAG} HELD video={video_id}: {reason}. Not read, not written to the "
+          f"database; it stays queued and is tried again.", flush=True)
+    base = evidence_dir()
+    if base is None:
+        return
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        with open(base / HELD_LOG_NAME, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": _now_iso(), "video_id": video_id,
+                                 "reason": reason}, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"{TAG} hold log failed for {video_id}: {type(e).__name__}: {e}", flush=True)
+
+
+def times_kept(video_id: str, rich: dict | None) -> bool:
+    """Keep the caption times of a fetched transcript and say whether the
+    video may go on to reading.
+
+    With the gate on, True only when a file with this video's times is on
+    disk after the call (written now, or kept from an earlier fetch). False
+    means: hold the video back. With the gate off (EVIDENCE_GATE=off) the
+    times are still saved when EVIDENCE_DIR is set, and the answer is True.
+    """
+    if not gate_on():
+        save_segments(video_id, rich)
+        return True
+    if evidence_dir() is None:
+        hold(video_id, "EVIDENCE_DIR is not set")
+        return False
+    if _real_times(rich):
+        save_segments(video_id, rich)
+    if has_times(video_id):
+        return True
+    hold(video_id, "the fetch came without line times" if not _real_times(rich)
+         else "the times file could not be written")
+    return False
+
+
+def withheld(rich: dict | None = None) -> dict:
+    """What a reader puts in place of a held video's transcript, so that
+    nothing further down can read it: no text, no lines, a status that is
+    neither "ok" nor a fetch error."""
+    return {"text": "", "lang": None, "status": HELD_STATUS, "segments": [],
+            "words": None, "has_word_level": False, "is_generated": False,
+            "fetched_at": (rich or {}).get("fetched_at")}
+
+
+def text_without_times(video_id: str) -> bool:
+    """For a transcript that arrived as plain text (no line times at all):
+    True when the video may still go on, which is only when its times are
+    already on disk from an earlier fetch, or the gate is off."""
+    if not gate_on() or has_times(video_id):
+        return True
+    hold(video_id, "plain text only, no line times")
+    return False
+
+
+# Lines the reader code must carry. require_ready() looks for them in the
+# code that is about to run, so a reader file that was replaced or restored
+# without the gate cannot start quietly.
+_GATE_MARKS = {
+    "_process_one_video": ("times_kept(", "text_without_times("),
+    "_record_processed_video": ("HELD_STATUS",),
+}
+
+
+def _check_reader_code() -> None:
+    """Read youtube_channel_monitor.py as text (no import) and make sure the
+    two functions carry the gate lines."""
+    import ast
+    path = Path(__file__).with_name("youtube_channel_monitor.py")
+    try:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+    except (OSError, SyntaxError) as e:
+        raise EvidenceNotReady(f"cannot read {path.name}: {type(e).__name__}: {e}") from e
+    bodies = {node.name: (ast.get_source_segment(source, node) or "")
+              for node in tree.body if isinstance(node, ast.FunctionDef)}
+    for name, marks in _GATE_MARKS.items():
+        missing = [m for m in marks if m not in bodies.get(name, "")]
+        if missing:
+            raise EvidenceNotReady(
+                f"{path.name}: {name} does not carry the time-keeping gate "
+                f"({', '.join(missing)} not found)")
+
+
+def require_ready(who: str = "video reader", *, own_source: str | None = None,
+                  own_marks: tuple = (), check_reader_code: bool = True):
+    """Refuse to start video collection without the time-keeping.
+
+    Returns the evidence folder. Raises EvidenceNotReady when EVIDENCE_DIR is
+    unset or not writable, or when the reader code lacks the gate lines.
+    ``own_source`` / ``own_marks``: the caller's own file and the strings it
+    must contain (each "name:count" or plain text), for readers that fetch
+    transcripts themselves. With EVIDENCE_GATE=off nothing is checked; a loud
+    line is printed and None is returned.
+    """
+    if not gate_on():
+        print(f"{TAG} GATE OFF ({ENV_GATE}=off): {who} runs WITHOUT the rule that every "
+              f"video keeps its caption times. This needs the owner's word.", flush=True)
+        return None
+    base = evidence_dir()
+    if base is None:
+        raise EvidenceNotReady(
+            f"{who}: {ENV_DIR} is not set, so caption times would not be kept. "
+            f"Video collection does not start.")
+    try:
+        seg = base / "segments"
+        seg.mkdir(parents=True, exist_ok=True)
+        probe = seg / f".probe{os.getpid()}"
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("ok")
+        os.remove(probe)
+    except OSError as e:
+        raise EvidenceNotReady(
+            f"{who}: cannot write to {base} ({type(e).__name__}: {e}). "
+            f"Video collection does not start.") from e
+    if check_reader_code:
+        _check_reader_code()
+    if own_source:
+        try:
+            with open(own_source, encoding="utf-8") as fh:
+                own = fh.read()
+        except OSError as e:
+            raise EvidenceNotReady(f"{who}: cannot read {own_source}: {e}") from e
+        for mark in own_marks:
+            text_, _, n = mark.partition("::")
+            need = int(n) if n else 1
+            if own.count(text_) < need:
+                raise EvidenceNotReady(
+                    f"{who}: {os.path.basename(own_source)} does not carry the "
+                    f"time-keeping gate ({text_!r} found {own.count(text_)} times, "
+                    f"needs {need})")
+    return base

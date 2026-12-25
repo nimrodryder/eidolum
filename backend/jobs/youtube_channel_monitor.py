@@ -1511,11 +1511,13 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
     transcript_data: dict | None = None
     transcript_lang: str | None = None
     rich = fetch_transcript_with_timestamps(video_id)
+    from jobs import evidence_files
     if rich.get("status") == "ok" and rich.get("text"):
-        # Keep the time of every caption line (files only, off unless
-        # EVIDENCE_DIR is set; never raises). See jobs/evidence_files.py.
-        from jobs.evidence_files import save_segments
-        save_segments(video_id, rich)
+        # Gate: the time of every caption line is kept first (a file, see
+        # jobs/evidence_files.py). A video whose times are not on disk is
+        # not read and not recorded; it stays queued and is tried again.
+        if not evidence_files.times_kept(video_id, rich):
+            return 0, 0, evidence_files.HELD_STATUS
         transcript_data = rich
         text = rich["text"]
         transcript_status = rich.get("lang") or "ok"
@@ -1523,6 +1525,9 @@ def _process_one_video(db, channel_name, channel_id, video_id, title, publish_da
     else:
         # Fallback to plain fetch if rich fails
         text, transcript_status = fetch_transcript(video_id)
+        # Plain text carries no line times. Same gate.
+        if text and not evidence_files.text_without_times(video_id):
+            return 0, 0, evidence_files.HELD_STATUS
 
     # Evidence preservation (ship #13) — store the full transcript with
     # a SHA256 hash at capture time. Safe to call every run: ON CONFLICT
@@ -2000,6 +2005,10 @@ def _record_processed_video(db, video_id, channel_name, title, description, publ
     # The upsert below replaces the old status and its date. Write both to
     # the status log first (files only, off unless EVIDENCE_DIR is set).
     from jobs import evidence_files
+    if transcript_status == evidence_files.HELD_STATUS:
+        # Held by the time-keeping gate: nothing is recorded, so the video
+        # keeps the status it had and is read again later.
+        return
     if evidence_files.evidence_dir() is not None:
         _prev_status, _prev_at = evidence_files.previous_status(db, video_id)
         evidence_files.log_status(
