@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import LoadingSpinner from '../components/LoadingSpinner';
+import NotFound from './NotFound';
+import { getClientAddress } from '../api';
+import { useNoIndex } from './AdminCompanyPages';
+
+// /admin/address-check, admin only. One look before changing
+// RATE_LIMIT_IP_SOURCE on the API (backend/rate_limit.py).
+//
+// It asks /api/admin/client-address twice: once as is, and once with
+// made-up X-Forwarded-For and X-Real-IP values. A source that still shows
+// this browser's own address on the second call is set by our host and
+// can't be faked by a caller; that is the safe one to switch to. It also
+// shows the hourly read budget's busiest visitors this hour.
+
+const FAKE_XFF = '203.0.113.77';
+const FAKE_REAL = '198.51.100.23';
+const SAFE_ORDER = ['xff-last', 'x-real-ip'];
+
+export function addressVerdict(plain, faked) {
+  const mine = plain?.candidates?.['xff-first'] || null;
+  const keeps = src => !!mine
+    && plain?.candidates?.[src] === mine
+    && faked?.candidates?.[src] === mine;
+  const fakeable = String(faked?.key_in_use || '').includes(FAKE_XFF);
+  const safe = SAFE_ORDER.filter(keeps);
+  return { mine, fakeable, safe, pick: safe[0] || null };
+}
+
+function Row({ label, value }) {
+  return (
+    <div className="flex justify-between gap-3 py-1 border-b border-border text-sm">
+      <span className="text-text-secondary">{label}</span>
+      <span className="font-mono text-text-primary break-all text-right">{value ?? '—'}</span>
+    </div>
+  );
+}
+
+export default function AdminAddressCheck() {
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const isAdmin = !!(isAuthenticated && user?.is_admin);
+  const [state, setState] = useState({ status: 'loading' });
+  useNoIndex(isAdmin);
+
+  useEffect(() => {
+    if (authLoading || !isAdmin) return;
+    let live = true;
+    // One after the other: the API client merges identical GETs in flight,
+    // and the two differ only in headers.
+    getClientAddress()
+      .then(plain => getClientAddress({ 'X-Forwarded-For': FAKE_XFF, 'X-Real-IP': FAKE_REAL })
+        .then(faked => ({ plain, faked })))
+      .then(({ plain, faked }) => { if (live) setState({ status: 'ok', plain, faked }); })
+      .catch(err => {
+        if (live) setState({ status: err?.response?.status === 404 ? 'missing' : 'error' });
+      });
+    return () => { live = false; };
+  }, [authLoading, isAdmin]);
+
+  if (authLoading || (isAdmin && state.status === 'loading')) {
+    return <div className="flex items-center justify-center min-h-[60vh]"><LoadingSpinner size="lg" /></div>;
+  }
+  if (!isAdmin || state.status === 'missing') return <NotFound />;
+
+  if (state.status === 'error') {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-6">
+        <h1 className="text-xl font-bold text-accent mb-2">Address check</h1>
+        <p className="text-text-secondary">Could not load. Try again in a minute.</p>
+      </div>
+    );
+  }
+
+  const { plain, faked } = state;
+  const v = addressVerdict(plain, faked);
+  const budget = plain.budget || {};
+
+  return (
+    <div className="max-w-xl mx-auto px-4 py-6">
+      <Link to="/admin/companies" className="text-sm text-accent hover:underline">← Admin</Link>
+      <h1 className="text-xl font-bold text-accent mt-2 mb-4">Address check</h1>
+
+      <div className={`rounded-lg border p-4 mb-6 ${v.pick ? 'border-positive' : 'border-negative'}`}>
+        <p className="font-semibold text-text-primary mb-1">
+          {v.pick ? `Safe setting: RATE_LIMIT_IP_SOURCE=${v.pick}` : 'No safe setting found. Do not switch.'}
+        </p>
+        <p className="text-sm text-text-secondary">
+          {v.fakeable
+            ? 'Today a caller can pick its own address with a made-up header.'
+            : 'Today a made-up header did not change the address used.'}
+          {' '}Now in use: <span className="font-mono">{plain.source_in_use}</span>.
+        </p>
+        <p className="text-xs text-text-secondary mt-2">Send a screenshot of this page.</p>
+      </div>
+
+      <h2 className="font-semibold text-text-primary mb-1">This phone, as the API sees it</h2>
+      <Row label="Normal request" value={v.mine} />
+      {['xff-first', 'xff-last', 'x-real-ip'].map(src => (
+        <Row key={src} label={`${src} (made-up headers sent)`} value={faked.candidates?.[src]} />
+      ))}
+      <Row label="Entries (normal / made-up)" value={`${plain.candidates?.xff_entries} / ${faked.candidates?.xff_entries}`} />
+
+      <h2 className="font-semibold text-text-primary mt-6 mb-1">Hourly read budget</h2>
+      <Row label="Mode" value={budget.mode} />
+      <Row label="Requests per visitor per hour" value={budget.per_hour || 'off'} />
+      <Row label="Visitors at or over it this hour" value={budget.visitors_at_or_over} />
+      {(budget.busiest_this_hour || []).map((b, i) => (
+        <Row key={i} label={`Busiest #${i + 1}: ${b.who}`} value={b.requests} />
+      ))}
+    </div>
+  );
+}

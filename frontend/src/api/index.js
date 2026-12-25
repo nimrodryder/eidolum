@@ -1465,3 +1465,8 @@ export function getPrivatePages() {
 export function getPrivatePage(slug) {
   return api.get(`/admin/private-pages/${encodeURIComponent(slug)}`, { headers: authHeaders() }).then(r => r.data);
 }
+
+// Admin: which address the API sees for this browser (see AdminAddressCheck).
+export function getClientAddress(extraHeaders = {}) {
+  return api.get('/admin/client-address', { headers: { ...authHeaders(), ...extraHeaders } }).then(r => r.data);
+}
