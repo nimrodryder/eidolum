@@ -40,7 +40,7 @@ import random
 import re
 from collections import Counter, defaultdict
 
-SCRIPT_VERSION = "2026-12-26.4"
+SCRIPT_VERSION = "2026-12-26.5"
 SIDE_TOL = 0.03         # a target within 3% of the entry counts as on either side
 SCALE_GAP = 1.5          # our entry vs stored entry, either way
 FIT_FACTOR = 2.0         # the target must fit the stored entry this much better
@@ -122,6 +122,7 @@ def run(run_dir, out, plan_path=None, csv_path=None):
 
     verdicts, by_group, flagged, planned = Counter(), defaultdict(Counter), [], defaultdict(list)
     direction_from_csv = 0
+    unclear = []
     for c in plan["changes"]:
         r = rows.get(int(c["id"]), {})
         g = c.get("group", "main")
@@ -150,10 +151,17 @@ def run(run_dir, out, plan_path=None, csv_path=None):
                 "check": v, "context": (r.get("context") or "")[:110]}
         if v == "held":
             flagged.append(line)
+        elif v in ("no_target", "unclear_both"):
+            # the two entries differ >1.5x and nothing tells which scale is right
+            # (Yahoo sample 12-26: CECO no target, MG/WCN unclear were off scale)
+            unclear.append(c["id"])
         planned[g].append(line)
 
     skip = sorted(x["id"] for x in flagged)
     skip_set = set(skip)
+    up = os.path.join(out, "unclear_scale_ids.txt")
+    with open(up, "w") as fh:
+        fh.write("".join(f"{i}\n" for i in sorted(unclear)))
     sp = os.path.join(out, "skip_ids.txt")
     with open(sp, "w") as fh:
         fh.write("".join(f"{i}\n" for i in skip))
@@ -194,6 +202,7 @@ def run(run_dir, out, plan_path=None, csv_path=None):
                                        and c["after"].get("outcome") not in (None, c["before"].get("outcome"))),
            "by_group": {g: dict(n) for g, n in sorted(by_group.items())},
            "skip_ids_file": sp, "skip_ids_sha256": sha256(sp),
+           "unclear_scale_rows": len(unclear), "unclear_scale_file": up, "unclear_scale_sha256": sha256(up),
            "cannot_rebuild": cannot}
     with open(os.path.join(out, "scale_check.json"), "w") as fh:
         json.dump(res, fh, indent=1)

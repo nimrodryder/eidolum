@@ -47,7 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-SCRIPT_VERSION = "2026-12-26.1"
+SCRIPT_VERSION = "2026-12-26.2"
 SEED = 2612
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 UA = "Mozilla/5.0 (X11; Linux x86_64) price-check"
@@ -394,7 +394,11 @@ def yahoo(a):
             span[r["ticker"]] = (min(lo, p0), max(hi, p1))
     stats, ys = Counter(), {}
     for tk, (lo, hi) in sorted(span.items()):
-        ys[tk] = fetch(tk, lo - dt.timedelta(days=15), hi + dt.timedelta(days=15), os.path.join(out, "yahoo"), stats)
+        # up to today: Yahoo lists only the splits inside the asked range, and
+        # call_scale needs every split after the call date (12-26 lesson: an end
+        # at eval + 15 days left 6 of 160 rows at today's scale)
+        ys[tk] = fetch(tk, lo - dt.timedelta(days=15), dt.date.today() + dt.timedelta(days=1),
+                       os.path.join(out, "yahoo"), stats)
     lines = []
     for p in picked:
         i = int(p["id"])

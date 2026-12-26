@@ -107,6 +107,19 @@ class ScaleCheck(unittest.TestCase):
         res6 = sc.run(d, os.path.join(d, "out6"), plan_path=sp6, csv_path=os.path.join(d, "plan6.csv.gz"))
         self.assertEqual((res6["held_rows"], res6["result"], res6["direction_not_in_plan_rows"]),
                          (0, {"ours_fits": 1}, 1))
+        # no target and entries 2x apart: nothing tells the scale -> unclear list (CECO 423599, Yahoo sample)
+        with gzip.open(os.path.join(d, "plan8.csv.gz"), "wt", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
+            w.writeheader()
+            w.writerow({"id": 9, "ticker": "CECO", "old_direction": "neutral", "new_direction": "bullish",
+                        "old_outcome": "near", "hold": "", "target": "", "entry": "6.91"})
+        sp8 = os.path.join(d, "summary8.json.gz")
+        with gzip.open(sp8, "wt") as fh:
+            json.dump({"changes": [{"id": 9, "before": {"outcome": "near"}, "after": {
+                "outcome": "hit", "evaluation_summary": "Called BULL on CECO at $3.60, stock moved to $4.56 (+26.7%) ✓"}}]}, fh)
+        res8 = sc.run(d, os.path.join(d, "out8"), plan_path=sp8, csv_path=os.path.join(d, "plan8.csv.gz"))
+        self.assertEqual((res8["result"], res8["unclear_scale_rows"], res8["held_rows"]), ({"no_target": 1}, 1, 0))
+        self.assertEqual(open(os.path.join(d, "out8", "unclear_scale_ids.txt")).read(), "9\n")
         # a row with no direction anywhere stops the run instead of skipping the side rule
         nodir = dict(clnn, id=8)
         with gzip.open(sp6, "wt") as fh:
