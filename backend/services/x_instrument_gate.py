@@ -200,6 +200,10 @@ def check_x_instrument(ticker: str, body: str, target_price=None,
     the post date (None when unknown)."""
     t = (ticker or "").upper().strip().lstrip("$")
     text = body or ""
+    if not _COIN_LIST:
+        # crypto_prices did not import: without the coin list BTC/ETH calls
+        # would be held. Pass everything (fail-open) and say why.
+        return GateResult(False, detail="coin list unavailable; gate passes everything")
     if not t or t in _COIN_LIST:
         return GateResult(False, detail="on coin list or no ticker")
 

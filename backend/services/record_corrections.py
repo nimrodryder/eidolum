@@ -241,6 +241,21 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Took 122 X calls on coins, gold and oil off the scores",
+        "what": (
+            "Some X posts were about a coin, a token, gold or oil whose symbol "
+            "has the same letters as a listed stock (for example FET, SUI, H, "
+            "GOLD and WTI). We checked them against that stock's price, so the "
+            "result said nothing about the call. We hid 122 such calls and took "
+            "the result off 117 of them (64 had been marked wrong and 53 right), "
+            "so they no longer count in anyone's record. From 26 December new X "
+            "calls like these are held when they come in."
+        ),
+        "unchanged": "The person, symbol, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
