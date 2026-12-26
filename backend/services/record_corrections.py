@@ -175,6 +175,28 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 3506,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Checked again 6,466 calls that were scored before the market closed or on a wrong price",
+        "what": (
+            "Our checker made a call due at midnight of its end date and then "
+            "took the nearest stored price, so a call could be scored before "
+            "that day's close, with another day's price. We changed the checker "
+            "on 26 December to wait for the close, and checked these calls again "
+            "with the closing price of their end date. We also put the December "
+            "prices of 499 stocks that split back on their own day, and moved "
+            "aside 1,610 stored prices that were plainly wrong for one day (for "
+            "example a coin's price filed under a fund with the same letters). "
+            "302 results changed between right, close and wrong (146 better, "
+            "156 worse); for the other calls only the return moved. We also "
+            "fixed the start price of 7 open calls and 9 rows of the 13-week "
+            "measure. 160 calls whose prices need a closer look, often because "
+            "the stock split after the call, were left as they were for review. "
+            "No price was deleted."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
