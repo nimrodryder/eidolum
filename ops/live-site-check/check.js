@@ -14,6 +14,7 @@ const PAGES = [
   '/asset/NVDA', '/asset/TSLA', '/asset/AAPL', '/forecasters', '/analysts',
   '/predictions', '/how-it-works', '/methodology',
   '/admin/companies', '/admin/companies/MU', '/record',
+  '/predictions?page=51', '/admin/address-check', '/admin/tools/brief',
 ];
 const BAD = /(something went wrong|failed to load|\bundefined\b|\bNaN\b|\bnull\b|error loading)/;
 (async () => {

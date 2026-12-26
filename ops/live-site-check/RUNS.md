@@ -11,3 +11,4 @@
 - 2026-12-25 13:4x UTC: re-run after Wall St direction fix (20,064 rows, 13:22 UTC) + PR 226 (record entry) + PR 225 (admin pages), main 00f7fa6.
 - 2026-12-25 15:0x UTC: re-run after PR 221 + PR 223 (backend job/script only), main 838d53a.
 - 2026-12-25T15:41Z re-check after PR 229 + PR 202 (cecbf9a6) and REPLAY_CHECK_ENABLED=on
+- 2026-12-26T09:5xZ re-check after PR 238 (scorer waits for exit-day close + health email line), Railway deploy 09:48Z; added /predictions?page=51, /admin/address-check, /admin/tools/brief
