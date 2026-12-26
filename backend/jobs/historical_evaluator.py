@@ -1382,7 +1382,7 @@ def _refresh_all_forecaster_stats_unlocked():
             # true_return − the call's stored SPY return over the same window.
             drows = db.execute(sql_text(f"""
                 SELECT id, ticker, direction, prediction_date, evaluation_date,
-                       entry_price, window_days, sp500_return
+                       entry_price, window_days, sp500_return, outcome
                 FROM predictions
                 WHERE forecaster_id = :f AND outcome IN {_SCORED_OUTCOMES}
                   AND direction IN ('bullish','bearish')
@@ -1396,7 +1396,7 @@ def _refresh_all_forecaster_stats_unlocked():
                 _pd, _ed, _wd = dr[3], dr[4], (dr[6] or 90)
                 if not _ed and _pd:
                     _ed = _pd + timedelta(days=_wd)
-                _items.append((dr[0], dr[1], dr[2], dr[5], _pd, _ed, _wd))
+                _items.append((dr[0], dr[1], dr[2], dr[5], _pd, _ed, _wd, dr[8]))
             _true = verified_true_returns_batch(db, _items) if _items else {}
             _rets, _alphas = [], []
             for dr in drows:

@@ -150,6 +150,7 @@ def get_prediction_detail(
                 call_return = verified_true_return(
                     db, pred.ticker, pred.direction, pred.entry_price,
                     pred.prediction_date, pred.evaluation_date, pred.window_days,
+                    outcome=pred.outcome,
                 )
             except Exception:
                 call_return = None
