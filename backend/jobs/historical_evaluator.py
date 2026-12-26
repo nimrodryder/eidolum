@@ -201,7 +201,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
               """ + x_filter_p + r"""
             ORDER BY p.ticker
             LIMIT 5000
-        """), {"now": now}).fetchall()
+        """), {"now": due_cutoff(now)}).fetchall()
 
         remaining_count = db.execute(sql_text(r"""
             SELECT COUNT(*) FROM predictions
@@ -211,7 +211,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
               AND (event_type IS NULL OR event_type != 'earnings')
               AND evaluation_deferred IS NOT TRUE
               """ + x_filter_bare + r"""
-        """), {"now": now}).scalar() or 0
+        """), {"now": due_cutoff(now)}).scalar() or 0
     finally:
         db.close()
 
@@ -1090,6 +1090,40 @@ def _is_fresh(prices: dict, today) -> bool:
     """True if the series has a bar within LOCAL_FRESH_DAYS of today."""
     cutoff = (today - timedelta(days=LOCAL_FRESH_DAYS)).isoformat()
     return any(ds >= cutoff for ds in prices if not ds.startswith("_"))
+
+
+# ── Exit-day close gate ────────────────────────────────────────────────
+# A call used to become due at midnight UTC of its evaluation date, so a run
+# on that day scored it BEFORE the market closed: _closest_price then took
+# the exit price from another day (26 Dec 2026 check: 317 of 319 December
+# calls the repair could not reproduce). The exit bar of a date is the
+# first trading day on or after it; price_bars gets that close at 02:00 UTC
+# the next day (price_bars_daily_increment) and is checked at 02:40 UTC.
+# SCORE_WAIT_FOR_CLOSE=off restores the old behaviour.
+EXIT_READY_UTC_HOUR = 4
+
+
+def exit_ready_at(eval_day: _date) -> datetime:
+    """When the close for a call with this evaluation date is in price_bars."""
+    from services.price_bars_check import is_trading_day
+    d = eval_day
+    for _ in range(10):
+        if is_trading_day(d):
+            break
+        d += timedelta(days=1)
+    return datetime.combine(d + timedelta(days=1), datetime.min.time()) + timedelta(hours=EXIT_READY_UTC_HOUR)
+
+
+def due_cutoff(now: datetime) -> datetime:
+    """Calls with evaluation_date < this are ready to score at ``now``."""
+    if (os.environ.get("SCORE_WAIT_FOR_CLOSE") or "on").strip().lower() in ("off", "0", "false", "no"):
+        return now
+    d = now.date()
+    for _ in range(15):
+        if exit_ready_at(d) <= now:
+            return datetime.combine(d + timedelta(days=1), datetime.min.time())
+        d -= timedelta(days=1)
+    return datetime.combine(d, datetime.min.time())
 
 
 def _closest_price(prices: dict, target_date) -> float | None:

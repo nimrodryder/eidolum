@@ -1,0 +1,37 @@
+"""The scorer waits until the exit-day close is in price_bars (26 Dec 2026).
+
+Before: a call became due at midnight UTC of its evaluation date, so a run on
+that day scored it before the close and read another day's price.
+"""
+from datetime import date, datetime
+
+from jobs.historical_evaluator import due_cutoff, exit_ready_at
+
+
+def _due(eval_day, now):
+    return datetime.combine(eval_day, datetime.min.time()) < due_cutoff(now)
+
+
+def test_trading_day_waits_for_next_morning():
+    assert exit_ready_at(date(2026, 12, 16)) == datetime(2026, 12, 17, 4, 0)
+    assert not _due(date(2026, 12, 16), datetime(2026, 12, 16, 20, 15, 12))  # the old early score
+    assert not _due(date(2026, 12, 16), datetime(2026, 12, 17, 3, 59))
+    assert _due(date(2026, 12, 16), datetime(2026, 12, 17, 4, 0))
+
+
+def test_weekend_and_holiday_use_next_trading_close():
+    assert exit_ready_at(date(2026, 12, 19)) == datetime(2026, 12, 22, 4, 0)  # Sat -> Mon close
+    assert exit_ready_at(date(2026, 12, 25)) == datetime(2026, 12, 29, 4, 0)  # Christmas -> Mon 28
+    assert not _due(date(2026, 12, 19), datetime(2026, 12, 21, 23, 0))
+    assert _due(date(2026, 12, 19), datetime(2026, 12, 22, 4, 0))
+
+
+def test_old_calls_stay_due():
+    assert _due(date(2026, 11, 2), datetime(2026, 12, 26, 1, 0))
+
+
+def test_switch_off_restores_midnight_rule(monkeypatch):
+    monkeypatch.setenv("SCORE_WAIT_FOR_CLOSE", "off")
+    now = datetime(2026, 12, 16, 20, 15)
+    assert due_cutoff(now) == now
+    assert _due(date(2026, 12, 16), now)
