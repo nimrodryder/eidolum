@@ -539,23 +539,33 @@ def apply(run_dir, confirm, approved_by):
     wf._append_block(clp, wf.change_log_header(FIX, sha, os.path.basename(bp), lines, "applied", _now(), approved_by), [])
     wf.log(f"applied {n} rows + {len(plan['alpha13w'])} alpha_13w rows from plan {sha[:12]}; "
            f"backup {bp} (sha256 {wf.sha256_file(bp)}); change log {clp}")
-    _refresh_stats([c["id"] for c in plan["changes"]])
+    _refresh_stats([c["id"] for c in plan["changes"]], run_refresh=REFRESH_STATS)
     return n
 
 
-def _refresh_stats(ids=None):
-    """Rewrite the cached forecasters.accuracy_score right after a write that
-    moves verdicts. Boards read that cache next to live counts; on 12-25 the
-    worker's 30-minute refresh had not finished 30 minutes after the apply
-    and the plug-in check failed on 'accuracy does not match its counts'."""
-    if os.environ.get("SKIP_STATS_REFRESH") == "1":
-        wf.log("stats refresh skipped (SKIP_STATS_REFRESH=1): boards show stale accuracy until the worker refresh ends")
-        return
+# The cached stats refresh runs only with --refresh-stats. On 12-25 a run
+# from the PC (public DB address) took ~69 minutes in one transaction and the
+# worker's own refresh failed twice on its locks; the worker redoes it every
+# 30 minutes in ~6 minutes. The live re-check waits for the worker's next
+# "[StatsRefresh] Updated" log line after the write instead.
+REFRESH_STATS = False
+
+
+def _refresh_stats(ids=None, run_refresh=False):
+    """After a write that moves verdicts: fill the 13-week rows for the
+    written calls, then (only when asked) rewrite the cached
+    forecasters.accuracy_score. Boards read that cache next to live counts,
+    so the live re-check must wait for a refresh that started after the write."""
     if ids:
         try:
             wf.log(f"alpha_13w fill: {fill_alpha_13w_for_ids(ids, commit=True)}")
         except Exception as e:
             wf.log(f"alpha_13w fill FAILED ({e}); re-run: --fill-alpha RUN_DIR --confirm-fill --approved-by <id>")
+    if not run_refresh or os.environ.get("SKIP_STATS_REFRESH") == "1":
+        wf.log("stats refresh left to the worker (runs every 30 min). Before the live re-check, wait for a "
+               "'[StatsRefresh] Updated' line in the worker log that starts after "
+               + _now() + "; or re-run with --refresh-stats")
+        return
     try:
         from jobs.historical_evaluator import refresh_all_forecaster_stats
         wf.log("refreshing cached forecaster stats (can take a while) ...")
@@ -648,7 +658,7 @@ def undo(backup, really, approved_by):
                                                approved_by), lines)
     conn.commit()
     wf.log(f"undone: {n} rows put back; change log {clp}")
-    _refresh_stats()
+    _refresh_stats(run_refresh=REFRESH_STATS)
     return n
 
 
@@ -663,9 +673,14 @@ def main():
     ap.add_argument("--fill-alpha", metavar="RUN_DIR", help="13-week rows for an applied plan's calls (counts only "
                                                             "unless --confirm-fill)")
     ap.add_argument("--confirm-fill", action="store_true")
+    ap.add_argument("--refresh-stats", action="store_true",
+                    help="after --apply/--undo also run the cached stats refresh here (slow from the PC; "
+                         "by default the worker's 30-minute job does it)")
     ap.add_argument("--boot-writer-removed", action="store_true",
                     help="dry run: plan the rows held only because the removed boot block would undo them (PR 224)")
     a = ap.parse_args()
+    global REFRESH_STATS
+    REFRESH_STATS = a.refresh_stats
     if a.apply:
         return apply(a.apply, a.confirm, a.approved_by)
     if a.undo:

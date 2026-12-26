@@ -80,7 +80,17 @@ def admin_dashboard(request: Request, admin_id: int = Depends(require_admin_user
     admins = db.query(User).filter(User.is_admin == 1).all()
     admin_list = [{"id": a.id, "username": a.username, "email": a.email} for a in admins]
 
+    # Last health email: sent, or why not (jobs/health_alert._remember)
+    health_email = None
+    try:
+        import json as _json
+        raw = db.execute(sql_text("SELECT value FROM config WHERE key = 'health_alert_last'")).scalar()
+        health_email = _json.loads(raw) if raw else None
+    except Exception:
+        health_email = None
+
     return {
+        "health_email": health_email,
         "total_predictions": total_predictions,
         "total_user_predictions": total_user_predictions,
         "total_forecasters": total_forecasters,
