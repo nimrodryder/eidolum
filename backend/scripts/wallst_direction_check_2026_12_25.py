@@ -46,6 +46,7 @@ Environment: DATABASE_PUBLIC_URL (else DATABASE_URL; never printed).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import gzip
 import json
@@ -67,7 +68,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-25.7"
+SCRIPT_VERSION = "2026-12-26.9"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -124,7 +125,13 @@ def plan_hold(r: dict, new_dir: str, sentiment: str | None) -> str | None:
         return "context_sentiment_disagrees_with_rating"
     side = target_side(r)
     if new_dir in ("bullish", "bearish") and side in ("bullish", "bearish") and side != new_dir:
-        return "rating_and_target_disagree"
+        if not RATING_WINS[0]:
+            return "rating_and_target_disagree"
+        if not target_within_2x(r):
+            # entry likely on a split-adjusted scale: belongs to the split fix
+            return "target_far_from_entry_split_suspect"
+        # rating wins; services/target_sanity drops the wrong-side target, so
+        # the rescore is on direction only (his pick 12-26)
     tg, en = wf.f(r["target_price"]), wf.f(r["entry_price"])
     if (new_dir != "neutral" and tg and en and en > 0 and abs(tg - en) / en < BOOT_TOL
             and is_maintains(r["context"]) and not BOOT_WRITER_REMOVED[0]):
@@ -138,6 +145,34 @@ def plan_hold(r: dict, new_dir: str, sentiment: str | None) -> str | None:
 # (version .5) the dry run plans those 3,595 rows too; without it they stay
 # held as in .4.
 BOOT_WRITER_REMOVED = [False]
+
+# --rating-wins (version .9, Nimrod's pick 12-26 11:18 UTC): rows whose rating
+# and target point opposite ways take the rating's direction and are scored
+# on direction only (services/target_sanity drops a target more than 3% on
+# the other side of the entry). Rows whose target and entry are more than 2x
+# apart stay held: their entry is likely on a split-adjusted scale.
+RATING_WINS = [False]
+
+
+@contextlib.contextmanager
+def _old_target_rule():
+    """Rebuild a STORED verdict with the wrong-side target rule it was scored
+    under (services/target_sanity before 12-26: only a target >2x off was
+    dropped). New verdicts use the current rule."""
+    prev = os.environ.get("WRONG_SIDE_TARGET_RULE")
+    os.environ["WRONG_SIDE_TARGET_RULE"] = "far"
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("WRONG_SIDE_TARGET_RULE", None)
+        else:
+            os.environ["WRONG_SIDE_TARGET_RULE"] = prev
+
+
+def target_within_2x(r: dict) -> bool:
+    tg, en = wf.f(r["target_price"]), wf.f(r["entry_price"])
+    return bool(tg and en and tg > 0 and en > 0 and 0.5 <= tg / en <= 2.0)
 
 
 def verdict_explained(r: dict, writer_fit: str, rebuilt_old, rebuilt_new) -> bool:
@@ -208,6 +243,15 @@ def investigate(rows):
     out["on_site_by_writer_fit"] = dict(Counter(writer_bucket(r, r["_pc"][1]) for r in vis))
     out["on_site_target_side_vs_stored"] = dict(Counter(
         f"{r['direction']}|target_side={target_side(r)}" for r in vis))
+    # Shown, scored rows whose stored direction already matches the rating but
+    # whose target sits on the other side (>3%): the new target rule changes
+    # how they score too. Counted only; not in this plan.
+    agree = [r for r in rows if r["visible"] and not r["is_copy"] and r["outcome"] in SCORED
+             and r["direction"] in ("bullish", "bearish") and r["_pc"] and r["_pc"][1] == r["direction"]
+             and target_side(r) in ("bullish", "bearish") and target_side(r) != r["direction"]]
+    out["agree_with_rating_but_target_other_side_scored"] = {
+        "rows": len(agree), "within_2x": sum(1 for r in agree if target_within_2x(r)),
+        "by_outcome": dict(Counter(r["outcome"] for r in agree))}
 
     # timing: rate of mismatch among all shown Wall St rows by created month
     shown = [r for r in rows if r["visible"] and not r["is_copy"] and r["_pc"] and r["_pc"][1]]
@@ -279,7 +323,8 @@ def build_plan(cur, mism, splits):
                 sp = splits.get(r["ticker"], {})
                 kw = dict(call_date=r["prediction_date"], eval_date=r["evaluation_date"],
                           target=wf.f(r["target_price"]), window_days=r["window_days"], series=s, splits=sp)
-                old = vr.rescore_from_bars(direction=r["direction"], **kw)
+                with _old_target_rule():      # the stored verdict was scored under the old >2x band
+                    old = vr.rescore_from_bars(direction=r["direction"], **kw)
                 res = vr.rescore_from_bars(direction=new, **kw)
                 line["rebuilt_old_outcome"] = old.get("outcome")
                 if res["status"] != "ok":
@@ -676,6 +721,9 @@ def main():
     ap.add_argument("--refresh-stats", action="store_true",
                     help="after --apply/--undo also run the cached stats refresh here (slow from the PC; "
                          "by default the worker's 30-minute job does it)")
+    ap.add_argument("--rating-wins", action="store_true",
+                    help="plan rows whose rating and target disagree: rating's direction, scored on direction "
+                         "only when the target is on the other side (target within 2x of entry)")
     ap.add_argument("--boot-writer-removed", action="store_true",
                     help="dry run: plan the rows held only because the removed boot block would undo them (PR 224)")
     a = ap.parse_args()
@@ -690,6 +738,7 @@ def main():
     if not a.out:
         ap.error("--out, --apply or --undo")
     BOOT_WRITER_REMOVED[0] = a.boot_writer_removed
+    RATING_WINS[0] = a.rating_wins
     out = os.path.expanduser(a.out)
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -716,7 +765,7 @@ def main():
                     if not p["hold"] and p["status"] == "rescored")
     rebuild_ok = [p["rebuilt_old_matches_stored"] for p in plan if "rebuilt_old_matches_stored" in p]
     summary = {
-        "script": SCRIPT_VERSION, "started": started, "boot_writer_removed": BOOT_WRITER_REMOVED[0],
+        "script": SCRIPT_VERSION, "started": started, "boot_writer_removed": BOOT_WRITER_REMOVED[0], "rating_wins": RATING_WINS[0],
         "finished": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "read_only_session": ro, "investigate": inv,
         "plan": {"rows_on_site": len(plan), "status": dict(st), "needs_review": dict(reasons),

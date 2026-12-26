@@ -57,12 +57,27 @@ def _max_move_for_window(timeframe_days: int | None) -> float:
 _WRONG_SIDE_BULL_MAX_BELOW = 0.5   # bullish: drop if target < 0.5 × entry
 _WRONG_SIDE_BEAR_MIN_ABOVE = 2.0   # bearish: drop if target > 2.0 × entry
 
+# 2026-12-26 (Nimrod's pick, thread "Check every forecast against its quote"):
+# ANY target on the other side of the entry, by more than 3%, is dropped and
+# the call is scored on direction only. With the target kept, a bullish call
+# was a "hit" whenever the price ended at or above its target, so a Buy with
+# a target of 4 on an $8 stock scored "hit" after falling to 5 (bearish is the
+# mirror). Within 3% the target stays (a target set at about the price).
+# WRONG_SIDE_TARGET_RULE=far restores the old >2x band.
+_WRONG_SIDE_TOL = 0.03
+
+
+def _wrong_side_rule() -> str:
+    import os
+    return "far" if os.getenv("WRONG_SIDE_TARGET_RULE", "any").strip().lower() == "far" else "any"
+
 
 def sanity_check_target(
     entry_price: float | None,
     target_price: float | None,
     timeframe_days: int | None,
     direction: str | None = None,
+    wrong_side_rule: str | None = None,
 ) -> float | None:
     """Return the target if it passes the sanity check, else None.
 
@@ -74,6 +89,9 @@ def sanity_check_target(
     WRONG-SIDE check runs (Bug 4b): a bullish target far below entry, or a
     bearish target far above entry, is dropped to direction-only. Omitting
     ``direction`` preserves the original magnitude-only behaviour exactly.
+    ``wrong_side_rule`` ("any" | "far") overrides WRONG_SIDE_TARGET_RULE; the
+    YouTube insert path passes "far" so a stated target is still STORED (the
+    scorer applies the current rule when it scores).
 
     Examples:
       sanity_check_target(50, 60, 90)              → 60.0  (20% in 90d, ok)
@@ -82,6 +100,7 @@ def sanity_check_target(
       sanity_check_target(None, 60, 90)            → None  (no entry, can't check)
       sanity_check_target(385, 34, 1095, 'bullish')→ None  (bullish target 0.09× entry)
       sanity_check_target(100, 40, 30, 'bearish')  → 40.0  (bearish target below entry, ok)
+      sanity_check_target(8, 4, 365, 'bullish')    → None  (bullish target under entry: direction only)
     """
     if entry_price is None or target_price is None:
         return None
@@ -97,9 +116,13 @@ def sanity_check_target(
     if pct > cap:
         return None
     d = (direction or "").strip().lower()
-    if d == "bullish" and t < e * _WRONG_SIDE_BULL_MAX_BELOW:
+    if (wrong_side_rule or _wrong_side_rule()) == "any":
+        bull_min, bear_max = 1 - _WRONG_SIDE_TOL, 1 + _WRONG_SIDE_TOL
+    else:
+        bull_min, bear_max = _WRONG_SIDE_BULL_MAX_BELOW, _WRONG_SIDE_BEAR_MIN_ABOVE
+    if d == "bullish" and t < e * bull_min:
         return None
-    if d == "bearish" and t > e * _WRONG_SIDE_BEAR_MIN_ABOVE:
+    if d == "bearish" and t > e * bear_max:
         return None
     return t
 

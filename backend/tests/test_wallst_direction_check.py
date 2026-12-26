@@ -242,3 +242,31 @@ class TestStatsRefreshLeftToWorker(unittest.TestCase):
 
     def test_flag_refreshes(self):
         self.assertEqual(self._run(True), [1])
+
+
+class TestRatingWins(unittest.TestCase):
+    """His pick 12-26: rating wins, direction-only scoring when the target
+    sits on the other side; >2x apart stays held for the split fix."""
+
+    def _row(self, tg, en):
+        return row(direction="bearish", target_price=tg, entry_price=en,
+                   context="UBS: Bullish — Maintains Buy rating on ABX. Target: $%s" % tg)
+
+    def test_flag_off_keeps_the_hold(self):
+        wd.RATING_WINS[0] = False
+        self.assertEqual(wd.plan_hold(self._row(26.0, 30.0), "bullish", "bullish"), "rating_and_target_disagree")
+
+    def test_flag_on_plans_rows_within_2x(self):
+        wd.RATING_WINS[0] = True
+        try:
+            self.assertIsNone(wd.plan_hold(self._row(26.0, 30.0), "bullish", "bullish"))
+            self.assertEqual(wd.plan_hold(self._row(3.0, 24.0), "bullish", "bullish"),
+                             "target_far_from_entry_split_suspect")
+        finally:
+            wd.RATING_WINS[0] = False
+
+    def test_rescore_with_rating_is_direction_only(self):
+        from services.verdict_rule import verdict
+        out, _, used = verdict("bullish", 30.0, 27.0, 26.0, 365)   # Buy, target under entry, price fell
+        self.assertIsNone(used)
+        self.assertEqual(out, "miss")
