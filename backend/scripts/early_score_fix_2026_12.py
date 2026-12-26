@@ -188,13 +188,32 @@ def implied_exit(p, old_ret):
     return e * (1 + s * old_ret / 100.0)
 
 
-def held_reason(p, n, old_ret):
+def load_splits(cur):
+    """{TICKER: [split dates]} from fmp_splits (prod table); {} if it is missing."""
+    cur.execute("SELECT to_regclass('public.fmp_splits') IS NOT NULL")
+    if not cur.fetchone()[0]:
+        print("WARNING: no fmp_splits table; split hold uses price jumps only", flush=True)
+        return {}
+    cur.execute("SELECT UPPER(symbol), date::date FROM fmp_splits WHERE numerator > 0 AND denominator > 0 "
+                "AND numerator <> denominator")
+    out = defaultdict(list)
+    for t, d in cur.fetchall():
+        out[t].append(d)
+    return out
+
+
+def held_reason(p, n, old_ret, splits=None):
     """Why a change must be checked by hand before it is written, or ''.
 
     The early-score fault took a neighbour day's close, so a real fix moves
     the exit by about one day's move. A capped return hides the real exit,
     and a big jump points at a bad bar (wrong scale or ticker) on one side."""
     from services.eval_caps import max_return_pct, RETURN_FLOOR
+    pdt = sbc._d(p["prediction_date"])
+    if splits and any(d > pdt for d in splits.get(p["tk"], ())):
+        # stored scores of these were rebuilt at the call's price scale (Wall St
+        # fix 23 Dec); the table may hold nominal or back-adjusted closes
+        return "split after the call"
     cap = max_return_pct(p["window_days"])
     for r in (old_ret, n["ret"]):
         if r is None or abs(r) >= cap - 1e-9 or r <= RETURN_FLOOR + 1e-9:
@@ -271,6 +290,7 @@ def build_plan(con, relabel):
     fns = _fns()
     cur = con.cursor()
     stats = Counter()
+    splits = load_splits(cur)
     bars_plan, before, after, _ = plan_bars(cur, relabel, stats) if relabel else ([], {}, {}, {})
     rel_t = set(after)
     calls, seen, held = [], set(), []
@@ -281,7 +301,7 @@ def build_plan(con, relabel):
         if same_out and old_ret is not None and abs(n["ret"] - old_ret) <= TOL_RET:
             stats[f"calls {kind}: unchanged"] += 1
             return
-        why = held_reason(p, n, old_ret)
+        why = held_reason(p, n, old_ret, splits)
         if why:
             stats[f"calls {kind}: held ({why})"] += 1
             seen.add(p["id"])
