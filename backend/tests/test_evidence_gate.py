@@ -559,9 +559,10 @@ class Hourly(_Tmp):
         self.assertEqual(er.main(["--json", str(bad)]), 1)
         good = self.dir / "good.json"
         good.write_text("{}")
-        self.assertEqual(er.main(["--json", str(good), "--dry-run"]), 0)
         with patch.dict(os.environ, {"DATABASE_URL": "", "DATABASE_PUBLIC_URL": ""}):
             self.assertEqual(er.main(["--json", str(good)]), 1)
+            # a dry run needs the same address the real run needs
+            self.assertEqual(er.main(["--json", str(good), "--dry-run"]), 1)
 
 
 class ReuseInTheReader(unittest.TestCase):
