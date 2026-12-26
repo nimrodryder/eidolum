@@ -68,7 +68,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-26.11"
+SCRIPT_VERSION = "2026-12-26.12"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -244,6 +244,19 @@ def month(d):
 ENTRY_IN_SUMMARY = re.compile(r"entry \$([\d,]+(?:\.\d+)?)")
 
 
+def agree_rows(rows):
+    """Shown, scored rows whose stored direction is already their rating's,
+    with the target more than 3% on the other side of the entry."""
+    out = []
+    for r in rows:
+        pc = r.get("_pc") or parse_context(r["context"])
+        if (r["visible"] and not r["is_copy"] and r["outcome"] in SCORED and r["direction"] in ("bullish", "bearish")
+                and pc and pc[1] == r["direction"] and target_side(r) in ("bullish", "bearish")
+                and target_side(r) != r["direction"]):
+            out.append(r)
+    return out
+
+
 def investigate(rows):
     out = {}
     mism = []
@@ -324,10 +337,11 @@ def investigate(rows):
     return out, mism
 
 
-def build_plan(cur, mism, splits):
-    """One line per mismatched row on the site."""
+def build_plan(cur, mism, splits, agree=()):
+    """One line per mismatched row on the site (+ with --all-groups, one per
+    agreeing row whose target sits on the other side)."""
     vis = [r for r in mism if r["visible"] and not r["is_copy"]]
-    need = {r["ticker"] for r in vis if r["outcome"] in SCORED}
+    need = {r["ticker"] for r in vis if r["outcome"] in SCORED} | {r["ticker"] for r in agree}
     series = wf.load_bars(cur, need)
     lines = []
     for r in vis:
@@ -378,8 +392,110 @@ def build_plan(cur, mism, splits):
                         # not come from the direction alone (12-25 run 1:
                         # 3,420 of 25,499)
                         line["hold"] = "rebuild_old_differs_from_stored"
+        if ALL_GROUPS[0]:
+            all_groups_decide(r, line, series.get(r["ticker"]), splits.get(r["ticker"], {}))
         lines.append(line)
+    if ALL_GROUPS[0]:
+        lines += [agree_line(r, series.get(r["ticker"]), splits.get(r["ticker"], {})) for r in agree]
     return lines
+
+
+# --all-groups (version .12, Nimrod 12-26 16:49 UTC: "keep fixing until it is
+# right"): every row the earlier runs held gets a group and, where our prices
+# can rebuild it, a planned change. The apply takes --groups, so his sentence
+# names the groups and counts he approves; the plan file holds them all.
+ALL_GROUPS = [False]
+PLANNABLE_DIAGNOSIS = ("entry_differs_and_explains", "summary_entry_explains", "return_differs",
+                       "rule_or_threshold")
+
+
+def _diagnose(r, s, sp):
+    """Why the stored verdict does not rebuild (wallst_rebuild_differs_check)."""
+    from wallst_rebuild_differs_check_2026_12_26 import classify
+    row = dict(r, evaluation_summary=r.get("summary_full"), evaluated_at=r.get("evaluated_day"))
+    return classify(row, s, sp)
+
+
+def all_groups_decide(r, line, s, sp):
+    """Set line['group'] and, where the row can be rebuilt, clear its hold."""
+    base = line["hold"] or "main"
+    line["group"] = base
+    if line["status"].startswith("needs_review"):
+        # boot rows: the block set 'neutral' without re-scoring, so the stored
+        # verdict was scored with the rating's direction; the fix is direction only
+        if line["writer_fit"] == "boot_phase3" and r["direction"] == "neutral":
+            line["status"], line["new_outcome"], line["hold"] = "direction_only", r["outcome"], None
+            line["group"] = "boot_direction_only"
+        else:
+            line["group"] = "cannot_rebuild:" + line["status"].split(":", 1)[1].split(":")[0]
+            line["hold"] = line["group"]
+        return
+    if line["status"] == "direction_only":
+        if base in ("target_far_from_entry_split_suspect", "context_sentiment_disagrees_with_rating",
+                    "boot_phase3_would_undo"):
+            line["hold"] = None                       # not scored: the direction alone changes
+            line["group"] = base + "|unscored"
+        return
+    # rescored
+    if base == "target_far_from_entry_split_suspect":     # no call-scale entry
+        line["group"] = "cannot_rebuild:no_callscale_entry"
+        return
+    if not line.get("rebuilt_old_matches_stored"):
+        d = _diagnose(r, s, sp)
+        line["diagnosis"] = d["bucket"]
+        line["diag"] = {k: d.get(k) for k in ("replay_stored", "stored_entry", "summary_entry", "our_entry",
+                                              "our_exit", "entry_gap_pct", "return_gap_pts", "stored_return",
+                                              "our_return", "exit_day_gap")}
+        base = line["group"] = ("main" if base == "rebuild_old_differs_from_stored" else base)
+        line["group"] = f"{base}|stored_differs:{d['bucket']}"
+        line["hold"] = None if d["bucket"] in PLANNABLE_DIAGNOSIS else line["group"]
+        return
+    line["hold"] = None
+
+
+def agree_line(r, s, sp):
+    """A shown, scored row whose direction already is its rating's, with the
+    target more than 3% on the other side: rescored under today's rule
+    (services/target_sanity drops that target, so: direction only)."""
+    from jobs.historical_evaluator import _build_summary
+    from services.call_alpha import call_alpha
+    from services.eval_caps import bounded_return
+    d = r["direction"]
+    line = {"id": r["id"], "forecaster_id": r["forecaster_id"], "ticker": r["ticker"],
+            "source": r["verified_by"] or "article", "old_direction": d, "new_direction": d,
+            "old_outcome": r["outcome"], "new_outcome": r["outcome"], "status": "rescored", "kind": "agree_rescore",
+            "hold": None, "writer_fit": "agree", "context": r["context"][:200], "group": "agree_wrong_side_target",
+            "target": wf.f(r["target_price"]), "entry": wf.f(r["entry_price"])}
+    if s is None or not r["prediction_date"] or not r["evaluation_date"]:
+        line["status"] = line["hold"] = line["group"] = "cannot_rebuild:no_bars"
+        return line
+    kw = dict(call_date=r["prediction_date"], eval_date=r["evaluation_date"], target=wf.f(r["target_price"]),
+              window_days=r["window_days"], series=s, splits=sp)
+    with _old_target_rule():
+        old = vr.rescore_from_bars(direction=d, **kw)
+    res = vr.rescore_from_bars(direction=d, **kw)
+    if res["status"] != "ok":
+        line["status"] = "needs_review:" + res["reason"]
+        line["hold"] = line["group"] = "cannot_rebuild:" + res["reason"].split(":")[0]
+        return line
+    line["rebuilt_old_outcome"] = old.get("outcome")
+    line["new_outcome"] = res["outcome"]
+    ret = bounded_return(-res["raw_move"] if d == "bearish" else res["raw_move"], r["window_days"])
+    line["before"] = {"direction": d, "outcome": r["outcome"], "actual_return": wf.f(r["actual_return"]),
+                      "alpha": wf.f(r["alpha"]), "evaluation_summary": r.get("summary_full")}
+    line["after"] = {"direction": d, "outcome": res["outcome"], "actual_return": ret,
+                     "alpha": call_alpha(d, ret, wf.f(r["sp500_return"])),
+                     "evaluation_summary": _build_summary(r["ticker"], d, res["outcome"], res["entry"], res["exit"],
+                                                          res["target_used"], ret)}
+    if old.get("outcome") != r["outcome"]:
+        dg = _diagnose(r, s, sp)
+        line["diagnosis"] = dg["bucket"]
+        line["group"] = "agree_wrong_side_target|stored_differs:" + dg["bucket"]
+        if dg["bucket"] not in PLANNABLE_DIAGNOSIS:
+            line["hold"] = line["group"]
+    elif res["outcome"] == r["outcome"] and wf._norm(ret) == wf._norm(wf.f(r["actual_return"])):
+        line["hold"] = "no_change"           # same verdict and return under today's rule
+    return line
 
 
 def impact(cur, rows, plan):
@@ -459,6 +575,8 @@ def impact(cur, rows, plan):
 wf.COLUMNS.setdefault("direction", "text")       # wf._write casts by this map
 FIX = "wallst-direction"
 REASON = {
+    "agree_rescore": ("Verdict rebuilt from stored prices under today's rule: the target sits on the other side of "
+                      "the entry from the call's own rating, so the call is scored on its direction only."),
     "direction_rating": ("Direction set to the call's own rating (it had been set from the target against an old "
                          "entry price, 2026-03-29..04-11); verdict, return and alpha rebuilt from stored prices."),
     "direction_rating_only": ("Direction set to the call's own rating (it had been set from the target against an "
@@ -473,9 +591,10 @@ def plan_changes(plan):
         if p["hold"]:
             continue
         if p["status"] == "rescored" and "after" in p:
-            out.append({"id": p["id"], "kind": "direction_rating", "before": p["before"], "after": p["after"]})
+            out.append({"id": p["id"], "kind": p.get("kind", "direction_rating"), "group": p.get("group", "main"),
+                        "before": p["before"], "after": p["after"]})
         elif p["status"] == "direction_only":
-            out.append({"id": p["id"], "kind": "direction_rating_only",
+            out.append({"id": p["id"], "kind": "direction_rating_only", "group": p.get("group", "main"),
                         "before": {"direction": p["old_direction"]}, "after": {"direction": p["new_direction"]}})
     return out
 
@@ -484,7 +603,8 @@ def alpha13w_changes(cur, changes):
     """13-week alpha rows of the changed calls: the sign follows direction
     (jobs/refresh_alpha_13w), so a flip negates it; a call that becomes
     neutral loses its row (the job only builds rows for bullish/bearish)."""
-    new_dir = {c["id"]: c["after"]["direction"] for c in changes}
+    new_dir = {c["id"]: c["after"]["direction"] for c in changes
+               if c["after"].get("direction") != c["before"].get("direction")}
     if not new_dir or not wf.has_column(cur, "prediction_alpha_13w", "prediction_id"):
         return []
     rows = wf.fetch_dicts(cur, "SELECT prediction_id, forecaster_id, alpha_13w, stock_return, spy_return, "
@@ -517,6 +637,43 @@ def log_lines(changes, at, approved_by, undo_of=None):
                    "field": field, "old": old, "new": new, "reason": reason,
                    "script": "backend/scripts/wallst_direction_check_2026_12_25.py " + SCRIPT_VERSION,
                    "commit": commit, "approved_by": approved_by}
+
+
+def group_table(plan):
+    """Per group: rows, planned (no hold), outcome changes, return changes."""
+    t = {}
+    for p in plan:
+        g = p.get("group") or p["hold"] or "main"
+        x = t.setdefault(g, {"rows": 0, "planned": 0, "outcome_changes": Counter(), "return_changes": 0,
+                             "held": Counter()})
+        x["rows"] += 1
+        if p["hold"]:
+            x["held"][p["hold"]] += 1
+            continue
+        x["planned"] += 1
+        if p["new_outcome"] != p["old_outcome"]:
+            x["outcome_changes"][f"{p['old_outcome']}->{p['new_outcome']}"] += 1
+        b, a = p.get("before") or {}, p.get("after") or {}
+        if "actual_return" in a and wf._norm(a["actual_return"]) != wf._norm(b.get("actual_return")):
+            x["return_changes"] += 1
+    return {g: dict(v, outcome_changes=dict(v["outcome_changes"]), held=dict(v["held"]))
+            for g, v in sorted(t.items(), key=lambda kv: -kv[1]["rows"])}
+
+
+def write_group_samples(out, plan):
+    """Up to 12 random rows per group with the numbers behind them, for the hand check."""
+    rnd = random.Random(SEED)
+    by = defaultdict(list)
+    for p in plan:
+        by[p.get("group") or "main"].append(p)
+    keys = ["group", "id", "ticker", "old_direction", "new_direction", "old_outcome", "new_outcome", "hold",
+            "diagnosis", "target", "entry", "replay_stored", "stored_entry", "summary_entry", "our_entry", "our_exit",
+            "entry_gap_pct", "stored_return", "our_return", "return_gap_pts", "exit_day_gap", "context"]
+    rows = []
+    for g in sorted(by):
+        for p in rnd.sample(by[g], min(12, len(by[g]))):
+            rows.append([g] + [p.get(k, (p.get("diag") or {}).get(k)) for k in keys[1:]])
+    wf.write_csv(os.path.join(out, "sample_by_group.csv"), keys, rows)
 
 
 def write_plan(out, plan, cur):
@@ -582,6 +739,22 @@ def _now():
     return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
 
 
+def select_groups(plan, groups):
+    """Keep only the changes (and their 13-week rows) of the named groups;
+    a name matches a group exactly or as the part before '|'."""
+    if not groups:
+        return plan
+    want = set(groups)
+    keep = [c for c in plan["changes"] if c.get("group", "main") in want
+            or c.get("group", "main").split("|")[0] in want]
+    ids = {c["id"] for c in keep}
+    return dict(plan, changes=keep, alpha13w=[x for x in plan["alpha13w"] if x["prediction_id"] in ids])
+
+
+GROUPS = [None]
+MAX_ROWS = [None]
+
+
 def apply(run_dir, confirm, approved_by):
     run_dir = os.path.expanduser(run_dir)
     if not approved_by:
@@ -595,11 +768,16 @@ def apply(run_dir, confirm, approved_by):
         sys.exit(f"No pre-apply change log at {clp}; the dry run writes it.")
     with gzip.open(pp, "rt") as fh:
         plan = json.load(fh)
+    plan = select_groups(plan, GROUPS[0])
+    if MAX_ROWS[0] is not None and len(plan["changes"]) > MAX_ROWS[0]:
+        sys.exit(f"{len(plan['changes'])} rows selected, more than the approved {MAX_ROWS[0]}; nothing written")
+    wf.log(f"selected {len(plan['changes'])} rows, {len(plan['alpha13w'])} alpha_13w rows; groups {GROUPS[0] or 'all'}")
     conn = wf.connect(readonly=False)
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
     with gzip.open(bp, "wt") as fh:          # backup before the write
-        json.dump({"plan_sha256": sha, "written_utc": ts, "changes": plan["changes"], "alpha13w": plan["alpha13w"]},
+        json.dump({"plan_sha256": sha, "written_utc": ts, "groups": GROUPS[0], "changes": plan["changes"],
+                   "alpha13w": plan["alpha13w"]},
                   fh, default=str)
     at = _now()
     try:
@@ -760,9 +938,15 @@ def main():
                          "on the call's price scale (fmp_splits); plan those that fit, hold the rest")
     ap.add_argument("--boot-writer-removed", action="store_true",
                     help="dry run: plan the rows held only because the removed boot block would undo them (PR 224)")
+    ap.add_argument("--all-groups", action="store_true",
+                    help="dry run: plan every held group our prices can rebuild, each change labelled with its group")
+    ap.add_argument("--groups", help="with --apply: comma-separated groups to write (default: the whole plan)")
+    ap.add_argument("--max-rows", type=int, help="with --apply: stop without writing if more rows are selected")
     a = ap.parse_args()
     global REFRESH_STATS
     REFRESH_STATS = a.refresh_stats
+    GROUPS[0] = [g.strip() for g in a.groups.split(",") if g.strip()] if a.groups else None
+    MAX_ROWS[0] = a.max_rows
     if a.apply:
         return apply(a.apply, a.confirm, a.approved_by)
     if a.undo:
@@ -774,6 +958,7 @@ def main():
     BOOT_WRITER_REMOVED[0] = a.boot_writer_removed
     RATING_WINS[0] = a.rating_wins
     SPLIT_SCALE[0] = a.split_scale
+    ALL_GROUPS[0] = a.all_groups
     out = os.path.expanduser(a.out)
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -787,7 +972,8 @@ def main():
     wf.log("wallst rows", len(rows))
     inv, mism = investigate(rows)
     splits = wf.load_splits(cur)
-    plan = build_plan(cur, mism, splits)
+    agree = agree_rows(rows) if ALL_GROUPS[0] else []
+    plan = build_plan(cur, mism, splits, agree)
     imp = impact(cur, rows, plan)
     plan_file = write_plan(out, plan, cur)
     conn.rollback()
@@ -813,6 +999,7 @@ def main():
                  "held_rebuild_differs_by_stored_to_rebuilt_old": dict(Counter(
                      f"{p['old_outcome']}->{p.get('rebuilt_old_outcome')}" for p in plan
                      if p["hold"] == "rebuild_old_differs_from_stored").most_common(12))},
+        "groups": group_table(plan) if ALL_GROUPS[0] else None,
         "impact_in_plan_only": imp,
         "plan_file": plan_file,
     }
@@ -821,7 +1008,8 @@ def main():
     with gzip.open(os.path.join(out, "plan.csv.gz"), "wt", newline="") as fh:
         import csv
         keys = ["id", "forecaster_id", "ticker", "source", "old_direction", "new_direction", "old_outcome",
-                "new_outcome", "rebuilt_old_outcome", "status", "hold", "split_scale", "writer_fit", "target", "entry", "context"]
+                "new_outcome", "rebuilt_old_outcome", "status", "hold", "split_scale", "writer_fit", "group", "diagnosis",
+                "target", "entry", "context"]
         w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         w.writeheader()
         w.writerows(plan)
@@ -836,6 +1024,8 @@ def main():
                  [(p["id"], p["ticker"], p["source"], p["old_direction"], p["new_direction"], p["old_outcome"],
                    p["new_outcome"], p["status"], p["hold"], p["writer_fit"], p["target"], p["entry"], p["context"])
                   for p in pick])
+    if ALL_GROUPS[0]:
+        write_group_samples(out, plan)
     for name in ("summary.json", "plan.csv.gz", "movers_accuracy.csv", "sample_for_hand_check.csv",
                  "plan_direction.json.gz"):
         wf.log(name, wf.sha256_file(os.path.join(out, name)))
