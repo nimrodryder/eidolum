@@ -117,6 +117,31 @@ def install_stream_scrubber() -> None:
             setattr(sys, attr, _ScrubbingStream(cur))
 
 
+def _repoint_std_handlers() -> None:
+    """Point StreamHandlers that still hold the raw stdout/stderr (made by
+    logging.basicConfig before the streams were wrapped) at the wrapped
+    streams. A handler filter scrubs msg and args, but not the traceback
+    text the formatter appends (exc_info), and an httpx error's text holds
+    the full URL. 12-26: FMP, Google and Finnhub keys were seen in the
+    worker's Railway log."""
+    import sys
+    raw = {}
+    for attr in ("stdout", "stderr"):
+        cur = getattr(sys, attr, None)
+        if isinstance(cur, _ScrubbingStream):
+            raw[id(cur._stream)] = cur
+    seen = set()
+    for logger in [logging.getLogger()] + [lg for lg in logging.root.manager.loggerDict.values()
+                                           if isinstance(lg, logging.Logger)]:
+        for h in logger.handlers:
+            if id(h) in seen or not isinstance(h, logging.StreamHandler):
+                continue
+            seen.add(id(h))
+            wrapped = raw.get(id(getattr(h, "stream", None)))
+            if wrapped is not None:
+                h.setStream(wrapped)
+
+
 def install_key_scrubber() -> None:
     """Attach KeyScrubFilter to the loggers most likely to emit URLs.
 
@@ -124,6 +149,7 @@ def install_key_scrubber() -> None:
     add the same instance every time and it only sticks once per logger).
     """
     install_stream_scrubber()
+    _repoint_std_handlers()
     f = KeyScrubFilter()
     for name in (
         "",  # root — catches anything not handled by a more specific logger

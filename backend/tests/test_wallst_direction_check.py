@@ -214,3 +214,31 @@ class TestEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStatsRefreshLeftToWorker(unittest.TestCase):
+    """12-25: the PC stats refresh took ~69 min and broke the worker's own
+    refresh twice. Apply/undo leave it to the worker unless --refresh-stats."""
+
+    def _run(self, run_refresh):
+        import types
+        calls = []
+        fake = types.ModuleType("jobs.historical_evaluator")
+        fake.refresh_all_forecaster_stats = lambda: calls.append(1) or {"updated": 1}
+        saved = sys.modules.get("jobs.historical_evaluator")
+        sys.modules["jobs.historical_evaluator"] = fake
+        try:
+            wd._refresh_stats(None, run_refresh=run_refresh)
+        finally:
+            if saved is None:
+                sys.modules.pop("jobs.historical_evaluator", None)
+            else:
+                sys.modules["jobs.historical_evaluator"] = saved
+        return calls
+
+    def test_default_does_not_refresh(self):
+        self.assertFalse(wd.REFRESH_STATS)
+        self.assertEqual(self._run(False), [])
+
+    def test_flag_refreshes(self):
+        self.assertEqual(self._run(True), [1])

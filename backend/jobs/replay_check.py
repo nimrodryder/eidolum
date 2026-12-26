@@ -64,13 +64,16 @@ def _has_column(db, col: str) -> bool:
 
 
 def check_verdicts(db) -> dict:
+    # Only calls the site shows (visible_where_sql): the first night (12-26)
+    # counted 2,210 hidden insider/congress rows among its 8,462.
     from services.eval_caps import max_return_pct
+    from services.prediction_visibility import visible_where_sql
     from services.verdict_rule import replay_from_stored
     dup = " AND COALESCE(is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
     rows = db.execute(sql_text(f"""
         SELECT id, direction, target_price, entry_price, actual_return, outcome, window_days,
-               COALESCE(source_type, '') FROM predictions
-        WHERE outcome IN ('hit','near','miss')
+               COALESCE(source_type, '') FROM predictions p
+        WHERE {visible_where_sql("p")} AND outcome IN ('hit','near','miss')
           AND COALESCE(prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
           AND COALESCE(prediction_category,'ticker_call') = 'ticker_call'
           AND direction IN ('bullish','bearish','neutral')

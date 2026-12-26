@@ -170,6 +170,39 @@ X_CASHTAG_GUARD = (
     os.environ.get("X_CASHTAG_GUARD", "on").lower() in ("on", "true", "1", "yes")
 )
 
+# 2026-12-26 instrument gate (X-scoped, fail-open). A call on a coin, token,
+# futures contract or commodity whose symbol is also a US stock ($FET, $H,
+# $ES, $GOLD...) and is not on the site's coin list would be priced as that
+# stock. Such a row is stored hidden (is_ambiguous_symbol) and unscored
+# (evaluation_deferred, reason 'other_instrument'). Rules and evidence:
+# services/x_instrument_gate.py. Kill switch: X_INSTRUMENT_GATE=off.
+X_INSTRUMENT_GATE = (
+    os.environ.get("X_INSTRUMENT_GATE", "on").lower() in ("on", "true", "1", "yes")
+)
+
+
+def _instrument_hold(db, ticker: str, body: str, target_price, pred_date):
+    """Run the instrument gate for one X call. Returns the GateResult, or
+    None when the gate is off or fails (fail-open: the call is inserted as
+    before). The stock price is the closest stored daily close to the post
+    date (price_bars, one indexed read); None when there is no bar."""
+    if not X_INSTRUMENT_GATE:
+        return None
+    try:
+        from services.x_instrument_gate import check_x_instrument
+        from crypto_prices import is_crypto
+        stock_price = None
+        if ticker and not is_crypto(ticker):
+            try:
+                from services.price_store import get_close
+                stock_price = get_close(ticker, pred_date, db=db)
+            except Exception:
+                stock_price = None
+        return check_x_instrument(ticker, body, target_price, stock_price)
+    except Exception:
+        return None
+
+
 # Skip tweets older than this. Apify's tweet-scraper actor occasionally
 # returns tweets from as far back as 2010-2011 for high-signal handles
 # (it returns "recent" tweets but has no strict date filter), which wastes
@@ -1466,10 +1499,18 @@ def _insert_prediction(db, ticker: str, direction: str, target_price, timeframe_
             _tf = None if timeframe_text is _TIMEFRAME_UNSET else timeframe_text
             no_date = _stated_timeframe_days(_tf) is None
 
+        deferred_reason = "no_date" if no_date else None
+        gate = _instrument_hold(db, ticker, body, target_price, pred_date)
+        if gate is not None and gate.hold:
+            is_ambiguous = True
+            deferred_reason = gate.reason
+            log.info("[x_instrument_gate] hold ticker=%s author=%s signals=%s %s",
+                     ticker, author, ",".join(gate.signals), gate.detail)
+
         from models import Prediction
         db.add(Prediction(
-            evaluation_deferred=no_date,
-            evaluation_deferred_reason="no_date" if no_date else None,
+            evaluation_deferred=deferred_reason is not None,
+            evaluation_deferred_reason=deferred_reason,
             forecaster_id=forecaster.id, ticker=ticker, direction=direction,
             prediction_date=pred_date,
             evaluation_date=pred_date + timedelta(days=timeframe_days),
