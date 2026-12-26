@@ -1022,6 +1022,31 @@ function SectorCallsCard() {
 }
 
 
+// Last daily health email (jobs/health_alert): when it went out, or why not.
+function HealthEmailLine({ health }) {
+  if (!health) {
+    return (
+      <div className="card mb-6 text-sm text-muted">Health email: no run recorded yet.</div>
+    );
+  }
+  const when = health.at ? health.at.replace('T', ' ').slice(0, 16) + ' UTC' : '?';
+  const red = Number(health.red || 0);
+  if (health.sent) {
+    return (
+      <div className="card mb-6 text-sm">
+        Health email sent {when}, {red} red.
+      </div>
+    );
+  }
+  const quiet = health.reason === 'all ok';
+  return (
+    <div className={`card mb-6 text-sm ${quiet ? '' : 'text-negative'}`}>
+      Health email not sent ({when}): {health.reason || 'unknown'}{red ? `, ${red} red` : ''}.
+    </div>
+  );
+}
+
+
 function OverviewTab({ dashboard }) {
   const d = dashboard || {};
   return (
@@ -1039,6 +1064,8 @@ function OverviewTab({ dashboard }) {
         <StatCard label="Evaluated" value={d.evaluated_predictions?.toLocaleString()} />
         <StatCard label="User Predictions" value={d.total_user_predictions?.toLocaleString()} />
       </div>
+
+      <HealthEmailLine health={d.health_email} />
 
       <YouTubeTrainingProgress />
 

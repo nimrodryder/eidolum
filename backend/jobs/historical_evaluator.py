@@ -1243,7 +1243,56 @@ _SCORED_OUTCOMES = "('hit','near','miss','correct','incorrect')"
 _HIT_OUTCOMES = "('hit','correct')"
 
 
+# One stats refresh at a time. On 12-25 a refresh started from the PC held
+# row locks on forecasters for ~69 minutes, and the worker's own refresh
+# (every 30 min) failed twice on lock_timeout; later two worker runs overlapped
+# and the second failed. A Postgres advisory lock lets a second caller skip
+# cleanly instead of fighting the first one for the same rows.
+STATS_REFRESH_LOCK_KEY = 0x45494453  # 'EIDS', any fixed bigint
+
+
+def _try_stats_lock():
+    """(conn, got) for the stats-refresh advisory lock. conn is None when the
+    database is not Postgres (tests on SQLite): then there is no guard."""
+    from database import bg_engine
+    if bg_engine.dialect.name != "postgresql":
+        return None, True
+    conn = bg_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        got = bool(conn.execute(sql_text("SELECT pg_try_advisory_lock(:k)"),
+                                {"k": STATS_REFRESH_LOCK_KEY}).scalar())
+    except Exception:
+        conn.close()
+        raise
+    if not got:
+        conn.close()
+        return None, False
+    return conn, True
+
+
+def _release_stats_lock(conn):
+    if conn is None:
+        return
+    try:
+        conn.execute(sql_text("SELECT pg_advisory_unlock(:k)"), {"k": STATS_REFRESH_LOCK_KEY})
+    finally:
+        conn.close()
+
+
 def refresh_all_forecaster_stats():
+    """Run the stats refresh unless another one is running (see
+    STATS_REFRESH_LOCK_KEY). A skipped call returns {"skipped": ...}."""
+    conn, got = _try_stats_lock()
+    if not got:
+        print("[StatsRefresh] skipped: another stats refresh is running", flush=True)
+        return {"skipped": "another stats refresh is running"}
+    try:
+        return _refresh_all_forecaster_stats_unlocked()
+    finally:
+        _release_stats_lock(conn)
+
+
+def _refresh_all_forecaster_stats_unlocked():
     """Recalculate stats for ALL forecasters from scratch, including alpha.
     Uses three-tier scoring: accuracy = (hits*1 + nears*0.5) / total_scored * 100.
     Zeros out forecasters with 0 scored predictions so they don't appear on leaderboard.

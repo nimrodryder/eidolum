@@ -242,7 +242,37 @@ def _recipient() -> str:
     return to
 
 
+HEALTH_ALERT_LAST_KEY = "health_alert_last"
+
+
+def _remember(db, result: dict, now: datetime | None) -> dict:
+    """Keep the outcome in config['health_alert_last'] for the admin page.
+
+    12-26: the email had never gone out (no RESEND_API_KEY on the worker),
+    and nothing showed it: the only trace was one log line a day. The admin
+    overview now shows when the last email went out, or why none did."""
+    try:
+        import json
+        rec = dict(result, at=(now or datetime.utcnow()).isoformat(timespec="seconds") + "Z")
+        db.execute(sql_text(
+            "INSERT INTO config (key, value) VALUES (:k, :v) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"),
+            {"k": HEALTH_ALERT_LAST_KEY, "v": json.dumps(rec)})
+        db.commit()
+    except Exception as e:      # never let the record break the alert itself
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        log.warning(f"[HealthAlert] could not record the outcome: {e}")
+    return result
+
+
 def run_health_alert(db, now: datetime | None = None, force_send: bool = False) -> dict:
+    return _remember(db, _run_health_alert(db, now, force_send), now)
+
+
+def _run_health_alert(db, now: datetime | None = None, force_send: bool = False) -> dict:
     mode = os.getenv("HEALTH_ALERT_MODE", "email").lower()
     if mode == "off":
         return {"sent": False, "reason": "off"}

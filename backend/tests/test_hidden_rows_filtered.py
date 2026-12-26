@@ -218,7 +218,7 @@ def test_cached_stats_keep_the_nightly_rows():
     body = _func_source("utils/__init__.py", "recalculate_forecaster_stats")
     assert "visible_clause()" in body
     assert "youtube_haiku_v1" not in body      # older, stricter YouTube rule: totals flip-flopped
-    nightly = _func_source("jobs/historical_evaluator.py", "refresh_all_forecaster_stats")
+    nightly = _func_source("jobs/historical_evaluator.py", "_refresh_all_forecaster_stats_unlocked")  # body behind the one-at-a-time guard
     assert "alt_source_exclusion_sql" in nightly and "YT_VISIBLE_FILTER_SQL" in nightly
 
 
