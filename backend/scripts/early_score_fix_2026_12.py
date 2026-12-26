@@ -505,6 +505,11 @@ def cmd_apply(a):
     if sha_now != a.confirm:
         raise SystemExit(f"REFUSED: the database changed since the plan (now {sha_now}); see {drift}/summary.json")
     bars, calls, a13 = read_plan(a.out)
+    flips = sum(1 for r in calls if r["class"] == "verdict changes")
+    for name, have, cap in (("calls", len(calls), a.max_calls), ("verdict changes", flips, a.max_flips),
+                            ("bars", len(bars), a.max_bars)):
+        if cap is not None and have > cap:
+            raise SystemExit(f"REFUSED: plan has {have} {name}, above the approved limit {cap}; nothing written")
     print(f"re-plan matches ({sha_now}): bars {len(bars)}, calls {len(calls)}, 13w {len(a13)}", flush=True)
     if not a.apply:
         print("DRY RUN: nothing written (add --apply --approved-by <id>)")
@@ -677,6 +682,9 @@ def main():
     p.add_argument("out")
     p.add_argument("--relabel", required=True)
     p.add_argument("--confirm", required=True)
+    p.add_argument("--max-calls", type=int, help="refuse if the plan changes more calls than this")
+    p.add_argument("--max-flips", type=int, help="refuse if more verdicts change than this")
+    p.add_argument("--max-bars", type=int, help="refuse if more bars move than this")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approved-by")
     p = sp.add_parser("undo")
