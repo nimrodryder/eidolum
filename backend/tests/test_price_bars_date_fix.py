@@ -75,3 +75,18 @@ class TestDailyCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSpikes(unittest.TestCase):
+    def test_one_day_spike_flagged_real_move_not(self):
+        from services.price_bars_check import find_spikes
+        d = date(2026, 6, 10)
+        rows = [
+            ("BTC", 27.44, d, 61171.0, 28.11, "live"),      # coin quote inside the fund series
+            ("TTD", 88.33, d, 54.23, 55.0, "fmp"),          # real drop that stays down
+            ("AAA", 10.0, d, 5.0, 9.0, "fmp"),              # down and back within 15%
+            ("BBB", 10.0, d, 15.0, 10.0, "fmp"),            # 1.5x: under the line
+            ("CCC", 0.0, d, 5.0, 0.0, "fmp"),               # no usable previous close
+        ]
+        got = [r[0] for r in find_spikes(rows)]
+        self.assertEqual(got, ["BTC", "AAA"])

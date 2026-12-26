@@ -17,6 +17,15 @@ fired on the first bad night:
                        already hold); a date-shifted table disagrees on
                        nearly every day
 
+Reported beside them (not part of ok / the brake):
+  scored_early         calls scored before their exit-day close (26 Dec)
+  spikes               any ticker's bar in the window that jumps >1.6x or
+                       <0.625x and is back within 15% the next bar, plus
+                       rows whose source is 'live' (26 Dec 2026 read: 8,428
+                       such one-day spikes in the table, e.g. a coin quote
+                       61,171 filed inside the ~27 BTC fund series; a call
+                       whose entry or exit lands on one is scored wrong)
+
 Read-only on price_bars. The worker job keeps the result in
 config['price_bars_check_last'] (JSON) and the daily health email shows each
 check as a red/green line. PRICE_BARS_CHECK_BRAKE=on makes the evaluator
@@ -37,6 +46,7 @@ LOOKBACK_DAYS = 21
 SECOND_SOURCE_TICKER = "SPY"
 SECOND_SOURCE_TOL = 0.0025          # 0.25%: same close from two feeds agrees to cents
 CONFIG_KEY = "price_bars_check_last"
+SPIKE_UP, SPIKE_DOWN, SPIKE_BACK = 1.6, 0.625, 0.15
 
 # NYSE full-day closures. Update once a year (source: nyse.com holidays page).
 NYSE_HOLIDAYS = {
@@ -178,7 +188,49 @@ def run_check(db, today: date | None = None, second_source=_tiingo_closes) -> di
         res["checks"]["scored_early"] = check_scored_early(db, datetime.utcnow())
     except Exception as e:  # never let this line break the price check
         res["checks"]["scored_early"] = {"ok": True, "skipped": f"not run: {e}"}
+    try:
+        res["checks"]["spikes"] = check_spikes(db, since)
+    except Exception as e:  # never let this line break the price check
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        res["checks"]["spikes"] = {"ok": True, "skipped": f"not run: {e}"}
     return res
+
+
+def find_spikes(rows) -> list:
+    """rows: (ticker, prev_close, bar_date, close, next_close, source) for
+    consecutive bars of one ticker. A spike is one bar out of line
+    (>SPIKE_UP x or <SPIKE_DOWN x the bar before) with the next bar back
+    within SPIKE_BACK of the bar before."""
+    out = []
+    for tk, pc, d, c, nc, src in rows:
+        if not pc or pc <= 0 or c is None or nc is None:
+            continue
+        r = c / pc
+        if (r > SPIKE_UP or r < SPIKE_DOWN) and abs(nc / pc - 1) <= SPIKE_BACK:
+            out.append((tk, d, pc, c, nc, src))
+    return out
+
+
+def check_spikes(db, since: date) -> dict:
+    """One-day spikes and 'live' rows filed since ``since`` (all tickers)."""
+    rows = db.execute(sql_text("""
+        SELECT ticker, prev_close, bar_date, close, next_close, source FROM (
+            SELECT ticker, bar_date, source, close::float AS close,
+                   LAG(close::float) OVER w AS prev_close, LEAD(close::float) OVER w AS next_close
+              FROM price_bars WHERE bar_date >= :s
+            WINDOW w AS (PARTITION BY ticker ORDER BY bar_date)) x
+         WHERE bar_date >= :s2 AND prev_close > 0 AND next_close IS NOT NULL
+           AND (close > :up * prev_close OR close < :down * prev_close)
+    """), {"s": since - timedelta(days=7), "s2": since, "up": SPIKE_UP, "down": SPIKE_DOWN}).fetchall()
+    spikes = find_spikes([(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows])
+    live = db.execute(sql_text(
+        "SELECT COUNT(*) FROM price_bars WHERE bar_date >= :s AND source = 'live'"), {"s": since}).scalar() or 0
+    return {"ok": not spikes and not live, "count": len(spikes), "live_rows": int(live),
+            "rows": ([f"{int(live)} live rows"] if live else [])
+            + [f"{tk} {d} {pc:g}>{c:g}>{nc:g} ({src})" for tk, d, pc, c, nc, src in spikes[:20]]}
 
 
 def find_scored_early(rows) -> list:
@@ -248,7 +300,8 @@ def health_lines(db) -> list[tuple[str, bool, str]]:
     out = []
     names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
              "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני",
-             "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)"}
+             "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)",
+             "spikes": "קפיצות של יום אחד ושורות live"}
     for k, c in last.get("checks", {}).items():
         if c.get("skipped"):
             detail = c["skipped"]
