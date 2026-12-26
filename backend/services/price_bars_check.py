@@ -171,8 +171,42 @@ def run_check(db, today: date | None = None, second_source=_tiingo_closes) -> di
             "ok": not bad, "count": len(bad), "compared": len(set(spy) & set(theirs)),
             "rows": [f"{d} ours {a:.2f} vs {b:.2f}" for d, a, b in bad[:20]]}
 
+    # ok (and the scorer brake) cover the price table only; the early-score
+    # check below is reported beside it.
     res["ok"] = all(c.get("ok") for c in res["checks"].values())
+    try:
+        res["checks"]["scored_early"] = check_scored_early(db, datetime.utcnow())
+    except Exception as e:  # never let this line break the price check
+        res["checks"]["scored_early"] = {"ok": True, "skipped": f"not run: {e}"}
     return res
+
+
+def find_scored_early(rows) -> list:
+    """Rows (id, ticker, evaluation_date, evaluated_at) scored before the
+    exit-day close was in price_bars (jobs.historical_evaluator.exit_ready_at)."""
+    from jobs.historical_evaluator import exit_ready_at
+    out = []
+    for pid, tk, ed, ev in rows:
+        if ed is None or ev is None:
+            continue
+        ed = ed.date() if isinstance(ed, datetime) else ed
+        if ev < exit_ready_at(ed):
+            out.append((pid, tk, ed, ev))
+    return out
+
+
+def check_scored_early(db, now: datetime, hours: int = 48) -> dict:
+    """Calls scored in the last ``hours`` before their exit-day close was in
+    the table (26 Dec 2026: the scorer took another day's close)."""
+    rows = db.execute(sql_text("""
+        SELECT id, ticker, evaluation_date, evaluated_at FROM predictions
+         WHERE outcome IN ('hit', 'near', 'miss', 'correct', 'incorrect')
+           AND evaluated_at >= :s AND evaluation_date IS NOT NULL
+           AND COALESCE(prediction_category, 'ticker_call') IN ('ticker_call', 'sector_call')
+    """), {"s": now - timedelta(hours=hours)}).fetchall()
+    early = find_scored_early(rows)
+    return {"ok": not early, "count": len(early), "checked": len(rows),
+            "rows": [f"{pid} {tk} {ed} scored {str(ev)[:16]}" for pid, tk, ed, ev in early[:20]]}
 
 
 def save_result(db, res: dict) -> None:
@@ -213,7 +247,8 @@ def health_lines(db) -> list[tuple[str, bool, str]]:
         return []
     out = []
     names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
-             "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני"}
+             "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני",
+             "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)"}
     for k, c in last.get("checks", {}).items():
         if c.get("skipped"):
             detail = c["skipped"]
