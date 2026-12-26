@@ -51,6 +51,7 @@ KNOWN_UNFILTERED = {
     "services/dormancy.py": (1, "activity date only, follows the stats refresh rule"),
     "services/forecaster_compare.py": (2, "WHERE passed in by the caller"),
     "services/position_matcher.py": (1, "internal matching job"),
+    "services/price_bars_check.py": (1, "internal daily health check: every scored call, hidden ones too"),
     "services/wallst_copies.py": (1, "intake copy check must see every row, hidden ones too"),
     "services/sector_filter.py": (1, "distinct sector names only"),
     "services/ticker_ranking.py": (1, "WHERE passed in by the caller"),
