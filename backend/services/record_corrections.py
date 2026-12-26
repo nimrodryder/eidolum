@@ -256,6 +256,30 @@ CORRECTIONS = [
         "unchanged": "The person, symbol, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Checked again 3,590 more Wall Street calls and marked 5,070 as being re-checked",
+        "what": (
+            "We went through the remaining Wall Street calls whose up or down did "
+            "not match the analyst's own rating. We gave 3,590 of them the "
+            "direction of their rating and scored them again from our stored "
+            "prices, at the price level of the call's own date, so a later stock "
+            "split no longer changes the result. 2,489 results changed (234 from "
+            "wrong to right, 38 from close to right, 104 from wrong to close, 870 "
+            "from close to wrong, 831 from right to wrong, 412 from right to "
+            "close). Before the change we compared a random sample with a public "
+            "second price source: 98 of the 99 calls it could judge agreed, and "
+            "calls whose start price could sit on the wrong price level were left "
+            "out. For 5,070 calls we could not rebuild the result safely (stored "
+            "prices that jump with no split to explain it, an unclear split, a "
+            "missing price, or a start price that does not fit the analyst's own "
+            "target). They now show \"Being re-checked\" with the direction of "
+            "their rating and count in no score until a second price source can "
+            "check them."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 6773,
+    },
 ]
 
 
