@@ -75,3 +75,15 @@ def test_traceback_key_scrubbed_on_handler_made_before_install(monkeypatch):
         assert "SECRETFMP" not in out, out
     finally:
         lg.removeHandler(h)
+
+
+
+def test_verdict_check_accepts_calls_scored_under_the_old_target_rule():
+    # Buy, target 26 under entry 30, price ended at 27 (-10%): scored "hit"
+    # under the old band; the current rule says "miss". Not a mismatch until
+    # the call is re-scored.
+    from jobs import replay_check as rc
+    from services.verdict_rule import replay_from_stored
+    assert replay_from_stored("bullish", 30.0, -10.0, 26.0, 365) == "miss"
+    assert rc._matches_old_target_rule("bullish", 30.0, -10.0, 26.0, 365, "hit")
+    assert not rc._matches_old_target_rule("bullish", 30.0, -10.0, 26.0, 365, "near")
