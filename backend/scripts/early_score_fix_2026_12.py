@@ -247,6 +247,15 @@ def load_bad(path, strengths):
     return out
 
 
+def split_like(a, b, tol=0.02):
+    """k when a/b or b/a is within tol of a whole number k >= 2 (a split factor), else 0."""
+    if not a or not b or a <= 0 or b <= 0:
+        return 0
+    r = max(a / b, b / a)
+    k = round(r)
+    return k if k >= 2 and abs(r / k - 1) <= tol else 0
+
+
 def bad_hold(p, n, old_ret, role, bad_close, splits, fns):
     """'' when the stored score demonstrably used the bad bar, else why not."""
     from services.eval_caps import max_return_pct, RETURN_FLOOR
@@ -256,6 +265,11 @@ def bad_hold(p, n, old_ret, role, bad_close, splits, fns):
     cap = max_return_pct(p["window_days"])
     if abs(n["ret"]) >= cap - 1e-9 or n["ret"] <= RETURN_FLOOR + 1e-9:
         return "new return at cap"
+    k = split_like(bad_close, n["entry"] if role == "entry" else n["exit"])
+    if k:
+        # SITM 12-26: a 3:1 split missing from fmp_splits left one nominal bar
+        # among split-adjusted ones; it looked like a spike but was the call's scale
+        return f"spike ratio looks like a {k}:1 split"
     if role == "entry":
         return ""                              # stored entry equals the bad close (checked by the caller)
     if old_ret is None:
