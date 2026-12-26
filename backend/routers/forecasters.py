@@ -36,6 +36,13 @@ _HEDGED_NA = hedged_filter_sql("predictions", include_alt_sources=True)
 router = APIRouter()
 
 
+
+def summary_for_outcome(outcome, summary):
+    """The stored result sentence only for a scored call. A call put back to
+    unresolved ("being re-checked", 2026-12-26) keeps its old sentence in the
+    table, with its old check mark, which must not show beside the badge."""
+    return summary if outcome in ("hit", "near", "miss", "correct", "incorrect") else None
+
 def _whole_record(db, forecaster_id, pred_counts):
     from services.whole_record import whole_record_for
     return whole_record_for(db, forecaster_id, pred_counts)
@@ -935,7 +942,7 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
             _pd, _ed, _w = p[5], p[6], (p[7] or 90)
             if not _ed and _pd:
                 _ed = _pd + datetime.timedelta(days=_w)
-            _ret_items.append((p[0], p[1], p[2], p[4], _pd, _ed, _w))
+            _ret_items.append((p[0], p[1], p[2], p[4], _pd, _ed, _w, p[8]))
     _disp_returns = verified_true_returns_batch(db, _ret_items) if _ret_items else {}
     results = []
     for p in rows:
@@ -952,7 +959,8 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
             "evaluation_date": ed.isoformat() if ed else None,
             "window_days": w,
             "time_horizon": "short" if w <= 30 else ("long" if w >= 365 else "medium"),
-            "outcome": p[8], "actual_return": disp_return, "evaluation_summary": p[10],
+            "outcome": p[8], "actual_return": disp_return,
+            "evaluation_summary": summary_for_outcome(p[8], p[10]),
             "sector": resolve_ticker_display_sector(p[1], p[11]), "context": p[12], "exact_quote": p[13],
             "source_url": p[14], "archive_url": p[15],
             "source_type": p[16], "source_platform_id": p[17],
@@ -1083,7 +1091,7 @@ def get_portfolio_simulator(
         _pd, _ed, _wd = r[3], r[4], (r[8] or 90)
         if not _ed and _pd:
             _ed = _pd + datetime.timedelta(days=_wd)
-        _items.append((r[0], r[1], r[2], r[5], _pd, _ed, _wd))
+        _items.append((r[0], r[1], r[2], r[5], _pd, _ed, _wd, r[7]))
     true_ret = verified_true_returns_batch(db, _items) if _items else {}
     calls = [r for r in rows if true_ret.get(r[0]) is not None]
 
