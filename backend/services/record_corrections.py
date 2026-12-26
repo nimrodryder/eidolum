@@ -197,6 +197,25 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Gave 698 Wall Street calls the up or down of their own rating",
+        "what": (
+            "In March and April 2026 our checker set the up or down of some Wall "
+            "Street calls from where the price target sat, not from the analyst's "
+            "rating, so a Buy whose target sat under the price was counted as a "
+            "call that the stock would fall. We gave these 698 calls the direction "
+            "of their own rating (318 up, 380 down) and checked their results again "
+            "from our stored prices. From 26 December a price target set on the "
+            "other side of the start price is no longer used: such a call is scored "
+            "only on whether the stock went the way the rating said. 660 results "
+            "changed (323 from wrong to right, 315 from right to wrong, 22 from "
+            "close to wrong). 5,850 similar calls whose prices or past scores need "
+            "a closer look were left as they were for review."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 698,
+    },
 ]
 
 
