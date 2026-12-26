@@ -22,14 +22,18 @@ class TestDirOutcomeFix(unittest.TestCase):
         import test_wallst_direction_check as twd
         from sqlalchemy import text
         twd.TestEndToEnd.setUp(self)
+        with self.engine.begin() as c:     # columns the 13-week fill reads (as in prod)
+            c.execute(text("ALTER TABLE predictions ADD COLUMN IF NOT EXISTS evaluation_deferred BOOLEAN"))
+            c.execute(text("ALTER TABLE predictions ADD COLUMN IF NOT EXISTS evaluation_deferred_reason TEXT"))
         with self.engine.begin() as c:     # row 4 as SAND was: Buy rating, stored neutral/miss, stock up
             c.execute(text("UPDATE predictions SET direction='neutral', outcome='miss', actual_return=25.44, "
                            "evaluation_summary='Target $24 on RDN — entry $17.69, ended at $22.19 +25.4% ✗' "
                            "WHERE id=4"))
 
     def _run(self, *a):
-        env = dict(os.environ, DATABASE_URL=os.environ["TEST_PG_DSN"])
-        env.pop("DATABASE_PUBLIC_URL", None)
+        # psycopg2 side (wf.connect prefers DATABASE_PUBLIC_URL) gets the DSN; the 13-week fill
+        # goes through SQLAlchemy (database.py reads DATABASE_URL) and gets the URL.
+        env = dict(os.environ, DATABASE_PUBLIC_URL=os.environ["TEST_PG_DSN"], DATABASE_URL=os.environ["TEST_PG_URL"])
         return subprocess.run([sys.executable, SCRIPT, *a], env=env, capture_output=True, text=True, timeout=120)
 
     def _row(self):
@@ -61,6 +65,8 @@ class TestDirOutcomeFix(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         p = self._run("apply", "--out", out, "--confirm", sha, "--max-rows", "1", "--approved-by", "t")
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        self.assertNotIn("FAILED", p.stdout + p.stderr)           # the 13-week fill ran
+        self.assertIn("13-week fill", p.stdout + p.stderr)
         r = self._row()
         self.assertEqual((r[0], r[1]), ("bullish", want))
         self.assertEqual(r[3][-1], {"hit": "✓", "near": "~", "miss": "✗"}[want])
@@ -70,6 +76,25 @@ class TestDirOutcomeFix(unittest.TestCase):
         r2 = self._row()
         self.assertEqual((r2[0], r2[1], r2[3]), (before[0], before[1], before[3]))
 
+    def test_writer_refuses_direction_without_result(self):
+        """The shared writer stops a plan that flips a scored call's direction alone."""
+        import psycopg2
+        import wallst_fix_2026_12_25 as wf
+        conn = psycopg2.connect(os.environ["TEST_PG_DSN"])
+        try:
+            before = self._row()
+            lone = [{"id": 4, "before": {"direction": "neutral"}, "after": {"direction": "bullish"}}]
+            with self.assertRaises(SystemExit) as e:
+                wf._write(conn, lone, "after")
+            self.assertIn("keep a result scored for the old direction", str(e.exception))
+            conn.rollback()
+            self.assertEqual(self._row(), before)
+            ok = [{"id": 4, "before": {"direction": "neutral", "outcome": "miss"},
+                   "after": {"direction": "bullish", "outcome": "miss"}}]       # outcome carried: allowed
+            self.assertEqual(wf._write(conn, ok, "after"), 1)
+        finally:
+            conn.rollback()     # never leave a lock behind for the next test's DROP TABLE
+            conn.close()
 
 if __name__ == "__main__":
     unittest.main()
