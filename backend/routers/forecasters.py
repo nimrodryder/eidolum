@@ -821,7 +821,13 @@ def get_accuracy_chart(request: Request, forecaster_id: int, db: Session = Depen
 
 def _get_preds(fid, page, limit, filter_type, sector, db):
     """Single fast query for paginated predictions."""
+    from utils.list_depth import clip_to_depth, profile_max_rows
     offset = (page - 1) * limit
+    # Optional depth cap on one expert's list (PUBLIC_PROFILE_MAX_ROWS, off
+    # by default): past it the page is empty.
+    limit = clip_to_depth(offset, limit, profile_max_rows())
+    if limit <= 0:
+        return []
     # Always hide legacy YouTube rows missing source_timestamp_seconds
     # — they're not countable until the backfill worker fills the
     # timestamp. The helper writes p.-aliased since the main query

@@ -452,10 +452,14 @@ def analyst_predictions(
     name: str,
     outcome: str = Query(None),
     ticker: str = Query(None),
-    limit: int = Query(50, le=200),
-    offset: int = Query(0),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
+    from utils.list_depth import PROFILE_MAX_PAGE, clip_to_depth, profile_max_rows
+    cap = profile_max_rows()
+    if cap:
+        limit = clip_to_depth(offset, min(limit, PROFILE_MAX_PAGE), cap)
     f = db.query(Forecaster).filter(func.lower(Forecaster.name) == name.lower()).first()
     if not f:
         f = db.query(Forecaster).filter(func.lower(Forecaster.handle) == name.lower()).first()
@@ -473,6 +477,8 @@ def analyst_predictions(
         query = query.filter(Prediction.ticker == ticker.upper())
 
     total = query.count()
+    if limit <= 0:
+        return {"total": total, "predictions": []}
     preds = query.order_by(Prediction.prediction_date.desc().nullslast()).offset(offset).limit(limit).all()
 
     return {

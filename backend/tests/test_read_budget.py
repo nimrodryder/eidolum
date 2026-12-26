@@ -186,7 +186,8 @@ class TestWatchModeAndCheckPage(unittest.TestCase):
     """Watch mode counts but never refuses; the admin page sees the counts."""
 
     def _mw(self, per_hour, mode):
-        return ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(per_hour, clock=Clock()), mode=mode)
+        return ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(per_hour, clock=Clock()), mode=mode,
+                                    saver=lambda pieces: None)
 
     def test_watch_never_refuses(self):
         mw = self._mw(2, "watch")
@@ -222,7 +223,7 @@ class TestWatchModeAndCheckPage(unittest.TestCase):
         _run(mw, _scope(headers={"x-forwarded-for": "203.0.113.5"}))
         req = Request(_scope(path="/api/admin/client-address", headers={"x-forwarded-for": "203.0.113.5"}))
         with patch.object(client_address, "_is_admin_request", return_value=True):
-            out = client_address.client_address(req)
+            out = client_address.client_address(req, db=None)
         self.assertIs(read_budget.current_budget, mw.budget)
         self.assertEqual(out["budget"]["mode"], "watch")
         self.assertEqual(out["budget"]["per_hour"], 10)
@@ -246,3 +247,177 @@ class TestDayHistory(unittest.TestCase):
         last = rows[1]                           # hour 29: 4 + 1 requests
         self.assertEqual((last["visitors"], last["busiest"], last["busiest_who"], last["over"]),
                          (2, 4, "203.0.113.x", 1))
+
+
+def _mem_db():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from models import Config
+    engine = create_engine("sqlite://")
+    Config.__table__.create(engine)
+    return sessionmaker(bind=engine)()
+
+
+class TestDeepAndBots(unittest.TestCase):
+    def test_deep_reads(self):
+        from middleware.read_budget import is_deep
+        self.assertTrue(is_deep("/api/forecaster/12", b"page=2&limit=25"))
+        self.assertTrue(is_deep("/api/forecaster/by-slug/dan-ives", b"page=3"))
+        self.assertFalse(is_deep("/api/forecaster/12", b"limit=100"))
+        self.assertFalse(is_deep("/api/forecaster/12/sectors", b"page=5"))
+        self.assertTrue(is_deep("/api/analysts/JP%20Morgan/predictions", b"offset=200"))
+        self.assertFalse(is_deep("/api/analysts/JP%20Morgan/predictions", b"offset=0"))
+        self.assertTrue(is_deep("/api/predictions/recent", b"page=2"))
+        self.assertFalse(is_deep("/api/predictions/recent", b"page=abc"))
+        self.assertFalse(is_deep("/api/leaderboard", b"page=9"))
+
+    def test_bot_names(self):
+        from middleware.read_budget import bot_name
+        gb = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+        self.assertEqual(bot_name(gb), "googlebot")
+        self.assertEqual(bot_name("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)"), "gptbot")
+        self.assertIsNone(bot_name("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"))
+        self.assertIsNone(bot_name(""))
+
+    def test_hour_line_counts(self):
+        b = HourlyBudget(100, clock=Clock())
+        b.take("203.0.113.5", deep=True)
+        b.take("203.0.113.5")
+        b.take("66.249.66.1", bot="googlebot")
+        line = b.history()[0]
+        self.assertEqual((line["requests"], line["deep"], line["bots"]), (3, 1, 1))
+        self.assertEqual(b.busiest(5)[1], {"who": "66.249.66.x", "requests": 1, "bot": "googlebot"})
+
+    def test_middleware_counts_deep_and_bot(self):
+        saved = []
+        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(100, clock=Clock()), mode="watch",
+                                  saver=saved.extend)
+        scope = _scope(path="/api/forecaster/7", headers={"x-forwarded-for": "203.0.113.5",
+                                                          "user-agent": "bingbot/2.0"})
+        scope["query_string"] = b"page=4"
+        _run(mw, scope)
+        line = mw.budget.history()[0]
+        self.assertEqual((line["deep"], line["bots"]), (1, 1))
+
+
+class TestSavedHours(unittest.TestCase):
+    """The day table survives a restart: lines are saved and joined."""
+
+    def test_lines_due_every_ten_minutes_and_at_hour_end(self):
+        clock = Clock(7200.0)
+        b = HourlyBudget(100, clock=clock)
+        b.take("203.0.113.5")
+        self.assertEqual(b.pop_due(), [])            # nothing before 10 minutes
+        clock.t += 601
+        b.take("203.0.113.5")
+        due = b.pop_due()
+        self.assertEqual(len(due), 1)
+        self.assertEqual((due[0]["hour_start"], due[0]["requests"], due[0]["proc"]), (7200, 2, 7200))
+        clock.t = 7200 + 3600 + 5                     # next hour
+        b.take("198.51.100.1")
+        due = b.pop_due()
+        self.assertEqual([d["hour_start"] for d in due], [7200])
+        self.assertEqual(due[0]["requests"], 2)
+
+    def test_restart_keeps_the_day(self):
+        db = _mem_db()
+        from services import read_budget_store as store
+        h = 1_800_000_000 - (1_800_000_000 % 3600)
+        # Process A: two hours, the second cut by a restart.
+        store.save_pieces(db, [
+            {"hour_start": h - 3600, "proc": 1, "visitors": 5, "requests": 50, "busiest": 30,
+             "busiest_who": "203.0.113.x", "over": 0, "deep": 4, "bots": 2},
+            {"hour_start": h, "proc": 1, "visitors": 3, "requests": 20, "busiest": 10,
+             "busiest_who": "198.51.100.x", "over": 0, "deep": 0, "bots": 0},
+        ], now=h + 100)
+        # A saves its line for hour h again later (replaces, does not add).
+        store.save_pieces(db, [{"hour_start": h, "proc": 1, "visitors": 4, "requests": 25,
+                                "busiest": 12, "busiest_who": "198.51.100.x", "over": 0}], now=h + 700)
+        # Process B starts in hour h.
+        live = [{"hour_start": h, "proc": 2, "visitors": 2, "requests": 900, "busiest": 800,
+                 "busiest_who": "192.0.2.x", "busiest_bot": "googlebot", "over": 0, "current": True}]
+        rows = store.merged_hours(store.saved_pieces(db), live, now=h + 1200)
+        self.assertEqual([r["hour_start"] for r in rows], [h, h - 3600])
+        now_row = rows[0]
+        self.assertEqual((now_row["visitors"], now_row["requests"], now_row["busiest"],
+                          now_row["busiest_who"], now_row["busiest_bot"], now_row["parts"]),
+                         (6, 925, 800, "192.0.2.x", "googlebot", 2))
+        self.assertTrue(now_row.get("current"))
+        self.assertEqual((rows[1]["deep"], rows[1]["bots"], rows[1]["parts"]), (4, 2, 1))
+
+    def test_old_lines_dropped_and_bad_value_ignored(self):
+        db = _mem_db()
+        from models import Config
+        from services import read_budget_store as store
+        db.add(Config(key=store.KEY, value="not json"))
+        db.commit()
+        self.assertEqual(store.saved_pieces(db), [])
+        now = 1_800_000_000
+        store.save_pieces(db, [{"hour_start": now - 50 * 3600, "proc": 1, "requests": 1},
+                               {"hour_start": now - 3600, "proc": 1, "requests": 1}], now=now)
+        self.assertEqual([r["hour_start"] for r in store.saved_pieces(db)], [now - 3600])
+
+    def test_saved_line_holds_no_full_address(self):
+        b = HourlyBudget(100, clock=Clock())
+        b.take("203.0.113.57")
+        b.take("203.0.113.57", bot="googlebot")
+        text = repr(b.piece(b.history()[0]))
+        self.assertNotIn("203.0.113.57", text)
+        self.assertIn("203.0.113.x", text)
+
+    def test_worker_saves_nothing(self):
+        b = HourlyBudget(100, clock=Clock())
+        b._due.append(b.piece(b._summary()))     # an hour with no requests
+        self.assertEqual(b.pop_due(), [])
+
+    def test_check_page_joins_saved_hours(self):
+        from middleware import read_budget
+        from routers import client_address
+        from services import read_budget_store as store
+        db = _mem_db()
+        clock = Clock(1_800_000_000.0)
+        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(10, clock=clock), mode="watch",
+                                  saver=lambda p: None)
+        h = int(clock.t - clock.t % 3600)
+        store.save_pieces(db, [{"hour_start": h - 7200, "proc": 1, "visitors": 9, "requests": 99,
+                                "busiest": 70, "busiest_who": "203.0.113.x", "over": 1}], now=clock.t)
+        _run(mw, _scope(headers={"x-forwarded-for": "198.51.100.4"}))
+        req = Request(_scope(path="/api/admin/client-address"))
+        with patch.object(client_address, "_is_admin_request", return_value=True):
+            out = client_address.client_address(req, db=db)
+        hours = out["budget"]["hours"]
+        self.assertIs(read_budget.current_budget, mw.budget)
+        self.assertEqual([r["hour_start"] for r in hours], [h, h - 7200])
+        self.assertTrue(hours[0]["current"])
+        self.assertEqual(hours[1]["over"], 1)
+        self.assertTrue(out["budget"]["hours_saved"])
+
+    def test_background_save_never_raises(self):
+        from services import read_budget_store as store
+        with patch("database.BgSessionLocal", side_effect=RuntimeError("no db")):
+            store.save_pieces_safely([{"hour_start": 0, "proc": 1, "requests": 1}])
+
+
+class TestProfileDepthCap(unittest.TestCase):
+    def test_clip(self):
+        from utils.list_depth import clip_to_depth, profile_max_rows
+        self.assertEqual(clip_to_depth(0, 100, 0), 100)
+        self.assertEqual(clip_to_depth(950, 100, 1000), 50)
+        self.assertEqual(clip_to_depth(1000, 25, 1000), 0)
+        with patch.dict(os.environ, {"PUBLIC_PROFILE_MAX_ROWS": ""}):
+            self.assertEqual(profile_max_rows(), 0)      # off by default
+        with patch.dict(os.environ, {"PUBLIC_PROFILE_MAX_ROWS": "1000"}):
+            self.assertEqual(profile_max_rows(), 1000)
+        with patch.dict(os.environ, {"PUBLIC_PROFILE_MAX_ROWS": "x"}):
+            self.assertEqual(profile_max_rows(), 0)
+
+    def test_profile_page_past_cap_is_empty_without_a_query(self):
+        from routers.forecasters import _get_preds
+
+        class NoDb:
+            def execute(self, *a, **k):
+                raise AssertionError("no query past the cap")
+
+        with patch.dict(os.environ, {"PUBLIC_PROFILE_MAX_ROWS": "1000"}):
+            self.assertEqual(_get_preds(5, 41, 25, None, None, NoDb()), [])
+            self.assertEqual(_get_preds(5, 11, 100, None, None, NoDb()), [])
