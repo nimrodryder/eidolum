@@ -72,6 +72,16 @@ class TestAllGroups(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(self._q("SELECT id, direction, outcome, evaluation_summary FROM predictions ORDER BY id"),
                          before)
+        # a skip list that names the only selected row: refused with nothing written, no backup
+        skip = os.path.join(out, "skip.txt")
+        open(skip, "w").write("50\n")
+        p = self._run("--apply", out, "--confirm", sha, "--approved-by", "t", "--groups", "agree_wrong_side_target",
+                      "--skip-ids", skip, "--max-rows", "1")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("0 rows selected", p.stderr + p.stdout)
+        self.assertEqual(self._q("SELECT id, direction, outcome, evaluation_summary FROM predictions ORDER BY id"),
+                         before)
+        self.assertFalse([f for f in os.listdir(out) if f.startswith("backup_")])
         p = self._run("--apply", out, "--confirm", sha, "--approved-by", "t", "--groups", "agree_wrong_side_target",
                       "--max-rows", "1")
         self.assertEqual(p.returncode, 0, p.stderr[-3000:])

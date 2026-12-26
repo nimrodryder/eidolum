@@ -68,7 +68,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-26.12"
+SCRIPT_VERSION = "2026-12-26.13"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -575,8 +575,10 @@ def impact(cur, rows, plan):
 wf.COLUMNS.setdefault("direction", "text")       # wf._write casts by this map
 FIX = "wallst-direction"
 REASON = {
-    "agree_rescore": ("Verdict rebuilt from stored prices under today's rule: the target sits on the other side of "
-                      "the entry from the call's own rating, so the call is scored on its direction only."),
+    "agree_rescore": ("Verdict rebuilt from stored prices at the call date's price scale under today's rule. The "
+                      "stored verdict compared the target with an entry price on another scale, or the target sits "
+                      "on the other side of the entry from the call's own rating (then the call is scored on its "
+                      "direction only)."),
     "direction_rating": ("Direction set to the call's own rating (it had been set from the target against an old "
                          "entry price, 2026-03-29..04-11); verdict, return and alpha rebuilt from stored prices."),
     "direction_rating_only": ("Direction set to the call's own rating (it had been set from the target against an "
@@ -753,6 +755,21 @@ def select_groups(plan, groups):
 
 GROUPS = [None]
 MAX_ROWS = [None]
+SKIP_IDS = [None]       # file of ids to leave out (wallst_scale_check skip list)
+
+
+def skip_ids(plan, path):
+    """Drop the listed ids (and their 13-week rows) from the plan; returns
+    (plan, skipped count, file sha256). The file is one id per line."""
+    if not path:
+        return plan, 0, None
+    path = os.path.expanduser(path)
+    with open(path) as fh:
+        ids = {int(x) for x in fh.read().split() if x.strip()}
+    keep = [c for c in plan["changes"] if c["id"] not in ids]
+    left = {c["id"] for c in keep}
+    return (dict(plan, changes=keep, alpha13w=[x for x in plan["alpha13w"] if x["prediction_id"] in left]),
+            len(plan["changes"]) - len(keep), wf.sha256_file(path))
 
 
 def apply(run_dir, confirm, approved_by):
@@ -769,6 +786,11 @@ def apply(run_dir, confirm, approved_by):
     with gzip.open(pp, "rt") as fh:
         plan = json.load(fh)
     plan = select_groups(plan, GROUPS[0])
+    plan, skipped, skip_sha = skip_ids(plan, SKIP_IDS[0])
+    if SKIP_IDS[0]:
+        wf.log(f"left out {skipped} rows listed in {SKIP_IDS[0]} (sha256 {skip_sha})")
+    if not plan["changes"]:
+        sys.exit("0 rows selected (groups and skip list); nothing written")
     if MAX_ROWS[0] is not None and len(plan["changes"]) > MAX_ROWS[0]:
         sys.exit(f"{len(plan['changes'])} rows selected, more than the approved {MAX_ROWS[0]}; nothing written")
     wf.log(f"selected {len(plan['changes'])} rows, {len(plan['alpha13w'])} alpha_13w rows; groups {GROUPS[0] or 'all'}")
@@ -776,7 +798,8 @@ def apply(run_dir, confirm, approved_by):
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bp = os.path.join(run_dir, f"backup_{ts}.json.gz")
     with gzip.open(bp, "wt") as fh:          # backup before the write
-        json.dump({"plan_sha256": sha, "written_utc": ts, "groups": GROUPS[0], "changes": plan["changes"],
+        json.dump({"plan_sha256": sha, "written_utc": ts, "groups": GROUPS[0],
+                   "skip_ids_sha256": skip_sha, "skipped": skipped, "changes": plan["changes"],
                    "alpha13w": plan["alpha13w"]},
                   fh, default=str)
     at = _now()
@@ -941,12 +964,14 @@ def main():
     ap.add_argument("--all-groups", action="store_true",
                     help="dry run: plan every held group our prices can rebuild, each change labelled with its group")
     ap.add_argument("--groups", help="with --apply: comma-separated groups to write (default: the whole plan)")
+    ap.add_argument("--skip-ids", help="with --apply: file of ids to leave out (one per line)")
     ap.add_argument("--max-rows", type=int, help="with --apply: stop without writing if more rows are selected")
     a = ap.parse_args()
     global REFRESH_STATS
     REFRESH_STATS = a.refresh_stats
     GROUPS[0] = [g.strip() for g in a.groups.split(",") if g.strip()] if a.groups else None
     MAX_ROWS[0] = a.max_rows
+    SKIP_IDS[0] = a.skip_ids
     if a.apply:
         return apply(a.apply, a.confirm, a.approved_by)
     if a.undo:

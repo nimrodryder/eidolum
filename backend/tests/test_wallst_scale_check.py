@@ -1,0 +1,79 @@
+"""Files-only scale check of a direction plan (12-26): a rebuilt entry that the
+call's own target contradicts is held; a confirmed split scale is kept."""
+import csv
+import gzip
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from scripts import wallst_scale_check_2026_12_26 as sc  # noqa: E402
+
+
+def _change(i, group, before_out, after_out, summary, direction="bullish"):
+    return {"id": i, "kind": "direction_rating", "group": group,
+            "before": {"direction": "bearish", "outcome": before_out, "actual_return": 1.0},
+            "after": {"direction": direction, "outcome": after_out, "actual_return": 1.0,
+                      "evaluation_summary": summary}}
+
+
+class ScaleCheck(unittest.TestCase):
+    def test_judge(self):
+        self.assertEqual(sc.judge(103, 80.48, 8.05), "held")          # COL 217726: target fits stored
+        self.assertEqual(sc.judge(25, 333.2, 16.66), "ours_fits")     # LPI: 1-for-20 split, target fits ours
+        self.assertEqual(sc.judge(30, 29, 31), "same_scale")
+        self.assertEqual(sc.judge(None, 80, 8), "no_target")
+        self.assertEqual(sc.judge(10, None, 8), "no_price")
+
+    def test_summary_prices(self):
+        self.assertEqual(sc.summary_prices("Target $103 on COL — entry $8.05, ended at $9.09 +12.9% ✓"), (8.05, 9.09))
+        self.assertEqual(sc.summary_prices("Called BULL on X at $1,761.40, stock moved to $3,204.40 (+81.9%) ✓"),
+                         (1761.4, 3204.4))
+
+    def test_run(self):
+        d = tempfile.mkdtemp()
+        changes = [
+            _change(1, "main|stored_differs:entry_differs_and_explains", "hit", "hit",
+                    "Called BULL on COL at $8.05, stock moved to $9.09 (+12.9%) ✓"),
+            _change(2, "main|stored_differs:rule_or_threshold", "near", "miss",
+                    "Target $25 on LPI — entry $16.66, ended at $12.24 -26.5% ✗"),
+            {"id": 3, "kind": "direction_rating_only", "group": "boot_direction_only",
+             "before": {"direction": "neutral"}, "after": {"direction": "bullish"}},
+        ]
+        with gzip.open(os.path.join(d, "plan_direction.json.gz"), "wt") as fh:
+            json.dump({"changes": changes, "alpha13w": []}, fh)
+        rows = [
+            {"id": 1, "ticker": "COL", "old_direction": "bearish", "new_direction": "bullish", "old_outcome": "hit",
+             "hold": "", "target": "103", "entry": "80.48"},
+            {"id": 2, "ticker": "LPI", "old_direction": "bearish", "new_direction": "bullish", "old_outcome": "near",
+             "hold": "", "target": "25", "entry": "333.2"},
+            {"id": 3, "ticker": "K", "old_direction": "neutral", "new_direction": "bullish", "old_outcome": "hit",
+             "hold": "", "target": "60", "entry": "61"},
+            {"id": 4, "ticker": "Z", "old_direction": "bearish", "new_direction": "bullish", "old_outcome": "hit",
+             "hold": "cannot_rebuild:no_bars", "target": "9", "entry": "8"},
+            {"id": 5, "ticker": "Y", "old_direction": "bullish", "new_direction": "bullish", "old_outcome": "delisted",
+             "hold": "cannot_rebuild:no_price", "target": "9", "entry": "8"},
+        ]
+        keys = ["id", "ticker", "old_direction", "new_direction", "old_outcome", "hold", "target", "entry", "context"]
+        with gzip.open(os.path.join(d, "plan.csv.gz"), "wt", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
+            w.writeheader()
+            w.writerows(rows)
+        out = os.path.join(d, "out")
+        res = sc.run(d, out)
+        self.assertEqual(open(os.path.join(out, "skip_ids.txt")).read(), "1\n")
+        self.assertEqual(res["held_rows"], 1)
+        self.assertEqual(res["rows_left_to_write"], 2)
+        self.assertEqual(res["outcome_changes_left"], 1)
+        self.assertEqual(res["by_group"]["boot_direction_only"], {"direction_only": 1})
+        cb = res["cannot_rebuild"]
+        self.assertEqual((cb["rows"], cb["direction_contradicts_rating"], cb["counted_verdict"],
+                          cb["counted_and_direction_contradicts"]), (2, 1, 1, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
