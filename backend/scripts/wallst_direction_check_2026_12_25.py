@@ -68,7 +68,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-26.10"
+SCRIPT_VERSION = "2026-12-26.11"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -226,6 +226,7 @@ def load(cur):
                p.window_days, p.prediction_date::date AS prediction_date,
                p.evaluation_date::date AS evaluation_date, p.evaluated_at::date AS evaluated_day,
                {created} AS created_day, LEFT(COALESCE(p.evaluation_summary, ''), 300) AS summary,
+               p.evaluation_summary AS summary_full,
                {dup} AS is_copy, {dup_of} AS duplicate_of_id, ({vis}) AS visible,
                COALESCE(p.prediction_category, 'ticker_call') AS prediction_category,
                COALESCE(p.sector, '') AS sector
@@ -361,10 +362,16 @@ def build_plan(cur, mism, splits):
                     from services.call_alpha import call_alpha
                     from services.eval_caps import bounded_return
                     ret = bounded_return(-res["raw_move"] if new == "bearish" else res["raw_move"], r["window_days"])
+                    from jobs.historical_evaluator import _build_summary
                     line["before"] = {"direction": r["direction"], "outcome": r["outcome"],
-                                      "actual_return": wf.f(r["actual_return"]), "alpha": wf.f(r["alpha"])}
+                                      "actual_return": wf.f(r["actual_return"]), "alpha": wf.f(r["alpha"]),
+                                      "evaluation_summary": r.get("summary_full")}
+                    # the sentence the API shows next to the result is rebuilt with it
+                    # (12-26: plan c2c7f949 left 578 contradicting sentences)
                     line["after"] = {"direction": new, "outcome": res["outcome"], "actual_return": ret,
-                                     "alpha": call_alpha(new, ret, wf.f(r["sp500_return"]))}
+                                     "alpha": call_alpha(new, ret, wf.f(r["sp500_return"])),
+                                     "evaluation_summary": _build_summary(r["ticker"], new, res["outcome"], res["entry"],
+                                                                          res["exit"], res["target_used"], ret)}
                     if not line["rebuilt_old_matches_stored"] and not line["hold"]:
                         # the rebuild disagrees with the stored verdict even
                         # with the OLD direction: a verdict change here would
