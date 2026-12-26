@@ -40,7 +40,7 @@ import random
 import re
 from collections import Counter, defaultdict
 
-SCRIPT_VERSION = "2026-12-26.1"
+SCRIPT_VERSION = "2026-12-26.2"
 SCALE_GAP = 1.5          # our entry vs stored entry, either way
 FIT_FACTOR = 2.0         # the target must fit the stored entry this much better
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
@@ -87,13 +87,17 @@ def sha256(path):
     return h.hexdigest()
 
 
-def run(run_dir, out):
+def run(run_dir, out, plan_path=None, csv_path=None):
+    """plan_path: a plan whose 'after' carries the rebuilt sentence (default
+    RUN/plan_direction.json.gz; for the written plan c2c7f949 that is
+    run6-summary/summary_plan.json.gz). csv_path: default RUN/plan.csv.gz."""
     run_dir = os.path.expanduser(run_dir)
     os.makedirs(out, exist_ok=True)
-    pp = os.path.join(run_dir, "plan_direction.json.gz")
+    pp = os.path.expanduser(plan_path) if plan_path else os.path.join(run_dir, "plan_direction.json.gz")
     with gzip.open(pp, "rt") as fh:
         plan = json.load(fh)
-    with gzip.open(os.path.join(run_dir, "plan.csv.gz"), "rt", newline="") as fh:
+    cp = os.path.expanduser(csv_path) if csv_path else os.path.join(run_dir, "plan.csv.gz")
+    with gzip.open(cp, "rt", newline="") as fh:
         rows = {int(r["id"]): r for r in csv.DictReader(fh)}
 
     verdicts, by_group, flagged, planned = Counter(), defaultdict(Counter), [], defaultdict(list)
@@ -109,7 +113,8 @@ def run(run_dir, out):
         by_group[g][v] += 1
         line = {"id": c["id"], "ticker": r.get("ticker"), "group": g,
                 "dir": f"{c['before'].get('direction')}>{c['after'].get('direction')}",
-                "outcome": f"{c['before'].get('outcome')}>{c['after'].get('outcome')}",
+                "outcome": (f"{r['old_outcome']}>{r.get('new_outcome')}" if r.get("new_outcome")
+                            else f"{c['before'].get('outcome')}>{c['after'].get('outcome')}"),
                 "target": r.get("target"), "stored_entry": r.get("entry"), "our_entry": ours, "our_exit": ours_exit,
                 "return": f"{c['before'].get('actual_return')}>{c['after'].get('actual_return')}",
                 "check": v, "context": (r.get("context") or "")[:110]}
@@ -132,14 +137,24 @@ def run(run_dir, out):
               "counted_verdict": sum(1 for r in cb if r["old_outcome"] in SCORED),
               "counted_and_direction_contradicts": sum(1 for r in cb if r["old_outcome"] in SCORED
                                                        and r["old_direction"] != r["new_direction"]),
+              "counted_by_outcome": dict(Counter(r["old_outcome"] for r in cb if r["old_outcome"] in SCORED)),
               "by_reason_x_direction": {}}
+    byf = defaultdict(Counter)
+    for r in cb:
+        if r["old_outcome"] in SCORED:
+            byf[r.get("forecaster_id")][r["old_outcome"]] += 1
+    with open(os.path.join(out, "cannot_rebuild_by_forecaster.csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["forecaster_id", "scored", "hit", "near", "miss"])
+        for fid, n in sorted(byf.items(), key=lambda x: -sum(x[1].values())):
+            w.writerow([fid, sum(n.values()), n["hit"] + n["correct"], n["near"], n["miss"] + n["incorrect"]])
     for r in cb:
         k = f"{r['hold']}|{'contradicts' if r['old_direction'] != r['new_direction'] else 'matches'}" \
             f"|{'counted' if r['old_outcome'] in SCORED else 'not_counted'}"
         cannot["by_reason_x_direction"][k] = cannot["by_reason_x_direction"].get(k, 0) + 1
 
     flagged_changes = Counter(x["outcome"] for x in flagged)
-    res = {"script": SCRIPT_VERSION, "plan_sha256": sha256(pp), "planned_rows": len(plan["changes"]),
+    res = {"script": SCRIPT_VERSION, "plan_file": pp, "plan_sha256": sha256(pp), "csv_sha256": sha256(cp), "planned_rows": len(plan["changes"]),
            "checked_rebuilt_rows": sum(verdicts.values()), "result": dict(verdicts),
            "held_rows": len(skip), "held_outcome_changes": dict(flagged_changes.most_common()),
            "held_by_group": {g: n["held"] for g, n in by_group.items() if n["held"]},
@@ -167,8 +182,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--plan", help="plan file with the rebuilt sentences (default RUN/plan_direction.json.gz)")
+    ap.add_argument("--csv", help="plan.csv.gz with target and stored entry (default RUN/plan.csv.gz)")
     a = ap.parse_args()
-    print(json.dumps(run(a.run, os.path.expanduser(a.out)), indent=1))
+    print(json.dumps(run(a.run, os.path.expanduser(a.out), a.plan, a.csv), indent=1))
 
 
 if __name__ == "__main__":

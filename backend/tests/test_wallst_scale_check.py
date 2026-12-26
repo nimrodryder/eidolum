@@ -70,6 +70,17 @@ class ScaleCheck(unittest.TestCase):
         self.assertEqual(res["rows_left_to_write"], 2)
         self.assertEqual(res["outcome_changes_left"], 1)
         self.assertEqual(res["by_group"]["boot_direction_only"], {"direction_only": 1})
+        self.assertTrue(os.path.exists(os.path.join(out, "cannot_rebuild_by_forecaster.csv")))
+        # a written plan's sentence file (summary fix shape: outcome in before and after) via --plan
+        sp = os.path.join(d, "summary_plan.json.gz")
+        with gzip.open(sp, "wt") as fh:
+            json.dump({"changes": [{"id": 1, "kind": "summary",
+                                    "before": {"outcome": "hit", "evaluation_summary": "old"},
+                                    "after": {"outcome": "hit", "evaluation_summary":
+                                              "Called BULL on COL at $8.05, stock moved to $9.09 (+12.9%) ✓"}}]}, fh)
+        res2 = sc.run(d, os.path.join(d, "out2"), plan_path=sp)
+        self.assertEqual(res2["held_rows"], 1)
+        self.assertEqual(res2["held_outcome_changes"], {"hit>hit": 1})
         cb = res["cannot_rebuild"]
         self.assertEqual((cb["rows"], cb["direction_contradicts_rating"], cb["counted_verdict"],
                           cb["counted_and_direction_contradicts"]), (2, 1, 1, 1))
