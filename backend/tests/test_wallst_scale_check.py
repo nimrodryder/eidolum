@@ -26,6 +26,9 @@ class ScaleCheck(unittest.TestCase):
         self.assertEqual(sc.judge(103, 80.48, 8.05), "held")          # COL 217726: target fits stored
         self.assertEqual(sc.judge(25, 333.2, 16.66), "ours_fits")     # LPI: 1-for-20 split, target fits ours
         self.assertEqual(sc.judge(30, 29, 31), "same_scale")
+        # a 1.2-1.5x gap is judged, not passed (Yahoo sample 12-26): WCN 262915 and KRC 279593
+        self.assertEqual(sc.judge(41, 25.09, 18.1, "bullish"), "unclear_both")
+        self.assertEqual(sc.judge(49, 48.1, 34.36, "bullish"), "unclear_both")
         self.assertEqual(sc.judge(None, 80, 8), "no_target")
         self.assertEqual(sc.judge(10, None, 8), "no_price")
         # side sign first (run7): a Buy with target above ours, below stored -> ours (CLNN 45555)

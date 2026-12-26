@@ -40,9 +40,9 @@ import random
 import re
 from collections import Counter, defaultdict
 
-SCRIPT_VERSION = "2026-12-26.5"
+SCRIPT_VERSION = "2026-12-26.6"
 SIDE_TOL = 0.03         # a target within 3% of the entry counts as on either side
-SCALE_GAP = 1.5          # our entry vs stored entry, either way
+SCALE_GAP = 1.2          # our entry vs stored entry, either way (.6: was 1.5; WCN 262915 at 1.39x was off scale)
 FIT_FACTOR = 2.0         # the target must fit the stored entry this much better
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 _MONEY = r"\$([0-9][0-9,]*\.?[0-9]*)"
