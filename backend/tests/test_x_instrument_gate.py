@@ -258,3 +258,10 @@ class InsertTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_empty_coin_list_passes_everything(monkeypatch):
+    from services import x_instrument_gate as g
+    monkeypatch.setattr(g, "_COIN_LIST", {})
+    r = g.check_x_instrument("BTC", "BTC/USDT long, crypto bull to 150k", 150000.0, None)
+    assert r.hold is False and "unavailable" in r.detail
