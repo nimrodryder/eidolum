@@ -814,7 +814,7 @@ def main():
     with gzip.open(os.path.join(out, "plan.csv.gz"), "wt", newline="") as fh:
         import csv
         keys = ["id", "forecaster_id", "ticker", "source", "old_direction", "new_direction", "old_outcome",
-                "new_outcome", "rebuilt_old_outcome", "status", "hold", "writer_fit", "target", "entry", "context"]
+                "new_outcome", "rebuilt_old_outcome", "status", "hold", "split_scale", "writer_fit", "target", "entry", "context"]
         w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         w.writeheader()
         w.writerows(plan)

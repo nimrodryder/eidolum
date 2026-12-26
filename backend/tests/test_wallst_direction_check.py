@@ -185,6 +185,12 @@ class TestEndToEnd(unittest.TestCase):
         self.assertTrue(s["split_scale"])
         self.assertEqual(s["plan"]["split_scale"], {"rating_and_target_agree_at_call_scale|in_plan": 1})
         self.assertNotIn("target_far_from_entry_split_suspect", s["plan"]["holds"])
+        import csv
+        import gzip
+        rows = list(csv.DictReader(gzip.open(os.path.join(out, "plan.csv.gz"), "rt")))
+        spl = [r for r in rows if r["ticker"] == "SPL"]
+        self.assertEqual([(r["split_scale"], r["new_direction"], r["new_outcome"]) for r in spl],
+                         [("rating_and_target_agree_at_call_scale", "bearish", "miss")])
 
     def _run(self, *args):
         env = dict(os.environ, DATABASE_URL=os.environ["TEST_PG_DSN"])
