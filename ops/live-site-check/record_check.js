@@ -32,6 +32,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const ov = await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     const i = t.search(/26 Dec|Dec(ember)? 26|2026-12-26|26\/12/);
     await p.screenshot({ path: `shots/record_${theme}_${w}.png`, fullPage: true });
+    for (const title of ['Checked again 6,466 calls', 'Gave 698 Wall Street calls']) {
+      const j = t.indexOf(title);
+      console.log(JSON.stringify({ rec_title: { theme, w, title, found: j >= 0, text: j >= 0 ? t.slice(Math.max(0, j - 40), j + 900).replace(/\s+/g, ' ') : '' } }));
+    }
     console.log(JSON.stringify({ rec_page: { theme, w, status: r && r.status(), overflow: ov, has_dec26: i >= 0,
       count_dec26: (t.match(/26 Dec|Dec(ember)? 26|2026-12-26|26\/12/g) || []).length,
       around: i >= 0 ? t.slice(Math.max(0, i - 100), i + 1400).replace(/\s+/g, ' ') : t.slice(0, 1200).replace(/\s+/g, ' '),
