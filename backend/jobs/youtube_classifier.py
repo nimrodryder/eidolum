@@ -4545,7 +4545,10 @@ def insert_youtube_prediction(
                     spot_price = _q.get("_current") if _q else None
                 except Exception:
                     spot_price = None
-            checked = sanity_check_target(spot_price, target_price, window_days, direction=direction)
+            # "far": keep storing a target set a little on the other side; the
+            # scorer drops it at scoring time (services/target_sanity, 12-26).
+            checked = sanity_check_target(spot_price, target_price, window_days, direction=direction,
+                                          wrong_side_rule="far")
             if spot_price is not None and checked is None:
                 log.info(
                     "[YT-CLF] Bug-4 sanity reject: %s target=%s spot=%s window=%sd → direction-only",
