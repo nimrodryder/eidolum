@@ -49,6 +49,8 @@ SPLIT_TOL = 0.03
 SPLIT_LISTED_DAYS = 4          # split table date within this many days of the jump
 _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
 _JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio close/prev)])
+_JUMP_CHUNK = 200              # tickers per jump query
+_JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
 _HIT = ("hit", "correct")
 
 
@@ -87,11 +89,20 @@ def _as_date(d):
 
 def _split_jumps(db, tickers) -> dict:
     """{ticker: [(bar_date, ratio)]} of lasting split-sized jumps in price_bars.
-    One query for the tickers not cached; a failure leaves them without jumps."""
-    from sqlalchemy import text as _t
+    One query per 200 tickers not cached; a failure leaves them without jumps."""
     now = time.time()
     want = sorted({t for t in tickers if t})
     miss = [t for t in want if t not in _JUMP_CACHE or now - _JUMP_CACHE[t][0] > _JUMP_TTL]
+    for i in range(0, len(miss), _JUMP_CHUNK):
+        _load_jumps(db, miss[i:i + _JUMP_CHUNK], now)
+    return {t: _JUMP_CACHE.get(t, (0, []))[1] for t in want}
+
+
+def _load_jumps(db, miss, now) -> None:
+    """One query for a chunk of tickers; a failure is counted and leaves them
+    without jumps (the old display rule) until the next try."""
+    global _JUMP_FAILURES
+    from sqlalchemy import text as _t
     if miss:
         found = {t: [] for t in miss}
         try:
@@ -111,12 +122,12 @@ def _split_jumps(db, tickers) -> dict:
                 if r:
                     found.setdefault(tk, []).append((_as_date(d), r))
         except Exception:
-            return {t: _JUMP_CACHE.get(t, (0, []))[1] for t in want}
+            _JUMP_FAILURES += 1
+            return
         if len(_JUMP_CACHE) > 50000:
             _JUMP_CACHE.clear()
         for t in miss:
             _JUMP_CACHE[t] = (now, sorted(found.get(t, [])))
-    return {t: _JUMP_CACHE[t][1] for t in want}
 
 
 def _listed_splits(db, tickers) -> dict:
