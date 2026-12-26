@@ -229,8 +229,14 @@ CORRECTIONS = [
             "better, 13 worse); for the others only the return moved. Two of these "
             "put back earlier values that the first check of that day had changed "
             "by mistake, one of them because a stock split was missing from our "
-            "list of splits. 130 calls were left as they were for review, mostly "
-            "because the two sources disagree or one of them has no price."
+            "list of splits. A second pass checked the 72 calls among the rest that "
+            "could still be wrong: 3 more results changed (all to right or close, "
+            "one of them the second call affected by the missing split), 2 more returns "
+            "moved, and 53 calls whose prices neither source could confirm are now "
+            "marked \"being re-checked\": they stay on the site but count in no "
+            "score until they are checked (7 of them had counted as right and 1 as "
+            "close). The other calls were left as they were, because their stored "
+            "score already matched or they are coin calls checked separately."
         ),
         "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
