@@ -216,6 +216,25 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 698,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Checked 255 calls with doubtful prices against a second price source",
+        "what": (
+            "Later on 26 December we compared 255 calls with a second, independent "
+            "source of daily prices: the 160 calls left for review earlier that day "
+            "and calls whose start or end price was a suspected wrong price. Where "
+            "the second source showed the stored score was wrong, and where it "
+            "matched our own prices on the days around the call, we fixed it: 128 "
+            "calls, of which 20 results changed between right, close and wrong (7 "
+            "better, 13 worse); for the others only the return moved. Two of these "
+            "put back earlier values that the first check of that day had changed "
+            "by mistake, one of them because a stock split was missing from our "
+            "list of splits. 130 calls were left as they were for review, mostly "
+            "because the two sources disagree or one of them has no price."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
