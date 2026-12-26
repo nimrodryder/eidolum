@@ -70,6 +70,7 @@ import scored_before_close_readonly as sbc  # noqa: E402
 
 SCORED = ("hit", "near", "miss")
 TOL_RET = 0.05                 # points of return
+MAX_EXIT_JUMP = 0.25           # new exit vs the exit the stored return implies; more = held for a hand check
 TOL_PRICE = 0.005              # "is this bar" for a stored entry
 REL_D0, REL_D1 = date(2026, 11, 30), date(2026, 12, 31)   # relabel window (bars 7-24 Dec, +-)
 A13_LOAD_D0 = date(2026, 8, 15)                            # 13w windows reaching into December
@@ -82,6 +83,9 @@ CALLS_COLS = ["id", "ticker", "kind", "class", "source_type", "forecaster_id", "
               "old_alpha", "new_alpha", "old_entry", "new_entry", "old_exit_date", "new_exit_date", "new_exit",
               "new_summary"]
 A13_COLS = ["prediction_id", "ticker", "old", "new"]
+HELD_COLS = ["id", "ticker", "kind", "reason", "direction", "window_days", "old_outcome", "new_outcome",
+             "old_return", "new_return", "old_entry", "implied_old_exit", "new_exit", "new_exit_date",
+             "evaluation_date", "evaluated_at"]
 PRED_COLS = ["id", "tk", "direction", "target_price", "entry_price", "prediction_date", "evaluation_date",
              "window_days", "outcome", "actual_return", "sp500_return", "alpha", "prediction_type",
              "prediction_category", "sector", "source_type", "evaluated_at", "forecaster_id"]
@@ -175,6 +179,34 @@ def score_fixed_entry(p, ser, old_ser, fns):
             "summary": build_summary(p["tk"], p["direction"], out, ref, x, tused, ret)}
 
 
+def implied_exit(p, old_ret):
+    """Exit price the stored return stands for (None if it cannot be told)."""
+    e = sbc._f(p["entry_price"])
+    if old_ret is None or not e:
+        return None
+    s = -1 if p["direction"] == "bearish" else 1
+    return e * (1 + s * old_ret / 100.0)
+
+
+def held_reason(p, n, old_ret):
+    """Why a change must be checked by hand before it is written, or ''.
+
+    The early-score fault took a neighbour day's close, so a real fix moves
+    the exit by about one day's move. A capped return hides the real exit,
+    and a big jump points at a bad bar (wrong scale or ticker) on one side."""
+    from services.eval_caps import max_return_pct, RETURN_FLOOR
+    cap = max_return_pct(p["window_days"])
+    for r in (old_ret, n["ret"]):
+        if r is None or abs(r) >= cap - 1e-9 or r <= RETURN_FLOOR + 1e-9:
+            return "return at cap"
+    ix = implied_exit(p, old_ret)
+    if not ix or ix <= 0:
+        return "stored exit unknown"
+    if abs(n["exit"] / ix - 1) > MAX_EXIT_JUMP:
+        return "exit jump > 25%"
+    return ""
+
+
 def _fns():
     from services.verdict_rule import verdict
     from services.eval_caps import bounded_return
@@ -241,13 +273,25 @@ def build_plan(con, relabel):
     stats = Counter()
     bars_plan, before, after, _ = plan_bars(cur, relabel, stats) if relabel else ([], {}, {}, {})
     rel_t = set(after)
-    calls, seen = [], set()
+    calls, seen, held = [], set(), []
 
     def add(p, n, kind, old_exit_date=None):
         old_ret = sbc._f(p["actual_return"])
         same_out = n["outcome"] == p["outcome"]
         if same_out and old_ret is not None and abs(n["ret"] - old_ret) <= TOL_RET:
             stats[f"calls {kind}: unchanged"] += 1
+            return
+        why = held_reason(p, n, old_ret)
+        if why:
+            stats[f"calls {kind}: held ({why})"] += 1
+            seen.add(p["id"])
+            implied = implied_exit(p, old_ret)
+            held.append({"id": p["id"], "ticker": p["tk"], "kind": kind, "reason": why, "direction": p["direction"],
+                         "window_days": p["window_days"], "old_outcome": p["outcome"], "new_outcome": n["outcome"],
+                         "old_return": old_ret, "new_return": n["ret"], "old_entry": sbc._f(p["entry_price"]),
+                         "implied_old_exit": round(implied, 6) if implied else None, "new_exit": n["exit"],
+                         "new_exit_date": n["exit_date"], "evaluation_date": sbc._d(p["evaluation_date"]),
+                         "evaluated_at": str(sbc._utc_naive(p["evaluated_at"]))[:19]})
             return
         cls = "return only" if same_out else "verdict changes"
         stats[f"calls {kind}: {cls}"] += 1
@@ -353,22 +397,24 @@ def build_plan(con, relabel):
     calls.sort(key=lambda r: r["id"])
     bars_plan.sort(key=lambda r: (r["ticker"], str(r["to"]), r["action"]))
     a13.sort(key=lambda r: r["prediction_id"])
-    meta = {"stats": dict(sorted(stats.items())),
+    held.sort(key=lambda r: r["id"])
+    meta = {"held_for_hand_check": len(held),"stats": dict(sorted(stats.items())),
             "flips": dict(Counter(f"{r['kind']}: {r['old_outcome']}->{r['new_outcome']}" for r in calls
                                   if r["class"] == "verdict changes").most_common()),
             "by_source": dict(sorted(Counter(f"{r['source_type'] or '?'}: {r['class']}" for r in calls).items())),
             "bars": dict(Counter(r["action"] for r in bars_plan)), "calls": len(calls), "alpha13w": len(a13),
             "noise_gauge_scored_after_close": dict(noise)}
-    return bars_plan, calls, a13, meta
+    return bars_plan, calls, a13, held, meta
 
 
 def plan_paths(out):
-    return [os.path.join(out, n) for n in ("bars_plan.csv", "calls_plan.csv", "alpha13w_plan.csv")]
+    return [os.path.join(out, n) for n in ("bars_plan.csv", "calls_plan.csv", "alpha13w_plan.csv", "held_calls.csv")]
 
 
-def write_plan(out, bars_plan, calls, a13, meta):
+def write_plan(out, bars_plan, calls, a13, held, meta):
     os.makedirs(out, exist_ok=True)
-    for path, cols, rows in zip(plan_paths(out), (BARS_COLS, CALLS_COLS, A13_COLS), (bars_plan, calls, a13)):
+    for path, cols, rows in zip(plan_paths(out), (BARS_COLS, CALLS_COLS, A13_COLS, HELD_COLS),
+                                (bars_plan, calls, a13, held)):
         with open(path, "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
             w.writeheader()
@@ -383,7 +429,7 @@ def write_plan(out, bars_plan, calls, a13, meta):
 
 def read_plan(out):
     res = []
-    for path in plan_paths(out):
+    for path in plan_paths(out)[:3]:
         with open(path) as f:
             res.append(list(csv.DictReader(f)))
     return res
@@ -423,8 +469,8 @@ def cmd_plan(a):
         con.close()
         print("check-connection: read-only connection ok, SELECT 1 ok, columns present; no rows read.", flush=True)
         return
-    bars_plan, calls, a13, meta = readonly_plan(relabel)
-    sha = write_plan(a.out, bars_plan, calls, a13, meta)
+    bars_plan, calls, a13, held, meta = readonly_plan(relabel)
+    sha = write_plan(a.out, bars_plan, calls, a13, held, meta)
     print(json.dumps(meta, indent=1, default=str))
     print(f"PLAN_SHA256 {sha}")
 
@@ -453,9 +499,9 @@ def cmd_apply(a):
     sha_file = sha_of(plan_paths(a.out))
     if sha_file != a.confirm:
         raise SystemExit(f"REFUSED: plan files sha {sha_file} != --confirm {a.confirm}")
-    b2, c2, a2, m2 = readonly_plan(relabel)
+    b2, c2, a2, h2, m2 = readonly_plan(relabel)
     drift = a.out.rstrip("/") + "_recheck"
-    sha_now = write_plan(drift, b2, c2, a2, m2)
+    sha_now = write_plan(drift, b2, c2, a2, h2, m2)
     if sha_now != a.confirm:
         raise SystemExit(f"REFUSED: the database changed since the plan (now {sha_now}); see {drift}/summary.json")
     bars, calls, a13 = read_plan(a.out)
