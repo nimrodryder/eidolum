@@ -40,7 +40,7 @@ import random
 import re
 from collections import Counter, defaultdict
 
-SCRIPT_VERSION = "2026-12-26.3"
+SCRIPT_VERSION = "2026-12-26.4"
 SIDE_TOL = 0.03         # a target within 3% of the entry counts as on either side
 SCALE_GAP = 1.5          # our entry vs stored entry, either way
 FIT_FACTOR = 2.0         # the target must fit the stored entry this much better
@@ -121,6 +121,7 @@ def run(run_dir, out, plan_path=None, csv_path=None):
         rows = {int(r["id"]): r for r in csv.DictReader(fh)}
 
     verdicts, by_group, flagged, planned = Counter(), defaultdict(Counter), [], defaultdict(list)
+    direction_from_csv = 0
     for c in plan["changes"]:
         r = rows.get(int(c["id"]), {})
         g = c.get("group", "main")
@@ -128,11 +129,20 @@ def run(run_dir, out, plan_path=None, csv_path=None):
             by_group[g]["direction_only"] += 1
             continue
         ours, ours_exit = summary_prices(c["after"].get("evaluation_summary"))
-        v = judge(_num(r.get("target")), _num(r.get("entry")), ours, c["after"].get("direction"))
+        # The written plan's summary file (run6-summary) carries no direction:
+        # take the plan.csv's new_direction then, and stop if neither has one,
+        # so the side rule can never be skipped silently (12-26 .4 lesson).
+        direction = c["after"].get("direction") or r.get("new_direction") or c["before"].get("direction")
+        if not c["after"].get("direction"):
+            direction_from_csv += 1
+        if direction not in ("bullish", "bearish", "neutral"):
+            raise SystemExit(f"row {c['id']}: no direction in the plan or the csv ({direction!r}); "
+                             "the side rule cannot run. Stopped, nothing written.")
+        v = judge(_num(r.get("target")), _num(r.get("entry")), ours, direction)
         verdicts[v] += 1
         by_group[g][v] += 1
         line = {"id": c["id"], "ticker": r.get("ticker"), "group": g,
-                "dir": f"{c['before'].get('direction')}>{c['after'].get('direction')}",
+                "dir": f"{c['before'].get('direction') or r.get('old_direction')}>{direction}",
                 "outcome": (f"{r['old_outcome']}>{r.get('new_outcome')}" if r.get("new_outcome")
                             else f"{c['before'].get('outcome')}>{c['after'].get('outcome')}"),
                 "target": r.get("target"), "stored_entry": r.get("entry"), "our_entry": ours, "our_exit": ours_exit,
@@ -176,6 +186,7 @@ def run(run_dir, out, plan_path=None, csv_path=None):
     flagged_changes = Counter(x["outcome"] for x in flagged)
     res = {"script": SCRIPT_VERSION, "plan_file": pp, "plan_sha256": sha256(pp), "csv_sha256": sha256(cp), "planned_rows": len(plan["changes"]),
            "checked_rebuilt_rows": sum(verdicts.values()), "result": dict(verdicts),
+           "direction_not_in_plan_rows": direction_from_csv,
            "held_rows": len(skip), "held_outcome_changes": dict(flagged_changes.most_common()),
            "held_by_group": {g: n["held"] for g, n in by_group.items() if n["held"]},
            "rows_left_to_write": len(plan["changes"]) - len(skip),

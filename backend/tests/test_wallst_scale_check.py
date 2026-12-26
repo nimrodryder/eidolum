@@ -89,6 +89,30 @@ class ScaleCheck(unittest.TestCase):
         res2 = sc.run(d, os.path.join(d, "out2"), plan_path=sp)
         self.assertEqual(res2["held_rows"], 1)
         self.assertEqual(res2["held_outcome_changes"], {"hit>hit": 1})
+        # summary-plan shape carries no direction (run6 bug, 12-26): the csv's new_direction must be used.
+        # CLNN 45555 shape: Buy, target 15, stored 22.2, ours 1.11 -> ours_fits by side (held by distance alone).
+        with gzip.open(os.path.join(d, "plan6.csv.gz"), "wt", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
+            w.writeheader()
+            w.writerows([{"id": 7, "ticker": "CLNN", "old_direction": "bearish", "new_direction": "bullish",
+                          "old_outcome": "hit", "hold": "", "target": "15", "entry": "22.2"},
+                         {"id": 8, "ticker": "NODIR", "old_direction": "", "new_direction": "",
+                          "old_outcome": "hit", "hold": "", "target": "15", "entry": "22.2"}])
+        sp6 = os.path.join(d, "summary6.json.gz")
+        clnn = {"id": 7, "kind": "summary", "before": {"outcome": "hit", "evaluation_summary": "old"},
+                "after": {"outcome": "miss", "evaluation_summary":
+                          "Target $15 on CLNN — entry $1.11, ended at $0.40 -64.0% ✗"}}
+        with gzip.open(sp6, "wt") as fh:
+            json.dump({"changes": [clnn]}, fh)
+        res6 = sc.run(d, os.path.join(d, "out6"), plan_path=sp6, csv_path=os.path.join(d, "plan6.csv.gz"))
+        self.assertEqual((res6["held_rows"], res6["result"], res6["direction_not_in_plan_rows"]),
+                         (0, {"ours_fits": 1}, 1))
+        # a row with no direction anywhere stops the run instead of skipping the side rule
+        nodir = dict(clnn, id=8)
+        with gzip.open(sp6, "wt") as fh:
+            json.dump({"changes": [nodir]}, fh)
+        with self.assertRaises(SystemExit):
+            sc.run(d, os.path.join(d, "out7"), plan_path=sp6, csv_path=os.path.join(d, "plan6.csv.gz"))
         cb = res["cannot_rebuild"]
         self.assertEqual((cb["rows"], cb["direction_contradicts_rating"], cb["counted_verdict"],
                           cb["counted_and_direction_contradicts"]), (2, 1, 1, 1))
