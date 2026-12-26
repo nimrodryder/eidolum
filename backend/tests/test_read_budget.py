@@ -14,7 +14,7 @@ from middleware.read_budget import HourlyBudget, ReadBudgetMiddleware, counted  
 from utils.list_depth import list_max_rows, page_within_depth  # noqa: E402
 
 
-def _scope(path="/api/predictions/recent", method="GET", headers=None):
+def _scope(path="/api/tickers/NVDA/price", method="GET", headers=None):
     return {
         "type": "http", "method": method, "path": path, "query_string": b"",
         "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
@@ -66,8 +66,11 @@ class TestHourlyBudget(unittest.TestCase):
         self.assertEqual(len(b._counts), 3)
 
     def test_counted_routes(self):
-        self.assertTrue(counted("GET", "/api/predictions/recent"))
-        self.assertFalse(counted("POST", "/api/predictions/recent"))
+        self.assertTrue(counted("GET", "/api/forecaster/2"))
+        self.assertFalse(counted("POST", "/api/forecaster/2"))
+        # Paths the site's Vercel edge proxy serves are not counted.
+        self.assertFalse(counted("GET", "/api/predictions/recent"))
+        self.assertFalse(counted("GET", "/api/leaderboard"))
         self.assertFalse(counted("GET", "/api/admin/stats"))
         self.assertFalse(counted("GET", "/api/auth/me"))
         self.assertFalse(counted("GET", "/api/health"))
@@ -79,7 +82,7 @@ class TestMiddleware(unittest.TestCase):
         with patch.dict(os.environ, {"API_HOURLY_BUDGET": "", "API_HOURLY_BUDGET_MODE": ""}):
             mw = ReadBudgetMiddleware(_ok_app)
         self.assertEqual((mw.budget.per_hour, mw.mode), (1200, "watch"))
-        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0"}):
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0", "API_HOURLY_DATA_MB": "0"}):
             mw = ReadBudgetMiddleware(_ok_app)
         self.assertIsNone(mw.budget)
         for _ in range(5):
@@ -201,7 +204,8 @@ class TestWatchModeAndCheckPage(unittest.TestCase):
             self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "enforce")
         with patch.dict(os.environ, {"API_HOURLY_BUDGET": "3", "API_HOURLY_BUDGET_MODE": "nonsense"}):
             self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "watch")
-        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0", "API_HOURLY_BUDGET_MODE": "enforce"}):
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0", "API_HOURLY_DATA_MB": "0",
+                                     "API_HOURLY_BUDGET_MODE": "enforce"}):
             self.assertEqual(ReadBudgetMiddleware(_ok_app).mode, "off")
 
     def test_busiest_masked(self):
@@ -421,3 +425,151 @@ class TestProfileDepthCap(unittest.TestCase):
         with patch.dict(os.environ, {"PUBLIC_PROFILE_MAX_ROWS": "1000"}):
             self.assertEqual(_get_preds(5, 41, 25, None, None, NoDb()), [])
             self.assertEqual(_get_preds(5, 11, 100, None, None, NoDb()), [])
+
+
+class TestEdgePathsAndDataMeter(unittest.TestCase):
+    """Round 3: the site's Vercel edge calls are never counted; a call data
+    meter limits how many megabytes of call rows one address takes an hour."""
+
+    def test_edge_list_matches_the_proxy_allowlist(self):
+        import re
+        from middleware.read_budget import EDGE_PATHS
+        js = open(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "api", "edge.js")).read()
+        block = js[js.index("const ALLOWLIST = ["):]
+        block = block[:block.index("];")]
+        proxy = [m.replace("\\/", "/") for m in re.findall(r"/\^(.+?)\$/", block)]
+        self.assertEqual(sorted(proxy), sorted(EDGE_PATHS))
+
+    def test_edge_paths_never_counted_or_refused(self):
+        from middleware.read_budget import is_edge_path
+        mw = ReadBudgetMiddleware(_ok_app, budget=HourlyBudget(1, clock=Clock()), mode="enforce",
+                                  saver=lambda p: None)
+        h = {"x-forwarded-for": "76.76.21.21"}  # one shared address, like Vercel's
+        for path in ("/api/leaderboard", "/api/homepage-data", "/api/firm/goldman-sachs",
+                     "/api/predictions/recent", "/api/asset/NVDA/consensus"):
+            self.assertTrue(is_edge_path(path), path)
+            self.assertEqual([_run(mw, _scope(path, headers=h))[0]["status"] for _ in range(3)], [200] * 3)
+        self.assertFalse(is_edge_path("/api/forecaster/2"))
+        self.assertFalse(is_edge_path("/api/analysts/JP%20Morgan/predictions"))
+
+    def test_data_routes(self):
+        from middleware.read_budget import is_data_path
+        for p in ("/api/forecaster/2", "/api/forecaster/by-slug/jp-morgan",
+                  "/api/analysts/JP Morgan/predictions", "/api/predictions/detail/143066",
+                  "/api/predictions/5/evidence", "/api/forecasters/9/disclosures",
+                  "/api/forecaster/2/on-ticker/NVDA", "/api/user-predictions/4"):
+            self.assertTrue(is_data_path(p), p)
+        for p in ("/api/forecaster/2/sectors", "/api/forecaster/2/track-record", "/api/leaderboard",
+                  "/api/analysts", "/api/tickers/NVDA/price"):
+            self.assertFalse(is_data_path(p), p)
+
+    @staticmethod
+    def _big_app(size):
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"x" * (size // 2), "more_body": True})
+            await send({"type": "http.response.body", "body": b"x" * (size - size // 2)})
+        return app
+
+    def _mw(self, data_mode, mb=1, per_hour=1000):
+        b = HourlyBudget(per_hour, clock=Clock(), data_per_hour=mb * 1_000_000)
+        return ReadBudgetMiddleware(self._big_app(400_000), budget=b, mode="enforce",
+                                    saver=lambda p: None, data_mode_override=data_mode)
+
+    def test_enforce_refuses_call_data_only(self):
+        mw = self._mw("enforce")
+        h = {"x-forwarded-for": "203.0.113.9"}
+        codes = [_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"] for _ in range(5)]
+        # 400 KB each: after 3 answers (1.2 MB) the next one is refused.
+        self.assertEqual(codes, [200, 200, 200, 429, 429])
+        refused = _run(mw, _scope("/api/analysts/X/predictions", headers=h))
+        self.assertEqual(refused[0]["status"], 429)
+        self.assertIn(b"read a lot of calls", refused[1]["body"])
+        # Other pages still work for the same visitor, and other visitors are fine.
+        self.assertEqual(_run(mw, _scope("/api/forecaster/2/sectors", headers=h))[0]["status"], 200)
+        other = {"x-forwarded-for": "203.0.113.10"}
+        self.assertEqual(_run(mw, _scope("/api/forecaster/2", headers=other))[0]["status"], 200)
+        top = mw.budget.busiest_data(5)
+        self.assertEqual(top[0]["who"], "203.0.113.x")
+        self.assertEqual(top[0]["data_mb"], 1.2)
+
+    def test_watch_counts_but_never_refuses_and_hour_resets(self):
+        mw = self._mw("watch")
+        h = {"x-forwarded-for": "203.0.113.9"}
+        codes = [_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"] for _ in range(5)]
+        self.assertEqual(codes, [200] * 5)
+        line = mw.budget.history()[0]
+        self.assertEqual((line["data_mb"], line["busiest_data_mb"], line["data_over"]), (2.0, 2.0, 1))
+        self.assertEqual(line["busiest_data_who"], "203.0.113.x")
+        mw.budget.clock.t += 3600
+        self.assertFalse(mw.budget.data_over("203.0.113.9"))
+        self.assertEqual(mw.budget.history()[1]["data_mb"], 2.0)  # finished hour kept
+
+    def test_defaults_and_settings(self):
+        with patch.dict(os.environ, {"API_HOURLY_DATA_MB": "", "API_DATA_BUDGET_MODE": ""}):
+            mw = ReadBudgetMiddleware(_ok_app, saver=lambda p: None)
+        self.assertEqual((mw.budget.data_per_hour, mw.data_mode), (30_000_000, "watch"))
+        with patch.dict(os.environ, {"API_HOURLY_DATA_MB": "12", "API_DATA_BUDGET_MODE": "enforce"}):
+            mw = ReadBudgetMiddleware(_ok_app, saver=lambda p: None)
+        self.assertEqual((mw.budget.data_per_hour, mw.data_mode), (12_000_000, "enforce"))
+        with patch.dict(os.environ, {"API_HOURLY_DATA_MB": "0", "API_DATA_BUDGET_MODE": "enforce"}):
+            mw = ReadBudgetMiddleware(_ok_app, saver=lambda p: None)
+        self.assertEqual(mw.data_mode, "off")
+        # Request budget off, data meter on: requests are counted but never refused.
+        with patch.dict(os.environ, {"API_HOURLY_BUDGET": "0", "API_HOURLY_DATA_MB": "5",
+                                     "API_HOURLY_BUDGET_MODE": "enforce"}):
+            mw = ReadBudgetMiddleware(_ok_app, saver=lambda p: None)
+        self.assertEqual([_run(mw, _scope())[0]["status"] for _ in range(3)], [200] * 3)
+
+    def test_site_render_not_metered(self):
+        mw = self._mw("enforce")
+        with patch.dict(os.environ, {"SITE_SERVER_KEY": "k"}):
+            h = {"x-eidolum-site-key": "k", "x-forwarded-for": "198.51.100.1"}
+            codes = [_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"] for _ in range(5)]
+        self.assertEqual(codes, [200] * 5)
+
+    def test_saved_hours_add_data(self):
+        from services.read_budget_store import merged_hours
+        h = 7200
+        pieces = [
+            {"hour_start": h, "proc": 1, "visitors": 2, "requests": 9, "data_mb": 3.5,
+             "busiest_data_mb": 3.0, "busiest_data_who": "1.2.3.x", "data_over": 0},
+            {"hour_start": h, "proc": 2, "visitors": 1, "requests": 4, "data_mb": 31.0,
+             "busiest_data_mb": 31.0, "busiest_data_who": "5.6.7.x", "data_over": 1},
+        ]
+        line = merged_hours(pieces, [], now=h + 10)[0]
+        self.assertEqual((line["data_mb"], line["busiest_data_mb"], line["busiest_data_who"], line["data_over"]),
+                         (34.5, 31.0, "5.6.7.x", 1))
+
+    def test_check_page_reports_data_budget(self):
+        from routers import client_address
+        mw = self._mw("watch")
+        _run(mw, _scope("/api/forecaster/2", headers={"x-forwarded-for": "203.0.113.5"}))
+        req = Request(_scope(path="/api/admin/client-address", headers={"x-forwarded-for": "203.0.113.5"}))
+        with patch.object(client_address, "_is_admin_request", return_value=True):
+            out = client_address.client_address(req, db=None)
+        self.assertEqual(out["data_budget"]["mode"], "watch")
+        self.assertEqual(out["data_budget"]["mb_per_hour"], 1)
+        self.assertEqual(out["data_budget"]["busiest_this_hour"][0]["data_mb"], 0.4)
+        self.assertFalse(out["budget"]["edge_paths_counted"])
+
+
+class TestExpertPageSharedLimit(unittest.TestCase):
+    def test_both_expert_routes_share_one_allowance(self):
+        import ast
+        src = open(os.path.join(os.path.dirname(__file__), "..", "routers", "forecasters.py")).read()
+        tree = ast.parse(src)
+        found = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name in ("get_forecaster", "get_forecaster_by_slug"):
+                for d in node.decorator_list:
+                    if isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "shared_limit":
+                        found[node.name] = [k.value.value for k in d.keywords if k.arg == "scope"]
+        self.assertEqual(found, {"get_forecaster": ["expert-page"], "get_forecaster_by_slug": ["expert-page"]})
+
+
+class TestFirmListLowLimit(unittest.TestCase):
+    def test_firm_list_route_is_10_per_minute(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "routers", "analysts.py")).read()
+        i = src.index('@router.get("/analysts/{name}/predictions")')
+        self.assertIn('@limiter.limit("10/minute")', src[i:i + 300])

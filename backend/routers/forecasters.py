@@ -8,6 +8,8 @@ from sqlalchemy import func, text as sql_text
 from database import get_db
 from models import Forecaster, Prediction, format_timestamp, get_youtube_timestamp_url
 from rate_limit import limiter
+
+EXPERT_PAGE_LIMIT = "30/minute"
 from firm_urls import get_firm_url
 from services.ticker_display import (
     resolve_ticker_display_name, resolve_ticker_display_sector,
@@ -198,7 +200,9 @@ def list_all_forecasters(
 
 
 @router.get("/forecaster/{forecaster_id}")
-@limiter.limit("30/minute")
+# One allowance for the expert page by number and by name together: reading
+# lists through both doubled what one address could take.
+@limiter.shared_limit(EXPERT_PAGE_LIMIT, scope="expert-page")
 def get_forecaster(
     request: Request,
     forecaster_id: int,
@@ -581,7 +585,7 @@ def get_forecaster(
 
 
 @router.get("/forecaster/by-slug/{slug}")
-@limiter.limit("30/minute")
+@limiter.shared_limit(EXPERT_PAGE_LIMIT, scope="expert-page")
 def get_forecaster_by_slug(
     request: Request,
     slug: str,

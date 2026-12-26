@@ -33,6 +33,21 @@ so its "last 24 hours" table keeps the hours from before a deploy. An hour
 with a restart in it shows the two parts added up (visitors may count twice)
 and is marked. A process that saw no requests (the worker) saves nothing.
 
+Calls that come through the old site's Vercel edge proxy (frontend/api/edge.js)
+reach us from Vercel's shared addresses, not the visitor's, and those paths
+are cached boards and capped lists. They are not counted (EDGE_PATHS, kept
+equal to the proxy's allowlist by a test), so enforcing can never block the
+site's own Vercel addresses.
+
+Call data meter: on the routes that hand out call rows by depth (an expert's
+list, a firm's list, one call by id, disclosures) the bytes sent to each
+visitor are added up per hour. Requests are a poor measure there: one answer
+can hold 50 calls. Past API_HOURLY_DATA_MB megabytes in the hour the visitor
+gets 429 on those routes only (API_DATA_BUDGET_MODE=enforce; "watch", the
+default, only counts). Everything else on the site keeps working for them.
+  API_HOURLY_DATA_MB  default 30 (about 600 expert pages an hour; a person
+                      reads far fewer). 0 = off.
+
 Each hour line also counts:
   deep   requests for an expert's list past its first page, or a site-wide
          list past page 1. People rarely go there; a copier must.
@@ -63,6 +78,33 @@ log = logging.getLogger(__name__)
 SKIP_PREFIXES = ("/api/admin", "/api/auth", "/api/health", "/api/public/flags")
 MODES = ("enforce", "watch")
 DEFAULT_PER_HOUR = 1200
+DEFAULT_DATA_MB = 30
+MB = 1_000_000
+
+# The old site's edge proxy allowlist (frontend/api/edge.js ALLOWLIST), as
+# /api/ paths. tests/test_read_budget.py checks the two lists match.
+EDGE_PATHS = (
+    r"homepage-data", r"stats/global", r"leaderboard", r"leaderboard/available-timeframes",
+    r"sectors", r"themes", r"themes/[a-z0-9-]{1,60}", r"consensus", r"predictions/recent",
+    r"predictions/today", r"platforms/[a-z]{1,20}", r"asset/[A-Za-z0-9.^-]{1,12}/consensus",
+    r"public/flags", r"features", r"smart-money", r"activity/recent-predictions",
+    r"activity/recently-scored", r"activity/expiring", r"activity/disclosures",
+    r"trending-tickers", r"predictions/expiring", r"firms", r"firm/[a-z0-9-]{1,100}",
+    r"earnings/upcoming", r"analysts",
+)
+_EDGE_RE = re.compile(r"^/api/(?:" + "|".join(EDGE_PATHS) + r")$")
+
+# Routes that hand out call rows by depth: the call data meter counts the
+# bytes they send.
+_DATA_RE = re.compile(
+    r"^/api/(?:forecaster/(?:by-slug/)?[^/]+"
+    r"|analysts/[^/]+/predictions"
+    r"|predictions/detail/[^/]+"
+    r"|predictions/[^/]+/evidence"
+    r"|forecasters/[^/]+/disclosures"
+    r"|forecaster/[^/]+/on-ticker/[^/]+"
+    r"|user-predictions/[^/]+)$"
+)
 SAVE_EVERY_S = 600
 
 BOT_RE = re.compile(
@@ -96,9 +138,23 @@ def is_deep(path: str, query_string: bytes) -> bool:
                 return False
     return False
 
+def is_edge_path(path: str) -> bool:
+    return bool(_EDGE_RE.match(path))
+
+
+def is_data_path(path: str) -> bool:
+    return bool(_DATA_RE.match(path))
+
+
+def data_mode() -> str:
+    raw = (os.environ.get("API_DATA_BUDGET_MODE") or "").strip().lower()
+    return raw if raw in MODES else "watch"
+
+
 # The budget the running app uses, for the admin check page. None = off.
 current_budget: "HourlyBudget | None" = None
 current_mode: str = "off"
+current_data_mode: str = "off"
 
 
 def budget_mode() -> str:
@@ -130,8 +186,12 @@ def _int_env(name: str, default: int) -> int:
 class HourlyBudget:
     """Fixed one-hour windows, in memory."""
 
-    def __init__(self, per_hour: int, max_keys: int = 50_000, clock=time.time):
+    def __init__(self, per_hour: int, max_keys: int = 50_000, clock=time.time,
+                 data_per_hour: int = 0):
         self.per_hour = per_hour
+        self.data_per_hour = data_per_hour  # bytes; 0 = call data meter off
+        self._bytes: dict[str, int] = {}
+        self._data_total = 0
         self.max_keys = max_keys
         self.clock = clock
         self._window = -1.0
@@ -146,11 +206,14 @@ class HourlyBudget:
         # admin page covers the last day (memory only: a restart clears it).
         self._history: collections.deque = collections.deque(maxlen=24)
 
-    def seconds_left(self) -> int:
-        return max(1, math.ceil(3600 - (self.clock() - self._window)))
+    def _roll(self, now: float, window: float) -> None:
+        self._window, self._counts, self._warned, self._bots = window, {}, set(), {}
+        self._bytes, self._data_total = {}, 0
+        self._requests = self._deep = self._bot_requests = 0
+        self._last_saved = now
 
-    def take(self, key: str, deep: bool = False, bot: str | None = None) -> bool:
-        """Count one request. False = this visitor is over budget."""
+    def _turn(self) -> None:
+        """Start a new hour if the clock moved past the current one."""
         now = self.clock()
         window = now - (now % 3600)
         if window != self._window:
@@ -158,9 +221,36 @@ class HourlyBudget:
                 finished = self._summary()
                 self._history.append(finished)
                 self._due.append(self.piece(finished))
-            self._window, self._counts, self._warned, self._bots = window, {}, set(), {}
-            self._requests = self._deep = self._bot_requests = 0
-            self._last_saved = now
+            self._roll(now, window)
+
+    def data_over(self, key: str) -> bool:
+        """True = this visitor already took more call data this hour than allowed."""
+        if not self.data_per_hour:
+            return False
+        self._turn()
+        return self._bytes.get(key, 0) > self.data_per_hour
+
+    def add_data(self, key: str, nbytes: int) -> None:
+        """Count call-data bytes sent to a visitor (after the answer went out)."""
+        if not self.data_per_hour or nbytes <= 0:
+            return
+        self._turn()
+        if key not in self._bytes and len(self._bytes) >= self.max_keys:
+            key = "overflow"
+        before = self._bytes.get(key, 0)
+        self._bytes[key] = before + nbytes
+        self._data_total += nbytes
+        if before <= self.data_per_hour < before + nbytes:
+            log.warning("[read-budget] visitor over %d MB of call data this hour",
+                        self.data_per_hour // MB)
+
+    def seconds_left(self) -> int:
+        return max(1, math.ceil(3600 - (self.clock() - self._window)))
+
+    def take(self, key: str, deep: bool = False, bot: str | None = None) -> bool:
+        """Count one request. False = this visitor is over budget."""
+        self._turn()
+        now = self.clock()
         if key not in self._counts and len(self._counts) >= self.max_keys:
             key = "overflow"
         # Every request is counted, also past the budget, so watch mode and
@@ -195,6 +285,18 @@ class HourlyBudget:
             "over": sum(1 for c in self._counts.values() if c > self.per_hour),
             "deep": self._deep,
             "bots": self._bot_requests,
+            **self._data_summary(),
+        }
+
+    def _data_summary(self) -> dict:
+        if not self.data_per_hour:
+            return {}
+        top_key, top = max(self._bytes.items(), key=lambda kv: kv[1], default=(None, 0))
+        return {
+            "data_mb": round(self._data_total / MB, 1),
+            "busiest_data_mb": round(top / MB, 1),
+            "busiest_data_who": mask_address(top_key) if top_key else None,
+            "data_over": sum(1 for b in self._bytes.values() if b > self.data_per_hour),
         }
 
     def piece(self, summary: dict) -> dict:
@@ -223,10 +325,22 @@ class HourlyBudget:
         out = []
         for k, c in top:
             row = {"who": mask_address(k), "requests": c}
+            if self.data_per_hour:
+                row["data_mb"] = round(self._bytes.get(k, 0) / MB, 1)
             if self._bots.get(k):
                 row["bot"] = self._bots[k]
             out.append(row)
         return out
+
+    def busiest_data(self, n: int = 5) -> list[dict]:
+        """Top visitors by call data in the current hour, addresses masked."""
+        now = self.clock()
+        if not self.data_per_hour or now - (now % 3600) != self._window:
+            return []
+        top = sorted(self._bytes.items(), key=lambda kv: kv[1], reverse=True)[:n]
+        return [{"who": mask_address(k), "data_mb": round(b / MB, 1),
+                 "requests": self._counts.get(k, 0), **({"bot": self._bots[k]} if self._bots.get(k) else {})}
+                for k, b in top]
 
     def over_budget(self) -> int:
         now = self.clock()
@@ -238,12 +352,12 @@ class HourlyBudget:
 def counted(method: str, path: str) -> bool:
     if method != "GET" or not path.startswith("/api/"):
         return False
-    return not path.startswith(SKIP_PREFIXES)
+    return not path.startswith(SKIP_PREFIXES) and not is_edge_path(path)
 
 
 class ReadBudgetMiddleware:
     def __init__(self, app, budget: HourlyBudget | None = None, mode: str | None = None,
-                 saver=None):
+                 saver=None, data_mode_override: str | None = None):
         global current_budget, current_mode
         self.app = app
         if saver is None and budget is None:
@@ -251,10 +365,20 @@ class ReadBudgetMiddleware:
         self.saver = saver
         if budget is None:
             per_hour = _int_env("API_HOURLY_BUDGET", DEFAULT_PER_HOUR)
-            budget = HourlyBudget(per_hour, _int_env("API_BUDGET_MAX_KEYS", 50_000)) if per_hour else None
+            data_bytes = _int_env("API_HOURLY_DATA_MB", DEFAULT_DATA_MB) * MB
+            if per_hour or data_bytes:
+                # Request budget 0 with the data meter on: count, never refuse by requests.
+                budget = HourlyBudget(per_hour or 10**9, _int_env("API_BUDGET_MAX_KEYS", 50_000),
+                                      data_per_hour=data_bytes)
         self.budget = budget
         self.mode = (mode or budget_mode()) if budget is not None else "off"
+        self.data_mode = (
+            (data_mode_override or data_mode())
+            if budget is not None and budget.data_per_hour else "off"
+        )
         current_budget, current_mode = self.budget, self.mode
+        global current_data_mode
+        current_data_mode = self.data_mode
 
     def _save_due(self) -> None:
         """Save finished or 10-minute hour lines off the request path."""
@@ -280,20 +404,40 @@ class ReadBudgetMiddleware:
             bot = bot_name(request.headers.get("user-agent", ""))
         except Exception:
             key, bot = None, None
+        path = scope.get("path", "")
+        data_route = bool(key) and self.budget.data_per_hour and is_data_path(path)
         allowed = (
             not key
             or str(key).startswith("site-render:")
             or self.budget.take(
-                str(key), deep=is_deep(scope.get("path", ""), scope.get("query_string", b"")), bot=bot,
+                str(key), deep=is_deep(path, scope.get("query_string", b"")), bot=bot,
             )
         )
         self._save_due()
-        if allowed or self.mode == "watch":
+        if not allowed and self.mode != "watch":
+            await self._refuse(send, "Too many requests from this address this hour. Please try again later.")
+            return
+        if not data_route or str(key).startswith("site-render:"):
             await self.app(scope, receive, send)
             return
-        body = json.dumps({
-            "detail": "Too many requests from this address this hour. Please try again later.",
-        }).encode()
+        if self.budget.data_over(str(key)) and self.data_mode == "enforce":
+            await self._refuse(send, "This address has read a lot of calls this hour. Please try again later.")
+            return
+        sent = 0
+
+        async def counting_send(message):
+            nonlocal sent
+            if message.get("type") == "http.response.body":
+                sent += len(message.get("body") or b"")
+            await send(message)
+
+        try:
+            await self.app(scope, receive, counting_send)
+        finally:
+            self.budget.add_data(str(key), sent)
+
+    async def _refuse(self, send, text: str) -> None:
+        body = json.dumps({"detail": text}).encode()
         await send({
             "type": "http.response.start",
             "status": 429,

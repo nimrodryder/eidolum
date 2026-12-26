@@ -84,7 +84,7 @@ def _unlimited_routes():
                     continue
                 full = base + (_const(dec.args[0]) or "")
                 limited = any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
-                              and d.func.attr == "limit" for d in node.decorator_list)
+                              and d.func.attr in ("limit", "shared_limit") for d in node.decorator_list)
                 if limited or full in EXEMPT or full.startswith(ADMIN_PREFIXES):
                     continue
                 found.append(f"{full}  ({os.path.relpath(path, BACKEND)}:{node.lineno} {node.name})")

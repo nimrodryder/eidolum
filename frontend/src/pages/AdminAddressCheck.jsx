@@ -81,6 +81,7 @@ export default function AdminAddressCheck() {
   const { plain, faked } = state;
   const v = addressVerdict(plain, faked);
   const budget = plain.budget || {};
+  const data = plain.data_budget || {};
 
   return (
     <div className="max-w-xl mx-auto px-4 py-6">
@@ -115,6 +116,20 @@ export default function AdminAddressCheck() {
         <Row key={i} label={`Busiest #${i + 1}: ${b.who}${b.bot ? ` (${b.bot})` : ''}`} value={b.requests} />
       ))}
 
+      {data.mode && (
+        <>
+          <h2 className="font-semibold text-text-primary mt-6 mb-1">Call data per visitor</h2>
+          <p className="text-xs text-text-secondary mb-2">
+            Megabytes of calls one address took this hour from expert lists, firm lists and single calls. One expert page is about 0.05 MB.
+          </p>
+          <Row label="Mode" value={data.mode} />
+          <Row label="MB per visitor per hour" value={data.mb_per_hour || 'off'} />
+          {(data.busiest_this_hour || []).map((b, i) => (
+            <Row key={i} label={`Most data #${i + 1}: ${b.who}${b.bot ? ` (${b.bot})` : ''}`} value={`${b.data_mb} MB`} />
+          ))}
+        </>
+      )}
+
       {budget.hours?.length > 0 && (
         <>
           <h2 className="font-semibold text-text-primary mt-6 mb-1">Last 24 hours</h2>
@@ -130,7 +145,7 @@ export default function AdminAddressCheck() {
             <span className="text-right">Over</span>
           </div>
           {budget.hours.map(h => (
-            <div key={h.hour_start} className={`border-b border-border py-1 ${h.over ? 'text-negative' : 'text-text-primary'}`}>
+            <div key={h.hour_start} className={`border-b border-border py-1 ${h.over || h.data_over ? 'text-negative' : 'text-text-primary'}`}>
               <div className="grid grid-cols-5 gap-x-2 text-sm font-mono">
                 <span>{fmtUtc(h.hour_start).slice(11)}{h.current ? ' now' : ''}</span>
                 <span className="text-right">{h.visitors}</span>
@@ -138,12 +153,14 @@ export default function AdminAddressCheck() {
                 <span className="text-right">{h.deep ?? '—'}</span>
                 <span className="text-right">{h.over}</span>
               </div>
-              {(h.busiest_who || h.parts > 1 || h.bots > 0) && (
+              {(h.busiest_who || h.parts > 1 || h.bots > 0 || h.data_mb != null) && (
                 <div className="text-xs text-text-secondary font-mono break-all">
                   {[
                     h.busiest_who && `busiest ${h.busiest_who}${h.busiest_bot ? ` (${h.busiest_bot})` : ''}`,
                     h.requests != null && `${h.requests} requests`,
                     h.bots > 0 && `${h.bots} from crawlers`,
+                    h.data_mb != null && `call data ${h.data_mb} MB, most ${h.busiest_data_mb} MB${h.busiest_data_who ? ` (${h.busiest_data_who})` : ''}`,
+                    h.data_over > 0 && `${h.data_over} over data limit`,
                     h.parts > 1 && 'restart',
                   ].filter(Boolean).join(' · ')}
                 </div>
