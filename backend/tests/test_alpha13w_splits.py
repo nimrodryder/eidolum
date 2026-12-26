@@ -1,0 +1,62 @@
+"""13-week table: splits inside the window (services/alpha13w_splits)."""
+from datetime import date
+
+from services.alpha13w_splits import adjust_exit, values, window_jumps
+
+E, X = date(2026, 8, 3), date(2026, 11, 2)
+
+
+def test_no_jump_keeps_the_close():
+    assert adjust_exit(E, X, 50.0, [], []) == (50.0, "none")
+    # a jump outside the window does not count
+    assert adjust_exit(E, X, 50.0, [(date(2026, 12, 1), 0.5)], []) == (50.0, "none")
+    assert adjust_exit(E, X, 50.0, [(E, 0.5)], []) == (50.0, "none")  # on the entry day itself
+
+
+def test_listed_split_puts_the_exit_back_at_the_entry_scale():
+    x, st = adjust_exit(E, X, 25.0, [(date(2026, 10, 1), 0.5)], [(date(2026, 10, 2), 2.0)])
+    assert st == "listed" and abs(x - 50.0) < 1e-9
+
+
+def test_reverse_split_listed():
+    x, st = adjust_exit(E, X, 100.0, [(date(2026, 9, 1), 10.0)], [(date(2026, 9, 1), 0.1)])
+    assert st == "listed" and abs(x - 10.0) < 1e-9
+
+
+def test_unlisted_split_gives_no_row():
+    assert adjust_exit(E, X, 25.0, [(date(2026, 10, 1), 0.5)], []) == (None, "unlisted")
+    # listed far from the jump day = not listed
+    assert adjust_exit(E, X, 25.0, [(date(2026, 10, 1), 0.5)], [(date(2026, 10, 20), 2.0)])[1] == "unlisted"
+    # two jumps, one unlisted
+    jumps = [(date(2026, 9, 1), 0.5), (date(2026, 10, 1), 0.25)]
+    assert adjust_exit(E, X, 5.0, jumps, [(date(2026, 9, 1), 2.0)])[1] == "unlisted"
+
+
+def test_window_jumps_bounds():
+    j = [(date(2026, 8, 3), 0.5), (date(2026, 8, 4), 0.5), (date(2026, 11, 2), 0.5), (date(2026, 11, 3), 0.5)]
+    assert window_jumps(j, E, X) == [(date(2026, 8, 4), 0.5), (date(2026, 11, 2), 0.5)]
+
+
+def test_values_match_the_job_formula_and_bounds():
+    # bullish: +10% stock vs +5% SPY = +5.00 alpha
+    assert values(1, 100, 110, 400, 420) == (5.0, 10.0, 5.0)
+    # bearish flips the sign of the excess
+    assert values(-1, 100, 110, 400, 420) == (-5.0, 10.0, 5.0)
+    # stock return beyond +200% is out of bounds
+    assert values(1, 10, 31, 400, 400) is None
+    assert values(1, 10, 30, 400, 400) == (200.0, 200.0, 0.0)
+    # half away from zero like Postgres ROUND(numeric, 2)
+    assert values(1, 100, 100.125, 100, 100)[1] == 0.13
+    assert values(1, 0, 10, 400, 400) is None and values(1, 10, None, 400, 400) is None
+
+
+def test_candidates_sql_is_the_fill_without_insert_or_bounds():
+    from jobs.refresh_alpha_13w import _candidates_sql, _FILL_SQL
+    s = _candidates_sql()
+    assert s.lstrip().startswith("SELECT c.id")
+    assert "INSERT" not in s and "ON CONFLICT" not in s and "ABS(x.close" not in s
+    assert s.count("JOIN LATERAL") == _FILL_SQL.count("JOIN LATERAL") == 4
+    assert "AND p.id = ANY(:ids)" in _candidates_sql(ids=True)
+    # the job's eligibility rules are carried over unchanged
+    for rule in ("rechecking%", "COALESCE(p.sector, '') <> 'Crypto'", "NOT EXISTS"):
+        assert rule in s
