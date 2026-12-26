@@ -201,7 +201,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
               """ + x_filter_p + r"""
             ORDER BY p.ticker
             LIMIT 5000
-        """), {"now": now}).fetchall()
+        """), {"now": due_cutoff(now)}).fetchall()
 
         remaining_count = db.execute(sql_text(r"""
             SELECT COUNT(*) FROM predictions
@@ -211,7 +211,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
               AND (event_type IS NULL OR event_type != 'earnings')
               AND evaluation_deferred IS NOT TRUE
               """ + x_filter_bare + r"""
-        """), {"now": now}).scalar() or 0
+        """), {"now": due_cutoff(now)}).scalar() or 0
     finally:
         db.close()
 
@@ -314,6 +314,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
         updates = []
         no_data_updates = []
         skipped_no_eval_price = 0
+        skipped_exit_bar_missing = 0
         skipped_no_ref = 0
         for p in preds:
             # ── Sector call branch: ETF vs SPY spread scoring ──────────────
@@ -381,6 +382,11 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                 continue
 
             eval_price = _closest_price(prices, p["evaluation_date"])
+            if eval_price is not None and not exit_bar_ok(prices, p["evaluation_date"], now):
+                # the exit day's own close is not in yet (feed gap or only a
+                # live quote): wait for it instead of using another day
+                skipped_exit_bar_missing += 1
+                continue
             if eval_price is None:
                 days_overdue = (now - p["evaluation_date"]).days if p["evaluation_date"] else 0
                 if days_overdue >= 7:
@@ -546,8 +552,8 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
             elif outcome in ("miss", "incorrect"):
                 total_incorrect += 1
 
-        if skipped_no_eval_price > 0 or skipped_no_ref > 0:
-            print(f"[HistEval] {ticker}: skipped {skipped_no_eval_price} (no eval price) + {skipped_no_ref} (no ref price)")
+        if skipped_no_eval_price > 0 or skipped_no_ref > 0 or skipped_exit_bar_missing > 0:
+            print(f"[HistEval] {ticker}: skipped {skipped_no_eval_price} (no eval price) + {skipped_no_ref} (no ref price) + {skipped_exit_bar_missing} (exit-day close not in yet)")
         if no_data_updates:
             print(f"[HistEval] {ticker}: {len(no_data_updates)} marked no_data")
         if updates or no_data_updates:
@@ -1090,6 +1096,80 @@ def _is_fresh(prices: dict, today) -> bool:
     """True if the series has a bar within LOCAL_FRESH_DAYS of today."""
     cutoff = (today - timedelta(days=LOCAL_FRESH_DAYS)).isoformat()
     return any(ds >= cutoff for ds in prices if not ds.startswith("_"))
+
+
+# ── Exit-day close gate ────────────────────────────────────────────────
+# A call used to become due at midnight UTC of its evaluation date, so a run
+# on that day scored it BEFORE the market closed: _closest_price then took
+# the exit price from another day (26 Dec 2026 check: 317 of 319 December
+# calls the repair could not reproduce). The exit bar of a date is the
+# first trading day on or after it; price_bars gets that close at 02:00 UTC
+# the next day (price_bars_daily_increment) and is checked at 02:40 UTC.
+# SCORE_WAIT_FOR_CLOSE=off restores the old behaviour.
+EXIT_READY_UTC_HOUR = 4
+
+
+def exit_ready_at(eval_day: _date) -> datetime:
+    """When the close for a call with this evaluation date is in price_bars."""
+    from services.price_bars_check import is_trading_day
+    d = eval_day
+    for _ in range(10):
+        if is_trading_day(d):
+            break
+        d += timedelta(days=1)
+    return datetime.combine(d + timedelta(days=1), datetime.min.time()) + timedelta(hours=EXIT_READY_UTC_HOUR)
+
+
+def due_cutoff(now: datetime) -> datetime:
+    """Calls with evaluation_date < this are ready to score at ``now``."""
+    if (os.environ.get("SCORE_WAIT_FOR_CLOSE") or "on").strip().lower() in ("off", "0", "false", "no"):
+        return now
+    d = now.date()
+    for _ in range(15):
+        if exit_ready_at(d) <= now:
+            return datetime.combine(d + timedelta(days=1), datetime.min.time())
+        d -= timedelta(days=1)
+    return datetime.combine(d, datetime.min.time())
+
+
+def _wait_for_close_on() -> bool:
+    return (os.environ.get("SCORE_WAIT_FOR_CLOSE") or "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def not_ready(eval_dt, now: datetime) -> bool:
+    """True while the close for this evaluation date is not in price_bars."""
+    if not _wait_for_close_on() or eval_dt is None:
+        return False
+    d = eval_dt.date() if hasattr(eval_dt, "date") else eval_dt
+    return now < exit_ready_at(d)
+
+
+EXIT_BAR_GRACE_DAYS = 7
+
+
+def exit_bar_ok(prices: dict, eval_dt, now: datetime) -> bool:
+    """While a call is under EXIT_BAR_GRACE_DAYS overdue, its exit price must be
+    the close of the exit day itself: the evaluation date when it is a trading
+    day, else the trading day just before or after it. A neighbour day's close
+    or a live quote ("_current") is not accepted; the call waits. After the
+    grace period the old nearest-bar rule applies, so a ticker whose feed has
+    a hole is still scored (as before)."""
+    from services.price_bars_check import is_trading_day
+    if not _wait_for_close_on() or eval_dt is None:
+        return True
+    d = eval_dt.date() if hasattr(eval_dt, "date") else eval_dt
+    if (now.date() - d).days >= EXIT_BAR_GRACE_DAYS:
+        return True
+    before, after = d, d
+    for _ in range(10):
+        if is_trading_day(before):
+            break
+        before -= timedelta(days=1)
+    for _ in range(10):
+        if is_trading_day(after):
+            break
+        after += timedelta(days=1)
+    return str(before) in prices or str(after) in prices
 
 
 def _closest_price(prices: dict, target_date) -> float | None:
@@ -1685,8 +1765,8 @@ def _process_conditional_calls(now: datetime) -> dict:
         # Phase 2: trigger has fired, check outcome window
         window = int(outcome_window_days or window_days or 90)
         outcome_eval_at = trigger_fired_at + timedelta(days=window)
-        if now < outcome_eval_at:
-            continue  # outcome window still open
+        if now < outcome_eval_at or not_ready(outcome_eval_at, now):
+            continue  # outcome window still open, or its close not in yet
 
         # Score the outcome using normal ticker_call scoring anchored
         # at trigger_fired_at (entry) and outcome_eval_at (exit).
@@ -2005,7 +2085,7 @@ def _process_regime_calls(now: datetime) -> dict:
     for r in rows:
         (pid, regime_type, instrument, prediction_date, evaluation_date) = r
 
-        if not evaluation_date or evaluation_date > now:
+        if not evaluation_date or evaluation_date > now or not_ready(evaluation_date, now):
             counters["not_ready"] += 1
             continue
 
