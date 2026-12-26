@@ -471,8 +471,38 @@ def _relock_entry_price(p: Prediction) -> None:
         p.entry_price = historical_entry
 
 
-def _evaluate_prediction(p: Prediction, price: float, now: datetime):
-    """Score a prediction using three-tier system: hit / near / miss."""
+def _sweep_exit_from_bars_on() -> bool:
+    """SWEEP_EXIT_FROM_BARS (default on): the daily sweep prices a call at the
+    close of its exit day from the stored history, never at today's quote.
+    "off" restores the old live-quote rule."""
+    return os.getenv("SWEEP_EXIT_FROM_BARS", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def _exit_day_close(p: Prediction) -> float | None:
+    """Close of the call's exit day: the stored bar on its evaluation date, or
+    the nearest one within 5 days (historical_evaluator._closest_price, the
+    rule the main scorer uses once a call is this late). None when the
+    history has no bar near that day; a live quote is never used, because a
+    call reaching the sweep is at least 7 days past its date."""
+    if not p.ticker or not p.evaluation_date:
+        return None
+    try:
+        from jobs.historical_evaluator import _fetch_history, _closest_price
+    except Exception:
+        return None
+    prices = _fetch_history(p.ticker, None, None)
+    if not prices:
+        return None
+    price = _closest_price(prices, p.evaluation_date)
+    return price if price and price > 0 else None
+
+
+def _evaluate_prediction(p: Prediction, price: float, now: datetime, spy_end: datetime | None = None):
+    """Score a prediction using three-tier system: hit / near / miss.
+
+    ``spy_end``: end date of the S&P comparison; defaults to ``now`` (the
+    15-minute loop scores at the deadline). The sweep passes the evaluation
+    date, so a late-scored call is compared over its own window."""
     _relock_entry_price(p)
     if not p.entry_price or p.entry_price <= 0:
         return False
@@ -548,7 +578,7 @@ def _evaluate_prediction(p: Prediction, price: float, now: datetime):
     # Calculate alpha vs S&P 500 benchmark
     try:
         from jobs.historical_evaluator import _calc_spy_return
-        spy_ret = _calc_spy_return(p.prediction_date, now)
+        spy_ret = _calc_spy_return(p.prediction_date, spy_end or now)
         if spy_ret is not None:
             p.sp500_return = spy_ret
             from services.call_alpha import call_alpha
@@ -836,7 +866,13 @@ def sweep_stuck_predictions(db: Session):
             no_data_count += 1
             continue
 
-        price = get_current_price(p.ticker)
+        # Exit price: the close of the exit day from the stored history
+        # (2026-12-26). The old rule took today's live quote, so a call
+        # that waited 7+ days for data was scored on a price days or weeks
+        # after its deadline. No bar near the exit day -> no_data, and the
+        # no-data retry job tries the history again later.
+        from_bars = _sweep_exit_from_bars_on()
+        price = _exit_day_close(p) if from_bars else get_current_price(p.ticker)
 
         # Fill or re-lock entry_price BEFORE the missing-data check so
         # cleared Benzinga rows (entry_price=NULL) get hydrated from
@@ -849,7 +885,7 @@ def sweep_stuck_predictions(db: Session):
             no_data_count += 1
             continue
 
-        if _evaluate_prediction(p, price, now):
+        if _evaluate_prediction(p, price, now, spy_end=p.evaluation_date if from_bars else None):
             scored += 1
 
     db.commit()
