@@ -36,6 +36,13 @@ _HEDGED_NA = hedged_filter_sql("predictions", include_alt_sources=True)
 router = APIRouter()
 
 
+
+def summary_for_outcome(outcome, summary):
+    """The stored result sentence only for a scored call. A call put back to
+    unresolved ("being re-checked", 2026-12-26) keeps its old sentence in the
+    table, with its old check mark, which must not show beside the badge."""
+    return summary if outcome in ("hit", "near", "miss", "correct", "incorrect") else None
+
 def _whole_record(db, forecaster_id, pred_counts):
     from services.whole_record import whole_record_for
     return whole_record_for(db, forecaster_id, pred_counts)
@@ -952,7 +959,8 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
             "evaluation_date": ed.isoformat() if ed else None,
             "window_days": w,
             "time_horizon": "short" if w <= 30 else ("long" if w >= 365 else "medium"),
-            "outcome": p[8], "actual_return": disp_return, "evaluation_summary": p[10],
+            "outcome": p[8], "actual_return": disp_return,
+            "evaluation_summary": summary_for_outcome(p[8], p[10]),
             "sector": resolve_ticker_display_sector(p[1], p[11]), "context": p[12], "exact_quote": p[13],
             "source_url": p[14], "archive_url": p[15],
             "source_type": p[16], "source_platform_id": p[17],
