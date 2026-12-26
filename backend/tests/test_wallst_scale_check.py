@@ -28,6 +28,14 @@ class ScaleCheck(unittest.TestCase):
         self.assertEqual(sc.judge(30, 29, 31), "same_scale")
         self.assertEqual(sc.judge(None, 80, 8), "no_target")
         self.assertEqual(sc.judge(10, None, 8), "no_price")
+        # side sign first (run7): a Buy with target above ours, below stored -> ours (CLNN 45555)
+        self.assertEqual(sc.judge(15, 22.2, 1.11, "bullish"), "ours_fits")
+        # target right side of stored, wrong side of ours -> stored (KLAC 31924, 10x entry)
+        self.assertEqual(sc.judge(400, 327.86, 3278.7, "bullish"), "held")
+        # right side of both: distance decides (COL)
+        self.assertEqual(sc.judge(103, 80.48, 8.05, "bullish"), "held")
+        # wrong side of both (COR 254242): distance decides
+        self.assertEqual(sc.judge(35, 69.46, 694.6, "bullish"), "held")
 
     def test_summary_prices(self):
         self.assertEqual(sc.summary_prices("Target $103 on COL — entry $8.05, ended at $9.09 +12.9% ✓"), (8.05, 9.09))

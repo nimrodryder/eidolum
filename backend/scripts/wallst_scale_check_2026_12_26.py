@@ -40,7 +40,8 @@ import random
 import re
 from collections import Counter, defaultdict
 
-SCRIPT_VERSION = "2026-12-26.2"
+SCRIPT_VERSION = "2026-12-26.3"
+SIDE_TOL = 0.03         # a target within 3% of the entry counts as on either side
 SCALE_GAP = 1.5          # our entry vs stored entry, either way
 FIT_FACTOR = 2.0         # the target must fit the stored entry this much better
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
@@ -65,14 +66,33 @@ def summary_prices(text):
     return (_num(m.group(1)), _num(m.group(2))) if m else (None, None)
 
 
-def judge(target, stored, ours):
-    """'held' / 'ours_fits' / 'same_scale' / 'no_target' / 'no_price' for one row."""
+def _side_ok(target, entry, direction):
+    """Is the target on the side of the entry that the call's direction implies?"""
+    if direction == "bullish":
+        return target >= entry * (1 - SIDE_TOL)
+    if direction == "bearish":
+        return target <= entry * (1 + SIDE_TOL)
+    return None
+
+
+def judge(target, stored, ours, direction=None):
+    """'held' / 'ours_fits' / 'same_scale' / 'unclear_both' / 'no_target' / 'no_price' for one row.
+
+    Two signs, in this order (run7 lesson, 12-26):
+    1. side: a Buy whose target is above OUR entry but below the stored one
+       points to our scale (and the other way round points to the stored one);
+    2. distance: when the side says nothing (both or neither side right), the
+       target must sit more than 2x closer (log) to one entry.
+    """
     if not stored or not ours:
         return "no_price"
     if max(ours / stored, stored / ours) <= SCALE_GAP:
         return "same_scale"
     if not target:
         return "no_target"
+    so, ss = _side_ok(target, ours, direction), _side_ok(target, stored, direction)
+    if so is not None and so != ss:
+        return "ours_fits" if so else "held"
     d_ours, d_stored = abs(math.log(target / ours)), abs(math.log(target / stored))
     if d_ours - d_stored > math.log(FIT_FACTOR):
         return "held"
@@ -108,7 +128,7 @@ def run(run_dir, out, plan_path=None, csv_path=None):
             by_group[g]["direction_only"] += 1
             continue
         ours, ours_exit = summary_prices(c["after"].get("evaluation_summary"))
-        v = judge(_num(r.get("target")), _num(r.get("entry")), ours)
+        v = judge(_num(r.get("target")), _num(r.get("entry")), ours, c["after"].get("direction"))
         verdicts[v] += 1
         by_group[g][v] += 1
         line = {"id": c["id"], "ticker": r.get("ticker"), "group": g,
