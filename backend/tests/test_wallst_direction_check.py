@@ -155,6 +155,37 @@ class TestEndToEnd(unittest.TestCase):
             dirs = [r[0] for r in c.execute(text("SELECT direction FROM predictions ORDER BY id"))]
         self.assertEqual(dirs, ["bearish", "bearish", "bearish", "bullish", "bullish", "bearish", "bearish"])
 
+    def test_split_scale_row_is_planned_at_call_scale(self):
+        """B1: Underperform, target 100, stored (adjusted) entry 30, a 4:1
+        split after the call: at the call's scale the entry was 120, so the
+        target sits below it and agrees with the rating."""
+        from sqlalchemy import text
+        d0 = dt.date(2025, 1, 2)
+        with self.engine.begin() as c:
+            for i in range(200):
+                c.execute(text("INSERT INTO price_bars VALUES ('SPL', :d, :c)"),
+                          {"d": d0 + dt.timedelta(days=i), "c": 30.0 + i * 0.05})
+            c.execute(text("INSERT INTO fmp_splits VALUES ('SPL', :d, 4, 1)"), {"d": d0 + dt.timedelta(days=150)})
+            c.execute(text(
+                "INSERT INTO predictions (forecaster_id, ticker, verified_by, source_type, context, target_price, "
+                "entry_price, window_days, prediction_date, evaluation_date, created_at, evaluation_summary, "
+                "actual_return, alpha, sp500_return, direction, outcome) VALUES (1, 'SPL', 'massive_benzinga', "
+                "'article', 'UBS: Bearish — Maintains Underperform rating on SPL. Target: $100.00', 100, 30, 90, "
+                ":d0, :d1, :cr, 'Target $100 on SPL', 15.0, 11.0, 4.0, 'bullish', 'hit') RETURNING id"),
+                {"d0": d0, "d1": d0 + dt.timedelta(days=90), "cr": dt.datetime(2026, 3, 30)})
+        out = tempfile.mkdtemp()
+        p = self._run("--out", out, "--rating-wins")
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        s = json.load(open(os.path.join(out, "summary.json")))
+        self.assertEqual(s["plan"]["holds"].get("target_far_from_entry_split_suspect"), 1)
+        out = tempfile.mkdtemp()
+        p = self._run("--out", out, "--rating-wins", "--split-scale")
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        s = json.load(open(os.path.join(out, "summary.json")))
+        self.assertTrue(s["split_scale"])
+        self.assertEqual(s["plan"]["split_scale"], {"rating_and_target_agree_at_call_scale|in_plan": 1})
+        self.assertNotIn("target_far_from_entry_split_suspect", s["plan"]["holds"])
+
     def _run(self, *args):
         env = dict(os.environ, DATABASE_URL=os.environ["TEST_PG_DSN"])
         env.pop("DATABASE_PUBLIC_URL", None)
@@ -270,3 +301,19 @@ class TestRatingWins(unittest.TestCase):
         out, _, used = verdict("bullish", 30.0, 27.0, 26.0, 365)   # Buy, target under entry, price fell
         self.assertIsNone(used)
         self.assertEqual(out, "miss")
+
+
+class TestSplitScale(unittest.TestCase):
+    """B1 (12-26): rows held because target and stored entry are >2x apart
+    are re-tested with the call-scale entry."""
+
+    def test_agrees_at_call_scale_is_planned(self):
+        # ANET Underperform, target 52.5, stored entry 4.47 (two 4:1 splits later) -> call scale 71.52
+        self.assertEqual(wd.split_scale_hold("bearish", 52.5, 71.52), (None, "rating_and_target_agree_at_call_scale"))
+
+    def test_still_opposite_within_2x_is_direction_only(self):
+        self.assertEqual(wd.split_scale_hold("bullish", 60.0, 71.52), (None, "disagree_at_call_scale_direction_only"))
+
+    def test_still_far_is_held(self):
+        self.assertEqual(wd.split_scale_hold("bullish", 8.0, 1035.0)[0], "target_far_even_at_call_scale")
+        self.assertEqual(wd.split_scale_hold("bullish", 8.0, None)[0], "target_far_from_entry_split_suspect")

@@ -68,7 +68,7 @@ import wallst_fix_2026_12_25 as wf               # noqa: E402
 from services import row_text_check as rtc       # noqa: E402
 from services import verdict_rule as vr          # noqa: E402
 
-SCRIPT_VERSION = "2026-12-26.9"
+SCRIPT_VERSION = "2026-12-26.10"
 SCORED = wf.SCORED
 OLD_RULE_END = dt.date(2026, 4, 12)      # direction_classifier.classify shipped 04-11
 OLD_RULE_START = dt.date(2026, 3, 29)
@@ -152,6 +152,28 @@ BOOT_WRITER_REMOVED = [False]
 # the other side of the entry). Rows whose target and entry are more than 2x
 # apart stay held: their entry is likely on a split-adjusted scale.
 RATING_WINS = [False]
+
+
+# --split-scale (version .10): a row held as target_far_from_entry_split_suspect
+# is looked at again with the entry on the CALL's price scale (rescore_from_bars
+# undoes every later split from fmp_splits, each confirmed in the bars). The
+# stored entry_price is on the adjusted scale and the target is nominal, so the
+# stored direction (target vs adjusted entry) was decided on mixed scales.
+SPLIT_SCALE = [False]
+
+
+def split_scale_hold(new_dir: str, target, entry_callscale) -> tuple:
+    """(hold, label) for a split-suspect row once its call-scale entry is known."""
+    if not target or not entry_callscale or entry_callscale <= 0:
+        return "target_far_from_entry_split_suspect", "no_callscale_entry"
+    ratio = target / entry_callscale
+    if not 0.5 <= ratio <= 2.0:
+        return "target_far_even_at_call_scale", "far_at_call_scale"
+    side = "bullish" if target > entry_callscale else ("bearish" if target < entry_callscale else "flat")
+    if side == new_dir:
+        return None, "rating_and_target_agree_at_call_scale"
+    # still opposite at the call's scale: same rule as the 1,749 (direction only)
+    return None, "disagree_at_call_scale_direction_only"
 
 
 @contextlib.contextmanager
@@ -334,6 +356,8 @@ def build_plan(cur, mism, splits):
                     line["new_outcome"] = res["outcome"]
                     line["rebuilt_old_matches_stored"] = verdict_explained(r, line["writer_fit"], old.get("outcome"),
                                                                            res["outcome"])
+                    if line["hold"] == "target_far_from_entry_split_suspect" and SPLIT_SCALE[0]:
+                        line["hold"], line["split_scale"] = split_scale_hold(new, line["target"], res.get("entry"))
                     from services.call_alpha import call_alpha
                     from services.eval_caps import bounded_return
                     ret = bounded_return(-res["raw_move"] if new == "bearish" else res["raw_move"], r["window_days"])
@@ -724,6 +748,9 @@ def main():
     ap.add_argument("--rating-wins", action="store_true",
                     help="plan rows whose rating and target disagree: rating's direction, scored on direction "
                          "only when the target is on the other side (target within 2x of entry)")
+    ap.add_argument("--split-scale", action="store_true",
+                    help="with --rating-wins: re-test rows whose target and entry are >2x apart with the entry "
+                         "on the call's price scale (fmp_splits); plan those that fit, hold the rest")
     ap.add_argument("--boot-writer-removed", action="store_true",
                     help="dry run: plan the rows held only because the removed boot block would undo them (PR 224)")
     a = ap.parse_args()
@@ -739,6 +766,7 @@ def main():
         ap.error("--out, --apply or --undo")
     BOOT_WRITER_REMOVED[0] = a.boot_writer_removed
     RATING_WINS[0] = a.rating_wins
+    SPLIT_SCALE[0] = a.split_scale
     out = os.path.expanduser(a.out)
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -765,11 +793,13 @@ def main():
                     if not p["hold"] and p["status"] == "rescored")
     rebuild_ok = [p["rebuilt_old_matches_stored"] for p in plan if "rebuilt_old_matches_stored" in p]
     summary = {
-        "script": SCRIPT_VERSION, "started": started, "boot_writer_removed": BOOT_WRITER_REMOVED[0], "rating_wins": RATING_WINS[0],
+        "script": SCRIPT_VERSION, "started": started, "boot_writer_removed": BOOT_WRITER_REMOVED[0], "rating_wins": RATING_WINS[0], "split_scale": SPLIT_SCALE[0],
         "finished": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "read_only_session": ro, "investigate": inv,
         "plan": {"rows_on_site": len(plan), "status": dict(st), "needs_review": dict(reasons),
                  "holds": dict(Counter(p["hold"] or "in_plan" for p in plan)),
+                 "split_scale": dict(Counter(f'{p["split_scale"]}|{"held:" + p["hold"] if p["hold"] else "in_plan"}'
+                                             for p in plan if p.get("split_scale"))),
                  "in_plan_by_writer_fit": dict(Counter(p["writer_fit"] for p in plan if not p["hold"])),
                  "outcome_changes_in_plan": dict(flips.most_common()),
                  "rebuild_with_old_direction_matches_stored": f"{sum(rebuild_ok)}/{len(rebuild_ok)}",
