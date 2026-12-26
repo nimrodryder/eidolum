@@ -55,5 +55,11 @@ def client_address(request: Request, db: Session = Depends(get_db)):
             "counting_since": int(budget.started) if budget else None,
             "hours": _day(budget, db),
             "hours_saved": True,
+            "edge_paths_counted": False,
+        },
+        "data_budget": {
+            "mode": read_budget.current_data_mode,
+            "mb_per_hour": (budget.data_per_hour // read_budget.MB) if budget and budget.data_per_hour else 0,
+            "busiest_this_hour": budget.busiest_data(5) if budget else [],
         },
     }

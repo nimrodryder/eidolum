@@ -100,6 +100,12 @@ def merged_hours(pieces: list[dict], live: list[dict], hours: int = 24,
                                   "deep": 0, "bots": 0, "parts": 0})
         for k in ("visitors", "requests", "over", "deep", "bots"):
             line[k] += int(p.get(k) or 0)
+        if "data_mb" in p:
+            line["data_mb"] = round(line.get("data_mb", 0) + float(p.get("data_mb") or 0), 1)
+            line["data_over"] = line.get("data_over", 0) + int(p.get("data_over") or 0)
+            if float(p.get("busiest_data_mb") or 0) >= line.get("busiest_data_mb", 0):
+                line["busiest_data_mb"] = float(p.get("busiest_data_mb") or 0)
+                line["busiest_data_who"] = p.get("busiest_data_who")
         line["parts"] += 1
         if int(p.get("busiest") or 0) > line["busiest"]:
             line["busiest"] = int(p["busiest"])

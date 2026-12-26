@@ -446,7 +446,9 @@ def analyst_accuracy_history(request: Request, name: str, db: Session = Depends(
 
 
 @router.get("/analysts/{name}/predictions")
-@limiter.limit("60/minute")
+# No page of the site or the plug-in reads this list (12-26 check), so it gets
+# a low allowance: 10 asks of at most 50 calls a minute.
+@limiter.limit("10/minute")
 def analyst_predictions(
     request: Request,
     name: str,
