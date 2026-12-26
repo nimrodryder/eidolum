@@ -1,0 +1,646 @@
+"""Re-score calls that were scored before their exit-day close, and put the
+split tickers' December bars on their right day. plan | apply | undo.
+
+Background (Dec 2026): scripts/scored_before_close_readonly.py found that the
+live scorer made a call due at midnight UTC of its evaluation day and then took
+the nearest stored bar, up to 5 days away, so a call scored before the close
+got another day's price (8,872 such calls, 26 Dec read). PR 238 stops new
+cases. The 25 Dec price repair also held 499 split tickers, whose bars from
+7-24 Dec still sit one day late (relabel plan b_relabel.csv from the follow-up
+run).
+
+PLAN (read only; writes files only)
+  Bars, relabel tickers only:
+    move     a price_bars row filed one day late gets its trading day
+             (UPDATE of bar_date; nothing is deleted).
+    restore  a weekend row that the 25 Dec repair moved to price_bars_excluded
+             is copied back to price_bars on its trading day; the excluded row
+             stays and its reason is extended.
+    Only rows that are still as the relabel file says (same close at the
+    source, target day free after the other moves) are planned; the rest are
+    counted and left.
+  Calls (ticker calls; no crypto, no position disclosures):
+    early     scored before the close of the exit bar the live rule picks on
+              the corrected table. New exit = that bar's close.
+    relabel   scored calls on relabel tickers whose entry or exit bar changes
+              with the relabel (scored after the close too).
+    Entry = the stored entry_price (the one the scorer used), replaced only
+    when it IS a bar the relabel moves away (or is missing). So a change comes
+    from the price fix alone, not from recomputing other things. A call is
+    planned only if its verdict changes or its return moves by more than
+    0.05 points.
+    pending   pending calls on relabel tickers whose stored entry IS a bar the
+              relabel moves away get the right bar's close (entry only).
+  13-week alpha rows on relabel tickers whose window touches a moved bar.
+  Noise gauge (not written): the same rule on calls scored within 7 days but
+  after the close; how many would "change" shows how much of the change is
+  recompute noise.
+  Files: OUT/bars_plan.csv, OUT/calls_plan.csv, OUT/alpha13w_plan.csv,
+  OUT/summary.json; PLAN_SHA256 = sha256 over the three CSVs.
+
+APPLY: checks the files' sha, re-builds the plan from the database (read only)
+and refuses if the sha differs; dry run unless --apply; needs --approved-by
+<message id of Nimrod's typed approval>. Writes a backup of every row it
+touches, then one transaction.
+
+UNDO: puts the backup back; dry run unless --confirm-undo --approved-by --apply.
+
+    python3 scripts/early_score_fix_2026_12.py plan OUT --relabel B_RELABEL_CSV [--files-only | --check-connection]
+    python3 scripts/early_score_fix_2026_12.py apply OUT --relabel B_RELABEL_CSV --confirm SHA [--apply --approved-by ID]
+    python3 scripts/early_score_fix_2026_12.py undo BACKUP.json.gz [--confirm-undo --approved-by ID --apply]
+
+The database address is read from DATABASE_PUBLIC_URL at run time (railway
+run -s Postgres); it is never printed or written.
+"""
+import argparse
+import csv
+import gzip
+import hashlib
+import json
+import os
+import sys
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+sys.path.insert(0, HERE)
+
+import scored_before_close_readonly as sbc  # noqa: E402
+
+SCORED = ("hit", "near", "miss")
+TOL_RET = 0.05                 # points of return
+TOL_PRICE = 0.005              # "is this bar" for a stored entry
+REL_D0, REL_D1 = date(2026, 11, 30), date(2026, 12, 31)   # relabel window (bars 7-24 Dec, +-)
+A13_LOAD_D0 = date(2026, 8, 15)                            # 13w windows reaching into December
+HORIZON, MAX_ABS_STOCK_RETURN = 91, 2.0                    # as jobs/refresh_alpha_13w + the 25 Dec fix
+REASON_TAG = "early-score fix 2026-12"
+
+BARS_COLS = ["ticker", "action", "from", "to", "close"]
+CALLS_COLS = ["id", "ticker", "kind", "class", "source_type", "forecaster_id", "prediction_date",
+              "evaluation_date", "evaluated_at", "old_outcome", "new_outcome", "old_return", "new_return",
+              "old_alpha", "new_alpha", "old_entry", "new_entry", "old_exit_date", "new_exit_date", "new_exit",
+              "new_summary"]
+A13_COLS = ["prediction_id", "ticker", "old", "new"]
+PRED_COLS = ["id", "tk", "direction", "target_price", "entry_price", "prediction_date", "evaluation_date",
+             "window_days", "outcome", "actual_return", "sp500_return", "alpha", "prediction_type",
+             "prediction_category", "sector", "source_type", "evaluated_at", "forecaster_id"]
+PRED_SEL = """SELECT id, UPPER(ticker), direction, target_price, entry_price, prediction_date, evaluation_date,
+                     window_days, outcome, actual_return, sp500_return, alpha, prediction_type,
+                     prediction_category, sector, source_type, evaluated_at, forecaster_id
+                FROM predictions p
+               WHERE COALESCE(prediction_category, 'ticker_call') = 'ticker_call'
+                 AND COALESCE(prediction_type, 'price_target') <> 'position_disclosure'
+                 AND COALESCE(sector, '') <> 'Crypto'"""
+
+
+# ----------------------------------------------------------------- helpers
+def sha_of(paths):
+    h = hashlib.sha256()
+    for p in paths:
+        with open(p, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()
+
+
+def _fmt(x):
+    if x is None:
+        return ""
+    if isinstance(x, float):
+        return f"{x:.6f}".rstrip("0").rstrip(".")
+    return str(x)
+
+
+def _same(a, b):
+    return a is not None and b is not None and abs(a - b) <= 0.00005 * max(1.0, abs(b))
+
+
+class S13(sbc.S):
+    """sbc.S plus the 13-week lookups of the 25 Dec fix."""
+
+    def first_after(self, day, within=7):
+        for k in self.keys:
+            if day < k <= day + timedelta(days=within):
+                return k, self.b[k]
+        return None, None
+
+    def last_on_or_before(self, day, lo_excl):
+        best = None
+        for k in self.keys:
+            if lo_excl < k <= day:
+                best = k
+        return (best, self.b[best]) if best else (None, None)
+
+
+def calc13(ser, spy, direction, cd):
+    """Same arithmetic as price_bars_fix_2026_12 (alpha, stock, spy, entry day)."""
+    sgn = 1 if direction == "bullish" else -1
+    e_d, e = ser.first_after(cd)
+    if e_d is None:
+        return None
+    x_d, x = ser.last_on_or_before(e_d + timedelta(days=HORIZON), e_d + timedelta(days=HORIZON - 7))
+    _, se = spy.last_on_or_before(e_d, e_d - timedelta(days=7))
+    if x_d is None or se is None:
+        return None
+    _, sx = spy.last_on_or_before(x_d, x_d - timedelta(days=7))
+    if sx is None or e <= 0 or se <= 0 or abs(x / e - 1) > MAX_ABS_STOCK_RETURN:
+        return None
+    return [round(sgn * ((x / e - 1) - (sx / se - 1)) * 100, 2), round((x / e - 1) * 100, 2),
+            round((sx / se - 1) * 100, 2), str(e_d)]
+
+
+def score_fixed_entry(p, ser, old_ser, fns):
+    """Exit = live rule on ``ser``; entry = stored, unless it is a bar that
+    moved away (``old_ser`` given) or missing. None if no price."""
+    verdict, bounded_return, call_alpha, build_summary = fns
+    pdt, edt = sbc._d(p["prediction_date"]), sbc._d(p["evaluation_date"])
+    x_d, x = ser.closest(edt)
+    if x is None:
+        return None
+    ref = sbc._f(p["entry_price"])
+    ne_d, ne = ser.closest(pdt)
+    if old_ser is not None and ref:
+        oe_d, oe = old_ser.closest(pdt)
+        if oe is not None and ne is not None and abs(ref - oe) < TOL_PRICE and abs(oe - ne) >= TOL_PRICE:
+            ref = ne
+    if not ref or ref <= 0:
+        ref = ne
+    if not ref or ref <= 0:
+        return None
+    out, raw, tused = verdict(p["direction"], ref, x, sbc._f(p["target_price"]), p["window_days"])
+    ret = bounded_return(-raw if p["direction"] == "bearish" else raw, p["window_days"])
+    spy = sbc._f(p["sp500_return"])
+    alpha = call_alpha(p["direction"], ret, spy) if spy is not None else sbc._f(p["alpha"])
+    return {"exit_date": x_d, "exit": x, "entry": ref, "outcome": out, "ret": ret, "alpha": alpha,
+            "summary": build_summary(p["tk"], p["direction"], out, ref, x, tused, ret)}
+
+
+def _fns():
+    from services.verdict_rule import verdict
+    from services.eval_caps import bounded_return
+    from services.call_alpha import call_alpha
+    from jobs.historical_evaluator import _build_summary
+    return verdict, bounded_return, call_alpha, _build_summary
+
+
+# ----------------------------------------------------------------- plan
+def plan_bars(cur, relabel, stats):
+    """-> (bars_plan rows, before {TK: {d: c}}, after {TK: {d: c}}, real ticker names)."""
+    tks = sorted({r["ticker"] for r in relabel})
+    cur.execute("""SELECT ticker, bar_date, close FROM price_bars
+                    WHERE UPPER(ticker) = ANY(%s) AND bar_date BETWEEN %s AND %s""", (tks, A13_LOAD_D0, REL_D1))
+    before, real = defaultdict(dict), {}
+    for t, bd, c in cur.fetchall():
+        before[t.upper()][bd] = float(c)
+        real.setdefault(t.upper(), t)
+    cur.execute("""SELECT ticker, bar_date, close, COUNT(*) OVER (PARTITION BY ticker, bar_date)
+                     FROM price_bars_excluded WHERE UPPER(ticker) = ANY(%s)""", (tks,))
+    ex, ex_dup = defaultdict(dict), set()
+    for t, bd, c, n in cur.fetchall():
+        ex[t.upper()][bd] = float(c)
+        real.setdefault(t.upper(), t)
+        if n > 1:
+            ex_dup.add((t.upper(), bd))
+    after = {t: dict(before[t]) for t in tks}
+    cand = []
+    for r in relabel:
+        if r["action"] not in ("move date", "restore from excluded"):
+            continue
+        t = r["ticker"]
+        if r["action"] == "move date":
+            if not r["to"] < r["from"]:
+                raise SystemExit(f"relabel row moves forward in time, not expected: {r}")
+            ok = _same(before[t].get(r["from"]), r["close"])
+        else:
+            ok = _same(ex[t].get(r["from"]), r["close"]) and (t, r["from"]) not in ex_dup
+        if not ok:
+            stats[f"bars {r['action']}: source changed or not unique, left"] += 1
+            continue
+        cand.append(r)
+    for r in cand:
+        if r["action"] == "move date":
+            after[r["ticker"]].pop(r["from"], None)
+    plan = []
+    for r in sorted(cand, key=lambda r: (r["ticker"], r["to"], r["action"])):
+        t = r["ticker"]
+        if r["to"] in after[t]:
+            stats[f"bars {r['action']}: target day taken, left"] += 1
+            if r["action"] == "move date":
+                after[t][r["from"]] = r["close"]
+            continue
+        after[t][r["to"]] = r["close"]
+        plan.append({"ticker": real.get(t, t), "action": "move" if r["action"] == "move date" else "restore",
+                     "from": r["from"], "to": r["to"], "close": r["close"]})
+        stats[f"bars {r['action']}: planned"] += 1
+    return plan, before, after, real
+
+
+def build_plan(con, relabel):
+    fns = _fns()
+    cur = con.cursor()
+    stats = Counter()
+    bars_plan, before, after, _ = plan_bars(cur, relabel, stats) if relabel else ([], {}, {}, {})
+    rel_t = set(after)
+    calls, seen = [], set()
+
+    def add(p, n, kind, old_exit_date=None):
+        old_ret = sbc._f(p["actual_return"])
+        same_out = n["outcome"] == p["outcome"]
+        if same_out and old_ret is not None and abs(n["ret"] - old_ret) <= TOL_RET:
+            stats[f"calls {kind}: unchanged"] += 1
+            return
+        cls = "return only" if same_out else "verdict changes"
+        stats[f"calls {kind}: {cls}"] += 1
+        seen.add(p["id"])
+        calls.append({"id": p["id"], "ticker": p["tk"], "kind": kind, "class": cls,
+                      "source_type": p["source_type"] or "", "forecaster_id": p["forecaster_id"],
+                      "prediction_date": sbc._d(p["prediction_date"]), "evaluation_date": sbc._d(p["evaluation_date"]),
+                      "evaluated_at": str(sbc._utc_naive(p["evaluated_at"]))[:19],
+                      "old_outcome": p["outcome"], "new_outcome": n["outcome"], "old_return": old_ret,
+                      "new_return": n["ret"], "old_alpha": sbc._f(p["alpha"]), "new_alpha": n["alpha"],
+                      "old_entry": sbc._f(p["entry_price"]), "new_entry": n["entry"],
+                      "old_exit_date": old_exit_date, "new_exit_date": n["exit_date"], "new_exit": n["exit"],
+                      "new_summary": n["summary"]})
+
+    # --- relabel calls (scored + pending) on relabel tickers
+    if rel_t:
+        cur.execute(PRED_SEL + """ AND UPPER(ticker) = ANY(%s)
+                       AND (evaluation_date::date BETWEEN %s AND %s OR prediction_date::date BETWEEN %s AND %s)""",
+                    (sorted(rel_t), REL_D0, REL_D1, REL_D0, REL_D1))
+        for row in cur.fetchall():
+            p = dict(zip(PRED_COLS, row))
+            o_ser, n_ser = sbc.S(before[p["tk"]]), sbc.S(after[p["tk"]])
+            pdt = sbc._d(p["prediction_date"])
+            if p["outcome"] not in SCORED:
+                ref = sbc._f(p["entry_price"])
+                oe_d, oe = o_ser.closest(pdt)
+                ne_d, ne = n_ser.closest(pdt)
+                if ref and oe is not None and ne is not None and abs(ref - oe) < TOL_PRICE and abs(oe - ne) >= TOL_PRICE:
+                    stats["calls pending: entry fixed"] += 1
+                    calls.append({"id": p["id"], "ticker": p["tk"], "kind": "pending entry", "class": "entry only",
+                                  "source_type": p["source_type"] or "", "forecaster_id": p["forecaster_id"],
+                                  "prediction_date": pdt, "evaluation_date": sbc._d(p["evaluation_date"]),
+                                  "evaluated_at": "", "old_outcome": p["outcome"], "new_outcome": p["outcome"],
+                                  "old_return": None, "new_return": None, "old_alpha": None, "new_alpha": None,
+                                  "old_entry": ref, "new_entry": ne, "old_exit_date": oe_d, "new_exit_date": ne_d,
+                                  "new_exit": None, "new_summary": ""})
+                    seen.add(p["id"])
+                continue
+            if p["evaluation_date"] is None:
+                continue
+            o = score_fixed_entry(p, o_ser, None, fns)
+            n = score_fixed_entry(p, n_ser, o_ser, fns)
+            if n is None:
+                stats["calls relabel: no price after relabel"] += 1
+                continue
+            if o is not None and (o["exit_date"], o["exit"], o["entry"]) == (n["exit_date"], n["exit"], n["entry"]):
+                continue                       # the relabel does not touch this call; early check below
+            add(p, n, "relabel", o["exit_date"] if o else None)
+
+    # --- early-scored calls, site-wide
+    cur.execute(PRED_SEL + """ AND outcome = ANY(%s) AND evaluated_at IS NOT NULL AND evaluation_date IS NOT NULL
+                   AND evaluated_at < evaluation_date + %s * INTERVAL '1 day'""", (list(SCORED), sbc.CAND_DAYS))
+    cands = [dict(zip(PRED_COLS, r)) for r in cur.fetchall()]
+    pairs = set()
+    for p in cands:
+        pairs.add((p["tk"], sbc._d(p["evaluation_date"])))
+        pairs.add((p["tk"], sbc._d(p["prediction_date"])))
+    got = sbc.fetch_bars(cur, pairs)
+    for t in rel_t:                            # corrected table for relabel tickers
+        if t in got:
+            merged = {d: c for d, c in got[t].items() if not (REL_D0 <= d <= REL_D1)}
+            merged.update({d: c for d, c in after[t].items() if REL_D0 <= d <= REL_D1})
+            got[t] = merged
+    sers = {t: sbc.S(v) for t, v in got.items()}
+    noise = Counter()
+    for p in cands:
+        if p["id"] in seen:
+            continue
+        ser = sers.get(p["tk"])
+        n = score_fixed_entry(p, ser, sbc.S(before[p["tk"]]) if p["tk"] in rel_t else None, fns) if ser else None
+        if n is None:
+            stats["calls early: no price in table"] += 1
+            continue
+        if sbc._utc_naive(p["evaluated_at"]) < sbc.close_utc(n["exit_date"]):
+            add(p, n, "early")
+        else:
+            old_ret = sbc._f(p["actual_return"])
+            same = n["outcome"] == p["outcome"] and old_ret is not None and abs(n["ret"] - old_ret) <= TOL_RET
+            noise["same" if same else ("return only" if n["outcome"] == p["outcome"] else "verdict changes")] += 1
+
+    # --- 13-week rows on relabel tickers
+    a13 = []
+    if rel_t:
+        cur.execute("SELECT bar_date, close FROM price_bars WHERE ticker = 'SPY' AND bar_date BETWEEN %s AND %s",
+                    (A13_LOAD_D0 - timedelta(days=10), REL_D1))
+        spy = S13({d: float(c) for d, c in cur.fetchall()})
+        cur.execute("""SELECT a.prediction_id, UPPER(p.ticker), p.direction, p.prediction_date,
+                              a.alpha_13w, a.stock_return, a.spy_return, a.entry_date
+                         FROM prediction_alpha_13w a JOIN predictions p ON p.id = a.prediction_id
+                        WHERE UPPER(p.ticker) = ANY(%s)
+                          AND (a.entry_date BETWEEN %s AND %s OR a.entry_date + 91 BETWEEN %s AND %s)""",
+                    (sorted(rel_t), REL_D0, REL_D1, REL_D0, REL_D1))
+        for pid, tk, direction, pdate, al, sr, sp, ed in cur.fetchall():
+            cd = sbc._d(pdate)
+            o = calc13(S13(before[tk]), spy, direction, cd)
+            n = calc13(S13(after[tk]), spy, direction, cd)
+            if n is None or o == n:
+                continue
+            stats["13w rows changed"] += 1
+            a13.append({"prediction_id": pid, "ticker": tk,
+                        "old": json.dumps([float(al), float(sr), float(sp), str(ed)]), "new": json.dumps(n)})
+
+    calls.sort(key=lambda r: r["id"])
+    bars_plan.sort(key=lambda r: (r["ticker"], str(r["to"]), r["action"]))
+    a13.sort(key=lambda r: r["prediction_id"])
+    meta = {"stats": dict(sorted(stats.items())),
+            "flips": dict(Counter(f"{r['kind']}: {r['old_outcome']}->{r['new_outcome']}" for r in calls
+                                  if r["class"] == "verdict changes").most_common()),
+            "by_source": dict(sorted(Counter(f"{r['source_type'] or '?'}: {r['class']}" for r in calls).items())),
+            "bars": dict(Counter(r["action"] for r in bars_plan)), "calls": len(calls), "alpha13w": len(a13),
+            "noise_gauge_scored_after_close": dict(noise)}
+    return bars_plan, calls, a13, meta
+
+
+def plan_paths(out):
+    return [os.path.join(out, n) for n in ("bars_plan.csv", "calls_plan.csv", "alpha13w_plan.csv")]
+
+
+def write_plan(out, bars_plan, calls, a13, meta):
+    os.makedirs(out, exist_ok=True)
+    for path, cols, rows in zip(plan_paths(out), (BARS_COLS, CALLS_COLS, A13_COLS), (bars_plan, calls, a13)):
+        with open(path, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
+            w.writeheader()
+            for r in rows:
+                w.writerow({k: _fmt(r[k]) for k in cols})
+    sha = sha_of(plan_paths(out))
+    with open(os.path.join(out, "summary.json"), "w") as f:
+        json.dump(dict(meta, plan_sha=sha, built_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+                  f, indent=1, default=str)
+    return sha
+
+
+def read_plan(out):
+    res = []
+    for path in plan_paths(out):
+        with open(path) as f:
+            res.append(list(csv.DictReader(f)))
+    return res
+
+
+def check_inputs(a):
+    relabel = sbc.load_relabel(a.relabel)
+    _fns()
+    print("files: relabel read and checked; code imports ok", flush=True)
+    return relabel
+
+
+def readonly_plan(relabel):
+    con = sbc.connect()
+    try:
+        cur = con.cursor()
+        cur.execute("SELECT 1")
+        sbc.check_columns(cur)
+        return build_plan(con, relabel)
+    finally:
+        con.rollback()
+        con.close()
+
+
+# ----------------------------------------------------------------- commands
+def cmd_plan(a):
+    relabel = check_inputs(a)
+    if a.files_only:
+        print("files-only: no database connection made.", flush=True)
+        return
+    if a.check_connection:
+        con = sbc.connect()
+        cur = con.cursor()
+        cur.execute("SELECT 1")
+        sbc.check_columns(cur)
+        con.rollback()
+        con.close()
+        print("check-connection: read-only connection ok, SELECT 1 ok, columns present; no rows read.", flush=True)
+        return
+    bars_plan, calls, a13, meta = readonly_plan(relabel)
+    sha = write_plan(a.out, bars_plan, calls, a13, meta)
+    print(json.dumps(meta, indent=1, default=str))
+    print(f"PLAN_SHA256 {sha}")
+
+
+def _write_con():
+    import psycopg2
+    url = os.environ.get("DATABASE_PUBLIC_URL") or os.environ.get("DATABASE_URL")
+    if not url or ".railway.internal" in url:
+        raise SystemExit("need the public database address (railway run -s Postgres)")
+    con = psycopg2.connect(url)
+    con.set_session(readonly=False, autocommit=False)
+    con.cursor().execute("SET statement_timeout = '600s'")
+    return con
+
+
+def _temp(cur, name, cols, rows):
+    import psycopg2.extras
+    cur.execute(f"CREATE TEMP TABLE {name} ({cols}) ON COMMIT DROP")
+    if rows:
+        psycopg2.extras.execute_values(cur, f"INSERT INTO {name} VALUES %s", rows, page_size=5000)
+
+
+def cmd_apply(a):
+    import psycopg2.extras
+    relabel = check_inputs(a)
+    sha_file = sha_of(plan_paths(a.out))
+    if sha_file != a.confirm:
+        raise SystemExit(f"REFUSED: plan files sha {sha_file} != --confirm {a.confirm}")
+    b2, c2, a2, m2 = readonly_plan(relabel)
+    drift = a.out.rstrip("/") + "_recheck"
+    sha_now = write_plan(drift, b2, c2, a2, m2)
+    if sha_now != a.confirm:
+        raise SystemExit(f"REFUSED: the database changed since the plan (now {sha_now}); see {drift}/summary.json")
+    bars, calls, a13 = read_plan(a.out)
+    print(f"re-plan matches ({sha_now}): bars {len(bars)}, calls {len(calls)}, 13w {len(a13)}", flush=True)
+    if not a.apply:
+        print("DRY RUN: nothing written (add --apply --approved-by <id>)")
+        return
+    if not a.approved_by:
+        raise SystemExit("REFUSED: --approved-by <message id of Nimrod's typed approval> is required")
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    print(f"apply start {stamp}, plan {a.confirm}, approved by {a.approved_by}", flush=True)
+    con = _write_con()
+    cur = con.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    bk = {"stamp": stamp, "plan_sha": a.confirm, "approved_by": a.approved_by, "bars_plan": bars,
+          "predictions": [], "price_bars": [], "excluded": [], "alpha13w": []}
+    try:
+        ids = [int(r["id"]) for r in calls]
+        cur.execute("""SELECT id, outcome, actual_return, alpha, entry_price, evaluation_summary
+                         FROM predictions WHERE id = ANY(%s) ORDER BY id""", (ids,))
+        bk["predictions"] = [dict(r) for r in cur.fetchall()]
+        keys = sorted({(r["ticker"], r["from"]) for r in bars} | {(r["ticker"], r["to"]) for r in bars})
+        _temp(cur, "_k", "ticker text, bar_date date", keys)
+        cur.execute("""SELECT b.ticker, b.bar_date::text AS bar_date, b.open, b.high, b.low, b.close, b.volume,
+                              b.adj_close, b.source, b.fetched_at::text AS fetched_at
+                         FROM price_bars b JOIN _k USING (ticker, bar_date) ORDER BY 1, 2""")
+        bk["price_bars"] = [dict(r) for r in cur.fetchall()]
+        _temp(cur, "_kr", "ticker text, bar_date date",
+              [(r["ticker"], r["from"]) for r in bars if r["action"] == "restore"])
+        cur.execute("""SELECT e.ticker, e.bar_date::text AS bar_date, e.reason
+                         FROM price_bars_excluded e JOIN _kr USING (ticker, bar_date) ORDER BY 1, 2""")
+        bk["excluded"] = [dict(r) for r in cur.fetchall()]
+        aids = [int(r["prediction_id"]) for r in a13]
+        cur.execute("""SELECT prediction_id, alpha_13w, stock_return, spy_return, entry_date::text AS entry_date,
+                              window_close::text AS window_close
+                         FROM prediction_alpha_13w WHERE prediction_id = ANY(%s) ORDER BY 1""", (aids,))
+        bk["alpha13w"] = [dict(r) for r in cur.fetchall()]
+        bpath = os.path.join(a.out, f"backup_{stamp}.json.gz")
+        with gzip.open(bpath, "wt") as f:
+            json.dump(bk, f, default=str)
+        print(f"backup written: {bpath} (predictions {len(bk['predictions'])}, bars {len(bk['price_bars'])}, "
+              f"excluded {len(bk['excluded'])}, 13w {len(bk['alpha13w'])})", flush=True)
+
+        # bars: moves one target day at a time, oldest first, so a chain of
+        # one-day moves never hits the primary key; then the restores
+        mv = [r for r in bars if r["action"] == "move"]
+        for day in sorted({r["to"] for r in mv}):
+            part = [(r["ticker"], r["from"], r["to"], float(r["close"])) for r in mv if r["to"] == day]
+            cur.execute("DROP TABLE IF EXISTS _mv")
+            _temp(cur, "_mv", "ticker text, f date, t date, c numeric", part)
+            cur.execute("""UPDATE price_bars b SET bar_date = m.t FROM _mv m
+                            WHERE b.ticker = m.ticker AND b.bar_date = m.f AND abs(b.close - m.c) <= 0.0001""")
+            if cur.rowcount != len(part):
+                raise RuntimeError(f"moves to {day}: {cur.rowcount} rows matched, {len(part)} planned")
+        rs = [(r["ticker"], r["from"], r["to"], float(r["close"])) for r in bars if r["action"] == "restore"]
+        _temp(cur, "_rs", "ticker text, f date, t date, c numeric", rs)
+        cur.execute("""INSERT INTO price_bars (ticker, bar_date, open, high, low, close, volume, adj_close, source, fetched_at)
+                       SELECT e.ticker, r.t, e.open, e.high, e.low, e.close, e.volume, e.adj_close, e.source, COALESCE(e.fetched_at, NOW())
+                         FROM price_bars_excluded e JOIN _rs r
+                           ON r.ticker = e.ticker AND r.f = e.bar_date AND abs(e.close - r.c) <= 0.0001""")
+        if cur.rowcount != len(rs):
+            raise RuntimeError(f"restores: {cur.rowcount} rows, {len(rs)} planned")
+        cur.execute("""UPDATE price_bars_excluded e
+                          SET reason = e.reason || ' | restored to ' || r.t::text || ' by ' || %s || ' ' || %s
+                         FROM _rs r WHERE r.ticker = e.ticker AND r.f = e.bar_date""", (REASON_TAG, a.confirm[:12]))
+
+        sc = [(int(r["id"]), r["new_outcome"], float(r["new_return"]),
+               float(r["new_alpha"]) if r["new_alpha"] else None, float(r["new_entry"]), r["new_summary"])
+              for r in calls if r["kind"] != "pending entry"]
+        psycopg2.extras.execute_values(cur, """
+            UPDATE predictions p SET outcome = v.o, actual_return = v.r::float, alpha = v.a::float,
+                   entry_price = v.e::float, evaluation_summary = v.s
+              FROM (VALUES %s) AS v(id, o, r, a, e, s) WHERE p.id = v.id AND p.outcome IN ('hit','near','miss')""",
+            sc, page_size=1000)
+        pe = [(int(r["id"]), float(r["new_entry"])) for r in calls if r["kind"] == "pending entry"]
+        psycopg2.extras.execute_values(cur, """
+            UPDATE predictions p SET entry_price = v.e::float FROM (VALUES %s) AS v(id, e)
+             WHERE p.id = v.id AND p.outcome NOT IN ('hit','near','miss')""", pe, page_size=1000)
+        av = [(int(r["prediction_id"]), *json.loads(r["new"])) for r in a13]
+        psycopg2.extras.execute_values(cur, """
+            UPDATE prediction_alpha_13w a SET alpha_13w = v.al::real, stock_return = v.sr::real,
+                   spy_return = v.sp::real, entry_date = v.ed::date, window_close = v.ed::date + 91
+              FROM (VALUES %s) AS v(id, al, sr, sp, ed) WHERE a.prediction_id = v.id""", av, page_size=1000)
+        # after-checks inside the transaction
+        _temp(cur, "_bk", "ticker text, bar_date date, c numeric",
+              [(r["ticker"], r["to"], float(r["close"])) for r in bars])
+        cur.execute("""SELECT COUNT(*) AS n FROM _bk k JOIN price_bars b
+                           ON b.ticker = k.ticker AND b.bar_date = k.bar_date AND abs(b.close - k.c) <= 0.0001""")
+        if cur.fetchone()["n"] != len(bars):
+            raise RuntimeError("after-check: not every planned bar sits on its new day")
+        _temp(cur, "_chk", "id bigint, o text, e float", [(int(r["id"]), r["new_outcome"], float(r["new_entry"]))
+                                                           for r in calls])
+        cur.execute("""SELECT COUNT(*) AS n FROM _chk c JOIN predictions p ON p.id = c.id
+                        WHERE p.outcome IS DISTINCT FROM c.o OR abs(p.entry_price - c.e) > 1e-6""")
+        bad = cur.fetchone()["n"]
+        if bad:
+            raise RuntimeError(f"after-check: {bad} planned calls do not hold their new values")
+        con.commit()
+    except BaseException:
+        con.rollback()
+        con.close()
+        raise
+    con.close()
+    print(f"APPLIED {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} (calls {len(calls)}, "
+          f"bars {len(bars)}, 13w {len(a13)}).")
+    print(f"undo: python3 scripts/{os.path.basename(__file__)} undo {bpath} --confirm-undo --approved-by <id> --apply")
+
+
+def cmd_undo(a):
+    import psycopg2.extras
+    with gzip.open(a.backup, "rt") as f:
+        bk = json.load(f)
+    bars = bk["bars_plan"]
+    print(f"backup {a.backup} (plan {bk['plan_sha'][:12]}): predictions {len(bk['predictions'])}, "
+          f"bar moves/restores {len(bars)}, 13w {len(bk['alpha13w'])}")
+    if not (a.apply and a.confirm_undo and a.approved_by):
+        print("DRY RUN: nothing written (needs --confirm-undo --approved-by <id> --apply)")
+        return
+    con = _write_con()
+    cur = con.cursor()
+    try:
+        # restores: the copy put into price_bars goes (the original never left
+        # price_bars_excluded); its reason goes back to the backup's text
+        rs = [(r["ticker"], r["from"], r["to"]) for r in bars if r["action"] == "restore"]
+        _temp(cur, "_rs", "ticker text, f date, t date", rs)
+        cur.execute("DELETE FROM price_bars b USING _rs r WHERE b.ticker = r.ticker AND b.bar_date = r.t")
+        if cur.rowcount != len(rs):
+            raise RuntimeError(f"undo restores: {cur.rowcount} rows, {len(rs)} expected")
+        _temp(cur, "_ex", "ticker text, bar_date date, reason text",
+              [(e["ticker"], e["bar_date"], e["reason"]) for e in bk["excluded"]])
+        cur.execute("""UPDATE price_bars_excluded e SET reason = x.reason FROM _ex x
+                        WHERE e.ticker = x.ticker AND e.bar_date = x.bar_date""")
+        # moves back, newest original day first
+        mv = [r for r in bars if r["action"] == "move"]
+        for day in sorted({r["from"] for r in mv}, reverse=True):
+            part = [(r["ticker"], r["from"], r["to"]) for r in mv if r["from"] == day]
+            cur.execute("DROP TABLE IF EXISTS _mv")
+            _temp(cur, "_mv", "ticker text, f date, t date", part)
+            cur.execute("UPDATE price_bars b SET bar_date = m.f FROM _mv m WHERE b.ticker = m.ticker AND b.bar_date = m.t")
+            if cur.rowcount != len(part):
+                raise RuntimeError(f"undo moves from {day}: {cur.rowcount} rows, {len(part)} expected")
+        psycopg2.extras.execute_values(cur, """
+            UPDATE predictions p SET outcome = v.o, actual_return = v.r::float, alpha = v.a::float,
+                   entry_price = v.e::float, evaluation_summary = v.s
+              FROM (VALUES %s) AS v(id, o, r, a, e, s) WHERE p.id = v.id""",
+            [(r["id"], r["outcome"], r["actual_return"], r["alpha"], r["entry_price"], r["evaluation_summary"])
+             for r in bk["predictions"]], page_size=1000)
+        psycopg2.extras.execute_values(cur, """
+            UPDATE prediction_alpha_13w a SET alpha_13w = v.al::real, stock_return = v.sr::real,
+                   spy_return = v.sp::real, entry_date = v.ed::date, window_close = v.wc::date
+              FROM (VALUES %s) AS v(id, al, sr, sp, ed, wc) WHERE a.prediction_id = v.id""",
+            [(r["prediction_id"], r["alpha_13w"], r["stock_return"], r["spy_return"], r["entry_date"],
+              r["window_close"]) for r in bk["alpha13w"]], page_size=1000)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    print(f"UNDONE {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("plan")
+    p.add_argument("out")
+    p.add_argument("--relabel", required=True)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--files-only", action="store_true")
+    g.add_argument("--check-connection", action="store_true")
+    p = sp.add_parser("apply")
+    p.add_argument("out")
+    p.add_argument("--relabel", required=True)
+    p.add_argument("--confirm", required=True)
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--approved-by")
+    p = sp.add_parser("undo")
+    p.add_argument("backup")
+    p.add_argument("--confirm-undo", action="store_true")
+    p.add_argument("--approved-by")
+    p.add_argument("--apply", action="store_true")
+    a = ap.parse_args()
+    {"plan": cmd_plan, "apply": cmd_apply, "undo": cmd_undo}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()
