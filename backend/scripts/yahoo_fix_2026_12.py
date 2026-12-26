@@ -43,9 +43,14 @@ import bad_bar_yahoo_check as ybc  # noqa: E402
 TOL_RET = 1.0
 AGREE_FOR_YAHOO = 0.90
 ENTRY_TOL = 0.03
+ANCHOR_TOL = 0.02
+DEFER_REASON = "rechecking_price"   # "Being re-checked" badge; counts nowhere (prediction_visibility.not_rechecking_sql)
+DEFER_WHEN = {"no Yahoo data", "Yahoo and table disagree", "table differs and agreement under 90%",
+              "no Yahoo price near the dates"}
 PLAN_COLS = ["id", "ticker", "action", "source", "old_outcome", "old_return", "old_alpha", "old_entry",
              "new_outcome", "new_return", "new_alpha", "new_entry", "new_summary", "yahoo_outcome",
-             "yahoo_return", "agree_share"]
+             "yahoo_return", "agree_share", "old_deferred", "old_deferred_reason", "new_deferred",
+             "new_deferred_reason"]
 LEFT_COLS = ["id", "ticker", "action", "reason"]
 
 
@@ -108,6 +113,14 @@ def score(p, series, f):
             "summary": build_summary(p["tk"], p["direction"], out, ref, x, tused, ret)}
 
 
+def anchored(p, cs):
+    """True when the call's own stored entry is within 2% of Yahoo's call-scale close
+    nearest the call date: same instrument, same scale, whatever price_bars holds."""
+    e = sbc._f(p["entry_price"])
+    d, c = sbc.S(cs).closest(sbc._d(p["prediction_date"]))
+    return bool(e and c and abs(e / c - 1) <= ANCHOR_TOL)
+
+
 def load_inputs(a):
     ids = read_ids(a.ids)
     rids = read_ids(a.restore_ids)
@@ -151,6 +164,20 @@ def build_plan(a):
             json.dump({"ids": all_ids, "preds": {str(k): v for k, v in preds.items()},
                        "table": {tk: {str(d): c for d, c in b.items()} for tk, b in table.items()}},
                       open(a.db_cache, "w"), default=str)
+    if a.db_cache and os.path.exists(a.db_cache) and "deferred" in json.load(open(a.db_cache)):
+        dfr = {int(k): tuple(v) for k, v in json.load(open(a.db_cache))["deferred"].items()}
+    else:
+        con = sbc.connect()
+        cur = con.cursor()
+        cur.execute("""SELECT id, COALESCE(evaluation_deferred, FALSE), evaluation_deferred_reason
+                         FROM predictions WHERE id = ANY(%s)""", (all_ids,))
+        dfr = {r[0]: (bool(r[1]), r[2]) for r in cur.fetchall()}
+        con.rollback()
+        con.close()
+        if a.db_cache:
+            js = json.load(open(a.db_cache))
+            js["deferred"] = {str(k): list(v) for k, v in dfr.items()}
+            json.dump(js, open(a.db_cache, "w"), default=str)
     cand = {}
     for r in bad:
         d0, d1 = date.fromisoformat(r["first_bad"]), date.fromisoformat(r["last_bad"])
@@ -160,7 +187,26 @@ def build_plan(a):
     ycache, stats = {}, Counter()
     plan, left = [], []
 
-    def leave(cid, tk, action, why):
+    def leave(cid, tk, action, why, p=None):
+        od, odr = dfr.get(cid, (False, None))
+        if a.defer_left and p is not None and why in DEFER_WHEN and action == "yahoo":
+            if od:
+                why = f"{why}; already deferred ({odr})"
+            else:
+                scored = p["outcome"] in sbc.SCORED
+                stats[f"defer: planned ({why})"] += 1
+                if scored:
+                    stats[f"verdict {p['outcome']}->unresolved"] += 1
+                plan.append({"id": cid, "ticker": tk, "action": "defer", "source": f"price review: {why}",
+                             "old_outcome": p["outcome"], "old_return": fmt(sbc._f(p["actual_return"]), 2),
+                             "old_alpha": fmt(sbc._f(p["alpha"])), "old_entry": fmt(sbc._f(p["entry_price"]), 6),
+                             "new_outcome": "unresolved" if scored else p["outcome"],
+                             "new_return": fmt(sbc._f(p["actual_return"]), 2), "new_alpha": fmt(sbc._f(p["alpha"])),
+                             "new_entry": fmt(sbc._f(p["entry_price"]), 6), "new_summary": "",
+                             "yahoo_outcome": "", "yahoo_return": "", "agree_share": "",
+                             "old_deferred": od, "old_deferred_reason": odr or "",
+                             "new_deferred": True, "new_deferred_reason": DEFER_REASON})
+                return
         left.append({"id": cid, "ticker": tk, "action": action, "reason": why})
         stats[f"{action}: left ({why})"] += 1
 
@@ -181,7 +227,7 @@ def build_plan(a):
             ycache[tk] = ybc.fetch_yahoo(tk, date(1990, 1, 1), date.today(), a.out, a.yahoo_dir, stats)
         ys = ycache[tk]
         if not ys:
-            leave(cid, tk, action, "no Yahoo data")
+            leave(cid, tk, action, "no Yahoo data", p)
             continue
         pdt, edt = sbc._d(p["prediction_date"]), sbc._d(p["evaluation_date"])
         cs = ybc.call_scale(ys, pdt)
@@ -202,36 +248,46 @@ def build_plan(a):
                 pb = dict(p, entry_price=b_entry, outcome=b["outcome"])
                 yb = score(pb, cs, f)
                 if not yb or not same_score(yb["outcome"], yb["ret"], b["outcome"], b_ret):
-                    leave(cid, tk, action, "Yahoo does not confirm the backup value")
-                    continue
-                y = yb
+                    if y and anchored(p, cs) and not same_score(y["outcome"], y["ret"], old["outcome"], old["ret"]):
+                        row = dict(y, source="Yahoo, matches the stored entry (backup not reproduced)")
+                    else:
+                        leave(cid, tk, action, "Yahoo does not confirm the backup value")
+                        continue
+                else:
+                    y = yb
             else:
                 ye_d, ye = sbc.S(cs).closest(pdt)
                 if not ye or not b_entry or abs(b_entry / ye - 1) > ENTRY_TOL:
                     leave(cid, tk, action, "Yahoo does not confirm the backup entry")
                     continue
-            row = {"source": "esf backup, Yahoo confirms", "outcome": b["outcome"], "ret": b_ret,
-                   "alpha": sbc._f(b["alpha"]), "entry": b_entry, "summary": b["evaluation_summary"]}
+            if row is None:
+                row = {"source": "esf backup, Yahoo confirms", "outcome": b["outcome"], "ret": b_ret,
+                       "alpha": sbc._f(b["alpha"]), "entry": b_entry, "summary": b["evaluation_summary"]}
         else:
             if not scored:
                 leave(cid, tk, action, f"not scored ({p['outcome']})")
                 continue
-            if share is None or share < ybc.AGREE_SHARE:
-                leave(cid, tk, action, "Yahoo and table disagree")
-                continue
             if y is None:
-                leave(cid, tk, action, "no Yahoo price near the dates")
+                leave(cid, tk, action, "no Yahoo price near the dates", p)
                 continue
+            anchor = a.anchor and anchored(p, cs)
+            if share is None or share < ybc.AGREE_SHARE:
+                if not anchor:
+                    leave(cid, tk, action, "Yahoo and table disagree", p)
+                    continue
             if same_score(y["outcome"], y["ret"], old["outcome"], old["ret"]):
                 leave(cid, tk, action, "stored right")
                 continue
             t = score(p, table.get(tk, {}), f)
-            if t and same_score(t["outcome"], t["ret"], y["outcome"], y["ret"]):
+            if share is not None and share >= ybc.AGREE_SHARE and t \
+                    and same_score(t["outcome"], t["ret"], y["outcome"], y["ret"]):
                 row = dict(t, source="price_bars, Yahoo agrees")
-            elif share >= AGREE_FOR_YAHOO:
+            elif share is not None and share >= AGREE_FOR_YAHOO:
                 row = dict(y, source="Yahoo (price_bars differs)")
+            elif anchor:
+                row = dict(y, source="Yahoo, matches the stored entry")
             else:
-                leave(cid, tk, action, "table differs and agreement under 90%")
+                leave(cid, tk, action, "table differs and agreement under 90%", p)
                 continue
         stats[f"{action}: planned ({row['source']})"] += 1
         if row["outcome"] != old["outcome"]:
@@ -243,7 +299,9 @@ def build_plan(a):
                      "new_alpha": fmt(row["alpha"]), "new_entry": fmt(row["entry"], 6),
                      "new_summary": row.get("summary") or "",
                      "yahoo_outcome": y["outcome"] if y else "", "yahoo_return": fmt(y["ret"], 2) if y else "",
-                     "agree_share": "" if share is None else share})
+                     "agree_share": "" if share is None else share,
+                     "old_deferred": dfr.get(cid, (False, None))[0], "old_deferred_reason": dfr.get(cid, (False, None))[1] or "",
+                     "new_deferred": dfr.get(cid, (False, None))[0], "new_deferred_reason": dfr.get(cid, (False, None))[1] or ""})
     return plan, left, stats
 
 
@@ -259,9 +317,10 @@ def write_plan(out, plan, left, stats):
         w.writeheader()
         w.writerows(sorted(left, key=lambda r: r["id"]))
     sha = sha256(pp)
-    flips = sum(1 for r in plan if r["new_outcome"] != r["old_outcome"])
+    flips = sum(1 for r in plan if r["new_outcome"] != r["old_outcome"] and r["action"] != "defer")
+    nd = sum(1 for r in plan if r["action"] == "defer")
     lines = ["yahoo_fix_2026_12 plan (tool-run, read only)",
-             f"planned rows {len(plan)} (verdict changes {flips}), left {len(left)}"]
+             f"planned rows {len(plan)} (verdict changes {flips}, put under price review {nd}), left {len(left)}"]
     lines += [f"  {k}: {v}" for k, v in sorted(stats.items())]
     lines.append(f"PLAN_SHA256 {sha}")
     txt = "\n".join(lines) + "\n"
@@ -300,8 +359,10 @@ def cmd_apply(a):
     if sha_now != a.confirm:
         raise SystemExit(f"REFUSED: the database changed since the plan (now {sha_now})")
     plan = read_plan(a.out)
-    flips = sum(1 for r in plan if r["new_outcome"] != r["old_outcome"])
-    for name, have, cap in (("rows", len(plan), a.max_calls), ("verdict changes", flips, a.max_flips)):
+    flips = sum(1 for r in plan if r["new_outcome"] != r["old_outcome"] and r["action"] != "defer")
+    nd = sum(1 for r in plan if r["action"] == "defer")
+    for name, have, cap in (("rows", len(plan), a.max_calls), ("verdict changes", flips, a.max_flips),
+                            ("rows put under price review", nd, a.max_defer)):
         if have > cap:
             raise SystemExit(f"REFUSED: plan has {have} {name}, above the approved limit {cap}; nothing written")
     print(f"re-plan matches ({sha_now}): rows {len(plan)}, verdict changes {flips}", flush=True)
@@ -321,7 +382,8 @@ def cmd_apply(a):
     try:
         cur.execute("SET statement_timeout = '120s'")
         ids = [int(r["id"]) for r in plan]
-        cur.execute("""SELECT id, outcome, actual_return, alpha, entry_price, evaluation_summary
+        cur.execute("""SELECT id, outcome, actual_return, alpha, entry_price, evaluation_summary,
+                              evaluation_deferred, evaluation_deferred_reason
                          FROM predictions WHERE id = ANY(%s) ORDER BY id FOR UPDATE""", (ids,))
         bk = {"stamp": stamp, "plan_sha": a.confirm, "approved_by": a.approved_by,
               "predictions": [dict(r) for r in cur.fetchall()]}
@@ -333,14 +395,23 @@ def cmd_apply(a):
         print(f"backup written: {bpath} sha256 {sha256(bpath)} ({len(ids)} rows)", flush=True)
         vals = [(int(r["id"]), r["new_outcome"], _f(r["new_return"]), _f(r["new_alpha"]), _f(r["new_entry"]),
                  r["new_summary"] or None) for r in plan]
-        psycopg2.extras.execute_values(cur, """
-            UPDATE predictions p SET outcome = v.o, actual_return = v.r::float, alpha = v.a::float,
-                   entry_price = v.e::float, evaluation_summary = COALESCE(v.s, p.evaluation_summary)
-              FROM (VALUES %s) AS v(id, o, r, a, e, s) WHERE p.id = v.id""", vals, page_size=1000)
-        if cur.rowcount != len(vals):
-            raise RuntimeError(f"updated {cur.rowcount} rows, {len(vals)} expected")
-        cur.execute("SELECT id, outcome, actual_return, alpha, entry_price FROM predictions WHERE id = ANY(%s)",
-                    (ids,))
+        sv = [v for v, r in zip(vals, plan) if r["action"] != "defer"]
+        dv = [(int(r["id"]), r["new_outcome"], r["new_deferred_reason"]) for r in plan if r["action"] == "defer"]
+        if sv:
+            psycopg2.extras.execute_values(cur, """
+                UPDATE predictions p SET outcome = v.o, actual_return = v.r::float, alpha = v.a::float,
+                       entry_price = v.e::float, evaluation_summary = COALESCE(v.s, p.evaluation_summary)
+                  FROM (VALUES %s) AS v(id, o, r, a, e, s) WHERE p.id = v.id""", sv, page_size=1000)
+            if cur.rowcount != len(sv):
+                raise RuntimeError(f"updated {cur.rowcount} rows, {len(sv)} expected")
+        if dv:
+            psycopg2.extras.execute_values(cur, """
+                UPDATE predictions p SET outcome = v.o, evaluation_deferred = TRUE, evaluation_deferred_reason = v.rs
+                  FROM (VALUES %s) AS v(id, o, rs) WHERE p.id = v.id""", dv, page_size=1000)
+            if cur.rowcount != len(dv):
+                raise RuntimeError(f"deferred {cur.rowcount} rows, {len(dv)} expected")
+        cur.execute("""SELECT id, outcome, actual_return, alpha, entry_price, evaluation_deferred,
+                              evaluation_deferred_reason FROM predictions WHERE id = ANY(%s)""", (ids,))
         now = {r["id"]: r for r in cur.fetchall()}
         bad = 0
         for i, o, r_, al, e, _ in vals:
@@ -349,6 +420,9 @@ def cmd_apply(a):
                 if (have is None) != (want is None) or (want is not None and abs(float(have) - want) > 1e-6):
                     bad += 1
             if n["outcome"] != o:
+                bad += 1
+        for i, o, rs in dv:
+            if not now[i]["evaluation_deferred"] or now[i]["evaluation_deferred_reason"] != rs:
                 bad += 1
         if bad:
             raise RuntimeError(f"after-check: {bad} values differ from the plan; rolled back")
@@ -380,9 +454,12 @@ def cmd_undo(a):
     try:
         psycopg2.extras.execute_values(cur, """
             UPDATE predictions p SET outcome = v.o, actual_return = v.r::float, alpha = v.a::float,
-                   entry_price = v.e::float, evaluation_summary = v.s
-              FROM (VALUES %s) AS v(id, o, r, a, e, s) WHERE p.id = v.id""",
-            [(r["id"], r["outcome"], r["actual_return"], r["alpha"], r["entry_price"], r["evaluation_summary"])
+                   entry_price = v.e::float, evaluation_summary = v.s,
+                   evaluation_deferred = CASE WHEN v.hd THEN v.d::boolean ELSE p.evaluation_deferred END,
+                   evaluation_deferred_reason = CASE WHEN v.hd THEN v.dr ELSE p.evaluation_deferred_reason END
+              FROM (VALUES %s) AS v(id, o, r, a, e, s, hd, d, dr) WHERE p.id = v.id""",
+            [(r["id"], r["outcome"], r["actual_return"], r["alpha"], r["entry_price"], r["evaluation_summary"],
+              "evaluation_deferred" in r, r.get("evaluation_deferred"), r.get("evaluation_deferred_reason"))
              for r in bk["predictions"]], page_size=1000)
         if cur.rowcount != len(bk["predictions"]):
             raise RuntimeError(f"undo: {cur.rowcount} rows, {len(bk['predictions'])} expected")
@@ -409,10 +486,15 @@ def main():
         p.add_argument("--skip-ids")
         p.add_argument("--db-cache")
         p.add_argument("--files-only", action="store_true")
+        p.add_argument("--anchor", action="store_true",
+                       help="also trust Yahoo when the call's own stored entry matches it within 2%%")
+        p.add_argument("--defer-left", action="store_true",
+                       help="unverifiable scored rows: evaluation_deferred, reason rechecking_price, outcome unresolved")
         if name == "apply":
             p.add_argument("--confirm", required=True)
             p.add_argument("--max-calls", type=int, required=True)
             p.add_argument("--max-flips", type=int, required=True)
+            p.add_argument("--max-defer", type=int, default=0)
             p.add_argument("--apply", action="store_true")
             p.add_argument("--approved-by")
     u = sp.add_parser("undo")
