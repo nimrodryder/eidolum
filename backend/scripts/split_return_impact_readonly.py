@@ -132,18 +132,44 @@ def part_b(db, cross):
             f"  visible by source: {dict(src)}"]
 
 
+def _iso(d):
+    return d.isoformat()[:10] if hasattr(d, "isoformat") else (str(d) if d else "")
+
+
 def part_c(db, cross, out):
     from sqlalchemy import text
     from services import return_display as rd
     from services.call_alpha import call_alpha
     from services.prediction_visibility import visible_where_sql
-    ids = sorted(cross)
-    fids = [r[0] for r in db.execute(text(f"""
-        SELECT DISTINCT p.forecaster_id FROM predictions p
-        WHERE p.id = ANY(:ids) AND p.outcome IN {SCORED} AND p.direction IN ('bullish','bearish')
-          AND p.actual_return IS NOT NULL AND {visible_where_sql('p', False)}"""), {"ids": ids})]
+    # Scope (2026-12-26 rule): every scored, directional call shown on a
+    # profile whose ticker has a lasting split-sized jump inside its window,
+    # site-wide (not only the files' cross list). Its forecasters are then
+    # recomputed in full for the averages.
+    tks = [r[0] for r in db.execute(text(f"""
+        SELECT DISTINCT UPPER(p.ticker) FROM predictions p
+        WHERE p.outcome IN {SCORED} AND p.direction IN ('bullish','bearish')
+          AND p.actual_return IS NOT NULL AND p.ticker IS NOT NULL
+          AND {visible_where_sql('p', True)}"""))]
+    jumps_all = rd._split_jumps(db, tks)
+    jt = sorted(t for t in tks if jumps_all.get(t))
+    print(f"  C tickers {len(tks)}, with jumps {len(jt)}", flush=True)
+    fids = set()
+    for i in range(0, len(jt), 500):
+        for pid, fid, tk, pd, ed, wd in db.execute(text(f"""
+            SELECT p.id, p.forecaster_id, UPPER(p.ticker), p.prediction_date, p.evaluation_date, p.window_days
+            FROM predictions p
+            WHERE UPPER(p.ticker) = ANY(:t) AND p.outcome IN {SCORED}
+              AND p.direction IN ('bullish','bearish') AND p.actual_return IS NOT NULL
+              AND {visible_where_sql('p', True)}"""), {"t": jt[i:i + 500]}):
+            d0 = rd._as_date(pd)
+            d1 = rd._as_date(ed) if ed else (d0 + timedelta(days=wd or 90) if d0 else None)
+            if d0 and d1 and any(d0 < d <= d1 for d, _r in jumps_all.get(tk, [])):
+                fids.add(fid)
+    fids = sorted(f for f in fids if f is not None)
+    print(f"  C forecasters with a call across a jump: {len(fids)}", flush=True)
     real_jumps = rd._split_jumps
     moves = []
+    changed_calls = []
     t0 = time.time()
     for n, fid in enumerate(fids):
         rows = db.execute(text(f"""
@@ -177,6 +203,9 @@ def part_c(db, cross, out):
                     round(sum(alphas) / len(alphas), 2) if alphas else None, len(rets))
         o, w = agg(old), agg(new)
         changed = sum(1 for r in rows if old.get(r[0]) != new.get(r[0]))
+        for r, it in zip(rows, items):
+            if old.get(r[0]) != new.get(r[0]):
+                changed_calls.append((r[0], fid, r[1], r[2], r[8], r[3], it[5], old.get(r[0]), new.get(r[0])))
         moves.append({"fid": fid, "calls": len(rows), "changed_calls": changed,
                       "old_avg_return": o[0], "new_avg_return": w[0],
                       "old_alpha": o[1], "new_alpha": w[1], "old_n": o[2], "new_n": w[2]})
@@ -196,9 +225,18 @@ def part_c(db, cross, out):
         w.writeheader()
         w.writerows(sorted(moves, key=lambda m: -abs(m["d_alpha"] or 0)))
 
-    lines = [f"C failed jump queries (old rule used, numbers NOT valid if > 0): {rd._JUMP_FAILURES}; "
+    with open(os.path.join(out, "c_changed_calls.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["id", "fid", "ticker", "direction", "outcome", "prediction_date", "evaluation_date",
+                    "old_shown", "new_shown"])
+        for c in sorted(changed_calls):
+            w.writerow([c[0], c[1], c[2], c[3], c[4], _iso(c[5]), _iso(c[6]),
+                        "" if c[7] is None else c[7], "" if c[8] is None else c[8]])
+    lines = [f"C changed calls {len(changed_calls)} (to dash {sum(1 for c in changed_calls if c[8] is None)}, "
+             f"from dash {sum(1 for c in changed_calls if c[7] is None)})",
+             f"C failed jump queries (old rule used, numbers NOT valid if > 0): {rd._JUMP_FAILURES}; "
              f"tickers with jumps loaded {len(rd._JUMP_CACHE)}",
-             f"C forecasters with a visible directional scored listed call: {len(fids)}; "
+             f"C forecasters with a scored call across a jump (site-wide): {len(fids)}; "
              f"with any call whose shown return changes: {sum(1 for m in moves if m['changed_calls'])}"]
     big = sorted([m for m in moves if m["d_alpha"] is not None], key=lambda m: -abs(m["d_alpha"]))[:15]
     lines.append("  largest alpha moves (name, id, calls, old -> new alpha, old -> new avg return):")

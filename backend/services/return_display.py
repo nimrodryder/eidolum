@@ -26,9 +26,17 @@ Splits (2026-12-26): price_bars holds some tickers unadjusted around a split
 then shows the split as the move: SITM (3:1 on 2026-12-07) showed -49.6% on a
 call that was a hit at about +51%. Every lasting, split-sized jump between the
 call and the evaluation is now taken out (the eval close is put back at the
-call's scale) when the split table lists it; a jump the table does not list
-is taken out only when the stored verdict decides it (a hit cannot show a
-loss: of the two readings, one gains and one loses), else the row shows "—". A hit that still shows a loss shows "—".
+call's scale) when the split table lists it. A jump the table does not list:
+  * a rise of 5x or more (an unlisted reverse split, e.g. 1:15) is taken out:
+    a real one-day rise of that size that lasts is far rarer than a missing
+    reverse split in the table (LSTA showed +1,983% where Yahoo shows +39%);
+  * anything else (a drop of a third, a half, ...) is kept as a REAL move:
+    biotech crashes have exactly those sizes, and blanking them hid correct
+    losses (Yahoo check 2026-12-26: 3 of 5 forecasters moved wrongly) ...
+  * ... unless the stored verdict decides it: on a hit, when one reading
+    gains and the other loses, the gain is shown (SITM 3:1, missing from the
+    table: -49.6% on a hit, +51% after).
+A window with no split-sized jump is shown exactly as before.
 
 price_bars ONLY — no paid API calls.
 """
@@ -47,6 +55,7 @@ RETURN_EXTREME = 2000.0  # |return| above this = corrupt → untrustworthy
 SPLIT_FACTORS = tuple(float(n) for n in range(2, 51)) + (1.5, 2.5)
 SPLIT_TOL = 0.03
 SPLIT_LISTED_DAYS = 4          # split table date within this many days of the jump
+REVERSE_MIN = 5.0              # an unlisted rise this large (x, within SPLIT_TOL) counts as a reverse split
 _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
 _JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio close/prev)])
 _JUMP_CHUNK = 200              # tickers per jump query
@@ -157,30 +166,31 @@ def _is_listed(jump_day, ratio, listed) -> bool:
     return False
 
 
+def split_factors(inside, listed):
+    """(factor to take out, factor the verdict may settle) for the jumps in a
+    window. Listed jumps and unlisted rises of REVERSE_MIN x or more are taken
+    out; other unlisted jumps are real moves unless a verdict settles them."""
+    take, maybe = 1.0, 1.0
+    for d, r in inside:
+        if _is_listed(d, r, listed) or r >= REVERSE_MIN * (1 - SPLIT_TOL):
+            take *= r
+        else:
+            maybe *= r
+    return take, maybe
+
+
 def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1) -> Optional[float]:
-    """Display value with lasting split-sized jumps in (d0, d1] taken out."""
+    """Display value with lasting split-sized jumps in (d0, d1] handled (module docstring)."""
     inside = [(d, r) for d, r in jumps if d and d0 < d <= d1]
     if not inside:
         val = _display_from_closes(direction, entry, ref, ev)
     else:
-        f_listed = 1.0
-        f_all = 1.0
-        for d, r in inside:
-            f_all *= r
-            if _is_listed(d, r, listed):
-                f_listed *= r
-        a = _display_from_closes(direction, entry, ref, ev / f_listed if ev else ev)
-        if f_all == f_listed:
-            val = a
-        else:
-            b = _display_from_closes(direction, entry, ref, ev / f_all if ev else ev)
-            if outcome in _HIT and a is not None and b is not None and (a > 0) != (b > 0) \
-                    and min(a, b) < 0:
-                val = max(a, b)  # a right call: the reading that shows a gain
-            else:
-                val = None  # an unlisted jump the verdict cannot settle
-    if val is not None and outcome in _HIT and val < 0 and (direction or "").lower() in ("bullish", "bearish"):
-        return None  # a right call that shows a loss: the prices can't be trusted
+        take, maybe = split_factors(inside, listed)
+        val = _display_from_closes(direction, entry, ref, ev / take if ev else ev)
+        if maybe != 1.0 and outcome in _HIT:
+            b = _display_from_closes(direction, entry, ref, ev / (take * maybe) if ev else ev)
+            if val is not None and b is not None and (val > 0) != (b > 0) and min(val, b) < 0:
+                val = max(val, b)  # a right call: the reading that shows a gain
     return val
 
 

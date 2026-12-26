@@ -84,8 +84,37 @@ class BatchTest(unittest.TestCase):
         v = self._one(_sitm_db(), "hit")
         self.assertAlmostEqual(v, 51.34, places=1)
 
-    def test_unlisted_split_on_a_miss_shows_dash(self):
-        self.assertIsNone(self._one(_sitm_db(), "miss"))
+    def test_unlisted_drop_on_a_miss_is_kept_as_a_real_move(self):
+        # the verdict cannot settle it, so the raw move stands (no "—")
+        self.assertAlmostEqual(self._one(_sitm_db(), "miss"), -49.53, places=1)
+
+    def test_biotech_style_crash_is_kept(self):
+        # -50% overnight on trial news, stays down: split-sized but real
+        db = _Db({("BIO", D0): 20.0, ("BIO", D1): 9.5},
+                 jumps=[("BIO", date(2026, 11, 3), 10.0, 20.0, 9.8)])
+        for outcome in ("miss", "near"):
+            rd._JUMP_CACHE.clear()
+            self.assertEqual(rd.verified_true_returns_batch(db, [
+                ("k", "BIO", "bullish", 20.0, D0, D1, 80, outcome)])["k"], -52.5)
+        rd._JUMP_CACHE.clear()
+        # a bearish call on the crash is a hit with a real gain
+        self.assertEqual(rd.verified_true_returns_batch(db, [
+            ("k", "BIO", "bearish", 20.0, D0, D1, 80, "hit")])["k"], 52.5)
+
+    def test_unlisted_reverse_split_is_taken_out(self):
+        # 1:15 reverse split missing from the split table (LSTA-like)
+        db = _Db({("REV", D0): 0.30, ("REV", D1): 6.25},
+                 jumps=[("REV", date(2026, 11, 3), 4.5, 0.30, 4.6)])
+        out = rd.verified_true_returns_batch(db, [
+            ("k", "REV", "bullish", 0.30, D0, D1, 80, "miss")])["k"]
+        self.assertAlmostEqual(out, 38.89, places=1)
+
+    def test_unlisted_rise_below_five_x_is_kept(self):
+        # +200% that lasts (buyout-style): 3x is not taken out without the table
+        db = _Db({("UP3", D0): 10.0, ("UP3", D1): 31.0},
+                 jumps=[("UP3", date(2026, 11, 3), 30.0, 10.0, 30.5)])
+        self.assertEqual(rd.verified_true_returns_batch(db, [
+            ("k", "UP3", "bullish", 10.0, D0, D1, 80, "miss")])["k"], 210.0)
 
     def test_listed_split_is_taken_out_whatever_the_verdict(self):
         db = _sitm_db(listed=[("SITM", date(2026, 12, 8), 3.0, 1.0)])
@@ -93,7 +122,7 @@ class BatchTest(unittest.TestCase):
 
     def test_listed_split_with_other_factor_does_not_count(self):
         db = _sitm_db(listed=[("SITM", date(2026, 12, 8), 2.0, 1.0)])
-        self.assertIsNone(self._one(db, "miss"))
+        self.assertAlmostEqual(self._one(db, "miss"), -49.53, places=1)
 
     def test_split_outside_the_window_changes_nothing(self):
         db = _Db({("AAA", D0): 100.0, ("AAA", D1): 110.0},
@@ -102,10 +131,10 @@ class BatchTest(unittest.TestCase):
             ("k", "AAA", "bullish", 100.0, D0, D1, 80, "miss")])
         self.assertEqual(out["k"], 10.0)
 
-    def test_hit_that_still_shows_a_loss_shows_dash(self):
+    def test_window_without_a_jump_is_shown_as_before_even_on_a_hit(self):
         db = _Db({("BBB", D0): 100.0, ("BBB", D1): 90.0})
-        self.assertIsNone(rd.verified_true_returns_batch(db, [
-            ("k", "BBB", "bullish", 100.0, D0, D1, 80, "hit")])["k"])
+        self.assertEqual(rd.verified_true_returns_batch(db, [
+            ("k", "BBB", "bullish", 100.0, D0, D1, 80, "hit")])["k"], -10.0)
 
     def test_miss_with_a_loss_still_shows_it(self):
         db = _Db({("BBB", D0): 100.0, ("BBB", D1): 90.0})
