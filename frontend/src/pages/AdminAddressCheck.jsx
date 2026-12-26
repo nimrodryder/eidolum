@@ -112,27 +112,42 @@ export default function AdminAddressCheck() {
       <Row label="Requests per visitor per hour" value={budget.per_hour || 'off'} />
       <Row label="Visitors over it this hour" value={budget.visitors_over ?? budget.visitors_at_or_over} />
       {(budget.busiest_this_hour || []).map((b, i) => (
-        <Row key={i} label={`Busiest #${i + 1}: ${b.who}`} value={b.requests} />
+        <Row key={i} label={`Busiest #${i + 1}: ${b.who}${b.bot ? ` (${b.bot})` : ''}`} value={b.requests} />
       ))}
 
       {budget.hours?.length > 0 && (
         <>
           <h2 className="font-semibold text-text-primary mt-6 mb-1">Last 24 hours</h2>
           <p className="text-xs text-text-secondary mb-2">
-            Counting since {fmtUtc(budget.counting_since)} UTC (each server restart starts it again).
-            Busiest = the most requests one visitor made in that hour.
+            {budget.hours_saved
+              ? 'Hours are saved, so a server restart no longer clears them. An hour marked "restart" adds two parts (visitors may count twice).'
+              : `Counting since ${fmtUtc(budget.counting_since)} UTC (each server restart starts it again).`}
+            {' '}Busiest = the most requests one visitor made in that hour. Deep = requests past the first page of a list.
           </p>
-          <div className="grid grid-cols-4 gap-x-2 text-xs text-text-secondary border-b border-border py-1">
+          <div className="grid grid-cols-5 gap-x-2 text-xs text-text-secondary border-b border-border py-1">
             <span>Hour (UTC)</span><span className="text-right">Visitors</span>
-            <span className="text-right">Busiest</span><span className="text-right">Over</span>
+            <span className="text-right">Busiest</span><span className="text-right">Deep</span>
+            <span className="text-right">Over</span>
           </div>
           {budget.hours.map(h => (
-            <div key={h.hour_start}
-              className={`grid grid-cols-4 gap-x-2 text-sm font-mono border-b border-border py-1 ${h.over ? 'text-negative' : 'text-text-primary'}`}>
-              <span>{fmtUtc(h.hour_start).slice(11)}{h.current ? ' now' : ''}</span>
-              <span className="text-right">{h.visitors}</span>
-              <span className="text-right">{h.busiest}</span>
-              <span className="text-right">{h.over}</span>
+            <div key={h.hour_start} className={`border-b border-border py-1 ${h.over ? 'text-negative' : 'text-text-primary'}`}>
+              <div className="grid grid-cols-5 gap-x-2 text-sm font-mono">
+                <span>{fmtUtc(h.hour_start).slice(11)}{h.current ? ' now' : ''}</span>
+                <span className="text-right">{h.visitors}</span>
+                <span className="text-right">{h.busiest}</span>
+                <span className="text-right">{h.deep ?? '—'}</span>
+                <span className="text-right">{h.over}</span>
+              </div>
+              {(h.busiest_who || h.parts > 1 || h.bots > 0) && (
+                <div className="text-xs text-text-secondary font-mono break-all">
+                  {[
+                    h.busiest_who && `busiest ${h.busiest_who}${h.busiest_bot ? ` (${h.busiest_bot})` : ''}`,
+                    h.requests != null && `${h.requests} requests`,
+                    h.bots > 0 && `${h.bots} from crawlers`,
+                    h.parts > 1 && 'restart',
+                  ].filter(Boolean).join(' · ')}
+                </div>
+              )}
             </div>
           ))}
         </>
