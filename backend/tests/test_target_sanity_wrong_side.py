@@ -37,13 +37,40 @@ def test_correct_side_targets_preserved():
     assert sanity_check_target(100, 150, 365, direction="bullish") == 150.0
     # bearish target below entry within the magnitude cap -> kept (EXPECTED side)
     assert sanity_check_target(100, 80, 180, direction="bearish") == 80.0
-    # conservative bullish target just below entry (within the 0.5x band) -> kept
+    # a target within 3% of the entry on the other side -> kept
+    assert sanity_check_target(100, 98, 180, direction="bullish") == 98.0
+    assert sanity_check_target(100, 102, 180, direction="bearish") == 102.0
+
+
+def test_any_wrong_side_target_scores_direction_only():
+    # 2026-12-26 (Nimrod's pick): a target more than 3% on the other side of
+    # the entry is dropped; before, a Buy with target 4 on an $8 stock was a
+    # "hit" whenever the price stayed above 4.
+    assert sanity_check_target(100, 70, 180, direction="bullish") is None
+    assert sanity_check_target(100, 130, 180, direction="bearish") is None
+    assert sanity_check_target(8, 4, 365, direction="bullish") is None
+
+
+def test_far_rule_switch_keeps_the_old_band(monkeypatch):
+    monkeypatch.setenv("WRONG_SIDE_TARGET_RULE", "far")
     assert sanity_check_target(100, 70, 180, direction="bullish") == 70.0
-    # conservative bearish target just above entry (within the 2x band) -> kept
     assert sanity_check_target(100, 130, 180, direction="bearish") == 130.0
+    assert sanity_check_target(100, 40, 180, direction="bullish") is None
+
+
+def test_falling_buy_with_low_target_is_not_a_hit():
+    from services.verdict_rule import verdict
+    out, raw, used = verdict("bullish", 8.0, 5.0, 4.0, 365)
+    assert used is None
+    assert out == "miss"
 
 
 def test_wrong_side_never_overrides_a_valid_none():
     # bad inputs still return None regardless of direction
     assert sanity_check_target(0, 50, 90, direction="bullish") is None
     assert sanity_check_target(50, 0, 90, direction="bearish") is None
+
+
+def test_insert_path_override_keeps_a_stated_target():
+    # the YouTube insert path stores the target under the old band
+    assert sanity_check_target(100, 70, 180, direction="bullish", wrong_side_rule="far") == 70.0

@@ -63,6 +63,22 @@ def _has_column(db, col: str) -> bool:
         {"c": col}).first() is not None
 
 
+def _matches_old_target_rule(d, e, ret, tg, win, out) -> bool:
+    """Calls scored before 12-26 used the old wrong-side band (a target was
+    dropped only when >2x off; services/target_sanity). Until they are
+    re-scored, a verdict that matches the old rule is not a mismatch."""
+    from services.verdict_rule import replay_from_stored
+    prev = os.environ.get("WRONG_SIDE_TARGET_RULE")
+    os.environ["WRONG_SIDE_TARGET_RULE"] = "far"
+    try:
+        return replay_from_stored(d, e, ret, tg, win) == out
+    finally:
+        if prev is None:
+            os.environ.pop("WRONG_SIDE_TARGET_RULE", None)
+        else:
+            os.environ["WRONG_SIDE_TARGET_RULE"] = prev
+
+
 def check_verdicts(db) -> dict:
     # Only calls the site shows (visible_where_sql): the first night (12-26)
     # counted 2,210 hidden insider/congress rows among its 8,462.
@@ -85,7 +101,8 @@ def check_verdicts(db) -> dict:
         if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
             capped += 1          # capped return: the eval price cannot be rebuilt
             continue
-        if replay_from_stored(d, e, ret, float(tg) if tg else None, win) != out:
+        t = float(tg) if tg else None
+        if replay_from_stored(d, e, ret, t, win) != out and not _matches_old_target_rule(d, e, ret, t, win, out):
             bad.append(pid)
             by_src[src] += 1
     return {"scored_rows": len(rows), "capped_skipped": capped, "mismatches": len(bad),
