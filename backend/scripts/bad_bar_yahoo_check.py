@@ -17,13 +17,14 @@ bad-bar candidate on the tickers it fetched as bad / real / undecided.
                (tests); every fetched answer is also kept in OUT/yahoo/.
 
 How a call is checked
-  Yahoo closes are split-adjusted; the script undoes the splits Yahoo lists,
-  so each close is the price as traded that day (the scale of stored entries
-  and targets). The call is then scored on that series with the live rule
+  Yahoo closes are split-adjusted; the script multiplies them by the splits
+  Yahoo lists after the CALL date, so every close is at the call date's scale
+  (the scale of the stored entry and target; a split between the call and the
+  exit then does not fake a move). The call is scored on that series with the live rule
   (scored_before_close_readonly.rescore: exit = close nearest the evaluation
   date within 5 days, ties to the earlier day; stored entry unless it is more
   than 2% off the close nearest the call date).
-  Same instrument? Yahoo and price_bars must agree on the normal days (not a
+  Same instrument? Yahoo (as traded or split-adjusted, the better) and price_bars must agree on the normal days (not a
   bad-bar candidate) within 6 days of the entry and the exit: at least 3 such
   days, 80% of them within 3% of their median ratio. Else: cannot decide.
 Classes (TOL = 1.0 point of return)
@@ -83,7 +84,7 @@ REAL_TOL, FLAT_TOL, JUMP = 1.10, 1.25, 1.6
 UA = "Mozilla/5.0 (X11; Linux x86_64) price-check"
 CALL_COLS = ["id", "ticker", "group", "detail", "source_type", "stored_outcome", "stored_return",
              "planned_outcome", "planned_return", "yahoo_outcome", "yahoo_return", "yahoo_exit_date",
-             "yahoo_exit", "yahoo_entry", "common_days", "agree_share", "scale", "still_as_held", "class"]
+             "yahoo_exit", "yahoo_entry", "common_days", "agree_share", "scale", "still_as_held", "split_in_window", "class"]
 CAND_COLS = ["ticker", "first_bad", "last_bad", "kind", "strength", "table_ratio", "yahoo_ratio_traded",
              "yahoo_ratio_adjusted", "class"]
 
@@ -137,7 +138,7 @@ def yahoo_symbol(tk):
 
 
 def parse_chart(js):
-    """(traded {date: close}, adjusted {date: close}) from a v8 chart answer."""
+    """(traded {date: close}, adjusted {date: close}, [(split day, factor)])."""
     res = (js.get("chart") or {}).get("result")
     if not res:
         err = (js.get("chart") or {}).get("error")
@@ -168,7 +169,19 @@ def parse_chart(js):
             if sd > d:
                 f *= k
         traded[d] = c * f
-    return traded, adj
+    return traded, adj, sorted(splits)
+
+
+def call_scale(ys, pdt):
+    """Every close at the scale of the call date: split-adjusted close times the
+    splits after the call date. Entry and target were stated at that scale, so
+    a split between the call and the exit does not fake a move."""
+    _, adj, splits = ys
+    f = 1.0
+    for sd, k in splits:
+        if sd > pdt:
+            f *= k
+    return {d: c * f for d, c in adj.items()}
 
 
 def fetch_yahoo(tk, start, end, out_dir, src_dir, stats):
@@ -244,7 +257,19 @@ def near(ser, day, max_days=5):
     return sbc.S(ser).closest(day, max_days)
 
 
-def agreement(table, traded, days_around, skip_days):
+def agreement(table, ys, days_around, skip_days):
+    """Best of (traded, split-adjusted) against price_bars: the table may hold either."""
+    best = (0, None, None)
+    for ser in ys[:2]:
+        got = _agreement(table, ser, days_around, skip_days)
+        if got[1] is not None and (best[1] is None or got[1] > best[1]):
+            best = got
+        elif best[1] is None and got[0] > best[0]:
+            best = got
+    return best
+
+
+def _agreement(table, traded, days_around, skip_days):
     ratios = []
     for d0 in days_around:
         for k in range(-6, 7):
@@ -263,7 +288,9 @@ def agreement(table, traded, days_around, skip_days):
 def ratio_class(tr_ratio, y_ratios, weekend_missing):
     if weekend_missing:
         return "bad"
-    ys = [y for y in y_ratios if y]
+    if not tr_ratio or tr_ratio <= 0:
+        return "undecided"
+    ys = [y for y in y_ratios if y and y > 0]
     if not ys:
         return "undecided"
     if any(abs(math.log(y / tr_ratio)) <= math.log(REAL_TOL) for y in ys):
@@ -274,15 +301,16 @@ def ratio_class(tr_ratio, y_ratios, weekend_missing):
 
 
 def check_candidate(r, ys):
-    traded, adj = ys
+    traded, adj = ys[0], ys[1]
     b = date.fromisoformat(r["before"])
     pc = float(r["prev_close"])
+    tr0 = float(r["bad_close"]) / pc
     days = [date.fromisoformat(r["first_bad"])]
     if r["last_bad"] != r["first_bad"]:
         days.append(date.fromisoformat(r["last_bad"]))
     classes, first = [], (None, None)
     for i, d in enumerate(days):
-        tr = float(r["bad_close"]) / pc if i == 0 else float(r["ratio"])
+        tr = tr0                       # unrounded; a run keeps about the same level
         yt = traded[d] / traded[b] if d in traded and b in traded else None
         ya = adj[d] / adj[b] if d in adj and b in adj else None
         wk = d.weekday() >= 5 and d not in adj
@@ -325,6 +353,31 @@ def classify(p, y, planned, agree, ys):
 
 
 # ----------------------------------------------------------------- main
+def read_db(ids):
+    t0 = time.time()
+    con = sbc.connect()
+    cur = con.cursor()
+    cur.execute(PRED_SEL, (ids,))
+    preds = {}
+    for r in cur.fetchall():
+        p = dict(zip(PRED_KEYS, r))
+        for k in ("target_price", "entry_price", "actual_return", "sp500_return", "alpha"):
+            p[k] = sbc._f(p[k])
+        for k in ("prediction_date", "evaluation_date"):
+            p[k] = str(sbc._d(p[k])) if p[k] is not None else None
+        preds[p["id"]] = p
+    print(f"database: {len(preds)} of {len(ids)} calls found", flush=True)
+    pairs = set()
+    for p in preds.values():
+        pairs.add((p["tk"], sbc._d(p["prediction_date"])))
+        pairs.add((p["tk"], sbc._d(p["evaluation_date"])))
+    table = sbc.fetch_bars(cur, pairs)
+    con.rollback()
+    con.close()
+    print(f"database closed after {time.time() - t0:.0f}s", flush=True)
+    return preds, {tk: dict(b) for tk, b in table.items()}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -336,6 +389,10 @@ def main():
     ap.add_argument("--all-candidates", action="store_true")
     ap.add_argument("--max-minutes", type=float, default=15.0)
     ap.add_argument("--yahoo-dir")
+    ap.add_argument("--db-cache", help="JSON of the call rows and price_bars read; read instead of the "
+                                       "database when it exists, written after the read when it does not")
+    ap.add_argument("--candidates-only", action="store_true",
+                    help="files only: sort the candidates from --yahoo-dir, no database, no calls")
     a = ap.parse_args()
     t0 = time.time()
     os.makedirs(a.out, exist_ok=True)
@@ -357,25 +414,33 @@ def main():
     for r in aff:
         aff_by[int(r["id"])].append(r)
     ids = sorted(set(held_by) | set(aff_by))
-    con = sbc.connect()
-    cur = con.cursor()
-    cur.execute(PRED_SEL, (ids,))
-    preds = {r[0]: dict(zip(PRED_KEYS, r)) for r in cur.fetchall()}
-    print(f"database: {len(preds)} of {len(ids)} calls found", flush=True)
+    if a.candidates_only:
+        if not a.yahoo_dir:
+            raise SystemExit("STOP: --candidates-only needs --yahoo-dir (no network, no database)")
+        a.all_candidates = True
+        ids, preds, table = [], {}, {}
+        held_by, aff_by = {}, defaultdict(list)
+        print("candidates-only: no database, Yahoo answers from --yahoo-dir", flush=True)
+    elif a.db_cache and os.path.exists(a.db_cache):
+        js = json.load(open(a.db_cache))
+        if sorted(js["ids"]) != ids:
+            raise SystemExit("STOP: --db-cache was written for other ids")
+        preds = {int(k): v for k, v in js["preds"].items()}
+        table = {tk: {date.fromisoformat(d): c for d, c in bars.items()} for tk, bars in js["table"].items()}
+        print(f"db-cache {a.db_cache} sha256 {sha256(a.db_cache)}: {len(preds)} calls, no database", flush=True)
+    else:
+        preds, table = read_db(ids)
+        if a.db_cache:
+            json.dump({"ids": ids, "preds": {str(k): v for k, v in preds.items()},
+                       "table": {tk: {str(d): c for d, c in bars.items()} for tk, bars in table.items()}},
+                      open(a.db_cache, "w"), default=str)
+            print(f"db-cache written {a.db_cache} sha256 {sha256(a.db_cache)}", flush=True)
     cand_days = defaultdict(set)
     for r in bad:
         d, e = date.fromisoformat(r["first_bad"]), date.fromisoformat(r["last_bad"])
         while d <= e:
             cand_days[r["ticker"].upper()].add(d)
             d += timedelta(days=1)
-    pairs = set()
-    for p in preds.values():
-        pairs.add((p["tk"], sbc._d(p["prediction_date"])))
-        pairs.add((p["tk"], sbc._d(p["evaluation_date"])))
-    table = sbc.fetch_bars(cur, pairs)
-    con.rollback()
-    con.close()
-    print(f"database closed after {time.time() - t0:.0f}s", flush=True)
 
     # Yahoo: call tickers first, then (optional) every other candidate ticker
     span = defaultdict(lambda: [date.max, date.min])
@@ -427,8 +492,9 @@ def main():
         ys = ydata.get(p["tk"])
         tb = table.get(p["tk"], {})
         pdt, edt = sbc._d(p["prediction_date"]), sbc._d(p["evaluation_date"])
-        agree = agreement(tb, ys[0], (pdt, edt), cand_days.get(p["tk"], set())) if ys else (0, None, None)
-        y = sbc.rescore(p, sbc.S(ys[0]), verdict, bounded_return, call_alpha) if ys else None
+        agree = agreement(tb, ys, (pdt, edt), cand_days.get(p["tk"], set())) if ys else (0, None, None)
+        y = sbc.rescore(p, sbc.S(call_scale(ys, pdt)), verdict, bounded_return, call_alpha) if ys else None
+        split_in = bool(ys) and any(pdt < sd <= edt + timedelta(days=5) for sd, _ in ys[2])
         planned = (h["new_outcome"], sbc._f(h["new_return"])) if h else None
         still = ""
         if h:
@@ -450,7 +516,8 @@ def main():
                      "yahoo_exit_date": y["exit_date"] if y else "",
                      "yahoo_exit": round(y["exit"], 6) if y else "", "yahoo_entry": round(y["entry"], 6) if y else "",
                      "common_days": agree[0], "agree_share": agree[1] if agree[1] is not None else "",
-                     "scale": agree[2] if agree[2] is not None else "", "still_as_held": still, "class": cls})
+                     "scale": agree[2] if agree[2] is not None else "", "still_as_held": still,
+                     "split_in_window": "yes" if split_in else "", "class": cls})
     p_calls = os.path.join(a.out, "calls_check.csv")
     with open(p_calls, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=CALL_COLS, lineterminator="\n")
