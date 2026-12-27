@@ -130,20 +130,6 @@ class TestReadMode(unittest.TestCase):
         self.assertEqual(r["text_signs_by_status"]["apart"]["quote_lacks_target"], 1)
         self.assertNotIn("exact_overlap_lt_0.3", r["text_signs_by_status"]["apart"])
 
-    def test_has_level_skips_years_and_russell(self):
-        sys.path.insert(0, os.path.dirname(SCRIPT))
-        import importlib
-        m = importlib.import_module("youtube_quote_time_check_2026_12_27")
-        self.assertFalse(m.has_level("the S&P will be higher by 2027"))
-        self.assertFalse(m.has_level("small caps in the Russell 2000 look good"))
-        self.assertTrue(m.has_level("S&P to 7600 by January"))
-        self.assertTrue(m.has_level("S&P 75 to 7600"))
-        self.assertTrue(m.has_level("Nasdaq 25,000 next year 2027"))
-        self.assertTrue(m.has_level("Russell 2000 can reach 2600"))
-        self.assertIsNone(m.index_fault({"ticker": "SPY", "source_verbatim_quote": "the S&P in 2027 will rise",
-                                         "target_price": None}))
-        self.assertEqual(m.text_signals({"source_verbatim_quote": "abc", "target_price": 0}, "x")["quote_has_target"], None)
-
     def test_oldrows_mode(self):
         import psycopg2
         c = psycopg2.connect(self.dsn)
@@ -192,3 +178,20 @@ class TestReadMode(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoDbHelpers(unittest.TestCase):
+    def test_has_level_skips_years_and_russell(self):
+        sys.path.insert(0, os.path.dirname(SCRIPT))
+        import importlib
+        m = importlib.import_module("youtube_quote_time_check_2026_12_27")
+        self.assertFalse(m.has_level("the S&P will be higher by 2027"))
+        self.assertFalse(m.has_level("small caps in the Russell 2000 look good"))
+        self.assertTrue(m.has_level("S&P to 7600 by January"))
+        self.assertTrue(m.has_level("S&P 75 to 7600"))
+        self.assertTrue(m.has_level("Nasdaq 25,000 next year 2027"))
+        self.assertTrue(m.has_level("Russell 2000 can reach 2600"))
+        self.assertIsNone(m.index_fault({"ticker": "SPY", "source_verbatim_quote": "the S&P in 2027 will rise",
+                                         "target_price": None}))
+        self.assertEqual(m.text_signals({"source_verbatim_quote": "abc", "target_price": 0}, "x")["quote_has_target"], None)
+        self.assertIsNone(m.index_fault({"ticker": "ES", "source_verbatim_quote": "utility stock", "target_price": None}))

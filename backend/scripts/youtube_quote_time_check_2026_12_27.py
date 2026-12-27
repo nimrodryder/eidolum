@@ -76,7 +76,9 @@ def has_level(q):
         return True
     return False
 INDEX_ETFS = ("SPY", "VOO", "IVV", "QQQ", "DIA", "IWM")
-INDEX_SYMBOLS = ("SPX", "^GSPC", "GSPC", "NDX", "^NDX", "DJI", "^DJI", "DJIA", "RUT", "^RUT", "ES", "NQ", "YM", "RTY")
+# ES, NQ, YM and RTY are left out: ES is Eversource (a utility stock) on this site, and the
+# futures roots collide with listed stocks; 12-27 read: 3 ES rows were all Eversource.
+INDEX_SYMBOLS = ("SPX", "^GSPC", "GSPC", "NDX", "^NDX", "DJI", "^DJI", "DJIA", "RUT", "^RUT")
 VID_RE = re.compile(r"(?:v=|youtu\.be/|/shorts/|/live/)([A-Za-z0-9_-]{11})")
 
 
