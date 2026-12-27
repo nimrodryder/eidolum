@@ -1508,7 +1508,7 @@ def _insert_prediction(db, ticker: str, direction: str, target_price, timeframe_
                      ticker, author, ",".join(gate.signals), gate.detail)
 
         from models import Prediction
-        db.add(Prediction(
+        _row = Prediction(
             evaluation_deferred=deferred_reason is not None,
             evaluation_deferred_reason=deferred_reason,
             forecaster_id=forecaster.id, ticker=ticker, direction=direction,
@@ -1526,7 +1526,15 @@ def _insert_prediction(db, ticker: str, direction: str, target_price, timeframe_
             position_action=position_action,
             confidence_tier=confidence_tier,
             is_ambiguous_symbol=is_ambiguous,
-        ))
+        )
+        # Target and date against the post's own words (12-27,
+        # services/target_date_check). An X row is never held for its window.
+        try:
+            from services.target_date_check import apply_at_intake
+            apply_at_intake(_row, body, "x", None, log)
+        except Exception:
+            pass
+        db.add(_row)
         return True
     except Exception:
         return False

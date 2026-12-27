@@ -4768,6 +4768,14 @@ def insert_youtube_prediction(
             "hidden + off scoreboard (not a scored call)")
     if _classifier_validation_gate(_pred, db, stats):
         return _reject("classifier_validation_gate")
+    # Target and date against the call's own words (12-27,
+    # services/target_date_check; TARGET_DATE_CHECK=shadow counts only,
+    # hold keeps a flagged row off the score as "being re-checked").
+    try:
+        from services.target_date_check import apply_at_intake
+        apply_at_intake(_pred, _ts_fields.get("source_verbatim_quote") or quote, "youtube", stats, log)
+    except Exception:
+        pass
     db.add(_pred)
     db.flush()
     # Per-run sub-type counters. Options and earnings both land as

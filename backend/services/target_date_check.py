@@ -507,3 +507,71 @@ def check_row(row: dict, with_stored_not_said: bool = False) -> list[str]:
     if w:
         out.append(w)
     return out
+
+
+# ── Use at intake (YouTube classifier, X scraper) ───────────────────────────
+# Test half of 27 Dec (/mnt/project-files/target-date-check/, tool-run, labels
+# by one reader): YouTube target and window and X target caught most wrong
+# rows with few false alarms; the X window reading did NOT (1 of 4 caught,
+# 4 of 46 false alarms: option expiry dates, earnings dates in long posts).
+# So at intake an X row is never held for its window, only counted.
+MAIN_CODES = ("target_unstored", "target_scale", "target_missing", "window_mismatch")
+UNRULED_CODES = ("target_is_trigger", "target_unstored_change", "window_edge")   # his points A, B, C
+
+
+def intake_mode() -> str:
+    """TARGET_DATE_CHECK = off | shadow (default: count and log only) | hold."""
+    import os
+    m = (os.environ.get("TARGET_DATE_CHECK") or "shadow").strip().lower()
+    return m if m in ("off", "shadow", "hold") else "shadow"
+
+
+def intake_hold(row: dict, source: str) -> tuple[str | None, list[str]]:
+    """(code to hold the new row with, all codes). A row is held only for a
+    main code, and an X row never for its window. Codes of his unruled points
+    A/B/C are returned for counting but never hold. Never raises."""
+    try:
+        codes = check_row(row, with_stored_not_said=True)
+    except Exception:
+        return None, []
+    for c in codes:
+        if c in MAIN_CODES and not (source == "x" and c == "window_mismatch"):
+            return c, codes
+    return None, codes
+
+
+def apply_at_intake(pred, quote: str | None, source: str, stats: dict | None = None, log=None) -> str | None:
+    """Run the check on a Prediction object about to be added. In hold mode
+    a flagged row that is not already held gets evaluation_deferred and the
+    reason 'rechecking:target_date:<code>' (shown as "being re-checked", not
+    scored) so a person reads it; a row already held keeps its own reason.
+    Returns the hold code or None. Never raises."""
+    mode = intake_mode()
+    if mode == "off":
+        return None
+    try:
+        tg = getattr(pred, "target_price", None)
+        ticker = (getattr(pred, "ticker", "") or "").upper()
+        try:
+            from crypto_prices import COLLISION_SYMBOLS, is_crypto
+            coin = is_crypto(ticker) and ticker not in COLLISION_SYMBOLS
+        except Exception:
+            coin = False
+        pd_ = getattr(pred, "prediction_date", None)
+        ev = getattr(pred, "evaluation_date", None)
+        row = {"target": tg, "entry": getattr(pred, "entry_price", None),
+               "direction": getattr(pred, "direction", None), "quote": quote,
+               "call_date": pd_.date() if isinstance(pd_, datetime) else pd_,
+               "scored_end": ev.date() if isinstance(ev, datetime) else ev, "is_coin": coin}
+        code, codes = intake_hold(row, source)
+        if stats is not None:
+            for c in codes:
+                stats[f"target_date_{c}"] = int(stats.get(f"target_date_{c}", 0)) + 1
+        if code and log is not None:
+            log.info("[target_date_check] %s %s %s codes=%s", mode, source, ticker, ",".join(codes))
+        if code and mode == "hold" and not getattr(pred, "evaluation_deferred", False):
+            pred.evaluation_deferred = True
+            pred.evaluation_deferred_reason = f"rechecking:target_date:{code}"
+        return code
+    except Exception:
+        return None
