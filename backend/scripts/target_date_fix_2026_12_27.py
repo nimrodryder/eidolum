@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Set the target or the end date that a YouTube / X call's own words give, on
-rows read by hand, and send each changed row back to be scored again.
+rows read by Claude, and send each changed row back to be scored again.
 
 Why: the 2026-12-27 read (jobs/replay_check.py --target-date-only, plan of
 thread "Fix wrong YouTube and X targets and dates") flagged shown calls whose
 stored target or end date does not match what was said: coin targets that lost
 their thousands (62.0 for 62k), a target said but not stored, a YouTube end date
-more than 14 days from every reading of the time said. A person read every row
-(manual, one reader); write_input.csv holds only the rows read as real faults,
+more than 14 days from every reading of the time said. Claude read every row
+twice (a first read and a blind second read; no person read them); write_input.csv holds only the rows read as real faults,
 with the value to store.
 
 DRY RUN BY DEFAULT. Modes:
