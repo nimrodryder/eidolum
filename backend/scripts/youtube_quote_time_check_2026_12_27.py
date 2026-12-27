@@ -24,6 +24,14 @@ Part 2 covers every YouTube call whose quote names an index with a level.
   railway run --service Postgres -- bash -c 'export DATABASE_URL="$DATABASE_PUBLIC_URL"; \\
       exec python3 scripts/youtube_quote_time_check_2026_12_27.py read --evidence-dir DIR --out OUT'
 
+``oldrows`` (separate approval) covers rows read before the evidence files
+existed: no times, so it gives text-order signs from the stored transcript
+(video_transcripts): the stored quote lacks the row's target number, the
+target is said far (>60 words) from the quote, or the quote shares few words
+with exact_quote (the reader's own short quote). Part 1 of ``read`` reports
+the same signs for rows whose real position is known, so their worth can be
+measured before they are used on old rows.
+
 ``read`` refuses unless the session is read-only, runs at most --max-minutes
 (default 25), writes partial files every 200 rows, and reads the database in
 two bulk queries. ``--db-cache FILE`` re-runs part 1 and 2 from the rows the
@@ -126,6 +134,58 @@ def check_row(r, td, matcher):
     else:
         shift = int(sec) - int(stored)
         out.update(shift_sec=shift, status="ok" if abs(shift) <= MAX_SHIFT_SEC else "apart")
+    return out
+
+
+_DIGIT_COMMA = re.compile(r"(?<=\d),(?=\d{3})")
+
+
+def _tokens(text):
+    return _norm(_DIGIT_COMMA.sub("", text or "")).split()
+
+
+def text_signals(r, transcript_text):
+    """Signs that a stored quote was swapped, from text alone (no times):
+      exact_overlap    word overlap between the stored quote and exact_quote
+                       (the reader's own short quote, kept at insert)
+      quote_has_target the stored quote carries the row's target number
+      words_to_target  words between the stored quote and the nearest place
+                       the target number is said in the transcript
+    """
+    from jobs.quote_swap_check import _target_numbers, _numbers
+    q = r.get("source_verbatim_quote") or ""
+    ex = r.get("exact_quote") or ""
+    qt, et = set(_tokens(q)), set(_tokens(ex))
+    out = {"exact_overlap": round(len(qt & et) / len(qt | et), 3) if qt and et else None,
+           "quote_has_target": None, "words_to_target": None}
+    tgt = r.get("target_price")
+    if tgt is None:
+        return out
+    try:
+        t = float(tgt)
+    except (TypeError, ValueError):
+        return out
+    out["quote_has_target"] = bool(_target_numbers(q, t)) or any(abs(n - t) / t < 0.02 for n in _numbers(q))
+    toks = _tokens(transcript_text)
+    qn = _tokens(q)
+    if not toks or len(qn) < 4:
+        return out
+    joined = " ".join(toks)
+    i = joined.find(" ".join(qn))
+    if i < 0:
+        return out
+    qpos = joined[:i].count(" ")
+    tpos = []
+    for k, tok in enumerate(toks):
+        if tok[:1].isdigit():
+            try:
+                n = float(tok)
+            except ValueError:
+                continue
+            if n > 0 and (abs(n - t) / t < 0.02 or any(abs(n * m - t) / t < 0.05 for m in (10, 100, 1000))):
+                tpos.append(k)
+    if tpos:
+        out["words_to_target"] = min(abs(k - qpos) if k < qpos else max(0, k - (qpos + len(qn))) for k in tpos)
     return out
 
 
@@ -259,8 +319,9 @@ def read_mode(evidence_dir, out, max_minutes=25, db_cache=None):
     rows_path = os.path.join(out, "rows.csv")
     fields = ["id", "video_id", "ticker", "shown", "outcome", "stored_sec", "stored_method", "stored_conf",
               "status", "placed_sec", "placed_method", "placed_conf", "shift_sec", "in_captions_exact",
-              "in_window_exact", "quote"]
+              "in_window_exact", "exact_overlap", "quote_has_target", "words_to_target", "quote", "exact_quote"]
     counts, shown_counts, by_method, cache_td, done, stopped = {}, {}, {}, {}, 0, False
+    sig_by_status = {}
     with open(rows_path, "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(fields)
@@ -289,11 +350,23 @@ def read_mode(evidence_dir, out, max_minutes=25, db_cache=None):
             m = r.get("source_timestamp_method") or "none"
             by_method.setdefault(m, {})
             by_method[m][st] = by_method[m].get(st, 0) + 1
+            sg = text_signals(r, td["text"]) if td is not None else {}
+            b = sig_by_status.setdefault(st, {"rows": 0, "exact_overlap_lt_0.3": 0, "quote_lacks_target": 0,
+                                              "words_to_target_gt_60": 0, "any_sign": 0})
+            b["rows"] += 1
+            signs = [sg.get("exact_overlap") is not None and sg["exact_overlap"] < 0.3,
+                     sg.get("quote_has_target") is False,
+                     (sg.get("words_to_target") or 0) > 60]
+            for key, on in zip(("exact_overlap_lt_0.3", "quote_lacks_target", "words_to_target_gt_60"), signs):
+                b[key] += int(bool(on))
+            b["any_sign"] += int(any(signs))
             w.writerow([r["id"], vid, r.get("ticker"), bool(r.get("shown")), r.get("outcome"),
                         r.get("source_timestamp_seconds"), r.get("source_timestamp_method"),
                         r.get("source_timestamp_confidence"), st, res.get("placed_sec"), res.get("placed_method"),
                         res.get("placed_conf"), res.get("shift_sec"), res.get("in_captions_exact"),
-                        res.get("in_window_exact"), (r.get("source_verbatim_quote") or "")[:300]])
+                        res.get("in_window_exact"), sg.get("exact_overlap"), sg.get("quote_has_target"),
+                        sg.get("words_to_target"), (r.get("source_verbatim_quote") or "")[:300],
+                        (r.get("exact_quote") or "")[:300]])
             done += 1
             if done % 200 == 0:
                 fh.flush()
@@ -315,10 +388,119 @@ def read_mode(evidence_dir, out, max_minutes=25, db_cache=None):
     res = {"script": SCRIPT_VERSION, "mode": "read" if not db_cache else "cache",
            "evidence_files": len(first), "part1_rows": len(part1), "checked": done, "stopped_at_time_limit": stopped,
            "status_counts": counts, "status_counts_shown": shown_counts, "status_by_stored_method": by_method,
+           "text_signs_by_status": sig_by_status,
            "part2_rows": len(part2), "index_fault_counts": idx_counts,
            "rows_csv": rows_path, "rows_sha256": sha256_file(rows_path),
            "index_csv": ip, "index_sha256": sha256_file(ip), "seconds": round(time.time() - t0, 1)}
     json.dump(res, open(os.path.join(out, "read.json"), "w"), indent=1, default=str)
+    return res
+
+
+def oldrows_mode(evidence_dir, out, since="2026-06-14", max_minutes=25, db_cache=None):
+    """Rows with a second but no caption-time file (read before the evidence
+    files existed): text-order signs only, from the stored transcript text
+    (video_transcripts). No captions are fetched. Separate approval."""
+    t0 = time.time()
+    deadline = t0 + max_minutes * 60
+    os.makedirs(out, exist_ok=True)
+    first, _ = index_evidence(evidence_dir) if evidence_dir else ({}, {})
+    rows_path = os.path.join(out, "old_rows.csv")
+    fields = ["id", "video_id", "ticker", "shown", "outcome", "target_price", "stored_sec", "stored_method",
+              "has_transcript", "transcript_format", "exact_overlap", "quote_has_target", "words_to_target",
+              "quote", "exact_quote"]
+    counts = {"rows": 0, "shown": 0, "no_transcript": 0, "with_target": 0, "quote_lacks_target": 0,
+              "quote_lacks_target_shown": 0, "words_to_target_gt_60": 0, "words_to_target_gt_60_shown": 0,
+              "exact_overlap_lt_0.3": 0, "exact_overlap_lt_0.3_shown": 0}
+    formats, stopped = {}, False
+    if db_cache:
+        cache = json.load(gzip.open(db_cache, "rt") if db_cache.endswith(".gz") else open(db_cache))
+        rows, texts = cache["rows"], cache["texts"]
+        fmt_of = {k: v[0] for k, v in texts.items()}
+        text_iter = ((k, v[0], v[1]) for k, v in sorted(texts.items()))
+    else:
+        import psycopg2
+        from services.prediction_visibility import visible_where_sql
+        conn = psycopg2.connect(os.environ["DATABASE_URL"])
+        conn.set_session(readonly=True, autocommit=False)
+        cur = conn.cursor()
+        cur.execute("SHOW transaction_read_only")
+        if cur.fetchone()[0] != "on":
+            sys.exit("session is not read-only; stopping")
+        cur.execute(f"SET statement_timeout = '{min(max(30, int(deadline - time.time())), 900)}s'")
+        cols = ", ".join(f"p.{c}" for c in ROW_COLS if c != "shown")
+        cur.execute(f"""
+            SELECT {cols}, ({visible_where_sql('p')}) AS shown,
+                   COALESCE(p.transcript_video_id,
+                            substring(p.source_url from '(?:v=|youtu\\.be/|/shorts/|/live/)([A-Za-z0-9_-]{{11}})')) AS vid
+            FROM predictions p
+            WHERE p.source_type = 'youtube' AND p.created_at >= %s AND p.source_timestamp_seconds IS NOT NULL""",
+                    (since,))
+        names = list(ROW_COLS) + ["vid"]
+        rows = [dict(zip(names, r)) for r in cur.fetchall()]
+        rows = [r for r in rows if r["vid"] and r["vid"] not in first]
+        log(f"old rows read: {len(rows)}")
+        vids = sorted({r["vid"] for r in rows})
+        named = conn.cursor(name="vt_stream")
+        named.itersize = 200
+        named.execute("SELECT video_id, transcript_format, transcript_text FROM video_transcripts "
+                      "WHERE video_id = ANY(%s) ORDER BY video_id", (vids,))
+        text_iter = named
+        fmt_of = {}
+    by_vid = {}
+    for r in rows:
+        by_vid.setdefault(r.get("vid") or r.get("video_id"), []).append(r)
+    saved_texts = {}
+    seen = set()
+    with open(rows_path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(fields)
+
+        def emit(r, fmt, text):
+            sg = text_signals(r, text or "")     # target and overlap signs need no transcript
+            shown = bool(r.get("shown"))
+            counts["rows"] += 1
+            counts["shown"] += int(shown)
+            counts["no_transcript"] += int(not text)
+            if r.get("target_price") is not None:
+                counts["with_target"] += 1
+            for key, on in (("quote_lacks_target", sg.get("quote_has_target") is False),
+                            ("words_to_target_gt_60", (sg.get("words_to_target") or 0) > 60),
+                            ("exact_overlap_lt_0.3", sg.get("exact_overlap") is not None and sg["exact_overlap"] < 0.3)):
+                counts[key] += int(on)
+                counts[key + "_shown"] += int(on and shown)
+            w.writerow([r["id"], r.get("vid"), r.get("ticker"), shown, r.get("outcome"), r.get("target_price"),
+                        r.get("source_timestamp_seconds"), r.get("source_timestamp_method"), bool(text), fmt,
+                        sg.get("exact_overlap"), sg.get("quote_has_target"), sg.get("words_to_target"),
+                        (r.get("source_verbatim_quote") or "")[:300], (r.get("exact_quote") or "")[:300]])
+
+        for vid, fmt, text in text_iter:
+            if time.time() > deadline:
+                stopped = True
+                break
+            formats[fmt or "none"] = formats.get(fmt or "none", 0) + 1
+            seen.add(vid)
+            if not db_cache:
+                saved_texts[vid] = [fmt, text]
+            for r in by_vid.get(vid, []):
+                emit(r, fmt, text)
+            if len(seen) % 500 == 0:
+                fh.flush()
+                json.dump({"partial": True, "videos": len(seen), "counts": counts},
+                          open(os.path.join(out, "old_partial.json"), "w"))
+        if not stopped:
+            for vid, rs in by_vid.items():
+                if vid not in seen:
+                    for r in rs:
+                        emit(r, None, None)
+    if not db_cache:
+        conn.rollback()
+        conn.close()
+        json.dump({"rows": _json_rows(rows), "texts": saved_texts}, gzip.open(os.path.join(out, "old_cache.json.gz"), "wt"))
+    res = {"script": SCRIPT_VERSION, "mode": "oldrows" if not db_cache else "oldrows-cache", "since": since,
+           "rows_without_caption_file": len(rows), "videos": len(by_vid), "videos_with_text": len(seen),
+           "transcript_formats": formats, "counts": counts, "stopped_at_time_limit": stopped,
+           "rows_csv": rows_path, "rows_sha256": sha256_file(rows_path), "seconds": round(time.time() - t0, 1)}
+    json.dump(res, open(os.path.join(out, "oldrows.json"), "w"), indent=1, default=str)
     return res
 
 
@@ -333,7 +515,17 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--max-minutes", type=float, default=25)
     r.add_argument("--db-cache")
+    o = sub.add_parser("oldrows")
+    o.add_argument("--evidence-dir", default=os.environ.get("EVIDENCE_DIR"))
+    o.add_argument("--out", required=True)
+    o.add_argument("--since", default="2026-06-14")
+    o.add_argument("--max-minutes", type=float, default=25)
+    o.add_argument("--db-cache")
     a = ap.parse_args()
+    if a.cmd == "oldrows":
+        print(json.dumps(oldrows_mode(a.evidence_dir, os.path.expanduser(a.out), a.since, a.max_minutes,
+                                      a.db_cache), indent=1, default=str))
+        return
     if not a.evidence_dir:
         sys.exit("--evidence-dir (or EVIDENCE_DIR) is required")
     out = os.path.expanduser(a.out)

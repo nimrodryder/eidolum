@@ -116,6 +116,57 @@ class TestReadMode(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr[-3000:])
         self.assertEqual(json.load(open(os.path.join(out + "2", "read.json")))["status_counts"], r["status_counts"])
 
+    def test_text_signs_in_part1(self):
+        env = dict(os.environ, DATABASE_URL="postgresql://postgres:pg@localhost/tdb_qt")
+        out = os.path.join(self.d, "out")
+        p = subprocess.run([sys.executable, SCRIPT, "read", "--evidence-dir", os.path.join(self.d, "ev"),
+                            "--out", out], capture_output=True, text=True, env=env, timeout=180)
+        self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+        rows = {int(x["id"]): x for x in csv.DictReader(open(os.path.join(out, "rows.csv")))}
+        self.assertEqual(rows[1]["quote_has_target"], "True")
+        self.assertEqual(rows[2]["quote_has_target"], "False")      # swapped quote lost "7600"
+        self.assertGreater(int(rows[2]["words_to_target"]), 20)
+        r = json.load(open(os.path.join(out, "read.json")))
+        self.assertEqual(r["text_signs_by_status"]["apart"]["quote_lacks_target"], 1)
+
+    def test_oldrows_mode(self):
+        import psycopg2
+        c = psycopg2.connect(self.dsn)
+        cur = c.cursor()
+        cur.execute("DROP TABLE IF EXISTS video_transcripts")
+        cur.execute("CREATE TABLE video_transcripts (video_id TEXT PRIMARY KEY, transcript_format TEXT, "
+                    "transcript_text TEXT)")
+        text = " ".join(t for _, t in sorted(FILLER + LINES))
+        cur.execute("INSERT INTO video_transcripts VALUES ('OLDvideo001', 'text', %s)", (text,))
+        old = "https://www.youtube.com/watch?v=OLDvideo001"
+        cur.execute("""INSERT INTO predictions (id, ticker, target_price, source_url, source_timestamp_seconds,
+            source_timestamp_method, source_verbatim_quote, exact_quote, source_type, outcome) VALUES
+            (11, 'SPX', 7600, %s, 252, 'word_level', 'I really do believe stocks have more room higher once that is over',
+             'index to 7600', 'youtube', 'pending'),
+            (12, 'SPX', 7600, %s, 252, 'word_level', 'eventually the index should make that next move up toward 75 to 7600',
+             'index should move up toward 7600', 'youtube', 'pending'),
+            (13, 'MSFT', 600, 'https://www.youtube.com/watch?v=NOTEXT00001', 30, 'word_level',
+             'some words here for a call', 'x', 'youtube', 'pending')""", (old, old))
+        c.commit()
+        c.close()
+        env = dict(os.environ, DATABASE_URL="postgresql://postgres:pg@localhost/tdb_qt")
+        out = os.path.join(self.d, "old")
+        p = subprocess.run([sys.executable, SCRIPT, "oldrows", "--evidence-dir", os.path.join(self.d, "ev"),
+                            "--out", out, "--since", "2000-01-01"], capture_output=True, text=True, env=env, timeout=180)
+        self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+        r = json.load(open(os.path.join(out, "oldrows.json")))
+        self.assertEqual(r["rows_without_caption_file"], 4)         # 11, 12, 13 + setUp row 4; evidence video left out
+        self.assertEqual(r["counts"]["no_transcript"], 2)
+        self.assertEqual(r["counts"]["quote_lacks_target"], 2)      # row 11 and row 13 (no 600 in its quote)
+        rows = {int(x["id"]): x for x in csv.DictReader(open(os.path.join(out, "old_rows.csv")))}
+        self.assertEqual(rows[12]["quote_has_target"], "True")
+        self.assertEqual(rows[12]["words_to_target"], "0")
+        self.assertGreater(int(rows[11]["words_to_target"]), 20)
+        p = subprocess.run([sys.executable, SCRIPT, "oldrows", "--out", out + "2", "--db-cache",
+                            os.path.join(out, "old_cache.json.gz")], capture_output=True, text=True, timeout=180)
+        self.assertEqual(p.returncode, 0, p.stderr[-3000:])        # re-run from the saved cache, no database
+        self.assertEqual(json.load(open(os.path.join(out + "2", "oldrows.json")))["counts"], r["counts"])
+
     def test_refuses_without_read_only(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("qt", SCRIPT)
