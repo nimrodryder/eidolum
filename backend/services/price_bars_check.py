@@ -60,8 +60,73 @@ NYSE_HOLIDAYS = {
 }
 
 
+# Years before 2026 (27 Dec 2026: the PC found that scored_bar_day treated old
+# holidays as trading days, e.g. Martin Luther King Day 2024-01-15 for CPB
+# 785496; calls go back to the 2000s). Computed from the NYSE rules, plus the
+# unscheduled closures.
+_NYSE_SPECIAL_CLOSURES = {
+    date(2001, 9, 11), date(2001, 9, 12), date(2001, 9, 13), date(2001, 9, 14),
+    date(2004, 6, 11), date(2007, 1, 2), date(2012, 10, 29), date(2012, 10, 30),
+    date(2018, 12, 5), date(2025, 1, 9),
+}
+_RULE_YEARS = range(1990, 2026)
+
+
+def _easter(y: int) -> date:
+    a, b, c = y % 19, y // 100, y % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l_ = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_) // 451
+    month = (h + l_ - 7 * m + 114) // 31
+    return date(y, month, (h + l_ - 7 * m + 114) % 31 + 1)
+
+
+def _nth_weekday(y: int, month: int, weekday: int, n: int) -> date:
+    d = date(y, month, 1)
+    d += timedelta(days=(weekday - d.weekday()) % 7)
+    return d + timedelta(weeks=n - 1)
+
+
+def _last_weekday(y: int, month: int, weekday: int) -> date:
+    d = date(y, month + 1, 1) - timedelta(days=1)
+    return d - timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def _observed(d: date) -> date | None:
+    """Saturday -> Friday, Sunday -> Monday."""
+    return d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d
+
+
+def nyse_holidays(y: int) -> set[date]:
+    """NYSE full-day holidays of one year from the exchange's rules (used
+    for the years before the hand-kept NYSE_HOLIDAYS list)."""
+    out = set()
+    ny = date(y, 1, 1)
+    if ny.weekday() != 5:               # a Saturday New Year is not moved to Friday
+        out.add(_observed(ny))
+    if y >= 1998:
+        out.add(_nth_weekday(y, 1, 0, 3))   # Martin Luther King Jr. Day
+    out.add(_nth_weekday(y, 2, 0, 3))       # Washington's Birthday
+    out.add(_easter(y) - timedelta(days=2))  # Good Friday
+    out.add(_last_weekday(y, 5, 0))         # Memorial Day
+    if y >= 2022:
+        out.add(_observed(date(y, 6, 19)))  # Juneteenth
+    out.add(_observed(date(y, 7, 4)))
+    out.add(_nth_weekday(y, 9, 0, 1))       # Labor Day
+    out.add(_nth_weekday(y, 11, 3, 4))      # Thanksgiving
+    out.add(_observed(date(y, 12, 25)))
+    return {d for d in out if d.year == y}
+
+
+_PAST_HOLIDAYS = set().union(*(nyse_holidays(y) for y in _RULE_YEARS)) | _NYSE_SPECIAL_CLOSURES
+
+
 def is_trading_day(d: date) -> bool:
-    return d.weekday() < 5 and d not in NYSE_HOLIDAYS
+    return d.weekday() < 5 and d not in NYSE_HOLIDAYS and d not in _PAST_HOLIDAYS
 
 
 def expected_trading_days(start: date, end: date) -> list[date]:

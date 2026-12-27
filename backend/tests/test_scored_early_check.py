@@ -97,3 +97,27 @@ class TestStillEarlyLine(unittest.TestCase):
         self.assertEqual(still["count"], 3)
         self.assertFalse(still["ok"])
         self.assertEqual(sorted(r.split()[0] for r in still["rows"]), ["1", "4", "8"])
+
+
+def test_holiday_rules_match_the_hand_list_and_know_past_years():
+    from services.price_bars_check import NYSE_HOLIDAYS, is_trading_day, nyse_holidays
+    for y in (2026, 2027):
+        assert nyse_holidays(y) == {d for d in NYSE_HOLIDAYS if d.year == y}, y
+    for d in (date(2024, 1, 15), date(2023, 12, 25), date(2021, 12, 24), date(2018, 12, 5),
+              date(2012, 10, 29), date(2022, 6, 20), date(2025, 1, 9), date(2019, 4, 19)):
+        assert not is_trading_day(d), d
+    assert is_trading_day(date(2021, 12, 31))        # Saturday New Year 2022 is not moved
+    assert is_trading_day(date(2021, 6, 18))         # no Juneteenth before 2022
+
+
+def test_bar_day_on_an_old_holiday():
+    from services.price_bars_check import scored_bar_day
+    assert scored_bar_day(date(2024, 1, 15)) == date(2024, 1, 16)    # MLK Mon -> Tue (CPB 785496)
+    assert scored_bar_day(date(2023, 12, 30)) == date(2023, 12, 29)  # Sat -> Fri (TSLA 785514)
+
+
+def test_every_year_with_calls_has_a_holiday_list():
+    # Fails when the year turns past the hand-kept list: add next year's dates.
+    from services.price_bars_check import NYSE_HOLIDAYS, nyse_holidays
+    covered = {d.year for d in NYSE_HOLIDAYS} | {y for y in range(1990, 2026) if len(nyse_holidays(y)) >= 7}
+    assert set(range(1990, date.today().year + 1)) <= covered
