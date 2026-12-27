@@ -44,7 +44,7 @@ import re
 from datetime import date, datetime, timedelta
 
 WINDOW_TOL_DAYS = 14          # the measure's rule: >14 days from the time said is wrong
-X_WINDOW_V2 = True            # X posts read with the version-2 rules (window_verdict source="x")
+X_WINDOW_V2 = False           # v2 FAILED its fresh-row test 2026-12-27 (catch 8/24); kept for later, off. Any change needs a new fresh draw.
 PRICE_LO, PRICE_HI = 0.1, 20.0  # a said price counts as a level for the stock only within these multiples of the entry
 
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
