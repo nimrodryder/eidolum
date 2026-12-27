@@ -12,29 +12,51 @@ clears the fields the scorer fills (actual_return, sp500_return, alpha,
 evaluated_at, evaluation_summary), so the live scorer
 (jobs/historical_evaluator) scores the call again on its next run with
 today's table. The same route was used by the 17:50Z target/date write
-(54 re-scored, all as estimated). Ticker, direction, target, dates, entry and
-text are not written.
+(54 re-scored, all as estimated). This script writes only those six fields.
+
+The scorer, when it scores the call again, also writes entry_price (it
+replaces an entry more than 2% from the call day's close, "Bug 8") and
+direction (an explicit direction is kept). So the plan keeps only calls where
+the scorer would keep both as stored, the backup holds both, "after" checks
+both, and undo puts both back.
 
   plan  --ids FILE --out OUT       READ ONLY. For each id it records the fields
         above, the scorer's bar day, the close stored for that day (it must
         exist on that exact day, and it must not be a 'live' row) and the
-        expected outcome under the live rule (services.verdict_rule.verdict, stored entry). An id is LEFT OUT, with
-        its reason, when it is not scored, is an X call, is deferred, has no close for that
-        day, is already right (same verdict and a stored return within 2
-        points of the bar-day one), has a split listed after its call date (the stored entry's scale
-        may differ), or would not be picked up by the scorer (ticker form,
-        earnings event, evaluation date not yet due). OUT/plan.json and
-        OUT/plan_summary.json (plan_sha256, planned, left, expected changes).
+        expected outcome and return under the live rule (services.verdict_rule.verdict
+        with the stored entry, return capped by services.eval_caps.bounded_return
+        as the scorer does). An id is LEFT OUT, with its reason, when it:
+          is not found or not scored (hit/near/miss); is deferred; is an X call;
+          is an earnings event; is a sector call, a position disclosure or any
+          category other than a plain ticker call (the scorer uses other rules);
+          is a crypto ticker (priced from another source); has a ticker form
+          the scorer skips; is not due for the scorer; has a split in
+          fmp_splits dated after its call (splits missing from that table are
+          not seen); has no close stored on the scorer's exit bar day, or that
+          close is a 'live' row; has no close stored on the call's bar day, or
+          its stored entry is more than 2% from it (the scorer would replace
+          the entry); has no entry above 0 or a direction other than bullish,
+          bearish or neutral; would get a different direction from the scorer;
+          or is already right (same verdict and a stored return within 2
+          points of the expected one; a call with no stored return is kept).
+        OUT/plan.json and OUT/plan_summary.json (plan_sha256, planned, left,
+        expected changes).
   apply --out OUT --confirm SHA --max-rows N --approved-by MSG_ID
-        Locks the rows, refuses if any recorded field changed since the plan,
-        writes a backup, then one transaction.
-  after --out OUT                  READ ONLY. Compares each row now with its expected
-        outcome (pending = not scored again yet).
+        Writes nothing if the plan sha differs, the plan is over N rows, or any
+        of the eight recorded fields (the six above + entry_price, direction)
+        changed on any row since the plan. Otherwise locks the rows, writes a
+        backup of all eight, then one transaction.
+  after --out OUT                  READ ONLY. Compares each row now with the plan:
+        outcome, return (within 0.5 points), entry_price and direction.
+        Kinds: as_expected, other (lists what differs, incl. no_data), pending.
   undo  BACKUP --confirm-undo --approved-by MSG_ID [--include-rescored]
-        Puts back rows that are still pending with the fields apply cleared;
-        with --include-rescored also rows the scorer has scored again.
+        Puts back all eight fields on rows that are still pending with the
+        fields apply cleared; with --include-rescored also on rows the scorer
+        (or the daily sweep for calls 7+ days overdue) has scored again.
 
-A row the live scorer scores differently from the plan's expectation is not
+The scorer can also give no_data, or leave a row pending; for calls 7 or more
+days overdue the daily sweep (jobs/evaluator.sweep_stuck_predictions) may
+score it instead. A row scored differently from the plan's expectation is not
 changed by this script: "after" lists it (kind "other") for a hand check, and
 undo --include-rescored can put its old score back.
 
@@ -62,12 +84,18 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from services.price_bars_check import scored_bar_day  # noqa: E402
 from services.verdict_rule import verdict  # noqa: E402
 
-SCRIPT_VERSION = "rescore_reset_2026_12_27 v1"
+SCRIPT_VERSION = "rescore_reset_2026_12_27 v2"
 SCORED = ("hit", "near", "miss")
 FIELDS = ("outcome", "actual_return", "sp500_return", "alpha", "evaluated_at", "evaluation_summary")
 CLEARED = ("actual_return", "sp500_return", "alpha", "evaluated_at", "evaluation_summary")
+# the scorer also writes these two when it scores again: recorded, backed up, checked, restored
+SCORER_ALSO = ("entry_price", "direction")
+WATCHED = FIELDS + SCORER_ALSO
+ENTRY_RELOCK = 0.02          # the scorer's Bug-8 rule: entry replaced when >2% from the call day's close
+AFTER_RETURN_GAP = 0.5       # points: "after" calls a return as expected within this
 MIN_RETURN_GAP = 2.0        # points: a stored return this close to the bar-day one is already right
-ROW_COLS = ["id", "ticker", "direction", "evaluation_date", "evaluated_at", "bar_day", "bar_close", "bar_source",
+ROW_COLS = ["id", "ticker", "direction", "prediction_type", "prediction_category", "evaluation_date",
+            "evaluated_at", "bar_day", "bar_close", "bar_source", "call_bar_day", "call_bar_close",
             "entry", "target", "stored_outcome", "stored_return", "bar_day_outcome", "bar_day_return", "kept",
             "reason"]
 TICKER_OK = re.compile(r"^[A-Z]{1,5}$|^[A-Z]{1,3}\.[A-Z]$")   # same as the scorer's query
@@ -113,14 +141,30 @@ def _expected(row, close):
     entry = row["entry_price"]
     if close is None or not entry or float(entry) <= 0 or row["direction"] not in ("bullish", "bearish", "neutral"):
         return None
+    from services.eval_caps import bounded_return
     out, raw, _ = verdict(row["direction"], float(entry), float(close),
                           float(row["target_price"]) if row["target_price"] is not None else None,
                           row["window_days"])
-    return out, (-raw if row["direction"] == "bearish" else raw)
+    ret = -raw if row["direction"] == "bearish" else raw
+    return out, bounded_return(ret, row["window_days"])
 
 
-def judge(row, close, close_source, split_after, now_cutoff):
-    """(planned_dict, None) or (None, reason) for one row (pure)."""
+def _is_crypto(ticker):
+    from crypto_prices import is_crypto
+    return is_crypto(ticker or "")
+
+
+def _scorer_direction(row):
+    from services.direction_classifier import classify
+    from services.target_sanity import sanity_check_target
+    entry = float(row["entry_price"])
+    target = float(row["target_price"]) if row["target_price"] is not None else None
+    target = sanity_check_target(entry, target, row["window_days"], direction=row["direction"])
+    return classify(row["direction"], entry_price=entry, target_price=target) or "bullish"
+
+
+def judge(row, close, close_source, split_after, now_cutoff, call_close=None):
+    """(planned_dict, None) or (None, reason) for one row (pure apart from the rule imports)."""
     if row["outcome"] not in SCORED:
         return None, f"not scored ({row['outcome']})"
     if row["evaluation_deferred"]:
@@ -129,6 +173,12 @@ def judge(row, close, close_source, split_after, now_cutoff):
         return None, "X call (the scorer may skip X; left out)"
     if row["event_type"] == "earnings":
         return None, "earnings event (scorer skips it)"
+    ptype = row.get("prediction_type") or "price_target"
+    pcat = row.get("prediction_category") or "ticker_call"
+    if ptype in ("sector_call", "position_disclosure") or pcat != "ticker_call":
+        return None, f"not a plain ticker call ({ptype}/{pcat}; the scorer uses other rules)"
+    if _is_crypto(row["ticker"]):
+        return None, "crypto ticker (the scorer prices it from another source)"
     if not TICKER_OK.match(row["ticker"] or ""):
         return None, "ticker form the scorer skips"
     ed = row["evaluation_date"]
@@ -140,13 +190,19 @@ def judge(row, close, close_source, split_after, now_cutoff):
         return None, "no close stored on the scorer's bar day"
     if close_source == "live":
         return None, "the bar-day close is a 'live' row"
-    e = _expected(row, close)
-    if e is None:
-        return None, "no entry price"
-    out, ret = e
+    entry = row["entry_price"]
+    if not entry or float(entry) <= 0 or row["direction"] not in ("bullish", "bearish", "neutral"):
+        return None, "no entry above 0, or direction not bullish/bearish/neutral"
+    if call_close is None or float(call_close) <= 0:
+        return None, "no close stored on the call's bar day (the scorer's entry check can't be repeated)"
+    if abs(float(entry) - float(call_close)) / float(call_close) > ENTRY_RELOCK:
+        return None, "stored entry more than 2% from the call day's close (the scorer would replace the entry)"
+    if _scorer_direction(row) != row["direction"]:
+        return None, "the scorer would change the direction"
+    out, ret = _expected(row, close)
     stored = row.get("actual_return")
     if out == row["outcome"] and stored is not None and abs(float(stored) - ret) <= MIN_RETURN_GAP:
-        return None, "already right (same verdict, return within 2 points of the bar-day close)"
+        return None, "already right (same verdict, return within 2 points of the expected one)"
     return {"expected_outcome": out, "expected_return": ret}, None
 
 
@@ -163,10 +219,11 @@ def plan(ids_file, out):
     cur = conn.cursor()
     cur.execute(f"""SELECT id, UPPER(ticker), direction, target_price, entry_price, prediction_date,
                            evaluation_date, window_days, COALESCE(evaluation_deferred, FALSE), event_type,
-                           source_type, {', '.join(FIELDS)}
+                           source_type, prediction_type, prediction_category, {', '.join(FIELDS)}
                       FROM predictions WHERE id = ANY(%s)""", (ids,))
     head = ["id", "ticker", "direction", "target_price", "entry_price", "prediction_date", "evaluation_date",
-            "window_days", "evaluation_deferred", "event_type", "source_type"]
+            "window_days", "evaluation_deferred", "event_type", "source_type", "prediction_type",
+            "prediction_category"]
     rows = {r[0]: dict(zip(head + list(FIELDS), r)) for r in cur.fetchall()}
     planned, left, detail = [], [], []
     for i in ids:
@@ -186,12 +243,26 @@ def plan(ids_file, out):
         cur.execute("SELECT string_agg(date::text, ',') FROM fmp_splits WHERE UPPER(symbol) = %s AND date > %s",
                     (r["ticker"], _day(r["prediction_date"])))
         split_after = cur.fetchone()[0]
-        p, why = judge(r, close, src, split_after, now_cutoff)
-        e = _expected(r, close)
+        pd_ = _day(r["prediction_date"])
+        call_day = scored_bar_day(pd_) if pd_ else None
+        call_close = None
+        if call_day:
+            cur.execute("SELECT close FROM price_bars WHERE UPPER(ticker) = %s AND bar_date = %s "
+                        "AND COALESCE(source, '') <> 'live'", (r["ticker"], call_day))
+            got = cur.fetchone()
+            call_close = got[0] if got else None
+        p, why = judge(r, close, src, split_after, now_cutoff, call_close)
+        try:
+            e = _expected(r, close)
+        except Exception:
+            e = None
         detail.append({"id": i, "ticker": r["ticker"], "direction": r["direction"],
+                       "prediction_type": r["prediction_type"], "prediction_category": r["prediction_category"],
                        "evaluation_date": _j(ed), "evaluated_at": _j(r["evaluated_at"]),
                        "bar_day": str(bar_day) if bar_day else None,
                        "bar_close": float(close) if close is not None else None, "bar_source": src,
+                       "call_bar_day": str(call_day) if call_day else None,
+                       "call_bar_close": float(call_close) if call_close is not None else None,
                        "entry": _j(r["entry_price"]), "target": _j(r["target_price"]),
                        "stored_outcome": r["outcome"], "stored_return": _j(r["actual_return"]),
                        "bar_day_outcome": e[0] if e else None, "bar_day_return": e[1] if e else None,
@@ -200,7 +271,7 @@ def plan(ids_file, out):
             left.append({"id": i, "ticker": r["ticker"], "why": why})
             continue
         planned.append({"id": i, "ticker": r["ticker"], "bar_day": str(bar_day), "bar_close": float(close),
-                        "before": {k: _j(r[k]) for k in FIELDS}, **p})
+                        "before": {k: _j(r[k]) for k in WATCHED}, **p})
     conn.rollback()
     conn.close()
     with open(os.path.join(out, "plan.json"), "w") as fh:
@@ -227,8 +298,8 @@ def apply(out, confirm, max_rows, approved_by):
     ids = [x["id"] for x in planned]
     conn = _connect(readonly=False)
     cur = conn.cursor()
-    cur.execute(f"SELECT id, {', '.join(FIELDS)} FROM predictions WHERE id = ANY(%s) FOR UPDATE", (ids,))
-    now = {r[0]: {k: _j(v) for k, v in zip(FIELDS, r[1:])} for r in cur.fetchall()}
+    cur.execute(f"SELECT id, {', '.join(WATCHED)} FROM predictions WHERE id = ANY(%s) FOR UPDATE", (ids,))
+    now = {r[0]: {k: _j(v) for k, v in zip(WATCHED, r[1:])} for r in cur.fetchall()}
     drift = [x["id"] for x in planned if now.get(x["id"]) != x["before"]]
     if drift:
         conn.rollback()
@@ -252,21 +323,45 @@ def apply(out, confirm, max_rows, approved_by):
     return res
 
 
+def compare_after(x, now):
+    """(kind, what differs) for one planned row against its row now (pure)."""
+    if now is None:
+        return "other", ["row missing"]
+    o, ret, entry, direction = now
+    if o in (None, "", "pending"):
+        return "pending", []
+    d = []
+    if o != x["expected_outcome"]:
+        d.append(f"outcome {o} (expected {x['expected_outcome']})")
+    if ret is None or abs(float(ret) - float(x["expected_return"])) > AFTER_RETURN_GAP:
+        d.append(f"return {_j(ret)} (expected {x['expected_return']})")
+    b = x["before"]
+    if (entry is None) != (b.get("entry_price") is None) or (
+            entry is not None and abs(float(entry) - float(b["entry_price"])) > 1e-6):
+        d.append(f"entry {_j(entry)} (was {b.get('entry_price')})")
+    if direction != b.get("direction"):
+        d.append(f"direction {direction} (was {b.get('direction')})")
+    return ("other" if d else "as_expected"), d
+
+
 def after(out):
     planned = json.load(open(os.path.join(out, "plan.json")))["planned"]
     conn = _connect(readonly=True)
     cur = conn.cursor()
-    cur.execute("SELECT id, outcome, actual_return FROM predictions WHERE id = ANY(%s)", ([x["id"] for x in planned],))
-    now = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+    cur.execute("SELECT id, outcome, actual_return, entry_price, direction FROM predictions WHERE id = ANY(%s)",
+                ([x["id"] for x in planned],))
+    now = {r[0]: (r[1], r[2], r[3], r[4]) for r in cur.fetchall()}
     conn.rollback()
     conn.close()
     rows, c = [], {"as_expected": 0, "other": 0, "pending": 0}
     for x in planned:
-        o, ret = now.get(x["id"], (None, None))
-        k = "pending" if o in (None, "", "pending") else ("as_expected" if o == x["expected_outcome"] else "other")
+        k, diffs = compare_after(x, now.get(x["id"]))
         c[k] += 1
+        o = now.get(x["id"], (None,) * 4)
         rows.append({"id": x["id"], "ticker": x["ticker"], "before": x["before"]["outcome"],
-                     "expected": x["expected_outcome"], "now": o, "return_now": _j(ret), "kind": k})
+                     "expected": x["expected_outcome"], "now": o[0], "expected_return": x["expected_return"],
+                     "return_now": _j(o[1]), "entry_now": _j(o[2]), "direction_now": o[3], "kind": k,
+                     "differs": diffs})
     res = {"counts": c, "rows": rows}
     json.dump(res, open(os.path.join(out, "after.json"), "w"), indent=1)
     return res
@@ -277,8 +372,8 @@ def undo(backup, approved_by, include_rescored=False):
     conn = _connect(readonly=False)
     cur = conn.cursor()
     ids = [r["id"] for r in data["rows"]]
-    cur.execute(f"SELECT id, {', '.join(FIELDS)} FROM predictions WHERE id = ANY(%s) FOR UPDATE", (ids,))
-    now = {r[0]: dict(zip(FIELDS, r[1:])) for r in cur.fetchall()}
+    cur.execute(f"SELECT id, {', '.join(WATCHED)} FROM predictions WHERE id = ANY(%s) FOR UPDATE", (ids,))
+    now = {r[0]: dict(zip(WATCHED, r[1:])) for r in cur.fetchall()}
     restored, skipped = 0, []
     for r in data["rows"]:
         n = now.get(r["id"])
@@ -287,8 +382,9 @@ def undo(backup, approved_by, include_rescored=False):
             skipped.append(r["id"])          # scored again (or changed) since: left as it is
             continue
         b = r["before"]
-        cur.execute(f"UPDATE predictions SET {', '.join(f'{k} = %s' for k in FIELDS)} WHERE id = %s",
-                    tuple(b[k] for k in FIELDS) + (r["id"],))
+        cols = [k for k in WATCHED if k in b]        # a v1 backup holds only the six FIELDS
+        cur.execute(f"UPDATE predictions SET {', '.join(f'{k} = %s' for k in cols)} WHERE id = %s",
+                    tuple(b[k] for k in cols) + (r["id"],))
         restored += 1
     conn.commit()
     conn.close()
