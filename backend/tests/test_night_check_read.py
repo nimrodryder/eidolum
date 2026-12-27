@@ -34,7 +34,7 @@ class TestNightCheckRead(unittest.TestCase):
             tweet_id TEXT, sector TEXT, conviction_level TEXT, is_reported_speech BOOLEAN,
             is_ambiguous_symbol BOOLEAN, is_weak_basket_call BOOLEAN, is_holding_disclosure BOOLEAN,
             is_no_claim BOOLEAN, is_no_gradeable_claim BOOLEAN, prediction_category TEXT,
-            is_duplicate_copy BOOLEAN)""")
+            is_duplicate_copy BOOLEAN, prediction_date TIMESTAMP)""")
         cur.execute("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT)")
         cur.execute("CREATE TABLE ticker_sectors (ticker TEXT, company_name TEXT)")
         cur.execute("""INSERT INTO config VALUES ('price_bars_check_last', '{"ok": true, "checks": {"scored_early": {"count": 0}}}'),

@@ -308,7 +308,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
                COALESCE(p.source_type, ''), COALESCE(p.verified_by, ''),
                COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''), p.exact_quote, p.context,
                p.outcome, p.source_url, p.source_platform_id, p.source_timestamp_seconds, p.tweet_id,
-               COALESCE(p.sector, '')
+               COALESCE(p.sector, ''), p.prediction_date
         FROM predictions p
         WHERE {visible_where_sql("p")}
           AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
@@ -323,7 +323,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
         if not chunk:
             break
         for (pid, ticker, d, tg, entry, st, vb, quote, exact, ctx, out, url, plat, sec, tweet,
-             sector) in chunk:
+             sector, when) in chunk:
             st_l = st.lower()
             if vb in WALLST_FEEDS:
                 kind = "wallst"
@@ -335,7 +335,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
                 coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
                 reasons = rtc.check_spoken({"ticker": ticker, "direction": d, "target": tg, "entry": entry,
                                             "quote": quote, "label_text": exact, "context": ctx,
-                                            "is_coin": coin}, index)
+                                            "is_coin": coin, "when": when}, index)
                 key = rtc.moment_key(st_l, url, plat, sec, quote, tweet)
                 if key is not None:
                     moments[key][ticker].append(pid)

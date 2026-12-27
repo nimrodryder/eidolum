@@ -87,8 +87,32 @@ _MULT = {"k": 1e3, "thousand": 1e3, "grand": 1e3, "m": 1e6, "mm": 1e6, "million"
 _PCT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)", re.I)
 _TIMES = re.compile(r"(\d+(?:\.\d+)?)\s*(?:x|times|bagger)\b|\b(double|triple|quadruple|half)\b", re.I)
 _WORD_MULT = {"double": 2.0, "triple": 3.0, "quadruple": 4.0, "half": 0.5}
-_RANGE = re.compile(r"\$?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?\s*(?:to|-|–|and|or)\s*\$?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?",
-                    re.I)
+# Filler words a speaker puts inside a range ("between like $27 and
+# probably like 33", 785479, 12-27) are skipped.
+_FILLER = r"(?:(?:like|probably|maybe|about|around|roughly|say|perhaps|possibly|even|up|under|below|just|over|above)\s+){0,3}"
+_RANGE = re.compile(r"\$?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?\s*(?:to|-|–|and|or)\s*" + _FILLER
+                    + r"\$?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?", re.I)
+# Spoken number forms with no digits for the whole value (all found by the
+# 27 Dec night read on rows whose stored target was right):
+#   "six figure Bitcoin" = 100,000 (630692; "sixf figure" in the captions)
+#   "2 and a quarter" = 2.25
+#   "95 to a dollar five" = 95 to 105 (785314); "a dollar five" may also be 1.05
+_FIGURES = re.compile(r"\b(four|five|six|seven|eight|nine)\w?[\s-]*figures?\b", re.I)
+_FIGURE_VALUE = {"four": 1e3, "five": 1e4, "six": 1e5, "seven": 1e6, "eight": 1e7, "nine": 1e8}
+_AND_PART = re.compile(r"(?<![\w.])(\d+)\s+and\s+(a\s+quarter|a\s+half|three\s+quarters)\b", re.I)
+_PART_VALUE = {"a quarter": 0.25, "a half": 0.5, "three quarters": 0.75}
+_SMALL = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+          "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "twenty five": 25, "thirty": 30,
+          "forty": 40, "fifty": 50}
+_SMALL_RE = r"(\d{1,2}|" + "|".join(sorted((k.replace(" ", r"[\s-]") for k in _SMALL), key=len, reverse=True)) + r")"
+_DOLLAR_N = re.compile(r"\b(?:a|one)\s+(?:dollar|buck|hundred)(?:\s+and)?\s+" + _SMALL_RE + r"\b", re.I)
+_DOLLAR_RANGE = re.compile(r"(?<![\w.])\$?(\d{2,3}(?:\.\d+)?)\s*(?:to|-|–|and|or)\s*" + _FILLER
+                           + r"(?:a|one)\s+(?:dollar|buck|hundred)(?:\s+and)?\s+" + _SMALL_RE + r"\b", re.I)
+
+
+def _small(word: str) -> int:
+    w = " ".join(re.split(r"[\s-]+", word.lower()))
+    return int(w) if w.isdigit() else _SMALL[w]
 
 # First-person stance in the speaker's own words. Only plain statements:
 # "I'm bullish on", "I've been bearish", "I remain very bullish".
@@ -133,25 +157,44 @@ def label_head_direction(text: str | None) -> str | None:
 
 
 def numbers_in(text: str) -> list[float]:
+    t = _norm(text)
     out = []
-    for m in _NUM.finditer(_norm(text)):
+    for m in _NUM.finditer(t):
         try:
             v = float(m.group(1).replace(",", ""))
         except ValueError:
             continue
         out.append(v * _MULT.get((m.group(2) or "").lower(), 1.0))
+    out += [_FIGURE_VALUE[m.group(1).lower()] for m in _FIGURES.finditer(t)]
+    out += [float(m.group(1)) + _PART_VALUE[" ".join(m.group(2).lower().split())] for m in _AND_PART.finditer(t)]
+    for m in _DOLLAR_N.finditer(t):
+        n = _small(m.group(1))
+        out += [100.0 + n, 1.0 + n / 100.0]
     return out
 
 
 def _range_middles(text: str) -> list[float]:
+    t = _norm(text)
     out = []
-    for m in _RANGE.finditer(_norm(text)):
+    for m in _RANGE.finditer(t):
         try:
             a = float(m.group(1).replace(",", "")) * _MULT.get((m.group(2) or m.group(4) or "").lower(), 1.0)
             b = float(m.group(3).replace(",", "")) * _MULT.get((m.group(4) or "").lower(), 1.0)
         except ValueError:
             continue
+        if a > 0 and b > 0 and max(a, b) / min(a, b) > 3 and "." in m.group(1) and not m.group(2) \
+                and re.fullmatch(r"\d{1,3}", m.group(3)) and not m.group(4):
+            # "0.10-12$" = 0.10 to 0.12 (632164): the second end repeats only
+            # the digits after the point.
+            try:
+                b = float(m.group(1).split(".")[0] + "." + m.group(3))
+            except ValueError:
+                continue
         if a > 0 and b > 0 and max(a, b) / min(a, b) <= 3:
+            out.append((a + b) / 2)
+    for m in _DOLLAR_RANGE.finditer(t):
+        a, b = float(m.group(1)), 100.0 + _small(m.group(2))
+        if a < b <= 3 * a:
             out.append((a + b) / 2)
     return out
 
@@ -160,11 +203,29 @@ def _close(a: float, b: float, tol: float = TOL) -> bool:
     return b > 0 and abs(a - b) <= tol * b
 
 
-def target_verdict(target, text: str | None, entry=None) -> str | None:
+def _index_levels(target: float, ticker, when) -> list[float]:
+    """The index level a converted fund target stands for (12-27: index
+    levels said in the quote were stored as the fund price, e.g. SPY 753.23
+    for "S&P 500 at 7,550"; services.index_level.convert). Same monthly ratio
+    table as the conversion, so the level comes back to the rounding."""
+    try:
+        from services.index_level import FUND_INDEX, INDEX_LEVEL_FLOOR, ratio
+    except Exception:
+        return []
+    fund = (ticker or "").upper().lstrip("$")
+    if fund not in FUND_INDEX or when is None or target >= INDEX_LEVEL_FLOOR.get(fund, float("inf")):
+        return []
+    r, _month = ratio(fund, when)
+    return [target / r] if r else []
+
+
+def target_verdict(target, text: str | None, entry=None, ticker=None, when=None) -> str | None:
     """None when the target is said in ``text`` (or follows from a said
     percent / multiple / range), "target_scale" when it is said only with
     the decimal point moved, "target_missing" when it is not said at all.
-    Rows with no target or no text are not judged (None)."""
+    Rows with no target or no text are not judged (None). With ``ticker``
+    and ``when`` (the call date), a fund target converted from an index
+    level is checked as that level."""
     try:
         t = float(target) if target is not None else None
     except (TypeError, ValueError):
@@ -172,10 +233,10 @@ def target_verdict(target, text: str | None, entry=None) -> str | None:
     if not t or t <= 0 or not text or is_label(text):
         return None
     nums = numbers_in(text)
-    if any(_close(n, t) for n in nums):
-        return None
-    if any(_close(m, t) for m in _range_middles(text)):
-        return None
+    middles = _range_middles(text)
+    for c in [t] + _index_levels(t, ticker, when):
+        if any(_close(n, c) for n in nums) or any(_close(m, c) for m in middles):
+            return None
     try:
         e = float(entry) if entry is not None else None
     except (TypeError, ValueError):
@@ -188,6 +249,12 @@ def target_verdict(target, text: str | None, entry=None) -> str | None:
         for m in _TIMES.finditer(_norm(text)):
             f = float(m.group(1)) if m.group(1) else _WORD_MULT[m.group(2).lower()]
             if _close(t, e * f, PCT_TOL):
+                return None
+        # "target levels around 76.4" on bitcoin at 79,287 (634111): a price
+        # said in thousands, when the entry is in the thousands too. The XRP
+        # "195" for $1.95 case is the other way round and still flagged.
+        for n in nums:
+            if _close(n * 1000, t) and 0.5 <= e / (n * 1000) <= 2:
                 return None
     for n in nums:
         for k in (1, 2, 3, 4, 5, 6):
@@ -378,13 +445,14 @@ def check_spoken(row: dict, index: NameIndex | None) -> list[str]:
     ticker, direction, target, entry, quote (the quote the site shows),
     label_text (exact_quote, where old rows keep a generated label),
     context (optional; a generated label at its head is read for the
-    direction), is_coin."""
+    direction), is_coin, when (optional call date; a fund target converted
+    from an index level is checked as that level)."""
     out = []
     quote, label = row.get("quote"), row.get("label_text")
     lab = label if is_label(label) else (quote if is_label(quote) else None)
     if is_label(quote):
         out.append("quote_is_label")
-    r = target_verdict(row.get("target"), quote, row.get("entry"))
+    r = target_verdict(row.get("target"), quote, row.get("entry"), row.get("ticker"), row.get("when"))
     if r:
         out.append(r)
     r = direction_verdict(row.get("direction"), quote=quote, label=lab,

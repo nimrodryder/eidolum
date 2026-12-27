@@ -19,6 +19,7 @@ fired on the first bad night:
 
 Reported beside them (not part of ok / the brake):
   scored_early         calls scored before their exit-day close (26 Dec)
+  scored_early_30d     the same over 30 days: early scores still standing (27 Dec)
   spikes               any ticker's bar in the window that jumps >1.6x or
                        <0.625x and is back within 15% the next bar, plus
                        rows whose source is 'live' (26 Dec 2026 read: 8,428
@@ -189,6 +190,14 @@ def run_check(db, today: date | None = None, second_source=_tiingo_closes) -> di
     except Exception as e:  # never let this line break the price check
         res["checks"]["scored_early"] = {"ok": True, "skipped": f"not run: {e}"}
     try:
+        res["checks"]["scored_early_30d"] = check_scored_early(db, datetime.utcnow(), hours=STILL_EARLY_HOURS)
+    except Exception as e:  # never let this line break the price check
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        res["checks"]["scored_early_30d"] = {"ok": True, "skipped": f"not run: {e}"}
+    try:
         res["checks"]["spikes"] = check_spikes(db, since)
     except Exception as e:  # never let this line break the price check
         try:
@@ -247,6 +256,18 @@ def find_scored_early(rows) -> list:
     return out
 
 
+# The 48 h line goes back to 0 two nights after an early score even when the
+# row was never scored again (27 Dec 2026: 18 calls scored early on 26 Dec
+# 00:21Z showed on the 27 Dec line and would have read 0 on 28 Dec while
+# still wrong). This second line counts every call scored early in the last
+# 30 days that still holds that score; it clears only when the rows are
+# scored again after their close.
+STILL_EARLY_HOURS = 30 * 24
+# A score taken 15+ days after the exit day can't be before its close
+# (exit_ready_at is at most 11 days after the exit day); the query skips those.
+_EARLY_PREFILTER_DAYS = 15
+
+
 def check_scored_early(db, now: datetime, hours: int = 48) -> dict:
     """Calls scored in the last ``hours`` before their exit-day close was in
     the table (26 Dec 2026: the scorer took another day's close)."""
@@ -254,8 +275,9 @@ def check_scored_early(db, now: datetime, hours: int = 48) -> dict:
         SELECT id, ticker, evaluation_date, evaluated_at FROM predictions
          WHERE outcome IN ('hit', 'near', 'miss', 'correct', 'incorrect')
            AND evaluated_at >= :s AND evaluation_date IS NOT NULL
+           AND evaluated_at < evaluation_date + make_interval(days => :pre)
            AND COALESCE(prediction_category, 'ticker_call') IN ('ticker_call', 'sector_call')
-    """), {"s": now - timedelta(hours=hours)}).fetchall()
+    """), {"s": now - timedelta(hours=hours), "pre": _EARLY_PREFILTER_DAYS}).fetchall()
     early = find_scored_early(rows)
     return {"ok": not early, "count": len(early), "checked": len(rows),
             "rows": [f"{pid} {tk} {ed} scored {str(ev)[:16]}" for pid, tk, ed, ev in early[:20]]}
@@ -301,6 +323,7 @@ def health_lines(db) -> list[tuple[str, bool, str]]:
     names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
              "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני",
              "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)",
+             "scored_early_30d": "ציונים מוקדמים שעוד לא תוקנו (30 יום)",
              "spikes": "קפיצות של יום אחד ושורות live"}
     for k, c in last.get("checks", {}).items():
         if c.get("skipped"):
