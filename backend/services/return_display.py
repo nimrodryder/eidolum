@@ -63,10 +63,11 @@ SPLIT_FACTORS = tuple(float(n) for n in range(2, 51)) + (1.5, 2.5)
 SPLIT_TOL = 0.03
 SPLIT_LISTED_DAYS = 4          # split table date within this many days of the jump
 _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
-_JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio)] split jumps, [bar_date] other lasting big moves)
+_JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio)] split jumps, [bar_date] other lasting big moves, [(bar_date, ratio)] the same moves)
 _JUMP_CHUNK = 200              # tickers per jump query
 _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
 _HIT = ("hit", "correct")
+_V5 = True                     # rule v5 on (scripts/split_v5_check_readonly.py compares with it off)
 
 
 def split_ratio(prev_close, close, next_close=None) -> Optional[float]:
@@ -110,7 +111,7 @@ def _split_jumps(db, tickers) -> dict:
     miss = [t for t in want if t not in _JUMP_CACHE or now - _JUMP_CACHE[t][0] > _JUMP_TTL]
     for i in range(0, len(miss), _JUMP_CHUNK):
         _load_jumps(db, miss[i:i + _JUMP_CHUNK], now)
-    return {t: ([] if _foreign(t) else _JUMP_CACHE.get(t, (0, [], []))[1]) for t in want}
+    return {t: ([] if _foreign(t) else _JUMP_CACHE.get(t, (0, [], [], []))[1]) for t in want}
 
 
 def _foreign(ticker) -> bool:
@@ -123,7 +124,15 @@ def _other_moves(db, tickers) -> dict:
     """{ticker: [bar_date]} of lasting day-over-day moves of 45% or more that
     are not split-sized (same query and cache as _split_jumps)."""
     _split_jumps(db, tickers)
-    return {t: _JUMP_CACHE.get(t, (0, [], []))[2] for t in sorted({t for t in tickers if t})}
+    return {t: _JUMP_CACHE.get(t, (0, [], [], []))[2] for t in sorted({t for t in tickers if t})}
+
+
+def _other_moves_r(db, tickers) -> dict:
+    """{ticker: [(bar_date, ratio)]}: the same moves as _other_moves, with
+    close / previous close (rule v5 checks them against a listed split)."""
+    _split_jumps(db, tickers)
+    return {t: ([] if _foreign(t) else _JUMP_CACHE.get(t, (0, [], [], []))[3])
+            for t in sorted({t for t in tickers if t})}
 
 
 def _lasting(close, next_close) -> bool:
@@ -159,14 +168,15 @@ def _load_jumps(db, miss, now) -> None:
                 if r:
                     found.setdefault(tk, []).append((_as_date(d), r))
                 elif _lasting(c, nx):
-                    other.setdefault(tk, []).append(_as_date(d))
+                    other.setdefault(tk, []).append((_as_date(d), float(c) / float(pv)))
         except Exception:
             _JUMP_FAILURES += 1
             return
         if len(_JUMP_CACHE) > 50000:
             _JUMP_CACHE.clear()
         for t in miss:
-            _JUMP_CACHE[t] = (now, sorted(found.get(t, [])), sorted(other.get(t, [])))
+            moves = sorted(other.get(t, []))
+            _JUMP_CACHE[t] = (now, sorted(found.get(t, [])), [d for d, _r in moves], moves)
 
 
 def _listed_splits(db, tickers) -> dict:
@@ -209,10 +219,52 @@ def _snap(r):
     return f if r >= 1 else 1.0 / f
 
 
-def split_factors(inside, listed, others=()):
+def _confirmed_listed(inside, listed, moves):
+    """Rule v5: [(split_day, price factor)] for listed splits that a clean
+    window confirms, else []. A listed split is confirmed by a lasting move
+    within SPLIT_LISTED_DAYS of its date, in its direction, of at least half
+    and at most one and a half times its size in log terms (the split plus
+    that day's real move: SITM 3:1 with a 17% fall the same day, x0.275).
+    The window counts only when EVERY lasting big move in it (split-sized or
+    not) confirms a listed split; any other one leaves the decision to rule v4
+    (a stretch at another scale that comes back, CAN/MBRX/OPAD, or a real
+    crash next to the split: neither can be told apart from the bars)."""
+    import math
+    cand = sorted(set(inside) | set(moves))
+    if not cand:
+        return []
+    out, used = [], set()
+    for sd, f in sorted(listed):
+        if not sd or not f or f <= 0 or f == 1:
+            continue
+        want = math.log(1.0 / f)                      # expected log price move
+        best = None
+        for d, r in cand:
+            if (d, r) in used or not r or r <= 0 or abs((d - sd).days) > SPLIT_LISTED_DAYS:
+                continue
+            q = math.log(r) / want
+            if 0.5 <= q <= 1.5 and (best is None or abs(q - 1) < best[0]):
+                best = (abs(q - 1), (d, r))
+        if best:
+            used.add(best[1])
+            out.append((sd, 1.0 / f))
+    if not out or len(used) != len(cand):
+        return []
+    return out
+
+
+def split_factors(inside, listed, others=(), moves=None):
     """(factor to take out, factor the verdict may settle) for the jumps in a
-    window (module docstring, rule v3). others: dates of other lasting big
-    moves inside the window."""
+    window (module docstring, rules v3 and v5). others: dates of other lasting
+    big moves inside the window; moves: the same moves with their ratios
+    (rule v5; None = v4 behaviour)."""
+    if moves is not None and listed:
+        conf = _confirmed_listed(list(inside), listed, list(moves))
+        if conf:
+            take = 1.0
+            for _sd, pf in conf:
+                take *= pf
+            return take, 1.0
     if not inside or others:
         return 1.0, 1.0
     if any(r > 1 for _d, r in inside) and any(r < 1 for _d, r in inside):
@@ -227,11 +279,12 @@ def split_factors(inside, listed, others=()):
     return take, maybe
 
 
-def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=()) -> Optional[float]:
+def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=(), moves=None) -> Optional[float]:
     """Display value with lasting split-sized jumps in (d0, d1] handled (module docstring)."""
     inside = [(d, r) for d, r in jumps if d and d0 < d <= d1]
     oth = [d for d in (others or ()) if d and d0 < d <= d1]
-    take, maybe = split_factors(inside, listed, oth)
+    mv = None if moves is None else [(d, r) for d, r in moves if d and d0 < d <= d1]
+    take, maybe = split_factors(inside, listed, oth, mv)
     val = _display_from_closes(direction, entry, ref, ev / take if ev else ev)
     if maybe != 1.0 and outcome in _HIT:
         b = _display_from_closes(direction, entry, ref, ev / (take * maybe) if ev else ev)
@@ -292,10 +345,11 @@ def verified_true_return(
     ev = get_close(ticker, eval_date, db=db)
     tk = ticker.upper()
     jumps = _split_jumps(db, [tk]).get(tk, [])
-    listed = _listed_splits(db, [tk]).get(tk, []) if jumps else []
+    moves = _other_moves_r(db, [tk]).get(tk, [])
+    listed = _listed_splits(db, [tk]).get(tk, []) if (jumps or moves) else []
     others = _other_moves(db, [tk]).get(tk, []) if jumps else []
     return _pick(direction, entry, ref, ev, outcome, jumps, listed,
-                 _as_date(prediction_date), _as_date(eval_date), others)
+                 _as_date(prediction_date), _as_date(eval_date), others, moves if _V5 else None)
 
 
 def _coin_priced(ticker) -> bool:
@@ -388,12 +442,15 @@ def verified_true_returns_batch(db, items) -> dict:
 
     eq_tks = {m[2] for m in meta.values() if not _coin_priced(m[2])}
     jumps = _split_jumps(db, eq_tks) if eq_tks else {}
+    moves = _other_moves_r(db, eq_tks) if eq_tks else {}
     with_jumps = [t for t, j in jumps.items() if j]
-    listed = _listed_splits(db, with_jumps) if with_jumps else {}
+    with_any = sorted({t for t in eq_tks if jumps.get(t) or moves.get(t)})
+    listed = _listed_splits(db, with_any) if with_any else {}
     others = _other_moves(db, with_jumps) if with_jumps else {}
     for key, (direction, entry, tk, outcome, d0, d1) in meta.items():
         out[key] = _pick(direction, entry, closes.get((key, "ref")), closes.get((key, "eval")),
-                         outcome, jumps.get(tk, []), listed.get(tk, []), d0, d1, others.get(tk, []))
+                         outcome, jumps.get(tk, []), listed.get(tk, []), d0, d1, others.get(tk, []),
+                         moves.get(tk, []) if _V5 else None)
     return out
 
 

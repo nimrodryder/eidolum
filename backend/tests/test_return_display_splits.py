@@ -256,3 +256,77 @@ class RuleV3Test(unittest.TestCase):
                  jumps=[("ABC", SPLIT_DAY, 49.0, 100.0, 49.5)], listed=[("ABC", SPLIT_DAY, 2, 1)])
         got = rd.verified_true_returns_batch(db, [(1, "ABC", "bullish", 100.0, D0, D1, 80, "miss")])[1]
         self.assertAlmostEqual(got, -2.0, places=1)
+
+
+class RuleV5Test(unittest.TestCase):
+    """2026-12-27 rgy1 (files-only Yahoo check after the bar repair): a split
+    the table lists, whose day the bars show as the split PLUS that day's real
+    move, was left raw because the jump is not within 3% of the split size
+    (SITM 151753: 472.50 -> 130.09 = x0.275 on the listed 3:1 day; shown -61%,
+    Yahoo +15%). v5 takes the listed factor out when every big move in the
+    window confirms a listed split."""
+
+    def setUp(self):
+        rd._JUMP_CACHE.clear()
+
+    def _one(self, db, tk, entry, d0, d1, outcome="hit", direction="bullish"):
+        return rd.verified_true_returns_batch(db, [
+            (1, tk, direction, entry, d0, d1, 365, outcome)])[1]
+
+    def test_listed_split_plus_a_real_fall_the_same_day(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", sd, 130.09, 472.50, 130.5)], listed=[("SITM", sd, 3, 1)])
+        # 130.3 x 3 = 390.9 at the call's scale: +14.97%
+        self.assertAlmostEqual(self._one(db, "SITM", 340.0, d0, d1), 14.97, places=1)
+
+    def test_listed_reverse_split_with_a_crash_the_same_day(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        # 1:8 reverse; the day shows x6.3 (split and a 21% fall); exit 1.4284 x entry raw
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
+                 jumps=[("APRE", sd, 1.89, 0.30, 1.88)], listed=[("APRE", sd, 1, 8)])
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), -82.14, places=1)
+
+    def test_split_sized_jump_with_another_listed_factor_is_confirmed(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        # the day shows x6.0 (a split size, but the table lists 1:8)
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
+                 jumps=[("APRE", sd, 1.80, 0.30, 1.79)], listed=[("APRE", sd, 1, 8)])
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), -82.14, places=1)
+
+    def test_another_big_move_in_the_window_leaves_it_to_v4(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
+                 jumps=[("APRE", sd, 1.89, 0.30, 1.88),
+                        ("APRE", date(2026, 3, 2), 0.5, 1.0, 0.51)], listed=[("APRE", sd, 1, 8)])
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), 42.84, places=1)
+
+    def test_move_too_small_for_the_split_is_not_confirmed(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        # x2.5 on a listed 1:20 day: log ratio 0.31 of the split's
+        db = _Db({("ABC", d0): 1.0, ("ABC", d1): 2.6},
+                 jumps=[("ABC", sd, 2.5, 1.0, 2.5)], listed=[("ABC", sd, 1, 20)])
+        self.assertAlmostEqual(self._one(db, "ABC", 1.0, d0, d1, "miss"), 160.0, places=1)
+
+    def test_move_more_than_four_days_from_the_listing_is_not_confirmed(self):
+        d0, d1 = date(2025, 12, 15), date(2026, 12, 15)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", date(2026, 12, 7), 130.09, 472.50, 130.5)],
+                 listed=[("SITM", date(2026, 12, 14), 3, 1)])
+        self.assertAlmostEqual(self._one(db, "SITM", 340.0, d0, d1, "miss"), -61.68, places=1)
+
+    def test_move_the_wrong_way_is_not_confirmed(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        # a 3:1 forward split listed, but the bars rise x2.8 that day
+        db = _Db({("XYZ", d0): 100.0, ("XYZ", d1): 290.0},
+                 jumps=[("XYZ", sd, 280.0, 100.0, 281.0)], listed=[("XYZ", sd, 3, 1)])
+        self.assertAlmostEqual(self._one(db, "XYZ", 100.0, d0, d1, "miss"), 190.0, places=1)
+
+    def test_single_row_path_agrees_with_the_batch(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", sd, 130.09, 472.50, 130.5)], listed=[("SITM", sd, 3, 1)])
+        closes = {d0: 340.0, d1: 130.3}
+        with mock.patch("services.price_store.get_close", lambda tk, d, db=None: closes.get(d)):
+            got = rd.verified_true_return(db, "SITM", "bullish", 340.0, d0, d1, 365, "hit")
+        self.assertAlmostEqual(got, 14.97, places=1)
