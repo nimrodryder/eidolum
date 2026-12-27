@@ -99,12 +99,18 @@ _EDGE_RE = re.compile(r"^/api/(?:" + "|".join(EDGE_PATHS) + r")$")
 _DATA_RE = re.compile(
     r"^/api/(?:forecaster/(?:by-slug/)?[^/]+"
     r"|analysts/[^/]+/predictions"
+    r"|analysts/[^/]+"
     r"|predictions/detail/[^/]+"
     r"|predictions/[^/]+/evidence"
     r"|forecasters/[^/]+/disclosures"
     r"|forecaster/[^/]+/on-ticker/[^/]+"
+    r"|ticker/[^/]+/detail"
     r"|user-predictions/[^/]+)$"
 )
+# Edge paths that hand out call rows. Metered only once edge paths are counted
+# (API_COUNT_EDGE_PATHS=on), i.e. after the site's edge proxy sends the site
+# key and the visitor's address, so its shared addresses are never metered.
+_EDGE_DATA_RE = re.compile(r"^/api/asset/[^/]+/consensus$")
 SAVE_EVERY_S = 600
 
 BOT_RE = re.compile(
@@ -142,8 +148,16 @@ def is_edge_path(path: str) -> bool:
     return bool(_EDGE_RE.match(path))
 
 
-def is_data_path(path: str) -> bool:
-    return bool(_DATA_RE.match(path))
+def is_data_path(path: str, count_edge: bool = False) -> bool:
+    return bool(_DATA_RE.match(path)) or (count_edge and bool(_EDGE_DATA_RE.match(path)))
+
+
+def count_edge_paths() -> bool:
+    """API_COUNT_EDGE_PATHS=on: edge paths count like any other route.
+
+    Leave off until the site's edge proxy sends the site key (then its calls
+    carry the visitor's address); before that they come from shared addresses."""
+    return (os.environ.get("API_COUNT_EDGE_PATHS") or "").strip().lower() in ("1", "on", "true", "yes")
 
 
 def data_mode() -> str:
@@ -155,6 +169,7 @@ def data_mode() -> str:
 current_budget: "HourlyBudget | None" = None
 current_mode: str = "off"
 current_data_mode: str = "off"
+current_calls_mode: str = "off"
 
 
 def budget_mode() -> str:
@@ -162,12 +177,18 @@ def budget_mode() -> str:
     return raw if raw in MODES else "watch"
 
 
+# One line for everything sent with the site key and no visitor address (the
+# hosted plug-in, site renders): counted so it shows on the check page, never
+# refused, since it stands for many people behind shared addresses.
+from middleware.calls_meter import SHARED_KEY as SITE_SERVER  # noqa: E402
+
+
 def mask_address(key: str) -> str:
     """Enough of an address to tell visitors apart on a screenshot, no more."""
     try:
         ip = ipaddress.ip_address(key)
     except ValueError:
-        return key if key == "overflow" else "other"
+        return key if key in ("overflow", SITE_SERVER) else "other"
     if ip.version == 4:
         return ".".join(str(ip).split(".")[:3]) + ".x"
     return ":".join(ip.exploded.split(":")[:3]) + ":…"
@@ -190,6 +211,7 @@ class HourlyBudget:
                  data_per_hour: int = 0):
         self.per_hour = per_hour
         self.data_per_hour = data_per_hour  # bytes; 0 = call data meter off
+        self.calls = None  # CallsMeter (middleware/calls_meter.py), attached by the middleware
         self._bytes: dict[str, int] = {}
         self._data_total = 0
         self.max_keys = max_keys
@@ -286,6 +308,7 @@ class HourlyBudget:
             "deep": self._deep,
             "bots": self._bot_requests,
             **self._data_summary(),
+            **(self.calls.hour_summary(int(self._window)) if self.calls is not None else {}),
         }
 
     def _data_summary(self) -> dict:
@@ -296,7 +319,7 @@ class HourlyBudget:
             "data_mb": round(self._data_total / MB, 1),
             "busiest_data_mb": round(top / MB, 1),
             "busiest_data_who": mask_address(top_key) if top_key else None,
-            "data_over": sum(1 for b in self._bytes.values() if b > self.data_per_hour),
+            "data_over": sum(1 for k, b in self._bytes.items() if k != SITE_SERVER and b > self.data_per_hour),
         }
 
     def piece(self, summary: dict) -> dict:
@@ -349,17 +372,20 @@ class HourlyBudget:
         return sum(1 for c in self._counts.values() if c > self.per_hour)
 
 
-def counted(method: str, path: str) -> bool:
+def counted(method: str, path: str, count_edge: bool = False) -> bool:
     if method != "GET" or not path.startswith("/api/"):
         return False
-    return not path.startswith(SKIP_PREFIXES) and not is_edge_path(path)
+    return not path.startswith(SKIP_PREFIXES) and (count_edge or not is_edge_path(path))
 
 
 class ReadBudgetMiddleware:
     def __init__(self, app, budget: HourlyBudget | None = None, mode: str | None = None,
-                 saver=None, data_mode_override: str | None = None):
+                 saver=None, data_mode_override: str | None = None, calls=None,
+                 calls_mode_override: str | None = None, day_saver=None,
+                 count_edge: bool | None = None):
         global current_budget, current_mode
         self.app = app
+        built_from_env = budget is None
         if saver is None and budget is None:
             from services.read_budget_store import save_pieces_safely as saver
         self.saver = saver
@@ -370,31 +396,51 @@ class ReadBudgetMiddleware:
                 # Request budget 0 with the data meter on: count, never refuse by requests.
                 budget = HourlyBudget(per_hour or 10**9, _int_env("API_BUDGET_MAX_KEYS", 50_000),
                                       data_per_hour=data_bytes)
+        from middleware import calls_meter as cm
         self.budget = budget
+        if self.budget is not None and calls is None and built_from_env:
+            from services.read_budget_store import saved_day_pieces_safely
+            calls = cm.CallsMeter(cm._int_env("API_HOURLY_CALLS", cm.DEFAULT_HOURLY),
+                                  cm._int_env("API_DAILY_CALLS", cm.DEFAULT_DAILY),
+                                  loader=saved_day_pieces_safely)
+            if day_saver is None:
+                from services.read_budget_store import save_day_pieces_safely as day_saver
+        if self.budget is not None and calls is not None and calls.on:
+            self.budget.calls = calls
+            self.calls = calls
+        else:
+            self.calls = None
+        self.calls_mode = (calls_mode_override or cm.calls_mode()) if self.calls is not None else "off"
+        self.day_saver = day_saver
+        self.count_edge = count_edge_paths() if count_edge is None else count_edge
         self.mode = (mode or budget_mode()) if budget is not None else "off"
         self.data_mode = (
             (data_mode_override or data_mode())
             if budget is not None and budget.data_per_hour else "off"
         )
         current_budget, current_mode = self.budget, self.mode
-        global current_data_mode
+        global current_data_mode, current_calls_mode
         current_data_mode = self.data_mode
+        current_calls_mode = self.calls_mode
 
     def _save_due(self) -> None:
-        """Save finished or 10-minute hour lines off the request path."""
-        due = self.budget.pop_due()
-        if not due or self.saver is None:
-            return
-        try:
-            asyncio.get_running_loop().run_in_executor(None, self.saver, due)
-        except RuntimeError:
-            pass
+        """Save finished or 10-minute hour lines (and day counts) off the request path."""
+        jobs = [(self.saver, self.budget.pop_due())]
+        if self.calls is not None:
+            jobs.append((self.day_saver, self.calls.pop_due()))
+        for saver, due in jobs:
+            if not due or saver is None:
+                continue
+            try:
+                asyncio.get_running_loop().run_in_executor(None, saver, due)
+            except RuntimeError:
+                pass
 
     async def __call__(self, scope, receive, send):
         if (
             self.budget is None
             or scope.get("type") != "http"
-            or not counted(scope.get("method", ""), scope.get("path", ""))
+            or not counted(scope.get("method", ""), scope.get("path", ""), self.count_edge)
         ):
             await self.app(scope, receive, send)
             return
@@ -405,7 +451,8 @@ class ReadBudgetMiddleware:
         except Exception:
             key, bot = None, None
         path = scope.get("path", "")
-        data_route = bool(key) and self.budget.data_per_hour and is_data_path(path)
+        metered = bool(self.budget.data_per_hour) or self.calls is not None
+        data_route = bool(key) and metered and is_data_path(path, self.count_edge)
         allowed = (
             not key
             or str(key).startswith("site-render:")
@@ -417,24 +464,41 @@ class ReadBudgetMiddleware:
         if not allowed and self.mode != "watch":
             await self._refuse(send, "Too many requests from this address this hour. Please try again later.")
             return
-        if not data_route or str(key).startswith("site-render:"):
+        if not data_route:
             await self.app(scope, receive, send)
             return
-        if self.budget.data_over(str(key)) and self.data_mode == "enforce":
+        shared = str(key).startswith("site-render:")
+        if shared:
+            key = SITE_SERVER
+        elif self.budget.data_over(str(key)) and self.data_mode == "enforce":
             await self._refuse(send, "This address has read a lot of calls this hour. Please try again later.")
             return
+        if not shared and self.calls is not None and self.calls_mode == "enforce" and self.calls.over(str(key)):
+            await self._refuse(send, "This address has read a lot of calls today. Please try again later.")
+            return
         sent = 0
+        chunks: list[bytes] = []
+        keep = self.calls is not None
+        status = [200]
 
         async def counting_send(message):
             nonlocal sent
-            if message.get("type") == "http.response.body":
-                sent += len(message.get("body") or b"")
+            if message.get("type") == "http.response.start":
+                status[0] = int(message.get("status", 200))
+            elif message.get("type") == "http.response.body":
+                body = message.get("body") or b""
+                sent += len(body)
+                if keep and sent <= 2_000_000:
+                    chunks.append(body)
             await send(message)
 
         try:
             await self.app(scope, receive, counting_send)
         finally:
             self.budget.add_data(str(key), sent)
+            if keep and status[0] == 200:
+                from middleware.calls_meter import count_calls
+                self.calls.add(str(key), count_calls(b"".join(chunks)))
 
     async def _refuse(self, send, text: str) -> None:
         body = json.dumps({"detail": text}).encode()

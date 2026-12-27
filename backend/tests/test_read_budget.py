@@ -1,5 +1,6 @@
 """Hourly read budget, list depth cap and the address source switch."""
 import asyncio
+import json
 import os
 import sys
 import unittest
@@ -573,3 +574,199 @@ class TestFirmListLowLimit(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(__file__), "..", "routers", "analysts.py")).read()
         i = src.index('@router.get("/analysts/{name}/predictions")')
         self.assertIn('@limiter.limit("10/minute")', src[i:i + 300])
+
+
+class TestCallsMeter(unittest.TestCase):
+    """Forecasts per visitor per hour and per day; the day count survives restarts."""
+
+    def test_count_calls(self):
+        from middleware.calls_meter import count_calls
+        import json as _j
+        self.assertEqual(count_calls(_j.dumps({"id": 2, "predictions": [{}] * 25}).encode()), 25)
+        self.assertEqual(count_calls(_j.dumps({"total": 9, "predictions": [{}] * 50}).encode()), 50)
+        self.assertEqual(count_calls(_j.dumps([{}, {}, {}]).encode()), 3)
+        self.assertEqual(count_calls(_j.dumps({"id": 7, "ticker": "KLAC", "outcome": "hit"}).encode()), 1)
+        self.assertEqual(count_calls(b"not json"), 0)
+        self.assertEqual(count_calls(b""), 0)
+
+    @staticmethod
+    def _rows_app(n):
+        import json as _j
+        body = _j.dumps({"id": 1, "predictions": [{"id": i} for i in range(n)]}).encode()
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": body[:10], "more_body": True})
+            await send({"type": "http.response.body", "body": body[10:]})
+        return app
+
+    def _mw(self, mode, per_hour=100, per_day=0, clock=None, loader=None, app=None):
+        from middleware.calls_meter import CallsMeter
+        clock = clock or Clock()
+        meter = CallsMeter(per_hour, per_day, clock=clock, loader=loader)
+        b = HourlyBudget(10_000, clock=clock)
+        return ReadBudgetMiddleware(app or self._rows_app(25), budget=b, mode="enforce", saver=lambda p: None,
+                                    calls=meter, calls_mode_override=mode, day_saver=lambda p: None)
+
+    def test_hourly_enforce_on_call_routes_only(self):
+        mw = self._mw("enforce", per_hour=100)
+        h = {"x-forwarded-for": "203.0.113.20"}
+        codes = [_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"] for _ in range(6)]
+        # 25 per answer: after 5 answers (125 > 100) the next is refused.
+        self.assertEqual(codes, [200, 200, 200, 200, 200, 429])
+        self.assertEqual(_run(mw, _scope("/api/forecaster/2/sectors", headers=h))[0]["status"], 200)
+        self.assertEqual(_run(mw, _scope("/api/forecaster/2", headers={"x-forwarded-for": "203.0.113.21"}))[0]["status"], 200)
+        top = mw.calls.busiest(lambda k: k, 1)[0]
+        self.assertEqual((top["calls_hour"], top["calls_today"]), (125, 125))
+
+    def test_watch_never_refuses_and_hour_line_has_calls(self):
+        mw = self._mw("watch", per_hour=50)
+        h = {"x-forwarded-for": "203.0.113.20"}
+        self.assertEqual([_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"] for _ in range(4)], [200] * 4)
+        line = mw.budget.history()[0]
+        self.assertEqual((line["calls"], line["busiest_calls"], line["calls_over"]), (100, 100, 1))
+        mw.budget.clock.t += 3600
+        _run(mw, _scope("/api/tickers/NVDA/price", headers=h))  # turns the hour
+        finished = mw.budget.history()[1]
+        self.assertEqual(finished["calls"], 100)  # the finished hour keeps its count
+
+    def test_daily_limit_and_restart_baseline(self):
+        from middleware.calls_meter import CallsMeter, hash_key
+        clock = Clock(t=86400 * 3 + 7200)
+        day = 86400 * 3
+        saved = [{"day": day, "proc": 1, "top": {hash_key("203.0.113.30"): 180}},
+                 {"day": day - 86400, "proc": 1, "top": {hash_key("203.0.113.30"): 9999}}]
+        mw = self._mw("enforce", per_hour=0, per_day=200, clock=clock, loader=lambda: saved)
+        h = {"x-forwarded-for": "203.0.113.30"}
+        # 180 saved by an earlier process today + 25 = 205 > 200: the next ask is refused.
+        codes = [_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"] for _ in range(2)]
+        self.assertEqual(codes, [200, 429])
+        refused = _run(mw, _scope("/api/forecaster/2", headers=h))
+        self.assertIn(b"today", refused[1]["body"])
+        # A new day starts clean.
+        clock.t += 86400
+        self.assertEqual(_run(mw, _scope("/api/forecaster/2", headers=h))[0]["status"], 200)
+
+    def test_day_piece_saves_hashed_heavy_visitors_only(self):
+        from middleware.calls_meter import CallsMeter, hash_key, SAVE_MIN
+        clock = Clock()
+        m = CallsMeter(0, 1000, clock=clock)
+        m.add("203.0.113.40", SAVE_MIN)
+        m.add("203.0.113.41", 5)
+        piece = m.day_piece()
+        self.assertEqual(piece["top"], {hash_key("203.0.113.40"): SAVE_MIN})
+        self.assertNotIn("203.0.113.40", json.dumps(piece))
+        clock.t += 600
+        m.add("203.0.113.40", 1)
+        self.assertEqual(len(m.pop_due()), 1)  # saved every 10 minutes
+
+    def test_store_keeps_two_days(self):
+        from services.read_budget_store import save_day_pieces, DAY_KEY
+        db = _mem_db()
+        now = 86400 * 10 + 100
+        save_day_pieces(db, [{"day": 86400 * 7, "proc": 1, "top": {"a": 300}}], now=now)
+        save_day_pieces(db, [{"day": 86400 * 10, "proc": 2, "top": {"b": 250}}], now=now)
+        save_day_pieces(db, [{"day": 86400 * 10, "proc": 2, "top": {"b": 400}}], now=now)
+        from models import Config
+        rows = json.loads(db.query(Config).filter(Config.key == DAY_KEY).first().value)
+        self.assertEqual(rows, [{"day": 86400 * 10, "proc": 2, "top": {"b": 400}}])
+
+    def test_env_defaults(self):
+        with patch.dict(os.environ, {"API_HOURLY_CALLS": "", "API_DAILY_CALLS": "", "API_CALLS_BUDGET_MODE": ""}):
+            mw = ReadBudgetMiddleware(_ok_app)
+        self.assertEqual((mw.calls.per_hour, mw.calls.per_day, mw.calls_mode), (3000, 10000, "watch"))
+        with patch.dict(os.environ, {"API_HOURLY_CALLS": "0", "API_DAILY_CALLS": "0"}):
+            mw = ReadBudgetMiddleware(_ok_app)
+        self.assertIsNone(mw.calls)
+
+
+class TestEdgePathSwitch(unittest.TestCase):
+    """API_COUNT_EDGE_PATHS: edge paths stay uncounted until the edge proxy sends the site key."""
+
+    def test_counted_switch(self):
+        from middleware.read_budget import counted, is_data_path
+        self.assertFalse(counted("GET", "/api/asset/NVDA/consensus"))
+        self.assertTrue(counted("GET", "/api/asset/NVDA/consensus", True))
+        self.assertFalse(is_data_path("/api/asset/NVDA/consensus"))
+        self.assertTrue(is_data_path("/api/asset/NVDA/consensus", True))
+        self.assertTrue(is_data_path("/api/ticker/NVDA/detail"))
+        self.assertTrue(is_data_path("/api/analysts/JP%20Morgan"))
+
+    def test_env_default_off(self):
+        from middleware.read_budget import count_edge_paths
+        with patch.dict(os.environ, {"API_COUNT_EDGE_PATHS": ""}):
+            self.assertFalse(count_edge_paths())
+            self.assertFalse(ReadBudgetMiddleware(_ok_app).count_edge)
+        with patch.dict(os.environ, {"API_COUNT_EDGE_PATHS": "on"}):
+            self.assertTrue(ReadBudgetMiddleware(_ok_app).count_edge)
+
+    @staticmethod
+    def _stock_app():
+        import json as _j
+        body = _j.dumps({"ticker": "NVDA", "recent_predictions": [{"id": i} for i in range(20)],
+                         "pending_predictions": [{"id": i} for i in range(50)],
+                         "top_accurate_forecasters": [{"id": 1}]}).encode()
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": body})
+        return app
+
+    def test_stock_page_metered_only_when_switched_on(self):
+        from middleware.calls_meter import CallsMeter
+        h = {"x-forwarded-for": "203.0.113.50"}
+        for on, expect in ((False, None), (True, 70)):
+            clock = Clock()
+            meter = CallsMeter(100, 0, clock=clock)
+            mw = ReadBudgetMiddleware(self._stock_app(), budget=HourlyBudget(10_000, clock=clock), mode="enforce",
+                                      saver=lambda p: None, calls=meter, calls_mode_override="enforce",
+                                      day_saver=lambda p: None, count_edge=on)
+            codes = [_run(mw, _scope("/api/asset/NVDA/consensus", headers=h))[0]["status"] for _ in range(3)]
+            top = meter.busiest(lambda k: k, 1)
+            if expect is None:
+                self.assertEqual((codes, top), ([200] * 3, []))
+            else:
+                # 70 per answer: 140 > 100 after two, the third is refused.
+                self.assertEqual(codes, [200, 200, 429])
+                self.assertEqual(top[0]["calls_hour"], 140)
+
+    def test_count_calls_stock_keys(self):
+        from middleware.calls_meter import count_calls
+        import json as _j
+        body = _j.dumps({"pending_predictions": [{}] * 3, "recent_evaluated": [{}] * 4, "bulls": [{}] * 9}).encode()
+        self.assertEqual(count_calls(body), 7)
+
+    def test_edge_proxy_with_key_counts_the_visitor(self):
+        from middleware.calls_meter import CallsMeter
+        clock = Clock()
+        meter = CallsMeter(100, 0, clock=clock)
+        mw = ReadBudgetMiddleware(self._stock_app(), budget=HourlyBudget(10_000, clock=clock), mode="enforce",
+                                  saver=lambda p: None, calls=meter, calls_mode_override="watch",
+                                  day_saver=lambda p: None, count_edge=True)
+        edge = {"x-forwarded-for": "76.76.21.1", "x-eidolum-site-key": "k-test",
+                "x-eidolum-visitor-ip": "198.51.100.7"}
+        with patch.dict(os.environ, {"SITE_SERVER_KEY": "k-test"}):
+            _run(mw, _scope("/api/asset/NVDA/consensus", headers=edge))
+        self.assertEqual([b["who"] for b in meter.busiest(lambda k: k, 5)], ["198.51.100.7"])
+
+
+class TestPluginHostLine(unittest.TestCase):
+    """Site-key traffic with no visitor address: one counted line, never refused."""
+
+    def test_counted_never_refused(self):
+        from middleware.calls_meter import CallsMeter, SHARED_KEY
+        clock = Clock()
+        meter = CallsMeter(30, 40, clock=clock)
+        mw = ReadBudgetMiddleware(TestCallsMeter._rows_app(25), budget=HourlyBudget(10_000, clock=clock,
+                                  data_per_hour=10), mode="enforce", saver=lambda p: None, calls=meter,
+                                  calls_mode_override="enforce", data_mode_override="enforce",
+                                  day_saver=lambda p: None)
+        h = {"x-eidolum-site-key": "k-test", "x-forwarded-for": "76.76.21.1"}
+        with patch.dict(os.environ, {"SITE_SERVER_KEY": "k-test"}):
+            codes = [_run(mw, _scope(f"/api/forecaster/{i}", headers=h))[0]["status"] for i in range(4)]
+        self.assertEqual(codes, [200] * 4)
+        from middleware.read_budget import mask_address
+        top = meter.busiest(mask_address, 1)[0]
+        self.assertEqual((top["who"], top["calls_hour"]), (SHARED_KEY, 100))
+        line = mw.budget.history()[0]
+        self.assertEqual((line["plugin_calls"], line["calls_over"], line["data_over"]), (100, 0, 0))
