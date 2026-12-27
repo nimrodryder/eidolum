@@ -19,6 +19,13 @@ THE BAR (written to OUT/bar.txt before any Yahoo answer is read):
   agree = |shown - Yahoo| <= max(3, 10% of |Yahoo|); a dash and a number
   never agree; Yahoo undecided (no chart, no bar within 10 days) is not counted.
 
+Part 2, missing days (SITM 149729: its 11-20 'live' bar was moved aside on
+26 Dec and no real bar replaced it, so the page exits on 11-19, +51% where
+the stored verdict and Yahoo use 11-20, +35%): weekday trading-day bars in
+price_bars_excluded with no row left in price_bars ("holes"), and every
+visible scored call whose entry or exit day is a hole or sits within 3 days
+of one with no stored bar in between. Written to holes.csv / holes_calls.csv.
+
 Files in OUT: bar.txt, calls.csv (changed + regress rows: ids, dates, returns,
 listed splits and big moves in the window with their ratios; no prices),
 summary.txt. One read-only session, 60 s per statement.
@@ -179,6 +186,69 @@ def agree(v, y):
     if v is None:
         return False
     return abs(v - y) <= max(3.0, 0.1 * abs(y))
+
+
+# ---------------------------------------------------------------- part 2
+
+def holes_part(db, out_dir, visible_where_sql, deadline):
+    """Trading-day bars moved aside with nothing left in price_bars, and the
+    visible scored calls that take their entry or exit near one."""
+    from sqlalchemy import text
+    from services.price_bars_check import is_trading_day
+    t0 = time.time()
+    rows = db.execute(text("""
+        SELECT e.ticker, e.bar_date, MIN(e.source), MIN(e.reason)
+          FROM price_bars_excluded e
+         WHERE EXTRACT(ISODOW FROM e.bar_date) BETWEEN 1 AND 5
+           AND NOT EXISTS (SELECT 1 FROM price_bars b WHERE b.ticker = e.ticker AND b.bar_date = e.bar_date)
+         GROUP BY e.ticker, e.bar_date""")).fetchall()
+    db.rollback()
+    holes = {}
+    for tk, d, src, why in rows:
+        d = as_d(d)
+        if is_trading_day(d):
+            holes.setdefault(tk, {})[d] = (src, (why or "")[:60])
+    n = sum(len(v) for v in holes.values())
+    with open(os.path.join(out_dir, "holes.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["ticker", "bar_date", "source", "reason"])
+        for tk in sorted(holes):
+            for d in sorted(holes[tk]):
+                w.writerow([tk, d, *holes[tk][d]])
+    L = [f"PART 2 missing days: {n} trading-day bars moved aside with no row left, on {len(holes)} tickers "
+         f"({time.time() - t0:.0f}s); by source {dict(Counter(v[0] for h in holes.values() for v in h.values()))}"]
+    if not holes or time.time() > deadline:
+        if holes:
+            L.append("  calls near them: not counted (deadline)")
+        return L
+    names = sorted(holes)
+    calls = []
+    for i in range(0, len(names), 500):
+        calls += db.execute(text(f"""
+            SELECT p.id, p.ticker, p.prediction_date, p.evaluation_date, p.window_days, p.outcome
+              FROM predictions p
+             WHERE p.outcome = ANY(:o) AND p.ticker = ANY(:t) AND {visible_where_sql('p', True)}"""),
+            {"o": list(SCORED), "t": names[i:i + 500]}).fetchall()
+        db.rollback()
+    hit = []
+    for pid, tk, pd, ed, wd, oc in calls:
+        d0 = as_d(pd)
+        d1 = as_d(ed) if ed else d0 + timedelta(days=wd or 90)
+        for side, d in (("entry", d0), ("exit", d1)):
+            near = [h for h in holes.get(tk, {}) if abs((h - d).days) <= 3
+                    and all(not is_trading_day(x) or x in holes[tk] or x == h
+                            for x in (min(h, d) + timedelta(days=k) for k in range(abs((h - d).days) + 1)))]
+            if near:
+                hit.append((pid, tk, oc, side, d, min(near, key=lambda h: abs((h - d).days))))
+    with open(os.path.join(out_dir, "holes_calls.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["id", "ticker", "outcome", "side", "call_day", "hole_day"])
+        w.writerows(hit)
+    L.append(f"  visible scored calls with entry or exit at a missing day: {len({h[0] for h in hit})} "
+             f"(entry {sum(1 for h in hit if h[3] == 'entry')}, exit {sum(1 for h in hit if h[3] == 'exit')}) "
+             f"on {len({h[1] for h in hit})} tickers; first 40:")
+    L += [f"    {h[0]} {h[1]} {h[2]} {h[3]} {h[4]} hole {h[5]}" for h in hit[:40]]
+    return L
 
 
 # ---------------------------------------------------------------- main
@@ -351,6 +421,7 @@ def main(argv=None):
     L += [fmt(r) for r in bad[:60]]
     L.append(f"changed, first 120 by id ({len(chg)}):")
     L += [fmt(r) for r in chg[:120]]
+    L += holes_part(db, a.out, visible_where_sql, deadline)
     txt = "\n".join(L) + "\n"
     with open(os.path.join(a.out, "summary.txt"), "w") as f:
         f.write(txt)
