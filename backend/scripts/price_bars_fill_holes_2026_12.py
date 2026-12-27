@@ -24,8 +24,10 @@ Plan, per (ticker, hole day) from holes_calls.csv (read-only session):
 Apply re-plans inside one transaction and stops unless the sha matches, then
 inserts the planned rows (source yahoo_fill_1227), and before commit:
   * every planned key is no longer a hole;
-  * shown return of every touched call before and after vs Yahoo: STOP and
-    roll back if any call that agreed with Yahoo before disagrees after;
+  * v2: shown return of EVERY visible scored call on the filled tickers (not
+    only the calls next to a filled day) before and after vs Yahoo: STOP and
+    roll back if any call that agreed with Yahoo before does not agree after
+    (a dash after counts as not agreeing);
   * bumps price_data_epoch (return_display drops its jump cache).
 Backup = the inserted keys (and the touched calls' before/after), so undo can
 move exactly those rows to price_bars_excluded (nothing is deleted outright).
@@ -254,15 +256,18 @@ def write_plan(out, plan):
     return sha256(p)
 
 
-def touched_calls(db, ids):
+def ticker_calls(db, tickers):
+    """Every visible scored call on the given tickers (v2: the gate covers all
+    of them, not only the calls next to a filled day)."""
     from sqlalchemy import text
     from services.prediction_visibility import visible_where_sql
+    tks = sorted(set(tickers) | {t.upper() for t in tickers} | {t.lower() for t in tickers})
     rows = db.execute(text(f"""
         SELECT p.id, p.ticker, p.direction, p.entry_price, p.prediction_date, p.evaluation_date,
                p.window_days, p.outcome
           FROM predictions p
-         WHERE p.id = ANY(:i) AND p.outcome = ANY(:o) AND {visible_where_sql('p', True)}"""),
-        {"i": sorted(ids), "o": list(SCORED)}).fetchall()
+         WHERE p.ticker = ANY(:t) AND p.outcome = ANY(:o) AND {visible_where_sql('p', True)}"""),
+        {"t": tks, "o": list(SCORED)}).fetchall()
     return [tuple(r) for r in rows]
 
 
@@ -321,7 +326,7 @@ def cmd_apply(a, keys, calls):
         db.rollback()
         sys.exit(f"STOP: {len(fill)} bars planned, above --max-bars {a.max_bars}; nothing written")
     ids = {i for p in fill for i in calls[(p["ticker"], as_d(p["bar_date"]))]}
-    items = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]) for r in touched_calls(db, ids)]
+    items = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]) for r in ticker_calls(db, {p["ticker"] for p in fill})]
     before = shown(db, items)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     print(f"apply {stamp} plan {sha} approved-by {a.approved_by}", flush=True)
@@ -330,16 +335,31 @@ def cmd_apply(a, keys, calls):
                    {"t": p["ticker"], "d": as_d(p["bar_date"]), "c": float(p["close"]), "s": SOURCE})
     left = find_holes(db, [(p["ticker"], as_d(p["bar_date"])) for p in fill])
     after = shown(db, items)
-    worse, rows = [], []
+    worse, rows, ycache = [], [], {}
     for it in items:
-        ys = load_yahoo(a.yahoo_dir, it[1])
-        y = yahoo_return(ys, it[2], as_d(it[4]), as_d(it[5]) if it[5] else as_d(it[4]) + timedelta(days=it[6] or 90)) if ys else None
+        tk = it[1]
+        if tk not in ycache:
+            ycache[tk] = load_yahoo(a.yahoo_dir, tk) or load_yahoo(a.yahoo_dir, tk.upper())
+        ys = ycache[tk]
+        d0 = as_d(it[4])
+        d1 = as_d(it[5]) if it[5] else d0 + timedelta(days=it[6] or 90)
+        y = yahoo_return(ys, it[2], d0, d1) if ys else None
         b, n = before.get(it[0]), after.get(it[0])
-        rows.append({"id": it[0], "ticker": it[1], "before": b, "after": n, "yahoo": y})
-        if agree(b, y) is True and agree(n, y) is False:
+        rows.append({"id": it[0], "ticker": tk, "before": b, "after": n, "yahoo": y,
+                     "next_to_fill": it[0] in ids, "agree_before": agree(b, y), "agree_after": agree(n, y)})
+        if agree(b, y) is True and agree(n, y) is not True:
             worse.append(it[0])
+    moved = [r for r in rows if (r["before"] is None) != (r["after"] is None)
+             or (r["before"] is not None and abs(r["before"] - r["after"]) > 0.005)]
+    print(f"gate over every visible scored call on {sorted({p['ticker'] for p in fill})}: {len(rows)} calls "
+          f"(next to a filled day {sum(1 for r in rows if r['next_to_fill'])}); agree with Yahoo before "
+          f"{sum(1 for r in rows if r['agree_before'] is True)}, after {sum(1 for r in rows if r['agree_after'] is True)}; "
+          f"Yahoo undecided {sum(1 for r in rows if r['yahoo'] is None)}; shown return changed {len(moved)}; "
+          f"agreed before and not after {len(worse)}")
     for r in rows:
-        print(f"  call {r['id']} {r['ticker']}: shown {r['before']} -> {r['after']} | Yahoo {r['yahoo']}")
+        if r["next_to_fill"] or r in moved:
+            print(f"  call {r['id']} {r['ticker']}: shown {r['before']} -> {r['after']} | Yahoo {r['yahoo']}"
+                  f"{'' if r['next_to_fill'] else ' (not next to a filled day)'}")
     if sum(len(v) for v in left.values()):
         db.rollback()
         sys.exit(f"STOP: holes left after the insert: {left}; rolled back")
