@@ -18,8 +18,8 @@ The plan sha covers plan.csv (PC only: it holds prices).
 
 Apply re-plans in one transaction and stops unless the sha matches, then:
 copies each old row to price_bars_excluded (reason yahoo_align_1227, plan
-sha), sets close to Yahoo's (open/high/low/adj_close cleared: they were on the
-old scale), source yahoo_align_1227; and before commit:
+sha), sets close to Yahoo's and scales open/high/low/adj_close by the same
+factor (new close / old close), source yahoo_align_1227; and before commit:
   * gate over EVERY visible scored call on the ticker: STOP and roll back if
     any call that agreed with Yahoo before does not agree after;
   * every --must-agree call agrees with Yahoo after, else STOP;
@@ -117,15 +117,16 @@ def cmd_apply(a):
     before = fh.shown(db, items)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     print(f"apply {stamp} plan {sha} approved-by {a.approved_by}", flush=True)
-    for d, _o, n, _r in rows:
+    for d, o, n, _r in rows:
         db.execute(text(
             "INSERT INTO price_bars_excluded (ticker, bar_date, open, high, low, close, volume, adj_close, source, "
             "fetched_at, reason, plan_sha) SELECT ticker, bar_date, open, high, low, close, volume, adj_close, source, "
             "fetched_at, :r, :s FROM price_bars WHERE ticker = :t AND bar_date = :d"),
             {"t": a.ticker, "d": d, "r": SOURCE, "s": sha})
         db.execute(text(
-            "UPDATE price_bars SET close = :c, open = NULL, high = NULL, low = NULL, adj_close = NULL, source = :src "
-            "WHERE ticker = :t AND bar_date = :d"), {"t": a.ticker, "d": d, "c": n, "src": SOURCE})
+            "UPDATE price_bars SET open = open * :k, high = high * :k, low = low * :k, adj_close = adj_close * :k, "
+            "close = :c, source = :src WHERE ticker = :t AND bar_date = :d"),
+            {"t": a.ticker, "d": d, "c": n, "k": n / o, "src": SOURCE})
     refuse_holes(db, [(a.ticker, d) for d, *_ in rows])
     after = fh.shown(db, items)
     worse, must_bad, res = [], [], []
