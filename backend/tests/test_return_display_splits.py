@@ -101,13 +101,34 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(rd.verified_true_returns_batch(db, [
             ("k", "BIO", "bearish", 20.0, D0, D1, 80, "hit")])["k"], 52.5)
 
-    def test_unlisted_reverse_split_is_taken_out(self):
-        # 1:15 reverse split missing from the split table (LSTA-like)
+    def test_unlisted_big_rise_is_a_real_move(self):
+        # Yahoo check 2026-12-27: unlisted 5x+ rises were real or matched Yahoo
+        # (PROK 6.15x: Yahoo -100% on a short; DEO.BA, CCG, OPAD, BDRBF): kept
+        db = _Db({("REV", D0): 1.0, ("REV", D1): 6.5},
+                 jumps=[("REV", date(2026, 11, 3), 6.15, 1.0, 6.2)])
+        out = rd.verified_true_returns_batch(db, [
+            ("k", "REV", "bearish", 1.0, D0, D1, 80, "miss")])["k"]
+        self.assertEqual(out, -100.0)
+        rd._JUMP_CACHE.clear()
+        out = rd.verified_true_returns_batch(db, [
+            ("k", "REV", "bullish", 1.0, D0, D1, 80, "hit")])["k"]
+        self.assertAlmostEqual(out, 550.0, places=1)
+
+    def test_listed_reverse_split_is_taken_out(self):
         db = _Db({("REV", D0): 0.30, ("REV", D1): 6.25},
-                 jumps=[("REV", date(2026, 11, 3), 4.5, 0.30, 4.6)])
+                 jumps=[("REV", date(2026, 11, 3), 4.5, 0.30, 4.6)], listed=[("REV", date(2026, 11, 3), 1, 15)])
         out = rd.verified_true_returns_batch(db, [
             ("k", "REV", "bullish", 0.30, D0, D1, 80, "miss")])["k"]
         self.assertAlmostEqual(out, 38.89, places=1)
+
+    def test_foreign_listing_is_left_as_is(self):
+        # MCD.BA / DEO.BA: ratio changes the split table does not cover
+        db = _Db({("MCD.BA", D0): 100.0, ("MCD.BA", D1): 49.0},
+                 jumps=[("MCD.BA", SPLIT_DAY, 49.0, 100.0, 49.5)], listed=[("MCD.BA", SPLIT_DAY, 2, 1)])
+        out = rd.verified_true_returns_batch(db, [
+            ("k", "MCD.BA", "bullish", 100.0, D0, D1, 80, "miss")])["k"]
+        self.assertAlmostEqual(out, -51.0, places=1)
+        self.assertFalse(rd._foreign("BRK.B"))
 
     def test_unlisted_rise_below_five_x_is_kept(self):
         # +200% that lasts (buyout-style): 3x is not taken out without the table
@@ -170,7 +191,7 @@ class BiggestCallsTest(unittest.TestCase):
     def test_reverse_split_row_is_dropped_from_biggest_calls(self):
         from routers import leaderboard
         db = _Db({("REV", D0): 0.5, ("REV", D1): 5.0, ("OK", D0): 10.0, ("OK", D1): 30.0},
-                 jumps=[("REV", date(2026, 11, 2), 5.0, 0.5, 5.1)])
+                 jumps=[("REV", date(2026, 11, 2), 5.0, 0.5, 5.1)], listed=[("REV", date(2026, 11, 2), 1, 10)])
         def row(i, tk, entry, ret):
             r = [None] * 20
             r[0], r[1], r[2], r[4], r[5], r[6], r[7], r[18], r[19] = (
@@ -214,7 +235,7 @@ class RuleV3Test(unittest.TestCase):
                  listed=[("CAN", date(2026, 10, 20), 1, 25)])
         self.assertAlmostEqual(self._one(db, outcome="miss"), -57.0, places=1)
 
-    def test_unlisted_5x_rise_next_to_another_big_move_is_left(self):
+    def test_unlisted_rise_next_to_another_big_move_is_left(self):
         db = _Db({("NONOF", date(2026, 1, 5)): 1.0, ("NONOF", date(2026, 12, 8)): 1.05},
                  jumps=[("NONOF", date(2026, 3, 2), 10.0, 1.0, 10.1),
                         ("NONOF", date(2026, 3, 9), 6.0, 10.2, 6.1)])

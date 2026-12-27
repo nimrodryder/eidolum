@@ -27,12 +27,16 @@ factor). A raw ref-vs-eval comparison then shows the split as the move: SITM
 (3:1 on 2026-12-07) showed -49.6% on a call that was a hit at about +51%.
 For the lasting, split-sized jumps between the call and the evaluation:
   * the eval close is put back at the call's scale for a jump the split table
-    lists (by the table's own factor) and for an unlisted rise of 5x or more
-    (an unlisted reverse split; by the nearest whole split factor);
-  * any other unlisted jump (a drop of a third, a half, ...) is a REAL move
-    (biotech crashes have exactly those sizes) unless the stored verdict
-    decides it: on a hit, when one reading gains and the other loses, the
-    gain is shown (SITM 3:1, missing from the table);
+    lists (by the table's own factor);
+  * an unlisted jump (a drop of a third, a half, ... or a rise of any size)
+    is a REAL move unless the stored verdict decides it: on a hit, when one
+    reading gains and the other loses, the gain is shown (SITM 3:1, missing
+    from the table). Biotech crashes have split sizes, and the second Yahoo
+    check (2026-12-27) found unlisted 5x+ rises that were real or matched
+    Yahoo (PROK, DEO.BA, CCG, OPAD, BDRBF), so rises are no longer taken out;
+  * foreign listings (a ticker with an exchange suffix such as .BA, .L, .DE)
+    are left as they are: the split table does not cover their ratio changes
+    (MCD.BA, DEO.BA);
   * nothing is taken out, and the value is shown exactly as before, when the
     window also holds another lasting move of 45% or more that is not
     split-sized, or split-sized jumps in both directions: the table then
@@ -58,7 +62,6 @@ RETURN_EXTREME = 2000.0  # |return| above this = corrupt → untrustworthy
 SPLIT_FACTORS = tuple(float(n) for n in range(2, 51)) + (1.5, 2.5)
 SPLIT_TOL = 0.03
 SPLIT_LISTED_DAYS = 4          # split table date within this many days of the jump
-REVERSE_MIN = 5.0              # an unlisted rise this large (x, within SPLIT_TOL) counts as a reverse split
 _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
 _JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio)] split jumps, [bar_date] other lasting big moves)
 _JUMP_CHUNK = 200              # tickers per jump query
@@ -107,7 +110,13 @@ def _split_jumps(db, tickers) -> dict:
     miss = [t for t in want if t not in _JUMP_CACHE or now - _JUMP_CACHE[t][0] > _JUMP_TTL]
     for i in range(0, len(miss), _JUMP_CHUNK):
         _load_jumps(db, miss[i:i + _JUMP_CHUNK], now)
-    return {t: _JUMP_CACHE.get(t, (0, [], []))[1] for t in want}
+    return {t: ([] if _foreign(t) else _JUMP_CACHE.get(t, (0, [], []))[1]) for t in want}
+
+
+def _foreign(ticker) -> bool:
+    """A listing with an exchange suffix (MCD.BA, 0NX2.L), not a US share class (BRK.B)."""
+    t = (ticker or "").upper()
+    return "." in t and len(t.rsplit(".", 1)[1]) >= 2
 
 
 def _other_moves(db, tickers) -> dict:
@@ -213,8 +222,6 @@ def split_factors(inside, listed, others=()):
         f = _listed_factor(d, r, listed)
         if f is not None:
             take *= f
-        elif r >= REVERSE_MIN * (1 - SPLIT_TOL):
-            take *= _snap(r)
         else:
             maybe *= _snap(r)
     return take, maybe
