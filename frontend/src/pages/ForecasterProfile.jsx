@@ -46,6 +46,8 @@ import DisclosureCard from '../components/DisclosureCard';
 import { annotateContext, ExplainerLine, ratingChangeLabel } from '../utils/predictionExplainer';
 import { formatDate } from '../utils/formatDate';
 import EtfTip from '../components/EtfTip';
+import GoogleSignInButton from '../components/GoogleSignInButton';
+import { setReturnTo } from '../utils/returnTo';
 
 // Kill switch — single named gate for the Ranked Lists card (only render site).
 const SHOW_RANKED_LISTS = false; // temporarily hidden 2026-06-08 — top-5 list dropping rank #1; restore after fixing list_rank bug
@@ -153,6 +155,8 @@ export default function ForecasterProfile() {
   const [extraPreds, setExtraPreds] = useState([]);
   const [nextPage, setNextPage] = useState(2);
   const [hasMore, setHasMore] = useState(true);
+  // Older calls can need a free account (API: more_requires_account).
+  const [olderNeedAccount, setOlderNeedAccount] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   // Comment counts for the visible prediction cards, bulk-fetched once per
   // page of predictions (was: 25 separate /comments/count requests per view).
@@ -219,6 +223,7 @@ export default function ForecasterProfile() {
     setExtraPreds([]);
     setNextPage(2);
     setHasMore(true);
+    setOlderNeedAccount(null);
     const params = { limit: BATCH_SIZE, ...(activeSector !== 'All' ? { sector: activeSector } : {}) };
     const fetchFn = slug
       ? () => getForecasterBySlug(slug, params)
@@ -328,7 +333,10 @@ export default function ForecasterProfile() {
       const newPreds = r?.predictions || [];
       setExtraPreds(prev => [...prev, ...newPreds]);
       setNextPage(p => p + 1);
-      if (newPreds.length < BATCH_SIZE) setHasMore(false);
+      if (r?.more_requires_account) {
+        setOlderNeedAccount(r.older_calls || 0);
+        setHasMore(false);
+      } else if (newPreds.length < BATCH_SIZE) setHasMore(false);
     } catch {
       // silent fail; user can retry by clicking again
     } finally {
@@ -1072,6 +1080,9 @@ export default function ForecasterProfile() {
             count uses data.total_predictions when available; falls back
             to a generic label when the total is unknown so the button
             stays useful while the API-end signal drives the hide. */}
+        {olderNeedAccount !== null && displayedPredictions.length > 0 && (
+          <OlderCallsSignIn count={olderNeedAccount} />
+        )}
         {hasMore && displayedPredictions.length > 0 && (() => {
           const total = data.total_predictions || 0;
           const visible = displayedPredictions.length;
@@ -1106,6 +1117,27 @@ export default function ForecasterProfile() {
 // Three small helpers for the new Holdings / Implied Portfolio tabs.
 // Kept inside this file (not factored into separate components) because
 // they only render on this page and share its layout conventions.
+
+// Shown in place of "Load more" when the next calls need a free account.
+// After sign-in the visitor comes back to this page.
+function OlderCallsSignIn({ count }) {
+  const remember = () => setReturnTo(window.location.pathname + window.location.search);
+  return (
+    <div className="card max-w-md mx-auto mt-4 sm:mt-6 mb-6 sm:mb-8 text-center" data-testid="older-calls-sign-in">
+      <p className="text-sm text-text-primary mb-3">
+        {count > 0
+          ? `Sign in free to see ${count.toLocaleString()} older ${count === 1 ? 'call' : 'calls'}.`
+          : 'Sign in free to see older calls.'}
+      </p>
+      <div onClickCapture={remember}>
+        <GoogleSignInButton label="Sign in with Google" />
+      </div>
+      <Link to="/login" onClick={remember} className="inline-block mt-3 text-xs text-text-secondary underline min-h-[44px] leading-[44px]">
+        Other ways to sign in
+      </Link>
+    </div>
+  );
+}
 
 function TabButton({ active, onClick, children }) {
   return (

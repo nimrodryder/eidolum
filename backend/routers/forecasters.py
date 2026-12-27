@@ -212,12 +212,16 @@ def get_forecaster(
     sector: str = Query(None),
     db: Session = Depends(get_db),
 ):
+    # Older calls may need a free account; off unless its switches are set
+    # (services/account_depth). With them off, depth.rows is the old cap.
+    depth = _list_depth(request, db, page, limit)
+
     # Fast path: return cached stats + fresh predictions (1 DB query)
     cached = _forecaster_cache.get((forecaster_id, sector))
     if cached and (_time.time() - cached[1]) < FORECASTER_CACHE_TTL:
         result = dict(cached[0])
-        result["predictions"] = _get_preds(forecaster_id, page, limit, filter, sector, db)
-        return result
+        result["predictions"] = _get_preds(forecaster_id, page, limit, filter, sector, db, depth)
+        return _mark_depth(result, depth, page, limit)
 
     # Uncached: 1 query for forecaster + 1 for predictions
     f = db.query(Forecaster).filter(Forecaster.id == forecaster_id).first()
@@ -568,7 +572,7 @@ def get_forecaster(
         "ranked_lists": ranked_lists,
         "ranking_stats": ranking_stats,
         "revisions_made": revisions_made,
-        "predictions": _get_preds(forecaster_id, page, limit, filter, sector, db),
+        "predictions": _get_preds(forecaster_id, page, limit, filter, sector, db, depth),
         "disclosed_positions": [],
         "conflict_stats": {"total": 0, "conflicts": 0, "rate": 0},
         # Dormancy
@@ -581,7 +585,7 @@ def get_forecaster(
     cache_data = {k: v for k, v in result.items() if k != "predictions"}
     _forecaster_cache[(forecaster_id, sector)] = (cache_data, _time.time())
 
-    return result
+    return _mark_depth(result, depth, page, limit)
 
 
 @router.get("/forecaster/by-slug/{slug}")
@@ -823,13 +827,39 @@ def get_accuracy_chart(request: Request, forecaster_id: int, db: Session = Depen
         return []
 
 
-def _get_preds(fid, page, limit, filter_type, sector, db):
+def _list_depth(request, db, page, limit):
+    """The one depth decision for an expert's list (services/account_depth)."""
+    from services import account_depth
+    from utils.list_depth import profile_max_rows
+    depth = account_depth.decide(request, db, (page - 1) * limit, limit, profile_max_rows())
+    if depth.refuse:
+        now = _time.time()
+        raise HTTPException(status_code=429, detail=account_depth.REFUSE_TEXT,
+                            headers={"Retry-After": str(int(86400 - now % 86400))})
+    return depth
+
+
+def _mark_depth(result, depth, page, limit):
+    """Count an account's deep rows; tell a caller without one that older
+    calls need an account. Adds nothing when the switches are off."""
+    from services import account_depth
+    from utils.list_depth import profile_max_rows
+    account_depth.after_fetch(depth, (page - 1) * limit, len(result.get("predictions") or []))
+    if depth.blocked:
+        total = (result.get("prediction_counts") or {}).get("all") or result.get("total_predictions") or 0
+        result["more_requires_account"] = True
+        result["older_calls"] = account_depth.older_calls(int(total), profile_max_rows())
+    return result
+
+
+def _get_preds(fid, page, limit, filter_type, sector, db, depth=None):
     """Single fast query for paginated predictions."""
     from utils.list_depth import clip_to_depth, profile_max_rows
     offset = (page - 1) * limit
     # Optional depth cap on one expert's list (PUBLIC_PROFILE_MAX_ROWS, off
-    # by default): past it the page is empty.
-    limit = clip_to_depth(offset, limit, profile_max_rows())
+    # by default): past it the page is empty. With an account rule in play,
+    # depth.rows already holds the rows this caller may see.
+    limit = depth.rows if depth is not None else clip_to_depth(offset, limit, profile_max_rows())
     if limit <= 0:
         return []
     # Always hide legacy YouTube rows missing source_timestamp_seconds

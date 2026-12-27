@@ -87,12 +87,22 @@ export function getFirms() {
   return cachedGet('/firms', 120000, _edgeConfig()).then(r => r.data);
 }
 
+// Expert lists send the visitor's sign-in when there is one: older calls can
+// need a free account (the API decides; without one it says so in
+// more_requires_account). Not an edge-proxy path, so no cached answer.
+function optionalAuth() {
+  const token = localStorage.getItem('eidolum_token');
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
 export function getForecaster(id, params = {}) {
-  return api.get(`/forecaster/${id}`, { params }).then(r => r.data);
+  const headers = optionalAuth();
+  return api.get(`/forecaster/${id}`, headers ? { params, headers } : { params }).then(r => r.data);
 }
 
 export function getForecasterBySlug(slug, params = {}) {
-  return api.get(`/forecaster/by-slug/${slug}`, { params }).then(r => r.data);
+  const headers = optionalAuth();
+  return api.get(`/forecaster/by-slug/${slug}`, headers ? { params, headers } : { params }).then(r => r.data);
 }
 
 // Simple-mode expert page: the leaderboard's number for this expert plus the

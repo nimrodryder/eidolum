@@ -83,6 +83,8 @@ export default function AdminAddressCheck() {
   const budget = plain.budget || {};
   const data = plain.data_budget || {};
   const calls = plain.calls_budget || {};
+  const depth = plain.account_depth || {};
+  const brake = depth.brake || {};
 
   return (
     <div className="max-w-xl mx-auto px-4 py-6">
@@ -128,6 +130,17 @@ export default function AdminAddressCheck() {
           {(data.busiest_this_hour || []).map((b, i) => (
             <Row key={i} label={`Most data #${i + 1}: ${b.who}${b.bot ? ` (${b.bot})` : ''}`} value={`${b.data_mb} MB`} />
           ))}
+        </>
+      )}
+
+      {(depth.anon_profile_rows > 0 || brake.bar > 0) && (
+        <>
+          <h2 className="font-semibold text-text-primary mt-6 mb-1">Older calls and deep reads</h2>
+          <Row label="Calls without an account (per expert)" value={depth.anon_profile_rows || 'off'} />
+          <Row label="Older calls per account per day (new accounts)"
+               value={`${depth.account_daily_calls || 'off'} (${depth.account_new_daily_calls || 'same'}) · ${depth.account_mode}`} />
+          <Row label="Deep reads this hour, this server part"
+               value={`${brake.deep_this_hour ?? 0} (bar ${brake.bar || 'off'}) · brake ${brake.brake_on ? 'on' : 'off'} · ${brake.mode}`} />
         </>
       )}
 
