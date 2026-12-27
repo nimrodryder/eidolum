@@ -240,6 +240,25 @@ def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=()) 
     return val
 
 
+NO_RETURN_OUTCOMES = ("unresolved", "needs_review")
+
+
+def stored_return_for_list(outcome, stored, deferred=False, deferred_reason=None):
+    """Return a non-scored row may show in a list, from its stored value.
+
+    A row taken out of scoring (outcome unresolved / needs_review, or labelled
+    "being re-checked": evaluation_deferred with a reason starting
+    "rechecking") shows no return: its stored number is the very value that
+    was found doubtful (12-27: SFUN 170305 deferred with its stored -100 still
+    listed on the profile as "-100% for this call"). Other non-scored rows keep
+    their stored value as before."""
+    if (outcome or "") in NO_RETURN_OUTCOMES:
+        return None
+    if deferred and str(deferred_reason or "").startswith("rechecking"):
+        return None
+    return stored
+
+
 def _display_from_closes(direction, entry, ref, ev) -> Optional[float]:
     """Shared validity + display math. Returns the displayable percent or None
     ("—"). No upper cap; shorts/holds floored at -100; impossible long (< -100%)

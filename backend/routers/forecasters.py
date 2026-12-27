@@ -955,7 +955,9 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
         w = p[7] or 90
         if not ed and pd:
             ed = pd + datetime.timedelta(days=w)
-        disp_return = _disp_returns.get(p[0]) if p[8] in _scored_outcomes else p[9]
+        from services.return_display import stored_return_for_list
+        disp_return = (_disp_returns.get(p[0]) if p[8] in _scored_outcomes
+                       else stored_return_for_list(p[8], p[9], p[52], p[53]))
         results.append({
             "id": p[0], "ticker": p[1], "direction": p[2],
             "target_price": p[3], "entry_price": p[4],
