@@ -665,3 +665,30 @@ def test_label_in_place_of_the_spoken_sentence_is_held():
     assert {"quote_is_label", "quote_not_verbatim"} <= set(d["reasons"])
     d = one(call("3", verbatim_quote=q, source_id="none"))     # no stored transcript
     assert "no_transcript" in d["reasons"]
+
+
+def test_caption_check_lost_decimals_are_held_with_the_right_value():
+    # Caption check 2026-12-27 (Gemini listened to the audio): numbers spoken as
+    # shorthand ("two twenty-three" for $2.23) were written as digits without the
+    # point. Made-up sentences; the values are the cases that were heard.
+    cases = [("XRP", "bullish", 223, 2.13, "xrp up to 223 soon", 2.23),
+             ("XRP", "bearish", 195, 2.02, "xrp down to 195 next", 1.95),
+             ("XRP", "bullish", 260, 2.31, "xrp back up to 260", 2.60),
+             ("XRP", "bearish", 258, 2.71, "xrp hits 258", 2.58),
+             ("HOOD", "bullish", 10874, 101.0, "hood back up to 10874", 108.74)]
+    for i, (tk, dr, tg, px, q, want) in enumerate(cases):
+        prices = gate.Prices([{"ticker": tk, "date": "2026-12-01", "close": px}])
+        cx = gate.Context({"vid1": {"text": "a " + q + " b", "title": "t", "publish_date": "2026-12-01"}},
+                          prices, {"XRP"})
+        d = one(call(str(i), ticker=tk, direction=dr, price_target=tg, verbatim_quote=q), context=cx)
+        assert d["status"] == "held" and not d["site_candidate"], (tk, d["reasons"])
+        f = next(x for x in d["flags"] if x["code"] in ("target_scale", "target_extreme_coin",
+                                                         "target_extreme_stock"))
+        assert f.get("suggested") == want, (tk, f)
+
+
+def test_scale_hint_in_the_5x_to_50x_band_and_not_for_said_magnitudes():
+    assert gate.scale_hint(24.6, 2.3) == 2.46            # 10x, close to the price
+    assert gate.scale_hint(60, 2.3) is None              # 26x, no rescale within 1.5x
+    assert gate.scale_hint(100000, 9000, "bitcoin to 100k") is None   # magnitude said
+    assert gate.scale_hint(None, 2.0) is None and gate.scale_hint(5, 0) is None

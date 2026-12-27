@@ -252,6 +252,22 @@ COMPARISON = re.compile(
     r"\b(?:out|under)perform(?:s|ing)?\b|\b(?:more|less) than (?:the\s+)?(?:market|s&p|nasdaq|index|spy|qqq)\b", re.I)
 MAGNITUDE = re.compile(r"\b(?:million|billion|trillion|thousand|grand)\b|\b\d+(?:\.\d+)?\s?[kKmM]\b|"
                        r"\d{1,3}(?:,\d{3})+", re.I)
+
+
+def scale_hint(target, price, quote_text: str = "") -> float | None:
+    """A power-of-ten rescale of `target` (x10^-3..10^3) within 1.5x of `price`,
+    when the quote has no magnitude word; else None. A hint for the reader only."""
+    if not target or not price or target <= 0 or price <= 0 or MAGNITUDE.search(quote_text or ""):
+        return None
+    best = None
+    for k in (-3, -2, -1, 1, 2, 3):
+        v = target / (10 ** k)
+        d = abs(math.log10(v / price))
+        if d < math.log10(1.5) and (best is None or d < best[0]):
+            best = (d, v)
+    return round(best[1], 6) if best else None
+
+
 # A generated label in place of the spoken sentence ("Chip Stock Investor:
 # Bullish on QCOM"), as the April-June readers stored 5,159 live rows.
 LABEL_QUOTE = re.compile(r"^\s*[^:\n]{1,80}:\s*(?:bullish|bearish|neutral|long|short)\s+on\s+\S+", re.I)
@@ -391,6 +407,14 @@ def free_checks(call: dict, ctx: Context) -> list[dict]:
                               suggested=pic.suggest_scale(tg, price, shaped["direction"]))
             else:
                 f = pic._flag("target_extreme_coin", "block", f["detail"])
+        if f["code"] in ("target_extreme_stock", "target_extreme_coin") and not f.get("suggested"):
+            # Caption check 2026-12-27: every value error heard was spoken shorthand
+            # written as digits ("two twenty-three" -> 223 for $2.23). Between 5x and
+            # 50x the row stays held; a power-of-ten rescale that lands close to the
+            # price is offered to the reader as a hint, never applied.
+            hint = scale_hint(to_float(call.get("price_target")), price, quote_text)
+            if hint is not None:
+                f = dict(f, suggested=hint)
         flags.append(f)
     # Owner's rule (2026-12-23 10:15): "probably" / "likely" stay out, even next
     # to a firm verb. A free word check on the quote, before any model stage.
