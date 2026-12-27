@@ -30,8 +30,16 @@ text are not written.
         writes a backup, then one transaction.
   after --out OUT                  READ ONLY. Compares each row now with its expected
         outcome (pending = not scored again yet).
-  undo  BACKUP --confirm-undo --approved-by MSG_ID
-        Puts back rows that are still pending with the fields apply cleared.
+  undo  BACKUP --confirm-undo --approved-by MSG_ID [--include-rescored]
+        Puts back rows that are still pending with the fields apply cleared;
+        with --include-rescored also rows the scorer has scored again.
+
+A row the live scorer scores differently from the plan's expectation is not
+changed by this script: "after" lists it (kind "other") for a hand check, and
+undo --include-rescored can put its old score back.
+
+Plan alone is a read: OUT/rows.csv lists EVERY id with its stored result, the
+result at the scorer's bar day, and whether it is kept or why it is dropped.
 
 The database address is read from DATABASE_URL and never printed; a
 connection error prints only its type.
@@ -39,6 +47,7 @@ connection error prints only its type.
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import gzip
 import hashlib
@@ -58,6 +67,9 @@ SCORED = ("hit", "near", "miss")
 FIELDS = ("outcome", "actual_return", "sp500_return", "alpha", "evaluated_at", "evaluation_summary")
 CLEARED = ("actual_return", "sp500_return", "alpha", "evaluated_at", "evaluation_summary")
 MIN_RETURN_GAP = 2.0        # points: a stored return this close to the bar-day one is already right
+ROW_COLS = ["id", "ticker", "direction", "evaluation_date", "evaluated_at", "bar_day", "bar_close", "bar_source",
+            "entry", "target", "stored_outcome", "stored_return", "bar_day_outcome", "bar_day_return", "kept",
+            "reason"]
 TICKER_OK = re.compile(r"^[A-Z]{1,5}$|^[A-Z]{1,3}\.[A-Z]$")   # same as the scorer's query
 
 
@@ -96,6 +108,17 @@ def _day(v):
     return v.date() if isinstance(v, dt.datetime) else v
 
 
+def _expected(row, close):
+    """(outcome, stored-sign return) at ``close`` under the live rule, or None."""
+    entry = row["entry_price"]
+    if close is None or not entry or float(entry) <= 0 or row["direction"] not in ("bullish", "bearish", "neutral"):
+        return None
+    out, raw, _ = verdict(row["direction"], float(entry), float(close),
+                          float(row["target_price"]) if row["target_price"] is not None else None,
+                          row["window_days"])
+    return out, (-raw if row["direction"] == "bearish" else raw)
+
+
 def judge(row, close, close_source, split_after, now_cutoff):
     """(planned_dict, None) or (None, reason) for one row (pure)."""
     if row["outcome"] not in SCORED:
@@ -117,13 +140,10 @@ def judge(row, close, close_source, split_after, now_cutoff):
         return None, "no close stored on the scorer's bar day"
     if close_source == "live":
         return None, "the bar-day close is a 'live' row"
-    entry = row["entry_price"]
-    if not entry or float(entry) <= 0:
+    e = _expected(row, close)
+    if e is None:
         return None, "no entry price"
-    out, raw, _ = verdict(row["direction"], float(entry), float(close),
-                          float(row["target_price"]) if row["target_price"] is not None else None,
-                          row["window_days"])
-    ret = -raw if row["direction"] == "bearish" else raw
+    out, ret = e
     stored = row.get("actual_return")
     if out == row["outcome"] and stored is not None and abs(float(stored) - ret) <= MIN_RETURN_GAP:
         return None, "already right (same verdict, return within 2 points of the bar-day close)"
@@ -148,11 +168,12 @@ def plan(ids_file, out):
     head = ["id", "ticker", "direction", "target_price", "entry_price", "prediction_date", "evaluation_date",
             "window_days", "evaluation_deferred", "event_type", "source_type"]
     rows = {r[0]: dict(zip(head + list(FIELDS), r)) for r in cur.fetchall()}
-    planned, left = [], []
+    planned, left, detail = [], [], []
     for i in ids:
         r = rows.get(i)
         if r is None:
             left.append({"id": i, "why": "not found"})
+            detail.append({"id": i, "kept": False, "reason": "not found"})
             continue
         ed = _day(r["evaluation_date"])
         bar_day = scored_bar_day(ed) if ed else None
@@ -166,6 +187,15 @@ def plan(ids_file, out):
                     (r["ticker"], _day(r["prediction_date"])))
         split_after = cur.fetchone()[0]
         p, why = judge(r, close, src, split_after, now_cutoff)
+        e = _expected(r, close)
+        detail.append({"id": i, "ticker": r["ticker"], "direction": r["direction"],
+                       "evaluation_date": _j(ed), "evaluated_at": _j(r["evaluated_at"]),
+                       "bar_day": str(bar_day) if bar_day else None,
+                       "bar_close": float(close) if close is not None else None, "bar_source": src,
+                       "entry": _j(r["entry_price"]), "target": _j(r["target_price"]),
+                       "stored_outcome": r["outcome"], "stored_return": _j(r["actual_return"]),
+                       "bar_day_outcome": e[0] if e else None, "bar_day_return": e[1] if e else None,
+                       "kept": why is None, "reason": why or "kept"})
         if why:
             left.append({"id": i, "ticker": r["ticker"], "why": why})
             continue
@@ -175,6 +205,11 @@ def plan(ids_file, out):
     conn.close()
     with open(os.path.join(out, "plan.json"), "w") as fh:
         json.dump({"script": SCRIPT_VERSION, "ids": ids, "planned": planned, "left": left}, fh, indent=1)
+    with open(os.path.join(out, "rows.csv"), "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=ROW_COLS, extrasaction="ignore")
+        w.writeheader()
+        for d in detail:
+            w.writerow(d)
     changes = sum(1 for p in planned if p["expected_outcome"] != p["before"]["outcome"])
     res = {"planned": len(planned), "left": left, "expected_verdict_changes": changes,
            "plan_sha256": _sha(os.path.join(out, "plan.json"))}
@@ -237,7 +272,7 @@ def after(out):
     return res
 
 
-def undo(backup, approved_by):
+def undo(backup, approved_by, include_rescored=False):
     data = json.load(gzip.open(backup, "rt"))
     conn = _connect(readonly=False)
     cur = conn.cursor()
@@ -247,7 +282,8 @@ def undo(backup, approved_by):
     restored, skipped = 0, []
     for r in data["rows"]:
         n = now.get(r["id"])
-        if not n or n["outcome"] != "pending" or any(n[k] is not None for k in CLEARED):
+        still_pending = n and n["outcome"] == "pending" and all(n[k] is None for k in CLEARED)
+        if not n or not (still_pending or include_rescored):
             skipped.append(r["id"])          # scored again (or changed) since: left as it is
             continue
         b = r["before"]
@@ -276,6 +312,8 @@ def main():
     u.add_argument("backup")
     u.add_argument("--confirm-undo", action="store_true", required=True)
     u.add_argument("--approved-by", required=True)
+    u.add_argument("--include-rescored", action="store_true",
+                   help="also put back rows the live scorer has already scored again")
     args = ap.parse_args()
     x = os.path.expanduser
     if args.cmd == "plan":
@@ -285,7 +323,7 @@ def main():
     elif args.cmd == "after":
         r = after(x(args.out))
     else:
-        r = undo(x(args.backup), args.approved_by)
+        r = undo(x(args.backup), args.approved_by, args.include_rescored)
     print(json.dumps(r, indent=1, default=str))
 
 

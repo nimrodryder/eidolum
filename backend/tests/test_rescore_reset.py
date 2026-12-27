@@ -99,6 +99,12 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
         self.assertEqual({x["id"]: x["why"].split()[0] for x in r["left"]}, {2: "no", 3: "split"})
         plan = json.load(open(os.path.join(out, "plan.json")))["planned"][0]
         self.assertEqual((plan["bar_day"], plan["expected_outcome"]), ("2026-12-11", "miss"))
+        import csv as _csv
+        rows = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(out, "rows.csv")))}
+        self.assertEqual(set(rows), {151548, 2, 3})
+        self.assertEqual((rows[151548]["kept"], rows[151548]["stored_outcome"], rows[151548]["bar_day_outcome"]),
+                         ("True", "hit", "miss"))
+        self.assertTrue(rows[3]["reason"].startswith("split"))
         # too many rows for the cap: refused
         p = self.run_("apply", "--out", out, "--confirm", r["plan_sha256"], "--max-rows", "0",
                       "--approved-by", "t", ok=False)
@@ -120,6 +126,23 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
         self.assertEqual(cur.fetchone(), ("hit", 3.05, "old summary", datetime(2026, 12, 12, 0, 28)))
         c.close()
         self.assertEqual(json.load(gzip.open(a["backup"], "rt"))["rows"][0]["before"]["outcome"], "hit")
+
+    def test_undo_of_a_row_the_scorer_already_scored(self):
+        import psycopg2
+        out = os.path.join(self.out, "plan3")
+        r = self.run_("plan", "--ids", self.ids, "--out", out)
+        a = self.run_("apply", "--out", out, "--confirm", r["plan_sha256"], "--max-rows", "12", "--approved-by", "t")
+        c = psycopg2.connect("host=localhost dbname=tdb_rr user=postgres password=pg")
+        c.cursor().execute("UPDATE predictions SET outcome='near', actual_return=0.5, evaluated_at=now() WHERE id=151548")
+        c.commit()
+        self.assertEqual(self.run_("after", "--out", out)["counts"]["other"], 1)     # not as expected: reported
+        self.assertEqual(self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t")["restored"], 0)
+        u = self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t", "--include-rescored")
+        self.assertEqual(u["restored"], 1)
+        cur = c.cursor()
+        cur.execute("SELECT outcome FROM predictions WHERE id=151548")
+        self.assertEqual(cur.fetchone()[0], "hit")
+        c.close()
 
     def test_apply_refuses_after_a_change(self):
         import psycopg2
