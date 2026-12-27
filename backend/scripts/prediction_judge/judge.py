@@ -81,6 +81,7 @@ STATE_DIR = Path(os.environ.get(
 STATE_FILE = STATE_DIR / "state.json"
 VERDICTS_FILE = STATE_DIR / "verdicts.jsonl"
 USAGE_FILE = STATE_DIR / "usage.jsonl"
+SKIPS_FILE = STATE_DIR / "skips.jsonl"
 SNAPSHOT_FILE = STATE_DIR / "enforce_snapshot.jsonl"
 LOG_FILE = STATE_DIR / "judge.log"
 
@@ -102,6 +103,39 @@ VISIBLE_YT_X = (
     # them alone: judging them again here hid rows that had already passed.
     "AND NOT (COALESCE(source_timestamp_method,'') = 'stored_text' "
     "AND SUBSTR(COALESCE(generating_model,''), 1, 16) = 'stored_reader_v1')")
+
+# Why a youtube/x row never reaches the judge: one name per line of the rule
+# above, in the rule's order (a row with two reasons is counted under the
+# first). Each condition is the exact opposite of its line; a test runs the
+# rule and these over every combination so the two cannot drift apart.
+# Asked for on 2026-12-25: the reader's log said 21 new calls, the judge had
+# read 10, and only a database read showed that the rest were flagged at
+# insert. Now each run says so itself.
+SKIP_REASONS = (
+    ("operational", "COALESCE(claim_type,'price') = 'operational'"),
+    ("hedged_or_hypothetical", "COALESCE(conviction_level,'') IN ('hedged','hypothetical')"),
+    ("reported_speech", "COALESCE(is_reported_speech,FALSE)=TRUE"),
+    ("ambiguous_symbol", "COALESCE(is_ambiguous_symbol,FALSE)=TRUE"),
+    ("weak_basket_call", "COALESCE(is_weak_basket_call,FALSE)=TRUE"),
+    ("holding_disclosure", "COALESCE(is_holding_disclosure,FALSE)=TRUE"),
+    ("no_claim", "COALESCE(is_no_claim,FALSE)=TRUE"),
+    ("no_gradeable_claim", "COALESCE(is_no_gradeable_claim,FALSE)=TRUE"),
+    ("stored_reader", "(COALESCE(source_timestamp_method,'') = 'stored_text' "
+                      "AND SUBSTR(COALESCE(generating_model,''), 1, 16) = 'stored_reader_v1')"),
+)
+
+
+def skip_sql() -> str:
+    """One statement: youtube/x rows in an id range that the rule keeps from
+    the judge, by reason. Rows the judge itself hid carry its marker and are
+    left out (they were read). Parameters: after id, up to id, marker pattern."""
+    cases = " ".join(f"WHEN {cond} THEN '{name}'" for name, cond in SKIP_REASONS)
+    return (f"SELECT CASE {cases} ELSE 'other' END AS reason, COUNT(*) "
+            "FROM predictions "
+            "WHERE id > %s AND id <= %s AND source_type IN ('youtube','x') "
+            f"AND NOT ({VISIBLE_YT_X}) "
+            "AND COALESCE(evaluation_summary,'') NOT LIKE %s "
+            "GROUP BY 1 ORDER BY 2 DESC, 1")
 
 # Variables that would route `claude -p` to paid API billing.
 _API_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
@@ -383,6 +417,42 @@ def apply_shadow(commit: bool) -> None:
 
 
 # ── one pass ───────────────────────────────────────────────────────────────
+def skips_line(total: int, by_reason: dict) -> str:
+    if not total:
+        return "0"
+    return f"{total} (" + ", ".join(f"{k} {n}" for k, n in by_reason.items()) + ")"
+
+
+def count_skipped(conn, st: dict) -> None:
+    """Say how many new youtube/x rows the rule kept from the judge, and why.
+    Keeps its own cursor (skip_id), so rows after the last judged one are
+    counted too. Reads only; a failure is logged and never stops the run."""
+    try:
+        after = int(st.get("skip_id", st["last_id"]))
+        with conn.cursor() as cur:
+            cur.execute("SELECT COALESCE(MAX(id),0) FROM predictions")
+            upto = int(list(cur.fetchone())[0])
+            if upto <= after:
+                return
+            cur.execute(skip_sql(), (after, upto, f"%[{MARK}]%"))
+            by_reason = {str(r[0]): int(r[1]) for r in (list(x) for x in cur.fetchall())}
+        conn.rollback()
+        total = sum(by_reason.values())
+        append_jsonl(SKIPS_FILE, {"at": datetime.now(timezone.utc).isoformat(),
+                                  "after_id": after, "upto_id": upto,
+                                  "total": total, "by_reason": by_reason})
+        st["skip_id"] = upto
+        save_state(st)
+        log(f"kept from the judge by the rule, ids {after + 1} to {upto}: "
+            f"{skips_line(total, by_reason)}")
+    except Exception as exc:  # noqa: BLE001 - a count must never stop the judging
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        log(f"skip count failed ({type(exc).__name__}); judging goes on")
+
+
 def run_once(start_id: int | None) -> int:
     if MODE not in ("shadow", "enforce"):
         log(f"PREDICTION_JUDGE_MODE={MODE!r}: nothing to do")
@@ -399,6 +469,7 @@ def run_once(start_id: int | None) -> int:
             st["last_id"] = int(cur.fetchone()[0])
         save_state(st)
         log(f"first run: cursor set to current max id {st['last_id']}")
+    count_skipped(conn, st)
     rows = fetch_new_rows(conn, cursor_cls, st["last_id"], MAX_ROWS)
     if not rows:
         log(f"no new rows after id {st['last_id']}")
@@ -472,6 +543,13 @@ def report(days: int) -> str:
         lines.append(f"valid rows where judge direction != extractor direction: {flips}")
     else:
         lines.append("no verdicts in this window")
+    k = recent(read_jsonl(SKIPS_FILE))
+    if k:
+        by = Counter()
+        for r in k:
+            by.update(r.get("by_reason") or {})
+        lines.append("kept from the judge by the rule (flagged at insert): "
+                     + skips_line(sum(by.values()), dict(by.most_common())))
     if u:
         tin = sum(r.get("input_tokens", 0) + r.get("cache_read_tokens", 0)
                   + r.get("cache_write_tokens", 0) for r in u)

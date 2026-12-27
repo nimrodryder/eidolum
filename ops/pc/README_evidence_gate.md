@@ -108,6 +108,16 @@ daily health email (`jobs/health_alert.py`):
    small upsert an hour into the production database, so it needs the owner's
    own approval; until then the email shows only line 1.
 
+   The runner must provide `DATABASE_PUBLIC_URL`. On the hosting side that
+   variable belongs to the database's own service (`railway run -s Postgres`),
+   not to the worker's service, whose only address works inside the hosting
+   network. The script refuses such an address, and its `--dry-run` opens the
+   connection (read only, `SELECT 1`), so the wrong runner fails in the dry
+   run. Before switching on: check by variable name that the runner provides
+   the public address, run the dry run under it, then one real run and read
+   the row back. The wrapper also needs the hosting CLI on its PATH under
+   cron. On since 2026-12-25 on the collection PC.
+
 ## The server (no evidence folder)
 
 The server worker runs the channel monitor every 30 minutes and the history

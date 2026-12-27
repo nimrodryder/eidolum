@@ -61,6 +61,28 @@ _last_forecaster_count: int = 0
 MIN_WEEKLY_EVALUATED = 5
 
 
+def _same_after_split_check(db, rows):
+    """Rows (biggest-calls query) whose SQL true_return the split-aware
+    display helper confirms within 0.5 point; the order is kept."""
+    try:
+        from services.return_display import verified_true_returns_batch
+        items = []
+        for r in rows:
+            pd = r[7]
+            wd = r[19] or 90
+            ed = r[18] or (pd + datetime.timedelta(days=wd) if pd else None)
+            items.append((r[0], r[1], r[2], r[4], pd, ed, wd, r[5]))
+        got = verified_true_returns_batch(db, items) if items else {}
+    except Exception:
+        return list(rows)
+    keep = []
+    for r in rows:
+        v = got.get(r[0])
+        if v is not None and abs(v - float(r[6])) <= 0.5:
+            keep.append(r)
+    return keep
+
+
 def _fetch_dormancy(db: Session, fids: list) -> dict:
     """Return {forecaster_id: (is_dormant, last_prediction_at)}.
 
@@ -2094,6 +2116,7 @@ def compute_homepage_payload(db: Session) -> dict:
                        ts.logo_domain, ts.logo_url, ts.company_name,
                        p.verified_by, p.source_type,
                        p.evaluation_deferred, p.evaluation_deferred_reason,
+                       p.evaluation_date, p.window_days,
                        rb.close AS ref_close, eb.close AS eval_close
                 FROM predictions p
                 JOIN forecasters f ON f.id = p.forecaster_id
@@ -2138,13 +2161,18 @@ def compute_homepage_payload(db: Session) -> dict:
             SELECT id, ticker, direction, target_price, entry_price, outcome,
                    true_return, prediction_date, fid, fname, accuracy_score,
                    logo_domain, logo_url, company_name, verified_by, source_type,
-                   evaluation_deferred, evaluation_deferred_reason
+                   evaluation_deferred, evaluation_deferred_reason,
+                   evaluation_date, window_days
             FROM scored
             WHERE entry_dev <= 0.10
               AND true_return >= 5 AND true_return <= 2000
             ORDER BY true_return DESC, id ASC
-            LIMIT 5
+            LIMIT 25
         """)).fetchall()
+        # A split that price_bars holds unadjusted fakes a big move (a 1:10
+        # reverse split reads as +900%). Keep only rows whose return stays the
+        # same once split-sized jumps are taken out (services.return_display).
+        bc_rows = _same_after_split_check(db, bc_rows)[:5]
         for r in bc_rows:
             biggest_calls.append({
                 "id": r[0], "ticker": r[1], "direction": r[2],

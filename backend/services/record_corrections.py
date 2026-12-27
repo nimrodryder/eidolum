@@ -216,6 +216,70 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 698,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Checked 255 calls with doubtful prices against a second price source",
+        "what": (
+            "Later on 26 December we compared 255 calls with a second, independent "
+            "source of daily prices: the 160 calls left for review earlier that day "
+            "and calls whose start or end price was a suspected wrong price. Where "
+            "the second source showed the stored score was wrong, and where it "
+            "matched our own prices on the days around the call, we fixed it: 128 "
+            "calls, of which 20 results changed between right, close and wrong (7 "
+            "better, 13 worse); for the others only the return moved. Two of these "
+            "put back earlier values that the first check of that day had changed "
+            "by mistake, one of them because a stock split was missing from our "
+            "list of splits. A second pass checked the 72 calls among the rest that "
+            "could still be wrong: 3 more results changed (all to right or close, "
+            "one of them the second call affected by the missing split), 2 more returns "
+            "moved, and 53 calls whose prices neither source could confirm are now "
+            "marked \"being re-checked\": they stay on the site but count in no "
+            "score until they are checked (7 of them had counted as right and 1 as "
+            "close). The other calls were left as they were, because their stored "
+            "score already matched or they are coin calls checked separately."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-26",
+        "title": "Took 122 X calls on coins, gold and oil off the scores",
+        "what": (
+            "Some X posts were about a coin, a token, gold or oil whose symbol "
+            "has the same letters as a listed stock (for example FET, SUI, H, "
+            "GOLD and WTI). We checked them against that stock's price, so the "
+            "result said nothing about the call. We hid 122 such calls and took "
+            "the result off 117 of them (64 had been marked wrong and 53 right), "
+            "so they no longer count in anyone's record. From 26 December new X "
+            "calls like these are held when they come in."
+        ),
+        "unchanged": "The person, symbol, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-26",
+        "title": "Checked again 3,590 more Wall Street calls and marked 5,070 as being re-checked",
+        "what": (
+            "We went through the remaining Wall Street calls whose up or down did "
+            "not match the analyst's own rating. We gave 3,590 of them the "
+            "direction of their rating and scored them again from our stored "
+            "prices, at the price level of the call's own date, so a later stock "
+            "split no longer changes the result. 2,489 results changed (234 from "
+            "wrong to right, 38 from close to right, 104 from wrong to close, 870 "
+            "from close to wrong, 831 from right to wrong, 412 from right to "
+            "close). Before the change we compared a random sample with a public "
+            "second price source: 98 of the 99 calls it could judge agreed, and "
+            "calls whose start price could sit on the wrong price level were left "
+            "out. For 5,070 calls we could not rebuild the result safely (stored "
+            "prices that jump with no split to explain it, an unclear split, a "
+            "missing price, or a start price that does not fit the analyst's own "
+            "target). They now show \"Being re-checked\" with the direction of "
+            "their rating and count in no score until a second price source can "
+            "check them."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 6773,
+    },
 ]
 
 
