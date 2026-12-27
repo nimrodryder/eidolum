@@ -128,5 +128,91 @@ class ActorBrokenTest(unittest.TestCase):
         self.assertFalse(x_scout.actor_broken())   # a few quiet accounts are normal
 
 
+    def test_free_plan_run_with_tweets_stays_succeeded(self):
+        # apisamurai~x-twitter-scraper on the free plan (test run 2026-12-27):
+        # SUCCEEDED, 20 real tweets, and a message that names a paid plan.
+        ok = {"id": "r1", "status": "SUCCEEDED", "usageTotalUsd": 0.01, "defaultDatasetId": "d",
+              "statusMessage": "Apify free plan: 3 free live runs a day (1 used today), each makes one "
+                               "data request (about 20 tweets). Any paid Apify plan removes the limit."}
+        tweets = [{"id": str(2004000000000000000 + i), "text": "$NVDA to 200"} for i in range(20)]
+        gets = [_resp(200, ok), MagicMock(json=MagicMock(return_value=tweets))]
+        with patch.object(x_scout.httpx, "post", return_value=_resp(201, {"id": "r1"})), \
+                patch.object(x_scout.httpx, "get", side_effect=gets):
+            items, _ = x_scout.apify_run({"q": 1}, 20, self.state)
+        self.assertEqual(len(items), 20)
+        self.assertEqual(x_scout._LAST_RUN["status"], "SUCCEEDED")
+        self.assertEqual(x_scout.RUN_STATS["items"], 20)
+        self.assertFalse(x_scout.actor_broken())
+
+    def test_free_plan_run_with_only_placeholders_is_blocked(self):
+        d = {"status": "SUCCEEDED", "statusMessage": "Any paid Apify plan removes the limit."}
+        self.assertEqual(x_scout.judge_run(d, [{"noResults": True}])["status"], "PLAN_BLOCKED")
+        self.assertEqual(x_scout.judge_run(d, [])["status"], "PLAN_BLOCKED")
+        self.assertEqual(x_scout.judge_run({"status": "SUCCEEDED"}, [])["status"], "SUCCEEDED")
+        self.assertEqual(x_scout.judge_run({"status": "FAILED", "statusMessage": "paid plan"}, [])["status"],
+                         "FAILED")
+
+
+class RunCapTest(unittest.TestCase):
+    def setUp(self):
+        x_scout.RUN_STATS.update(tried=0, succeeded=0, failed=0, last_error="", items=0)
+        self.p = [patch.object(x_scout, "real_guard_ok", return_value=True),
+                  patch.object(x_scout, "spent_today", return_value=0.0),
+                  patch.object(x_scout, "add_spend"), patch.object(x_scout, "save_json"),
+                  patch.object(x_scout.time, "sleep"), patch.object(x_scout, "MAX_RUNS_PER_DAY", 3)]
+        for p in self.p:
+            p.start()
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+
+    def test_cap_reached_starts_no_run(self):
+        state = {"daily_runs": {x_scout.today_key(): 3}}
+        with patch.object(x_scout.httpx, "post") as post:
+            items, usd = x_scout.apify_run({"q": 1}, 20, state)
+        post.assert_not_called()
+        self.assertEqual((items, usd), ([], 0.0))
+        self.assertEqual(x_scout._LAST_RUN["status"], "RUN_CAP")
+        self.assertEqual(x_scout.RUN_STATS["tried"], 0)
+        self.assertFalse(x_scout.actor_broken())   # capped day with no run is not "broken"
+
+    def test_runs_are_counted_even_when_they_fail(self):
+        state = {"daily_runs": {"2026-01-01": 9}}
+        bad = {"id": "r", "status": "FAILED", "usageTotalUsd": 0}
+        with patch.object(x_scout.httpx, "post", return_value=_resp(201, {"id": "r"})) as post, \
+                patch.object(x_scout.httpx, "get", return_value=_resp(200, bad)):
+            for _ in range(5):
+                x_scout.apify_run({"q": 1}, 20, state)
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(x_scout.runs_today(state), 3)
+
+    def test_no_cap_by_default(self):
+        with patch.object(x_scout, "MAX_RUNS_PER_DAY", 0):
+            state = {"daily_runs": {x_scout.today_key(): 99}}
+            ok = {"id": "r", "status": "SUCCEEDED", "usageTotalUsd": 0, "defaultDatasetId": "d"}
+            gets = [_resp(200, ok), MagicMock(json=MagicMock(return_value=[{"id": "1"}]))]
+            with patch.object(x_scout.httpx, "post", return_value=_resp(201, {"id": "r"})), \
+                    patch.object(x_scout.httpx, "get", side_effect=gets):
+                items, _ = x_scout.apify_run({"q": 1}, 20, state)
+        self.assertEqual(items, [{"id": "1"}])
+
+
+class CoverageGapTest(unittest.TestCase):
+    def _id(self, dt):
+        from datetime import timezone as tz
+        ms = int(dt.replace(tzinfo=tz.utc).timestamp() * 1000) - 1288834974657
+        return str(ms << 22)
+
+    def test_full_page_newer_than_last_scan_is_a_gap(self):
+        from datetime import datetime as D
+        items = [{"id": self._id(D(2026, 12, 26, 20, m))} for m in range(20)]
+        with patch.object(x_scout, "INGEST_DEPTH", 20):
+            self.assertEqual(x_scout.coverage_gap(items, "2026-12-23T05:30:00+00:00"), "2026-12-26 20:00")
+            self.assertIsNone(x_scout.coverage_gap(items[:19], "2026-12-23T05:30:00+00:00"))
+            self.assertIsNone(x_scout.coverage_gap(items, "2026-12-26T21:00:00+00:00"))
+            self.assertIsNone(x_scout.coverage_gap(items, None))
+
+
 if __name__ == "__main__":
     unittest.main()
