@@ -59,6 +59,22 @@ SCRIPT_VERSION = "2026-12-27.1"
 MAX_SHIFT_SEC = 20
 INDEX_RE = re.compile(r"\b(s\s*&\s*p|s\s+and\s+p|spx|spy|es\b|nasdaq|ndx|qqq|nq\b|dow|djia|russell|iwm)", re.I)
 LEVEL_RE = re.compile(r"\b\d{1,2}(?:,\d{3})+\b|\b\d{4,6}\b|\b\d{2}\s*(?:to|-)\s*\d{4,5}\b")
+_YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
+_RUSSELL_RE = re.compile(r"russell\s*$", re.I)
+
+
+def has_level(q):
+    """An index level in the text: a 4-6 digit number that is not a year
+    (19xx/20xx written without a comma) and not the name "Russell 2000".
+    Found by the 12-27 read: 50 of 86 hits were only a year or Russell 2000."""
+    for m in LEVEL_RE.finditer(q or ""):
+        tok = m.group(0)
+        if _YEAR_RE.match(tok):
+            continue
+        if _RUSSELL_RE.search(q[:m.start()]):
+            continue
+        return True
+    return False
 INDEX_ETFS = ("SPY", "VOO", "IVV", "QQQ", "DIA", "IWM")
 INDEX_SYMBOLS = ("SPX", "^GSPC", "GSPC", "NDX", "^NDX", "DJI", "^DJI", "DJIA", "RUT", "^RUT", "ES", "NQ", "YM", "RTY")
 VID_RE = re.compile(r"(?:v=|youtu\.be/|/shorts/|/live/)([A-Za-z0-9_-]{11})")
@@ -165,6 +181,8 @@ def text_signals(r, transcript_text):
         t = float(tgt)
     except (TypeError, ValueError):
         return out
+    if t <= 0:
+        return out
     out["quote_has_target"] = bool(_target_numbers(q, t)) or any(abs(n - t) / t < 0.02 for n in _numbers(q))
     toks = _tokens(transcript_text)
     qn = _tokens(q)
@@ -195,7 +213,7 @@ def index_fault(r):
     if tk in INDEX_SYMBOLS:        # no price series: never scored, whatever the quote says
         return "index_symbol_no_prices"
     q = r.get("source_verbatim_quote") or r.get("exact_quote") or ""
-    if not INDEX_RE.search(q) or not LEVEL_RE.search(q):
+    if not INDEX_RE.search(q) or not has_level(q):
         return None
     tgt = r.get("target_price")
     if tk in INDEX_ETFS:
@@ -351,13 +369,15 @@ def read_mode(evidence_dir, out, max_minutes=25, db_cache=None):
             by_method.setdefault(m, {})
             by_method[m][st] = by_method[m].get(st, 0) + 1
             sg = text_signals(r, td["text"]) if td is not None else {}
-            b = sig_by_status.setdefault(st, {"rows": 0, "exact_overlap_lt_0.3": 0, "quote_lacks_target": 0,
+            b = sig_by_status.setdefault(st, {"rows": 0, "with_target": 0, "quote_lacks_target": 0,
                                               "words_to_target_gt_60": 0, "any_sign": 0})
             b["rows"] += 1
-            signs = [sg.get("exact_overlap") is not None and sg["exact_overlap"] < 0.3,
-                     sg.get("quote_has_target") is False,
+            b["with_target"] += int(sg.get("quote_has_target") is not None)
+            # exact_overlap is reported but is NOT a sign: exact_quote holds the
+            # row label ("X: Bullish on SPX. target $7600"), not the speaker's words.
+            signs = [sg.get("quote_has_target") is False,
                      (sg.get("words_to_target") or 0) > 60]
-            for key, on in zip(("exact_overlap_lt_0.3", "quote_lacks_target", "words_to_target_gt_60"), signs):
+            for key, on in zip(("quote_lacks_target", "words_to_target_gt_60"), signs):
                 b[key] += int(bool(on))
             b["any_sign"] += int(any(signs))
             w.writerow([r["id"], vid, r.get("ticker"), bool(r.get("shown")), r.get("outcome"),
@@ -409,8 +429,7 @@ def oldrows_mode(evidence_dir, out, since="2026-06-14", max_minutes=25, db_cache
               "has_transcript", "transcript_format", "exact_overlap", "quote_has_target", "words_to_target",
               "quote", "exact_quote"]
     counts = {"rows": 0, "shown": 0, "no_transcript": 0, "with_target": 0, "quote_lacks_target": 0,
-              "quote_lacks_target_shown": 0, "words_to_target_gt_60": 0, "words_to_target_gt_60_shown": 0,
-              "exact_overlap_lt_0.3": 0, "exact_overlap_lt_0.3_shown": 0}
+              "quote_lacks_target_shown": 0, "words_to_target_gt_60": 0, "words_to_target_gt_60_shown": 0}
     formats, stopped = {}, False
     if db_cache:
         cache = json.load(gzip.open(db_cache, "rt") if db_cache.endswith(".gz") else open(db_cache))
@@ -464,8 +483,7 @@ def oldrows_mode(evidence_dir, out, since="2026-06-14", max_minutes=25, db_cache
             if r.get("target_price") is not None:
                 counts["with_target"] += 1
             for key, on in (("quote_lacks_target", sg.get("quote_has_target") is False),
-                            ("words_to_target_gt_60", (sg.get("words_to_target") or 0) > 60),
-                            ("exact_overlap_lt_0.3", sg.get("exact_overlap") is not None and sg["exact_overlap"] < 0.3)):
+                            ("words_to_target_gt_60", (sg.get("words_to_target") or 0) > 60)):
                 counts[key] += int(on)
                 counts[key + "_shown"] += int(on and shown)
             w.writerow([r["id"], r.get("vid"), r.get("ticker"), shown, r.get("outcome"), r.get("target_price"),
