@@ -67,3 +67,30 @@ class PlanKeyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+_p2 = os.path.join(os.path.dirname(__file__), "..", "scripts", "price_bars_yahoo_align_2026_12.py")
+import sys as _sys  # noqa: E402
+_sys.path.insert(0, os.path.dirname(_p2))
+_spec2 = importlib.util.spec_from_file_location("yahoo_align", _p2)
+ya = importlib.util.module_from_spec(_spec2)
+_spec2.loader.exec_module(ya)
+
+
+class AlignPlanTest(unittest.TestCase):
+    def test_only_bars_more_than_3pct_off_and_inside_the_range(self):
+        days = _days(date(2026, 1, 5), 20)
+        ys = ({d: 10.0 for d in days}, [])
+        stored = {d: 10.0 for d in days}
+        stored[days[3]] = 25.0       # x2.5 off
+        stored[days[4]] = 10.2       # 2% off: kept
+        stored[days[19]] = 30.0      # off but outside the range
+        rows = ya.plan_rows(stored, ys, days[0], days[18])
+        self.assertEqual([r[0] for r in rows], [days[3]])
+        self.assertEqual(rows[0][2], 10.0)
+
+    def test_day_without_yahoo_is_left(self):
+        days = _days(date(2026, 1, 5), 5)
+        ys = ({d: 10.0 for d in days if d != days[2]}, [])
+        stored = {d: 25.0 for d in days}
+        self.assertNotIn(days[2], [r[0] for r in ya.plan_rows(stored, ys, days[0], days[-1])])
