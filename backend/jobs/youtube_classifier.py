@@ -3878,13 +3878,6 @@ def _find_prior_prediction_for_revision(
     return prior_id, prior_target
 
 
-# Stored-transcript calls (2026-12-21, Nimrod's pick "link to video, no exact
-# second"): ~19k videos were read from video_transcripts, which keeps plain
-# text only, so no second can be resolved. Such a call is allowed in ONLY when
-# its quote is found word-for-word in that stored transcript; it is stored
-# with source_timestamp_method = STORED_TEXT_METHOD and a NULL second, and the
-# site links to the video itself ("Watch video"). Every other path keeps the
-# hard gate. youtube_timestamp_backfill may still add a real second later.
 # ETF -> lowest stated "price" that can only be its index's level (SPY ~690,
 # S&P ~6,900; QQQ ~600, Nasdaq-100 ~25,000; DIA ~480, Dow ~48,000; IWM ~250,
 # Russell 2000 ~2,500). An ETF has never traded near these levels.
@@ -3901,6 +3894,13 @@ def index_level_on_etf(ticker, target) -> float | None:
     return t if floor is not None and t >= floor else None
 
 
+# Stored-transcript calls (2026-12-21, Nimrod's pick "link to video, no exact
+# second"): ~19k videos were read from video_transcripts, which keeps plain
+# text only, so no second can be resolved. Such a call is allowed in ONLY when
+# its quote is found word-for-word in that stored transcript; it is stored
+# with source_timestamp_method = STORED_TEXT_METHOD and a NULL second, and the
+# site links to the video itself ("Watch video"). Every other path keeps the
+# hard gate. youtube_timestamp_backfill may still add a real second later.
 STORED_TEXT_METHOD = "stored_text"
 STORED_TEXT_TIMING = "none_stored_text"
 _QUOTE_NORM_RE = re.compile(r"[^\w\s]")

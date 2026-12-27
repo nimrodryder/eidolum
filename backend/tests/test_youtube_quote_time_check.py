@@ -79,6 +79,8 @@ class TestReadMode(unittest.TestCase):
             (4, "SPY", None, "https://www.youtube.com/watch?v=Kq3H2RCXJ0z",
              25, "a move back to 75 to 7600 on the S&P by late December", False),
             (5, "AAPL", 300, url, None, "now let us look at the weekly chart of the index", False),
+            (6, "AAPL", 300, "https://youtu.be/cdsCw-Oi8wQ?t=200", 200,
+             "now let us look at the weekly chart of the index", False),
         ]
         for i, tk, tg, u, sec, q, weak in rows:
             cur.execute("""INSERT INTO predictions (id, ticker, target_price, source_url, source_timestamp_seconds,
@@ -98,7 +100,7 @@ class TestReadMode(unittest.TestCase):
                            timeout=180)
         self.assertEqual(p.returncode, 0, p.stderr[-3000:])
         r = json.load(open(os.path.join(out, "read.json")))
-        self.assertEqual(r["status_counts"], {"ok": 1, "apart": 1, "not_placed": 1, "no_second": 1})
+        self.assertEqual(r["status_counts"], {"ok": 2, "apart": 1, "not_placed": 1, "no_second": 1})
         self.assertEqual(r["status_counts_shown"].get("not_placed", 0), 0)      # row 3 is hidden
         rows = {int(x["id"]): x for x in csv.DictReader(open(os.path.join(out, "rows.csv")))}
         self.assertEqual(rows[2]["shift_sec"], "-76")

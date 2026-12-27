@@ -209,7 +209,9 @@ def _read_db(vids, deadline):
     cur.execute(f"""
         SELECT {cols}, ({vis}) AS shown FROM predictions p
         WHERE p.source_type = 'youtube'
-          AND COALESCE(p.transcript_video_id, substring(p.source_url from 'v=([A-Za-z0-9_-]{{11}})')) = ANY(%s)""",
+          AND COALESCE(p.transcript_video_id,
+                       substring(p.source_url from '(?:v=|youtu\\.be/|/shorts/|/live/)([A-Za-z0-9_-]{{11}})'))
+              = ANY(%s)""",
                 (sorted(vids),))
     part1 = [dict(zip(ROW_COLS, r)) for r in cur.fetchall()]
     log(f"part 1 rows read: {len(part1)}")
