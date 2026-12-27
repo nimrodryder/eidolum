@@ -17,7 +17,12 @@ Modes:
       A row marked 'delisted' (index symbols have no prices, so the price job
       marked them) is moved to unresolved + deferred
       'rechecking:index_level_moved', so it is neither shown as a dead stock
-      nor scored before a separate decision. Scored rows (hit / near / miss) are left out and listed: changing
+      nor scored before a separate decision.
+      Side check (v3): a converted target must sit on the call's side of the
+      fund's close on the call date (last price_bars close within 7 days
+      before it): above for bullish, below for bearish. Otherwise, or when no
+      close is found, the row is skipped and listed, never written (found by
+      606886: bullish, but 3,850 was below the S&P at the time). Scored rows (hit / near / miss) are left out and listed: changing
       their target is a re-score, a separate decision.
   apply --out OUT --confirm PLAN_SHA --max-rows N --approved-by MSG_ID
       One transaction: re-reads the rows FOR UPDATE, refuses if any planned
@@ -41,7 +46,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from services import index_level as il  # noqa: E402
 
-SCRIPT_VERSION = "youtube_index_level_fix_2026_12_27 v2"
+SCRIPT_VERSION = "youtube_index_level_fix_2026_12_27 v3"
 PLAN_COLS = ("ticker", "target_price", "outcome", "evaluation_deferred", "evaluation_deferred_reason")
 WRITE_COLS = ("ticker", "target_price", "evaluation_summary", "outcome", "evaluation_deferred",
               "evaluation_deferred_reason")
@@ -198,12 +203,12 @@ def apply(out, confirm, max_rows, approved_by):
     conn = _connect()
     conn.autocommit = False
     cur = conn.cursor()
-    cur.execute(f"SELECT id, {', '.join(PLAN_COLS)}, evaluation_summary, prediction_date FROM predictions "
-                f"WHERE id = ANY(%s) FOR UPDATE", (ids,))
+    cur.execute(f"SELECT id, {', '.join(PLAN_COLS)}, evaluation_summary, prediction_date, direction "
+                f"FROM predictions WHERE id = ANY(%s) FOR UPDATE", (ids,))
     now, extra = {}, {}
     for row in cur.fetchall():
         now[row[0]] = {c: _jsonable(v) for c, v in zip(PLAN_COLS, row[1:1 + len(PLAN_COLS)])}
-        extra[row[0]] = {"evaluation_summary": row[-2], "prediction_date": row[-1]}
+        extra[row[0]] = {"evaluation_summary": row[-3], "prediction_date": row[-2], "direction": row[-1]}
     drift = [c["id"] for c in changes if now.get(c["id"]) != c["before"]]
     if drift or len(now) != len(ids):
         conn.rollback()
@@ -222,8 +227,20 @@ def apply(out, confirm, max_rows, approved_by):
                 skipped.append(f"{c['id']}: no ratio ({month})")
                 continue
             tgt = round(float(c["level"]) * r, 2)
+            cur.execute("SELECT close::float FROM price_bars WHERE ticker = %s AND bar_date <= %s::date "
+                        "AND bar_date >= %s::date - 7 ORDER BY bar_date DESC LIMIT 1",
+                        (c["fund"], e["prediction_date"], e["prediction_date"]))
+            got = cur.fetchone()
+            d = (e["direction"] or "").lower()
+            if got is None:
+                skipped.append(f"{c['id']}: no {c['fund']} close within 7 days before the call date")
+                continue
+            if (d == "bullish" and tgt <= got[0]) or (d == "bearish" and tgt >= got[0]):
+                skipped.append(f"{c['id']}: {d} call, target {tgt:g} is on the wrong side of the {c['fund']} "
+                               f"close {got[0]:g} on the call date")
+                continue
             note = (f"[index_level] stated {float(c['level']):g} on the index = {c['fund']} {tgt:g} "
-                    f"(fund/index ratio {r:.6f}, {month})")
+                    f"(fund/index ratio {r:.6f}, {month}; {c['fund']} close then {got[0]:g})")
         b = c["before"]
         if b["outcome"] == "delisted":
             state = {"outcome": "unresolved", "evaluation_deferred": True, "evaluation_deferred_reason": MOVED_REASON}
