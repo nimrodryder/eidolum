@@ -66,7 +66,7 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-SCRIPT_VERSION = "2026-12-27.1"
+SCRIPT_VERSION = "2026-12-27.2"
 FIX = "target-date-fix"
 HARD_MAX = 120
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
@@ -84,6 +84,8 @@ CLEARED = ("actual_return", "sp500_return", "alpha", "evaluated_at", "evaluation
 # target is wrong but the right number is not settled.
 INPUT_COLS = ("id", "source", "ticker", "direction", "entry", "call_date", "old_target", "new_target",
               "old_end", "new_end", "old_window_days", "old_outcome", "codes", "notes")
+# Optional: ref_price = call-day close from an outside source, used for the side check
+# only when the call has no stored entry (unscored calls). Never written to the database.
 
 
 # ----------------------------------------------------------------- helpers
@@ -189,6 +191,10 @@ def read_input(path, exclude_path):
                 rows.append({**r, "id": i, "action": action})
                 continue
             nt, e = fnum(r["new_target"]), fnum(r["entry"])
+            if e is None:
+                # An unscored call has no stored entry yet; the optional ref_price column
+                # carries the call-day close from an outside source for the side check only.
+                e = fnum(r.get("ref_price") or "")
             ne = r["new_end"].strip() or None
             if nt is None and ne is None:
                 problems.append((i, "nothing to change"))
@@ -198,7 +204,7 @@ def read_input(path, exclude_path):
                 continue
             if nt is not None:
                 if nt <= 0 or e is None:
-                    problems.append((i, "new target not positive or no entry"))
+                    problems.append((i, "new target not positive, or no entry and no ref_price"))
                     continue
                 if (r["direction"] == "bullish" and nt <= e) or (r["direction"] == "bearish" and nt >= e):
                     problems.append((i, f"new target {nt:g} on the wrong side of entry {e:g}"))

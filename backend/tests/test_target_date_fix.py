@@ -82,6 +82,25 @@ class TestInput(unittest.TestCase):
         self.assertIn("exclusion", why[7])
         self.assertIn("before the call day", why[8])
 
+    def test_unscored_rows_use_ref_price_for_the_side_check(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "in_ref.csv")
+        cols = list(COLS) + ["ref_price"]
+        base = dict(BASE[0], entry="", old_outcome="pending", new_end="")
+        rows = [dict(base, id=21, new_target="79000", ref_price="66722"),   # ok
+                dict(base, id=22, new_target="60000", ref_price="66722"),   # wrong side
+                dict(base, id=23, new_target="79000", ref_price="")]        # no entry, no ref
+        with open(p, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=cols)
+            w.writeheader()
+            for r in rows:
+                w.writerow({c: r.get(c, "") for c in cols})
+        ok, problems, _ = fx.read_input(p, _write_excl(d, []))
+        self.assertEqual([r["id"] for r in ok], [21])
+        why = dict(problems)
+        self.assertIn("wrong side", why[22])
+        self.assertIn("no ref_price", why[23])
+
     def test_hard_max(self):
         d = tempfile.mkdtemp()
         many = [dict(BASE[0], id=1000 + k) for k in range(fx.HARD_MAX + 1)]
