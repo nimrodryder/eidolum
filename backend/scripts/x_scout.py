@@ -93,7 +93,19 @@ _LAST_RUN = {"status": None}
 # Per-process actor run outcomes, so a dead actor (every run FAILED, e.g. 410
 # "permanently discontinued") ends the script non-zero instead of reading as
 # a quiet day with 0 tweets (2026-12-19..21 went unnoticed that way).
-RUN_STATS = {"tried": 0, "succeeded": 0, "failed": 0, "last_error": ""}
+RUN_STATS = {"tried": 0, "succeeded": 0, "failed": 0, "last_error": "", "items": 0}
+
+# A run can end SUCCEEDED with no items and a status message saying the actor
+# needs a paid plan (xquik~x-tweet-scraper from 2026-12-24: 170 runs, 0 tweets,
+# 4 days unseen). Such a run counts as failed, so the day is not marked done
+# and no account is marked as scanned.
+_PLAN_BLOCK = re.compile(r"paid (apify )?plan|returned no results|upgrade your (apify )?plan", re.I)
+# Every run succeeding but all of them empty is also a failure (at least this many runs).
+EMPTY_DAY_MIN_RUNS = int(os.environ.get("X_SCOUT_EMPTY_DAY_MIN_RUNS", "10"))
+
+
+def plan_blocked(status_message) -> bool:
+    return bool(_PLAN_BLOCK.search(str(status_message or "")))
 # Discovery / probe / carry-over still send apidojo-style input; the search
 # actor would ignore twitterHandles and run its default query. Ingest only.
 if SEARCH_ACTOR and not INGEST_ONLY:
@@ -248,6 +260,8 @@ def apify_run(payload, est_tweets, state):
             d = httpx.get(f"{APIFY}/actor-runs/{rid}", headers=_APIFY_HEADERS, timeout=15).json()["data"]
             if d["status"] in ("SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"):
                 break
+        if d["status"] == "SUCCEEDED" and plan_blocked(d.get("statusMessage")):
+            d = dict(d, status="PLAN_BLOCKED")
         _LAST_RUN["status"] = d["status"]
         if d["status"] == "SUCCEEDED":
             RUN_STATS["succeeded"] += 1
@@ -264,6 +278,7 @@ def apify_run(payload, est_tweets, state):
             items = httpx.get(f"{APIFY}/datasets/{ds}/items", params={"format": "json"},
                               headers=_APIFY_HEADERS, timeout=90).json()
             items = items if isinstance(items, list) else []
+        RUN_STATS["items"] += len(items)
         return items, usd
     except Exception as e:
         print(f"[scout] apify error: {e}", flush=True)
@@ -344,7 +359,12 @@ def search_input(query, n, template=None):
 
 def actor_broken():
     """True when actor runs were tried and none succeeded."""
-    return RUN_STATS["tried"] > 0 and RUN_STATS["succeeded"] == 0
+    if RUN_STATS["tried"] > 0 and RUN_STATS["succeeded"] == 0:
+        return True
+    if RUN_STATS["succeeded"] >= EMPTY_DAY_MIN_RUNS and RUN_STATS["items"] == 0:
+        RUN_STATS["last_error"] = RUN_STATS["last_error"] or f"{RUN_STATS['succeeded']} runs, 0 items"
+        return True
+    return False
 
 
 def load_tiers():
@@ -746,7 +766,7 @@ def main(live):
     print(f"  candidates in backlog: {sum(1 for r in state['handles'].values() if r.get('status')=='candidate')}")
     print(f"  state: {STATE_PATH} | CSV: {CSV_OUT}")
     print(f"  actor runs: {RUN_STATS['tried']} tried, {RUN_STATS['succeeded']} succeeded, "
-          f"{RUN_STATS['failed']} failed")
+          f"{RUN_STATS['failed']} failed, {RUN_STATS['items']} items")
     if not live:
         print("  [DRY-RUN] No production writes. Local scout state updated (probe results cached, "
               "so the live run won't re-probe/re-spend).")

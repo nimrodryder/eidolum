@@ -64,7 +64,7 @@ class XquikInputTest(unittest.TestCase):
 
 class ActorBrokenTest(unittest.TestCase):
     def setUp(self):
-        x_scout.RUN_STATS.update(tried=0, succeeded=0, failed=0, last_error="")
+        x_scout.RUN_STATS.update(tried=0, succeeded=0, failed=0, last_error="", items=0)
         self.state = {"spend": {}}
         self.p = [patch.object(x_scout, "real_guard_ok", return_value=True),
                   patch.object(x_scout, "spent_today", return_value=0.0),
@@ -106,6 +106,26 @@ class ActorBrokenTest(unittest.TestCase):
 
     def test_no_runs_is_not_broken(self):
         self.assertFalse(x_scout.actor_broken())
+
+    def test_paid_plan_message_counts_as_failed(self):
+        # xquik from 2026-12-24: SUCCEEDED, 0 items, "requires a paid Apify plan"
+        blocked = {"id": "r1", "status": "SUCCEEDED", "usageTotalUsd": 0.0001, "defaultDatasetId": "d",
+                   "statusMessage": "This Actor requires a paid Apify plan. This run returned no results."}
+        with patch.object(x_scout.httpx, "post", return_value=_resp(201, {"id": "r1"})), \
+                patch.object(x_scout.httpx, "get", return_value=_resp(200, blocked)):
+            items, _ = x_scout.apify_run({"q": 1}, 10, self.state)
+        self.assertEqual(items, [])
+        self.assertEqual(x_scout._LAST_RUN["status"], "PLAN_BLOCKED")   # account not marked scanned
+        self.assertTrue(x_scout.actor_broken())
+        self.assertIn("paid", x_scout.RUN_STATS["last_error"])
+
+    def test_many_empty_successes_count_as_broken(self):
+        x_scout.RUN_STATS.update(tried=12, succeeded=12, items=0)
+        self.assertTrue(x_scout.actor_broken())
+        x_scout.RUN_STATS.update(tried=12, succeeded=12, items=3)
+        self.assertFalse(x_scout.actor_broken())
+        x_scout.RUN_STATS.update(tried=3, succeeded=3, items=0, last_error="")
+        self.assertFalse(x_scout.actor_broken())   # a few quiet accounts are normal
 
 
 if __name__ == "__main__":
