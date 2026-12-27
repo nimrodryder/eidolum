@@ -85,6 +85,6 @@ def test_classifier_label_keeps_said_level():
     from jobs.youtube_classifier import _call_label
     idx = {"held": False, "fund": "SPY", "target": 753.23, "level": 7550.0}
     assert ". ".join(_call_label("Gareth Soloway", "bullish", "SPY", 753.23, idx)) == \
-        "Gareth Soloway: Bullish on SPY. target $753.23 (S&P 500 at 7,550)"
+        "Gareth Soloway: Bullish on SPY. target $753.23 (from S&P 500 7,550)"
     assert _call_label("A", "bearish", "AAPL", 150.0, None) == ["A: Bearish on AAPL", "target $150"]
     assert _call_label("A", "bullish", "SPY", None, {"held": True, "level": 7600.0}) == ["A: Bullish on SPY"]

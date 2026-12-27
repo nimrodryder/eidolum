@@ -4387,15 +4387,18 @@ def _classifier_validation_gate(pred, db, stats):
 
 
 def _call_label(channel_name, direction, ticker, target_price, idx=None):
-    """The generated label parts: ["<Channel>: Bullish on SPY", "target $753.23 (S&P 500 at 7,550)"].
+    """The generated label parts: ["<Channel>: Bullish on SPY", "target $753.23 (from S&P 500 7,550)"].
     A converted index level keeps the level as said beside the fund price
     (12-27: "Bullish on SPX. target $7600" was left on rows moved to SPY 753.23)."""
     parts = [f"{channel_name}: {direction.capitalize()} on {ticker}"]
     if target_price is not None:
         parts.append(f"target ${target_price:g}")
         if idx and not idx.get("held") and idx.get("level") is not None and ticker == idx.get("fund"):
-            from services.index_level import level_text
-            parts[-1] = f"target ${target_price:.2f} " + level_text(idx["fund"], idx["level"])
+            # "from", not "at": the reader's one number may be the middle of a
+            # spoken range (PC check 12-27), so the label never claims he said it.
+            from services.index_level import INDEX_NAME
+            name = INDEX_NAME.get(idx["fund"], idx["fund"])
+            parts[-1] = f"target ${target_price:.2f} (from {name} {format(float(idx['level']), ',g')})"
     return parts
 
 
