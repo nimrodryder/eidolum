@@ -4536,14 +4536,42 @@ def insert_youtube_prediction(
         except (ValueError, TypeError):
             target_price = None
 
-    # An index LEVEL said about the S&P / Nasdaq / Dow / Russell but stored on
-    # its ETF ("7,600 on the S&P" -> SPY) is not an ETF price: Bug 4 below
-    # would drop it and score the call on direction only (785833, 2026-12-27).
-    # Such a call is held as being re-checked instead, with the stated level
-    # kept in its note.
-    _index_level = index_level_on_etf(ticker, target_price)
-    if _index_level is not None:
-        target_price = None
+    # An index LEVEL said about the S&P / Nasdaq / Dow / Russell ("7,600 on
+    # the S&P") is not a fund price: Bug 4 below would drop it and score the
+    # call on direction only (785833, 2026-12-27). His decision (card,
+    # 2026-12-27): convert the level to the fund's price with the fund/index
+    # ratio of the call's month, and store the call on the fund (an index
+    # symbol such as SPX has no price series). When that is unclear (plain
+    # "Nasdaq", VOO/IVV, before 2019) the call is held as being re-checked.
+    # INDEX_LEVEL_CONVERT=off restores the hold for every index level.
+    _index_level = None
+    _index_hold_reason = None
+    _index_note = None
+    try:
+        from services.index_level import convert as _convert_index_level
+        _idx = _convert_index_level(ticker, target_price, pred.get("quote") or pred.get("context") or "",
+                                    publish_date)
+    except Exception as _e:                      # never block an insert on this
+        log.warning("[YT-CLASSIFIER] index level check failed: %s", _e)
+        _idx = None
+    if _idx is not None and os.environ.get("INDEX_LEVEL_CONVERT", "on").strip().lower() == "off":
+        if _idx.get("level") is not None:
+            _idx = {"held": True, "reason": "convert_switched_off", "level": _idx["level"]}
+        else:
+            _idx = None
+    if _idx is not None:
+        if _idx["held"]:
+            _index_level = _idx.get("level")
+            _index_hold_reason = _idx.get("reason")
+            target_price = None
+        else:
+            if _idx.get("level") is not None:
+                _index_note = (f"[index_level] stated {_idx['level']:g} on the index = {_idx['fund']} "
+                               f"{_idx['target']:g} (fund/index ratio {_idx['ratio']:.6f}, {_idx['month']})")
+            elif ticker.upper().lstrip("$") != _idx["fund"]:
+                _index_note = f"[index_level] index {ticker} stored on its fund {_idx['fund']}"
+            ticker = _idx["fund"]
+            target_price = _idx["target"]
 
     # Bug 4: best-effort sanity check against a live spot price. If we can
     # see what the stock costs right now and Haiku's target implies more
@@ -4799,16 +4827,21 @@ def insert_youtube_prediction(
         _pred.evaluation_summary = (
             "[gradeable_guard] no gradeable claim (no number, no direction) — "
             "hidden + off scoreboard (not a scored call)")
-    if _index_level is not None:
+    if _index_hold_reason is not None:
         _pred.target_price = None
         _pred.outcome = "unresolved"
         _pred.evaluation_deferred = True
         _pred.evaluation_deferred_reason = "rechecking:index_level_target"
+        _lvl = f"stated level {_index_level:g}" if _index_level is not None else "index call"
         _pred.evaluation_summary = (
-            f"[index_level] stated level {_index_level:g} is an index level, not a {ticker} price; "
+            f"[index_level] {_lvl} on {ticker} could not be converted ({_index_hold_reason}); "
             "held as being re-checked (not scored)")
         if stats is not None:
             stats["index_level_held"] = int(stats.get("index_level_held", 0)) + 1
+    elif _index_note is not None:
+        _pred.evaluation_summary = ((_pred.evaluation_summary + " ") if _pred.evaluation_summary else "") + _index_note
+        if stats is not None:
+            stats["index_level_converted"] = int(stats.get("index_level_converted", 0)) + 1
     if _classifier_validation_gate(_pred, db, stats):
         return _reject("classifier_validation_gate")
     db.add(_pred)
