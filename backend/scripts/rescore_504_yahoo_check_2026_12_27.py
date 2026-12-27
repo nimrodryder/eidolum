@@ -15,6 +15,10 @@ before the plan ran) and are not changed here:
   Yahoo: daily Close (split-adjusted, not dividend-adjusted) on bar_day
     exactly; no value on that day = FAIL.
 
+Version 2 (--all, PREREG2_rescore_504_yahoo_all.md, sha 5437729f…): check B
+covers EVERY kept return-only row, judged one by one with no bar, and
+--exclude drops ids decided by hand before the run (70621 AME).
+
 Input: the plan's rows.csv (rescore_reset_2026_12_27.py plan, v3 at PC HEAD
 f58fcc08; same columns the prereg names, plus a few) and read2's differs.csv
 (only for window_days, which rows.csv does not hold).
@@ -124,7 +128,7 @@ def sample_ids(ids):
     return sorted(random.Random(SEED).sample(ids, min(SAMPLE_N, len(ids))))
 
 
-def run(rows_csv, differs_csv, out, fetch=yahoo_close):
+def run(rows_csv, differs_csv, out, fetch=yahoo_close, all_b=False, exclude=()):
     rows = [r for r in csv.DictReader(open(rows_csv)) if r["kept"] == "True"]
     win = {}
     for d in csv.DictReader(open(differs_csv)):
@@ -132,7 +136,7 @@ def run(rows_csv, differs_csv, out, fetch=yahoo_close):
     by_id = {int(r["id"]): r for r in rows}
     a_ids = sorted(i for i, r in by_id.items() if r["bar_day_outcome"] != r["stored_outcome"])
     b_all = sorted(i for i, r in by_id.items() if r["bar_day_outcome"] == r["stored_outcome"])
-    b_ids = sample_ids(b_all)
+    b_ids = list(b_all) if all_b else sample_ids(b_all)
     res = []
     for i in a_ids:
         r = by_id[i]
@@ -151,14 +155,21 @@ def run(rows_csv, differs_csv, out, fetch=yahoo_close):
     b_res = [x for x in res if x["check"] == "B"]
     b_passed = sum(1 for x in b_res if x["pass"])
     b_need = math.ceil(B_SHARE * len(b_res)) if b_res else 0
-    b_bar = bool(b_res) and b_passed >= b_need
-    b_fail = {x["id"] for x in b_res if not x["pass"]}
-    write = sorted(a_pass + ([i for i in b_all if i not in b_fail] if b_bar else []))
+    if all_b:                      # every row judged on its own; no bar
+        b_need, b_bar = None, None
+        b_keep = [x["id"] for x in b_res if x["pass"]]
+    else:
+        b_bar = bool(b_res) and b_passed >= b_need
+        b_fail = {x["id"] for x in b_res if not x["pass"]}
+        b_keep = [i for i in b_all if i not in b_fail] if b_bar else []
+    excl = set(exclude)
+    write = sorted(i for i in a_pass + b_keep if i not in excl)
     summary = {"kept_rows": len(rows), "A_rows": len(a_ids), "A_pass": len(a_pass),
                "A_fail": [x for x in res if x["check"] == "A" and not x["pass"]],
                "B_population": len(b_all), "B_sample": len(b_res), "B_pass": b_passed, "B_needed": b_need,
                "B_bar_passed": b_bar, "B_fail": [x for x in b_res if not x["pass"]],
-               "write_list_count": len(write), "seed": SEED, "label": "tool-run"}
+               "write_list_count": len(write), "excluded_by_hand": sorted(excl), "mode": "all" if all_b else
+               "sample", "seed": SEED, "label": "tool-run"}
     os.makedirs(out, exist_ok=True)
     json.dump(res, open(os.path.join(out, "results.json"), "w"), indent=1)
     json.dump(summary, open(os.path.join(out, "summary.json"), "w"), indent=1)
@@ -172,11 +183,14 @@ def main():
     ap.add_argument("--rows", required=True)
     ap.add_argument("--differs", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--all", action="store_true", help="version 2: check every return-only row, no sample")
+    ap.add_argument("--exclude", default="", help="comma-separated ids left out by hand (decided before the run)")
     a = ap.parse_args()
     x = os.path.expanduser
     if os.path.exists(os.path.join(x(a.out), "summary.json")):
         sys.exit("OUT already holds a summary.json; use a new folder")
-    print(json.dumps(run(x(a.rows), x(a.differs), x(a.out)), indent=1, default=str))
+    excl = [int(v) for v in a.exclude.split(",") if v.strip()]
+    print(json.dumps(run(x(a.rows), x(a.differs), x(a.out), all_b=a.all, exclude=excl), indent=1, default=str))
 
 
 if __name__ == "__main__":

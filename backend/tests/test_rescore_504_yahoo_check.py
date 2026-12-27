@@ -74,3 +74,15 @@ def test_run_bar_and_write_list():
 
 def test_class_share_symbol():
     assert ych.yahoo_symbol("BRK.B") == "BRK-B" and ych.yahoo_symbol("TSLA") == "TSLA"
+
+
+def test_all_mode_judges_every_row_and_honours_the_hand_exclusion():
+    rows = [_row(1, "miss", "hit"), _row(2, "miss", "hit")] + [_row(100 + k, "hit", "hit") for k in range(50)]
+    rp, dp, out = _files(rows)
+    # A rows first (ids 1, 2), then every B row in id order; 3 B rows lack a Yahoo value
+    vals = iter([100.0, 100.0] + [None if k in (0, 7, 30) else 100.0 for k in range(50)])
+    s = ych.run(rp, dp, out, fetch=lambda t, d: next(vals), all_b=True, exclude=[2])
+    assert (s["mode"], s["B_sample"], s["B_pass"], s["B_bar_passed"]) == ("all", 50, 47, None)
+    write = [int(x) for x in open(os.path.join(out, "write_ids.txt")).read().split()]
+    assert 2 not in write and 1 in write and len(write) == 1 + 47
+    assert not {100, 107, 130} & set(write)
