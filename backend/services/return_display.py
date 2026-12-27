@@ -21,23 +21,26 @@ Display bounds that remain (real-world, not arbitrary):
   - an ABSOLUTE backstop at +/-2000% catches anything corrupt that slips the
     entry-tolerance check → treated as untrustworthy → "—".
 
-Splits (2026-12-26): price_bars holds some tickers unadjusted around a split
-(the table's closes jump by the split factor). A raw ref-vs-eval comparison
-then shows the split as the move: SITM (3:1 on 2026-12-07) showed -49.6% on a
-call that was a hit at about +51%. Every lasting, split-sized jump between the
-call and the evaluation is now taken out (the eval close is put back at the
-call's scale) when the split table lists it. A jump the table does not list:
-  * a rise of 5x or more (an unlisted reverse split, e.g. 1:15) is taken out:
-    a real one-day rise of that size that lasts is far rarer than a missing
-    reverse split in the table (LSTA showed +1,983% where Yahoo shows +39%);
-  * anything else (a drop of a third, a half, ...) is kept as a REAL move:
-    biotech crashes have exactly those sizes, and blanking them hid correct
-    losses (Yahoo check 2026-12-26: 3 of 5 forecasters moved wrongly) ...
-  * ... unless the stored verdict decides it: on a hit, when one reading
-    gains and the other loses, the gain is shown (SITM 3:1, missing from the
-    table: -49.6% on a hit, +51% after).
+Splits (2026-12-26, rule v3 after two Yahoo checks): price_bars holds some
+tickers unadjusted around a split (the table's closes jump by the split
+factor). A raw ref-vs-eval comparison then shows the split as the move: SITM
+(3:1 on 2026-12-07) showed -49.6% on a call that was a hit at about +51%.
+For the lasting, split-sized jumps between the call and the evaluation:
+  * the eval close is put back at the call's scale for a jump the split table
+    lists (by the table's own factor) and for an unlisted rise of 5x or more
+    (an unlisted reverse split; by the nearest whole split factor);
+  * any other unlisted jump (a drop of a third, a half, ...) is a REAL move
+    (biotech crashes have exactly those sizes) unless the stored verdict
+    decides it: on a hit, when one reading gains and the other loses, the
+    gain is shown (SITM 3:1, missing from the table);
+  * nothing is taken out, and the value is shown exactly as before, when the
+    window also holds another lasting move of 45% or more that is not
+    split-sized, or split-sized jumps in both directions: the table then
+    holds a stretch at another scale that comes back (a feed fault), and the
+    raw ref-vs-eval reading is already on one scale. Yahoo check 2026-12-27:
+    CAN/MBRX/OPAD (listed reverse split plus such a stretch) and NONOF/PROK/
+    RSMDF/BKGFY moved from right to wrong under rule v2.
 A window with no split-sized jump is shown exactly as before.
-
 price_bars ONLY — no paid API calls.
 """
 from __future__ import annotations
@@ -57,7 +60,7 @@ SPLIT_TOL = 0.03
 SPLIT_LISTED_DAYS = 4          # split table date within this many days of the jump
 REVERSE_MIN = 5.0              # an unlisted rise this large (x, within SPLIT_TOL) counts as a reverse split
 _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
-_JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio close/prev)])
+_JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio)] split jumps, [bar_date] other lasting big moves)
 _JUMP_CHUNK = 200              # tickers per jump query
 _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
 _HIT = ("hit", "correct")
@@ -104,7 +107,22 @@ def _split_jumps(db, tickers) -> dict:
     miss = [t for t in want if t not in _JUMP_CACHE or now - _JUMP_CACHE[t][0] > _JUMP_TTL]
     for i in range(0, len(miss), _JUMP_CHUNK):
         _load_jumps(db, miss[i:i + _JUMP_CHUNK], now)
-    return {t: _JUMP_CACHE.get(t, (0, []))[1] for t in want}
+    return {t: _JUMP_CACHE.get(t, (0, [], []))[1] for t in want}
+
+
+def _other_moves(db, tickers) -> dict:
+    """{ticker: [bar_date]} of lasting day-over-day moves of 45% or more that
+    are not split-sized (same query and cache as _split_jumps)."""
+    _split_jumps(db, tickers)
+    return {t: _JUMP_CACHE.get(t, (0, [], []))[2] for t in sorted({t for t in tickers if t})}
+
+
+def _lasting(close, next_close) -> bool:
+    try:
+        n = float(next_close) if next_close is not None else None
+    except (TypeError, ValueError):
+        n = None
+    return not (n and n > 0 and float(close) > 0) or 0.8 <= n / float(close) <= 1.25
 
 
 def _load_jumps(db, miss, now) -> None:
@@ -114,6 +132,7 @@ def _load_jumps(db, miss, now) -> None:
     from sqlalchemy import text as _t
     if miss:
         found = {t: [] for t in miss}
+        other = {t: [] for t in miss}
         try:
             with db.begin_nested():
                 rows = db.execute(_t("""
@@ -130,13 +149,15 @@ def _load_jumps(db, miss, now) -> None:
                 r = split_ratio(pv, c, nx)
                 if r:
                     found.setdefault(tk, []).append((_as_date(d), r))
+                elif _lasting(c, nx):
+                    other.setdefault(tk, []).append(_as_date(d))
         except Exception:
             _JUMP_FAILURES += 1
             return
         if len(_JUMP_CACHE) > 50000:
             _JUMP_CACHE.clear()
         for t in miss:
-            _JUMP_CACHE[t] = (now, sorted(found.get(t, [])))
+            _JUMP_CACHE[t] = (now, sorted(found.get(t, [])), sorted(other.get(t, [])))
 
 
 def _listed_splits(db, tickers) -> dict:
@@ -159,38 +180,56 @@ def _listed_splits(db, tickers) -> dict:
     return out
 
 
-def _is_listed(jump_day, ratio, listed) -> bool:
+def _listed_factor(jump_day, ratio, listed):
+    """The split table's own price factor (new close / old close) for a jump it
+    lists, else None."""
     for d, f in listed:
         if d and abs((d - jump_day).days) <= SPLIT_LISTED_DAYS and abs((1.0 / ratio) / f - 1) <= SPLIT_TOL:
-            return True
-    return False
+            return 1.0 / f
+    return None
 
 
-def split_factors(inside, listed):
+def _is_listed(jump_day, ratio, listed) -> bool:
+    return _listed_factor(jump_day, ratio, listed) is not None
+
+
+def _snap(r):
+    """The nearest whole split factor (or its inverse) for a split-sized ratio."""
+    j = 1.0 / r if r < 1 else r
+    f = min(SPLIT_FACTORS, key=lambda x: abs(j / x - 1))
+    return f if r >= 1 else 1.0 / f
+
+
+def split_factors(inside, listed, others=()):
     """(factor to take out, factor the verdict may settle) for the jumps in a
-    window. Listed jumps and unlisted rises of REVERSE_MIN x or more are taken
-    out; other unlisted jumps are real moves unless a verdict settles them."""
+    window (module docstring, rule v3). others: dates of other lasting big
+    moves inside the window."""
+    if not inside or others:
+        return 1.0, 1.0
+    if any(r > 1 for _d, r in inside) and any(r < 1 for _d, r in inside):
+        return 1.0, 1.0  # a stretch at another scale that comes back: one scale already
     take, maybe = 1.0, 1.0
     for d, r in inside:
-        if _is_listed(d, r, listed) or r >= REVERSE_MIN * (1 - SPLIT_TOL):
-            take *= r
+        f = _listed_factor(d, r, listed)
+        if f is not None:
+            take *= f
+        elif r >= REVERSE_MIN * (1 - SPLIT_TOL):
+            take *= _snap(r)
         else:
-            maybe *= r
+            maybe *= _snap(r)
     return take, maybe
 
 
-def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1) -> Optional[float]:
+def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=()) -> Optional[float]:
     """Display value with lasting split-sized jumps in (d0, d1] handled (module docstring)."""
     inside = [(d, r) for d, r in jumps if d and d0 < d <= d1]
-    if not inside:
-        val = _display_from_closes(direction, entry, ref, ev)
-    else:
-        take, maybe = split_factors(inside, listed)
-        val = _display_from_closes(direction, entry, ref, ev / take if ev else ev)
-        if maybe != 1.0 and outcome in _HIT:
-            b = _display_from_closes(direction, entry, ref, ev / (take * maybe) if ev else ev)
-            if val is not None and b is not None and (val > 0) != (b > 0) and min(val, b) < 0:
-                val = max(val, b)  # a right call: the reading that shows a gain
+    oth = [d for d in (others or ()) if d and d0 < d <= d1]
+    take, maybe = split_factors(inside, listed, oth)
+    val = _display_from_closes(direction, entry, ref, ev / take if ev else ev)
+    if maybe != 1.0 and outcome in _HIT:
+        b = _display_from_closes(direction, entry, ref, ev / (take * maybe) if ev else ev)
+        if val is not None and b is not None and (val > 0) != (b > 0) and min(val, b) < 0:
+            val = max(val, b)  # a right call: the reading that shows a gain
     return val
 
 
@@ -247,8 +286,9 @@ def verified_true_return(
     tk = ticker.upper()
     jumps = _split_jumps(db, [tk]).get(tk, [])
     listed = _listed_splits(db, [tk]).get(tk, []) if jumps else []
+    others = _other_moves(db, [tk]).get(tk, []) if jumps else []
     return _pick(direction, entry, ref, ev, outcome, jumps, listed,
-                 _as_date(prediction_date), _as_date(eval_date))
+                 _as_date(prediction_date), _as_date(eval_date), others)
 
 
 def _coin_priced(ticker) -> bool:
@@ -343,9 +383,10 @@ def verified_true_returns_batch(db, items) -> dict:
     jumps = _split_jumps(db, eq_tks) if eq_tks else {}
     with_jumps = [t for t, j in jumps.items() if j]
     listed = _listed_splits(db, with_jumps) if with_jumps else {}
+    others = _other_moves(db, with_jumps) if with_jumps else {}
     for key, (direction, entry, tk, outcome, d0, d1) in meta.items():
         out[key] = _pick(direction, entry, closes.get((key, "ref")), closes.get((key, "eval")),
-                         outcome, jumps.get(tk, []), listed.get(tk, []), d0, d1)
+                         outcome, jumps.get(tk, []), listed.get(tk, []), d0, d1, others.get(tk, []))
     return out
 
 

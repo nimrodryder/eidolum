@@ -182,3 +182,56 @@ class BiggestCallsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RuleV3Test(unittest.TestCase):
+    """Yahoo check 2026-12-27: a listed or 5x jump next to a stretch at another
+    scale that comes back must not be 'fixed' (the raw reading is one scale)."""
+
+    def setUp(self):
+        rd._JUMP_CACHE.clear()
+
+    def _one(self, db, outcome="hit", direction="bullish", tk="CAN"):
+        return rd.verified_true_returns_batch(db, [
+            (1, tk, direction, 1.0, date(2026, 1, 5), date(2026, 12, 8), 365, outcome)])[1]
+
+    def test_listed_reverse_split_with_a_stretch_drop_that_is_not_split_sized(self):
+        # history adjusted at 1.0; a nominal stretch from 11-20 at /1.8 (not split-sized,
+        # lasting); back x25-ish at the listed reverse split: raw 1.0 -> 1.28 is right
+        db = _Db({("CAN", date(2026, 1, 5)): 1.0, ("CAN", date(2026, 12, 8)): 1.28},
+                 jumps=[("CAN", date(2026, 11, 20), 0.55, 1.0, 0.56),
+                        ("CAN", date(2026, 12, 4), 1.25, 0.05, 1.26)],
+                 listed=[("CAN", date(2026, 12, 4), 1, 25)])
+        self.assertAlmostEqual(self._one(db), 28.0, places=1)
+        rd._JUMP_CACHE.clear()
+        self.assertAlmostEqual(self._one(db, outcome="miss"), 28.0, places=1)
+
+    def test_split_sized_jumps_both_ways(self):
+        # /25 then x25 (the stretch is split-sized too): one scale already
+        db = _Db({("CAN", date(2026, 1, 5)): 1.0, ("CAN", date(2026, 12, 8)): 0.43},
+                 jumps=[("CAN", date(2026, 6, 1), 0.04, 1.0, 0.041),
+                        ("CAN", date(2026, 10, 20), 1.0, 0.04, 1.01)],
+                 listed=[("CAN", date(2026, 10, 20), 1, 25)])
+        self.assertAlmostEqual(self._one(db, outcome="miss"), -57.0, places=1)
+
+    def test_unlisted_5x_rise_next_to_another_big_move_is_left(self):
+        db = _Db({("NONOF", date(2026, 1, 5)): 1.0, ("NONOF", date(2026, 12, 8)): 1.05},
+                 jumps=[("NONOF", date(2026, 3, 2), 10.0, 1.0, 10.1),
+                        ("NONOF", date(2026, 3, 9), 6.0, 10.2, 6.1)])
+        self.assertAlmostEqual(self._one(db, tk="NONOF"), 5.0, places=1)
+
+    def test_a_one_day_spike_does_not_block(self):
+        # a spike that comes back the next day is not a stretch: the listed split still counts
+        db = _Db({("SITM", D0): 268.0, ("SITM", D1): 135.2},
+                 jumps=[("SITM", SPLIT_DAY, 135.0, 405.0, 136.0),
+                        ("SITM", date(2026, 11, 2), 500.0, 300.0, 301.0)],
+                 listed=[("SITM", SPLIT_DAY, 3, 1)])
+        got = rd.verified_true_returns_batch(db, [(1, "SITM", "bullish", 268.0, D0, D1, 80, "miss")])[1]
+        self.assertAlmostEqual(got, 51.34, places=1)
+
+    def test_listed_factor_is_the_tables_own(self):
+        # jump 1/2.04 on the split day (real -2% that day) with a listed 2:1: take out 2, keep the -2%
+        db = _Db({("ABC", D0): 100.0, ("ABC", D1): 49.0},
+                 jumps=[("ABC", SPLIT_DAY, 49.0, 100.0, 49.5)], listed=[("ABC", SPLIT_DAY, 2, 1)])
+        got = rd.verified_true_returns_batch(db, [(1, "ABC", "bullish", 100.0, D0, D1, 80, "miss")])[1]
+        self.assertAlmostEqual(got, -2.0, places=1)
