@@ -302,11 +302,23 @@ class RuleV5Test(unittest.TestCase):
                  jumps=[("VRNT", sd, 47.0, 71.0, 47.2)], listed=[("VRNT", sd, 1963, 1000)])
         self.assertAlmostEqual(self._one(db, "VRNT", 60.0, d0, d1, "miss"), -19.66, places=1)
 
-    def test_clean_split_ratio(self):
-        for f in (3, 2, 1.5, 1.25, 1 / 8, 0.08, 0.05, 0.04, 1 / 3, 2 / 3, 0.1, 0.2, 100):
-            self.assertTrue(rd._clean_split_ratio(f), f)
-        for f in (1.963, 1.41, 0.709, 1.1, 0.95):
-            self.assertFalse(rd._clean_split_ratio(f), f)
+    def test_split_ratio_class(self):
+        plain = (3, 2, 3 / 2, 5 / 4, 4 / 3, 6 / 5, 8 / 5, 7 / 4, 10, 100, 150,
+                 1 / 8, 2 / 25, 1 / 20, 1 / 25, 1 / 3, 2 / 3, 3 / 4, 5 / 6, 1 / 35, 1 / 150,
+                 1 / 12.5, 3.0000001, 0.33333334)
+        for f in plain:
+            self.assertEqual(rd._split_ratio_class(f), "plain", f)
+        for f in (21 / 20, 11 / 10, 20 / 21, 1.15):
+            self.assertEqual(rd._split_ratio_class(f), "small", f)
+        for f in (1.963, 1.41, 1 / 1.41, 2.37, 0.0):
+            self.assertEqual(rd._split_ratio_class(f), "other", f)
+
+    def test_stock_dividend_in_the_window_does_not_block_v5(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", sd, 130.09, 472.50, 130.5)],
+                 listed=[("SITM", sd, 3, 1), ("SITM", date(2026, 3, 2), 21, 20)])
+        self.assertAlmostEqual(self._one(db, "SITM", 340.0, d0, d1), 14.97, places=1)
 
     def test_another_big_move_in_the_window_leaves_it_to_v4(self):
         d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)

@@ -68,6 +68,7 @@ _JUMP_CHUNK = 200              # tickers per jump query
 _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
 _HIT = ("hit", "correct")
 _V5 = True                     # rule v5 on (scripts/split_v5_check_readonly.py compares with it off)
+_V5_RATIO_GUARD = True   # v5.2: only plain split ratios (see _split_ratio_class); False = v5 as read in v5r1
 
 
 def split_ratio(prev_close, close, next_close=None) -> Optional[float]:
@@ -219,19 +220,29 @@ def _snap(r):
     return f if r >= 1 else 1.0 / f
 
 
-def _clean_split_ratio(f):
-    """True when a listed ratio is a real split's ratio: f or 1/f within 1% of
-    a quarter step of at least 1.25 (5:4, 3:2, 2:1, 3:1, 1:8, 1:12.5 ...).
-    Spin-offs and other adjustments that the split table also lists come out
-    as ratios like 1.963 (VRNT 2021-02-02, Cognyte) or 1.41 (VGR 2021-12-30,
-    Douglas Elliman): the holder kept a real loss on the price, so v5 must
-    not take them out (v5r1, 12-27: it turned a -19.7% miss into +57.7%)."""
-    for g in (f, 1.0 / f):
-        if g >= 1.2:
-            n = round(g * 4)
-            if n >= 5 and abs(g - n / 4.0) <= 0.01 * g:
-                return True
-    return False
+def _split_ratio_class(f):
+    """'small', 'plain' or 'other' for a ratio the split table lists.
+
+    small: under 1.2 either way (stock dividends such as 21:20 or 11:10). Rule
+           v4 never takes them out (no 45% jump fits them), so v5 skips them.
+    plain: within 0.2% of p/q with q <= 10, either way (3:2, 5:4, 4:3, 6:5,
+           2:1, 1:8, 1:12.5 = 2:25 ...). The table stores whole numerator and
+           denominator for real splits, so 0.2% is only float noise.
+    other: anything else, e.g. spin-offs the table also lists: VRNT 1.963 on
+           2021-02-02 (Cognyte, distributed 2021-02-01) and VGR 1.41 on
+           2021-12-30 (Douglas Elliman, 1 for 2). The holder kept a real price
+           loss there, so v5 must not take them out (v5r1, 12-27: it turned a
+           -19.7% miss into +57.7%); the window goes to v4."""
+    if not f or f <= 0:
+        return "other"
+    r = max(f, 1.0 / f)
+    if r < 1.2:
+        return "small"
+    for q in range(1, 11):
+        p = round(r * q)
+        if p > q and abs(r - p / q) <= 0.002 * r:
+            return "plain"
+    return "other"
 
 
 def _confirmed_listed(inside, listed, moves):
@@ -252,8 +263,11 @@ def _confirmed_listed(inside, listed, moves):
     for sd, f in sorted(listed):
         if not sd or not f or f <= 0 or f == 1:
             continue
-        if not _clean_split_ratio(f):
-            return []                                 # not a plain split: leave it to v4
+        kind = _split_ratio_class(f) if _V5_RATIO_GUARD else "plain"
+        if kind == "small":
+            continue                                  # v4 never takes these out either
+        if kind != "plain":
+            return []                                 # spin-off or other: leave it to v4
         want = math.log(1.0 / f)                      # expected log price move
         best = None
         for d, r in cand:

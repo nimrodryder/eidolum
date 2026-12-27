@@ -1,4 +1,15 @@
-"""READ ONLY. Split rule v5 (services/return_display) against Yahoo, before merge.
+"""READ ONLY. Split rule v5.2 (services/return_display) against Yahoo, before merge.
+
+v5.2 run (after v5r1, 12-27): v5.2 = v5 plus the ratio guard (only plain
+split ratios are taken out; spin-offs such as VRNT 1.963 / VGR 1.41 go to
+v4; ratios under 1.2 such as 21:20 stock dividends are skipped). Each call is
+computed three ways: v4, v5 (guard off, as read in v5r1) and v5.2. The bar
+judges v5.2 against v4; v5 is shown beside it only to list what the guard
+changes. Bar check (4) is a REPORT, not pass/fail: changed calls Yahoo cannot
+decide where v5.2 moves the shown return away from the stored return (the
+verdict's own number); each is explained by hand before any merge ask.
+The split table's ratios are counted by class (small / plain / other) and
+every 'other' row is written to OUT/ratios_other.csv (PC only).
 
     python3 scripts/split_v5_check_readonly.py OUT --regress regress_ids.txt \
         --yahoo-dir YDIR [--files-only] [--check-connection] [--no-yahoo] [--deadline-min 25]
@@ -53,6 +64,9 @@ PASS only if
  (2) of changed calls Yahoo decides, v5 disagrees on at most 2% (at most 1 when fewer than 50 are decided);
  (3) no regress id that agreed with Yahoo under v4 disagrees under v5.
 agree = |shown - Yahoo| <= max(3, 10% of |Yahoo|); dash vs number = disagree; Yahoo undecided is not counted.
+(v5.2 run) "v5" in (1)-(3) means v5.2, the rule to be merged. Check (4), REPORT only, each row explained by hand
+before a merge ask: changed calls Yahoo cannot decide where v5.2 is further from the stored return than v4
+(|v5.2 - stored| > max(3, 10% of |stored|) while |v4 - stored| is within it).
 """
 
 
@@ -293,10 +307,20 @@ def main(argv=None):
     from services import return_display as rd
 
     t0 = time.time()
-    split_days = {}
-    for sym, d in db.execute(text("SELECT UPPER(symbol), date FROM fmp_splits WHERE date IS NOT NULL")).fetchall():
+    split_days, ratio_cls, ratio_other = {}, Counter(), []
+    for sym, d, nu, de in db.execute(text(
+            "SELECT UPPER(symbol), date, numerator, denominator FROM fmp_splits WHERE date IS NOT NULL")).fetchall():
         split_days.setdefault(sym, []).append(as_d(d))
+        f = (float(nu) / float(de)) if nu and de else 0.0
+        k = rd._split_ratio_class(f)
+        ratio_cls[k] += 1
+        if k == "other":
+            ratio_other.append((sym, as_d(d), nu, de, round(f, 6)))
     db.rollback()
+    with open(os.path.join(a.out, "ratios_other.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["ticker", "date", "numerator", "denominator", "ratio"])
+        w.writerows(sorted(ratio_other))
     names = sorted(split_days)
     print(f"split table: {sum(len(v) for v in split_days.values())} rows on {len(names)} tickers "
           f"({time.time() - t0:.0f}s)", flush=True)
@@ -329,7 +353,7 @@ def main(argv=None):
           f"regress ids found visible+scored {len(found_rg)} of {len(regress)}", flush=True)
 
     items = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]) for r in rows]
-    old, new, partial = {}, {}, False
+    old, new, raw5, partial = {}, {}, {}, False
     rd._JUMP_CACHE.clear()
     t0 = time.time()
     for i in range(0, len(items), CHUNK):
@@ -340,6 +364,9 @@ def main(argv=None):
         rd._V5 = False
         old.update(rd.verified_true_returns_batch(db, part))
         rd._V5 = True
+        rd._V5_RATIO_GUARD = False
+        raw5.update(rd.verified_true_returns_batch(db, part))
+        rd._V5_RATIO_GUARD = True
         new.update(rd.verified_true_returns_batch(db, part))
         db.rollback()
         print(f"  returns {min(i + CHUNK, len(items))}/{len(items)} ({time.time() - t0:.0f}s)", flush=True)
@@ -352,7 +379,10 @@ def main(argv=None):
 
     done = [pid for pid in meta if pid in old]
     ch = sorted(pid for pid in done if changed(pid))
-    want = sorted(set(ch) | (found_rg & set(done)))
+
+    guard_diff = [pid for pid in done if (raw5.get(pid) is None) != (new.get(pid) is None)
+                  or (raw5.get(pid) is not None and abs(raw5[pid] - new[pid]) > 0.005)]
+    want = sorted(set(ch) | (found_rg & set(done)) | set(guard_diff))
     tks = sorted({meta[p][1].upper() for p in want})
     listed = rd._listed_splits(db, tks) if tks else {}
     jumps = rd._split_jumps(db, tks) if tks else {}
@@ -380,6 +410,7 @@ def main(argv=None):
         out.append({
             "id": pid, "ticker": tk, "direction": di, "outcome": oc, "prediction_date": d0, "evaluation_date": d1,
             "stored_return": None if ar is None else round(float(ar), 2), "v4_shown": o, "v5_shown": n,
+            "v5_noguard_shown": raw5.get(pid),
             "yahoo": yr, "v4_agrees": agree(o, yr), "v5_agrees": agree(n, yr), "changed": pid in set(ch),
             "regress": pid in found_rg,
             "listed_in_window": " ".join(f"{d}:{round(f, 4)}" for d, f in inside(listed.get(tk.upper(), []))),
@@ -398,6 +429,10 @@ def main(argv=None):
     bad = [r for r in dec if r["v5_agrees"] is False]
     rg_worse = [r for r in out if r["regress"] and r["v4_agrees"] is True and r["v5_agrees"] is False]
     lim = 1 if len(dec) < 50 else 0.02 * len(dec)
+    away = [r for r in chg if r["yahoo"] is None and agree(r["v4_shown"], r["stored_return"]) is True
+            and agree(r["v5_shown"], r["stored_return"]) is False]
+    in_cand = {(r[1] or "").upper() for r in rows}
+    other_in = [o for o in ratio_other if o[0] in in_cand]
     verdict = "PASS" if (not worse and len(bad) <= lim and not rg_worse and not partial) else "FAIL"
     if chg and not dec:
         verdict = "UNDECIDED (Yahoo decides none of the changed calls; not a pass)"
@@ -414,11 +449,21 @@ def main(argv=None):
          f"BAR (2) v5 disagrees with Yahoo: {len(bad)} of {len(dec)} decided (limit {lim:g})",
          f"BAR (3) regress ids made worse: {len(rg_worse)} (regress ids found {len(found_rg)} of {len(regress)})",
          f"VERDICT {verdict}",
+         f"CHECK (4) REPORT: undecided changed calls moved away from the stored return: {len(away)}",
+         f"split table ratios by class: {dict(ratio_cls)}; 'other' rows on candidate tickers {len(other_in)} "
+         f"(all 'other' rows in ratios_other.csv, PC only)",
+         f"calls where the guard changes the result (v5 vs v5.2): {len(guard_diff)}",
          "regress ids (id ticker outcome v4 v5 Yahoo stored | listed | split-sized | other moves):"]
     fmt = lambda r: (f"  {r['id']} {r['ticker']} {r['outcome']} {r['prediction_date']}..{r['evaluation_date']} "  # noqa: E731
-                     f"v4 {r['v4_shown']} v5 {r['v5_shown']} Yahoo {r['yahoo']} stored {r['stored_return']} | "
+                     f"v4 {r['v4_shown']} v5.2 {r['v5_shown']} v5 {r['v5_noguard_shown']} Yahoo {r['yahoo']} stored {r['stored_return']} | "
                      f"{r['listed_in_window']} | {r['split_sized_jumps']} | {r['other_big_moves']}")
     L += [fmt(r) for r in out if r["regress"]]
+    L.append(f"check (4) moved away from stored ({len(away)}):")
+    L += [fmt(r) for r in away]
+    L.append(f"'other' ratios on candidate tickers ({len(other_in)}), first 40: ticker date ratio")
+    L += [f"  {o[0]} {o[1]} {o[4]}" for o in other_in[:40]]
+    L.append(f"guard changes (v5 vs v5.2) ({len(guard_diff)}):")
+    L += [fmt(r) for r in out if r["id"] in set(guard_diff)]
     L.append(f"made worse ({len(worse)}):")
     L += [fmt(r) for r in worse]
     L.append(f"v5 disagrees with Yahoo ({len(bad)}), first 60:")
