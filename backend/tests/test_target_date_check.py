@@ -84,6 +84,37 @@ class TestWindow(unittest.TestCase):
         self.assertIsNone(tdc.window_verdict("2028 earnings will be huge", date(2026, 1, 5), date(2026, 4, 5))[0])
 
 
+class TestXWindowV2(unittest.TestCase):
+    C = date(2026, 6, 15)
+
+    def v(self, text, end, target=None):
+        return tdc.window_verdict(text, self.C, end, "x", target)[0]
+
+    def test_option_expiry_is_the_time(self):
+        self.assertEqual(self.v("$INTC Swing 7/2 150C if we re-test 119-121", date(2026, 9, 13)), "window_mismatch")
+        self.assertIsNone(self.v("$INTC Swing 7/2 150C if we re-test 119-121", date(2026, 7, 2)))
+        self.assertEqual(self.v("Monthly idea 110C for 7/10 is the best above 94", date(2026, 9, 13)), "window_mismatch")
+
+    def test_event_day_and_past_remark_are_not_deadlines(self):
+        self.assertIsNone(self.v("Earnings on Wednesday set the next leg. SOXX closed down this week.", date(2026, 9, 13)))
+        self.assertIsNone(self.v("I believe it is priced for bad news. Apr 29 just needs to show no cracks.",
+                                 date(2026, 9, 13)))
+        self.assertIsNone(self.v("No changes to the chart first posted in March", date(2026, 9, 13)))
+
+    def test_only_the_targets_own_sentence_when_the_target_is_said(self):
+        text = "This could 10x within the next three years.  My next upside target sits at $17.41 if it holds."
+        self.assertIsNone(self.v(text, date(2026, 9, 13), target=17.41))
+        self.assertEqual(self.v("Target: $260-$300  Timeline: 2027-2028", date(2026, 9, 13), target=260),
+                         "window_mismatch")
+
+    def test_spans(self):
+        self.assertEqual(self.v("I expect a drop to 78k, could take 1 week or 3", date(2026, 9, 13)), "window_mismatch")
+        self.assertIsNone(self.v("I expect a drop to 78k, could take 1-3 weeks", date(2026, 7, 1)))
+
+    def test_youtube_reading_unchanged(self):
+        self.assertIsNone(tdc.window_verdict("7/2 150C", self.C, date(2026, 9, 13))[0])
+
+
 class TestIntake(unittest.TestCase):
     def pred(self, **kw):
         p = SimpleNamespace(target_price=None, ticker="HNST", entry_price=None, direction="bullish",

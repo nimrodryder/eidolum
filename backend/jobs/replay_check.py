@@ -355,7 +355,7 @@ def check_target_date(db, collect: list | None = None, deadline: float | None = 
              sector) in chunk:
             checked[st] += 1
             coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
-            row = {"target": tg, "entry": entry, "direction": d, "quote": quote, "is_coin": coin,
+            row = {"target": tg, "entry": entry, "direction": d, "quote": quote, "is_coin": coin, "source": st,
                    "call_date": pdate.date() if hasattr(pdate, "date") else pdate,
                    "scored_end": edate.date() if hasattr(edate, "date") else edate}
             try:

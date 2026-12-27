@@ -44,6 +44,7 @@ import re
 from datetime import date, datetime, timedelta
 
 WINDOW_TOL_DAYS = 14          # the measure's rule: >14 days from the time said is wrong
+X_WINDOW_V2 = True            # X posts read with the version-2 rules (window_verdict source="x")
 PRICE_LO, PRICE_HI = 0.1, 20.0  # a said price counts as a level for the stock only within these multiples of the entry
 
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
@@ -276,14 +277,115 @@ def stated_windows(text: str | None, call_date) -> list[tuple[date, date, str]]:
     return out
 
 
-def window_verdict(text: str | None, call_date, scored_end) -> tuple[str | None, list]:
+# ── X posts (version 2, 12-27) ──────────────────────────────────────────────
+# Version 1 failed on X (1 of 4 caught, 4 of 46 false alarms): it missed option
+# expiry dates and read event dates and past remarks in long posts as deadlines.
+_OPT_DATE_FIRST = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/\d{2,4})?\s+\$?\d+(?:\.\d+)?\s*(?:c|p|calls?|puts?)\b", re.I)
+_OPT_STRIKE_FIRST = re.compile(r"\b\$?\d+(?:\.\d+)?\s*(?:c|p|calls?|puts?)\s+(?:for|exp(?:iring|iry|\.)?|expiration)?\s*"
+                               r"(\d{1,2})/(\d{1,2})\b", re.I)
+_OPT_FRIDAY = re.compile(r"\b(?:fri(?:day)?|this week'?s?|weekly)\s+(?:expiration|expiry|exp)\b|\b0dte\b", re.I)
+_EVENT = re.compile(r"\b(?:earnings|reports?|reporting|er\b|fomc|cpi|ppi|jobs report|meeting|conference|"
+                    r"needs? to show|print|guidance|ipo|launch(?:es)?|deployment)\b", re.I)
+_FORECAST_CUE = re.compile(r"\b(?:will|won'?t|expect\w*|anticipat\w*|target\w*|tp\d?|pt|by|see you|going to|gonna|"
+                           r"to hit|hit|should|could|until|till|within|next|over the|in the|eoy|year[- ]end|end of|"
+                           r"timeline|before|deadline|horizon|is a \$)\b|🎯", re.I)
+_TIME_LINE = re.compile(r"^\W*(?:timeline|time ?frame|eta|horizon|deadline)\b", re.I)   # "Timeline: 2027-2028"
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+|\s{2,}")
+
+
+def _next_md(c: date, mo: int, d: int) -> date | None:
+    try:
+        x = date(c.year, mo, d)
+    except ValueError:
+        return None
+    if x < c:
+        try:
+            x = date(c.year + 1, mo, d)
+        except ValueError:
+            return None
+    return x
+
+
+def option_dates(text: str | None, call_date) -> list[tuple[date, date, str]]:
+    """Expiry dates of option contracts named in a post ("7/2 150C", "110C for
+    7/10", "Fri expiration" = the Friday of the call's week or the next)."""
+    c = _as_date(call_date)
+    if not text or not c:
+        return []
+    out = []
+    for rx in (_OPT_DATE_FIRST, _OPT_STRIKE_FIRST):
+        for m in rx.finditer(text):
+            x = _next_md(c, int(m.group(1)), int(m.group(2)))
+            if x and x <= c + timedelta(days=800):
+                out.append((x, x, m.group(0).strip()))
+    for m in _OPT_FRIDAY.finditer(text):
+        x = c + timedelta(days=(4 - c.weekday()) % 7)
+        out.append((x, x, m.group(0).strip()))
+    return out
+
+
+_X_SPAN = re.compile(r"\b(\d{1,2})\s*(?:-|to|or)\s*(\d{1,2})\s*(day|week|month)s?\b"
+                     r"|\b(\d{1,2})\s*(day|week|month)s?\s+or\s+(\d{1,2})\b", re.I)
+
+
+def x_spans(text: str | None, call_date) -> list[tuple[date, date, str]]:
+    """"1-3 weeks", "could take 1 week or 3", "2 to 4 months" in a post's
+    claim sentences (forward spans; "ago" and past remarks are left out by
+    the sentence choice)."""
+    c = _as_date(call_date)
+    if not text or not c:
+        return []
+    out = []
+    for m in _X_SPAN.finditer(text):
+        if re.search(r"\bago\b", text[m.end():m.end() + 8], re.I):
+            continue
+        if m.group(1):
+            a, b, unit = int(m.group(1)), int(m.group(2)), m.group(3).lower()
+        else:
+            a, unit, b = int(m.group(4)), m.group(5).lower(), int(m.group(6))
+        if not 0 < a <= b <= 36:
+            continue
+        k = _UNIT_DAYS[unit]
+        out.append((c + timedelta(days=round(a * k)), c + timedelta(days=round(b * k)), m.group(0)))
+    return out
+
+
+def _has_number(sentence: str, target) -> bool:
+    try:
+        t = float(target)
+    except (TypeError, ValueError):
+        return False
+    return any(abs(p["value"] - t) <= 0.011 * t for p in price_mentions(sentence, None))
+
+
+def x_claim_text(text: str | None, target=None) -> str:
+    """The sentences of an X post that can carry the time of its claim: the
+    sentence(s) holding the stored target when it is in the words, else the
+    sentences with a forecast cue; sentences about an event day (earnings,
+    "Apr 29 just needs to show") are left out unless they hold the target."""
+    sents = [x for x in _SENT_SPLIT.split(_norm(text)) if x and x.strip()]
+    if target not in (None, ""):
+        own = [x for x in sents if _has_number(x, target) or _TIME_LINE.match(x)]
+        if any(_has_number(x, target) for x in own):
+            return "  ".join(own)
+    keep = [x for x in sents if _FORECAST_CUE.search(x) and not _EVENT.search(x)]
+    return "  ".join(keep)
+
+
+def window_verdict(text: str | None, call_date, scored_end, source: str | None = None,
+                   target=None) -> tuple[str | None, list]:
     """("window_mismatch" | "window_edge" | None, the readings). None when
     no time is said, or the scored end is within WINDOW_TOL_DAYS of at least
-    one reading."""
+    one reading. ``source="x"``: version 2 reading for X posts (option expiry
+    dates; only the claim's own sentences; event days left out)."""
     c, e = _as_date(call_date), _as_date(scored_end)
     if not c or not e:
         return None, []
-    wins = stated_windows(text, c)
+    if source == "x":
+        claim = x_claim_text(text, target)
+        wins = option_dates(text, c) + stated_windows(claim, c) + x_spans(claim, c)
+    else:
+        wins = stated_windows(text, c)
     if not wins:
         return None, []
     gaps = []
@@ -503,7 +605,8 @@ def check_row(row: dict, with_stored_not_said: bool = False) -> list[str]:
         r, _ = target_unstored_verdict(None, q, row.get("entry"), row.get("direction"), row.get("is_coin", False))
         if r:
             out.append(r)
-    w, _ = window_verdict(q, row.get("call_date"), row.get("scored_end"))
+    w, _ = window_verdict(q, row.get("call_date"), row.get("scored_end"),
+                          "x" if row.get("source") == "x" and X_WINDOW_V2 else None, row.get("target"))
     if w:
         out.append(w)
     return out
@@ -531,7 +634,7 @@ def intake_hold(row: dict, source: str) -> tuple[str | None, list[str]]:
     main code, and an X row never for its window. Codes of his unruled points
     A/B/C are returned for counting but never hold. Never raises."""
     try:
-        codes = check_row(row, with_stored_not_said=True)
+        codes = check_row(dict(row, source=source), with_stored_not_said=True)
     except Exception:
         return None, []
     for c in codes:
