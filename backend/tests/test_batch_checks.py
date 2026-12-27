@@ -692,3 +692,18 @@ def test_scale_hint_in_the_5x_to_50x_band_and_not_for_said_magnitudes():
     assert gate.scale_hint(60, 2.3) is None              # 26x, no rescale within 1.5x
     assert gate.scale_hint(100000, 9000, "bitcoin to 100k") is None   # magnitude said
     assert gate.scale_hint(None, 2.0) is None and gate.scale_hint(5, 0) is None
+    # Round far targets are usually real bold calls, not lost decimals: no hint
+    # (12-27 rerun on 28,075 calls: BTC 1,000,000 -> 100,000 was hinted 10 times).
+    assert gate.scale_hint(1_000_000, 95774) is None
+    assert gate.scale_hint(2000, 157.66) is None and gate.scale_hint(2500, 260.54) is None
+    assert gate.scale_hint(10874, 1010) == 1087.4        # spoken-shorthand digits keep it
+
+
+def test_suggest_scale_prefers_a_value_near_the_price_on_either_side():
+    from scripts import preinsert_checks as pic
+    # Caption check order 6: "two twenty-three" written 223, XRP at 2.3475, bullish.
+    # The old rule skipped 2.23 (below the price) and offered 22.3.
+    assert pic.suggest_scale(223, 2.3475, "bullish") == 2.23
+    assert pic.suggest_scale(195, 2.0295, "bearish") == 1.95
+    # No value within 1.5x: the direction rule still decides (0.75, not 0.075).
+    assert pic.suggest_scale(0.075, 0.227, "bullish") == 0.75

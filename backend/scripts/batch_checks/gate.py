@@ -259,6 +259,11 @@ def scale_hint(target, price, quote_text: str = "") -> float | None:
     when the quote has no magnitude word; else None. A hint for the reader only."""
     if not target or not price or target <= 0 or price <= 0 or MAGNITUDE.search(quote_text or ""):
         return None
+    # Spoken shorthand gives digits like 223 or 10874; a round far target
+    # (1,000,000, 2,500, 10) is far more often a real bold call than a lost
+    # decimal, so it gets no hint (12-27 rerun: 10 of 48 hints were BTC 1M).
+    if len(str(int(round(target * 1e6))).strip("0")) < 3:
+        return None
     best = None
     for k in (-3, -2, -1, 1, 2, 3):
         v = target / (10 ** k)

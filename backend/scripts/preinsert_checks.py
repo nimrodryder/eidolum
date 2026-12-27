@@ -90,7 +90,19 @@ def said_with_magnitude(text: str, target: float) -> bool:
 
 def suggest_scale(target: float, price: float, direction: str) -> float | None:
     """The power-of-ten rescale closest to the price, on the side the
-    direction points to (0.75 rather than 0.075 for a bullish call at 0.227)."""
+    direction points to (0.75 rather than 0.075 for a bullish call at 0.227).
+    A rescale within 1.5x of the price wins on either side: a spoken "two
+    twenty-three" written 223 for XRP at 2.35 means 2.23, not 22.3."""
+    near = None
+    for k in range(-6, 7):
+        if k == 0:
+            continue
+        v = target / (10 ** k)
+        d = abs(math.log10(v / price))
+        if d < math.log10(1.5) and (near is None or d < near[0]):
+            near = (d, v)
+    if near:
+        return round(near[1], 6)
     best = None
     for k in range(-6, 7):
         if k == 0:
