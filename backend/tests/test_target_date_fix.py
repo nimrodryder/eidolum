@@ -83,7 +83,14 @@ class TestInput(unittest.TestCase):
             fx.read_input(_write_input(d, many), _write_excl(d, []))
 
 
-@unittest.skipUnless(os.environ.get("TEST_PG_URL"), "TEST_PG_URL not set")
+def _local_pg_url():
+    """These tests DROP the predictions table: run only against a local database."""
+    from urllib.parse import urlparse
+    url = os.environ.get("TEST_PG_URL") or ""
+    return url if url and urlparse(url).hostname in ("localhost", "127.0.0.1", "::1") else ""
+
+
+@unittest.skipUnless(_local_pg_url(), "TEST_PG_URL not set or not a local database")
 class TestOnPostgres(unittest.TestCase):
     def setUp(self):
         import psycopg2
