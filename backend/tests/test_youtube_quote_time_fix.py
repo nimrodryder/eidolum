@@ -111,6 +111,22 @@ class TestFix(unittest.TestCase):
         self.assertEqual(self._row(2)[:2], ("I really do believe stocks have more room higher once that is over", 252))
         self.assertEqual(self._row(6)[2:4], ("pending", None))
 
+    def test_recheck_never_overwrites_a_deferred_reason(self):
+        import psycopg2
+        c = psycopg2.connect(self.dsn)
+        cur = c.cursor()
+        cur.execute("UPDATE predictions SET evaluation_deferred=TRUE, evaluation_deferred_reason='no_date' WHERE id=6")
+        c.commit()
+        c.close()
+        env = dict(os.environ, DATABASE_URL=URL)
+        p = subprocess.run([sys.executable, CHECK, "read", "--evidence-dir", os.path.join(self.d, "ev"),
+                            "--out", self.out], capture_output=True, text=True, env=env, timeout=180)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        res = self._plan({6: ("recheck", None)})
+        self.assertEqual(res["changes"], 0)
+        self.assertEqual(len(res["skipped"]), 1)
+        self.assertIn("no_date", res["skipped"][0])
+
 
 class TestDecisionsList(unittest.TestCase):
     def test_17_ids_and_kinds(self):

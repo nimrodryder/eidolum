@@ -11,7 +11,8 @@ second was set). Decided row by row from the caption text (manual read):
            the 12-27 read found).
   recheck  unclear which name the call is about: label "being re-checked"
            (evaluation_deferred, reason rechecking:quote_time, outcome
-           unresolved), not scored.
+           unresolved), not scored. A row already deferred for another
+           reason is left as is (its reason is never overwritten).
 
 Modes:
   plan  --db-cache CACHE --evidence-dir DIR --out OUT      (files only, no DB)
@@ -127,7 +128,7 @@ def plan(db_cache, evidence_dir, out, decisions=DECISIONS):
     os.makedirs(out, exist_ok=True)
     rows = _cache_rows(_load_cache(db_cache))
     first, _ = qtc.index_evidence(evidence_dir)
-    changes, problems = [], []
+    changes, problems, skipped = [], [], []
     for rid, (kind, arg) in sorted(decisions.items()):
         r = rows.get(rid)
         if r is None:
@@ -164,6 +165,11 @@ def plan(db_cache, evidence_dir, out, decisions=DECISIONS):
                          source_timestamp_confidence=round(float(conf), 3))
             note = f"second moved to where the quote is said ({r.get('source_timestamp_seconds')} -> {sec})"
         elif kind == "recheck":
+            if r.get("evaluation_deferred"):
+                # Already kept out of scores for another reason (e.g. no_date): never
+                # overwrite that reason; jobs select rows by it. Found on the 12-27 plan.
+                skipped.append(f"{rid}: already not scored (reason {r.get('evaluation_deferred_reason')}); left as is")
+                continue
             after.update(evaluation_deferred=True, evaluation_deferred_reason="rechecking:quote_time",
                          outcome="unresolved" if (r.get("outcome") or "pending") in ("pending", None) else r.get("outcome"))
             note = "unclear which name the call is about: being re-checked"
@@ -181,7 +187,7 @@ def plan(db_cache, evidence_dir, out, decisions=DECISIONS):
     res = {"script": SCRIPT_VERSION, "plan": plan_path, "plan_sha256": _sha(plan_path),
            "changes": len(changes), "by_kind": {k: sum(1 for c in changes if c["kind"] == k)
                                                 for k in ("restore", "retime", "recheck")},
-           "shown": sum(1 for c in changes if c["shown"]), "problems": problems}
+           "shown": sum(1 for c in changes if c["shown"]), "problems": problems, "skipped": skipped}
     with open(os.path.join(out, "plan_result.json"), "w") as fh:
         json.dump(res, fh, indent=1)
     return res
