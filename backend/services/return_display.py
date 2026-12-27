@@ -219,6 +219,21 @@ def _snap(r):
     return f if r >= 1 else 1.0 / f
 
 
+def _clean_split_ratio(f):
+    """True when a listed ratio is a real split's ratio: f or 1/f within 1% of
+    a quarter step of at least 1.25 (5:4, 3:2, 2:1, 3:1, 1:8, 1:12.5 ...).
+    Spin-offs and other adjustments that the split table also lists come out
+    as ratios like 1.963 (VRNT 2021-02-02, Cognyte) or 1.41 (VGR 2021-12-30,
+    Douglas Elliman): the holder kept a real loss on the price, so v5 must
+    not take them out (v5r1, 12-27: it turned a -19.7% miss into +57.7%)."""
+    for g in (f, 1.0 / f):
+        if g >= 1.2:
+            n = round(g * 4)
+            if n >= 5 and abs(g - n / 4.0) <= 0.01 * g:
+                return True
+    return False
+
+
 def _confirmed_listed(inside, listed, moves):
     """Rule v5: [(split_day, price factor)] for listed splits that a clean
     window confirms, else []. A listed split is confirmed by a lasting move
@@ -237,6 +252,8 @@ def _confirmed_listed(inside, listed, moves):
     for sd, f in sorted(listed):
         if not sd or not f or f <= 0 or f == 1:
             continue
+        if not _clean_split_ratio(f):
+            return []                                 # not a plain split: leave it to v4
         want = math.log(1.0 / f)                      # expected log price move
         best = None
         for d, r in cand:

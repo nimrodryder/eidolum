@@ -294,6 +294,20 @@ class RuleV5Test(unittest.TestCase):
                  jumps=[("APRE", sd, 1.80, 0.30, 1.79)], listed=[("APRE", sd, 1, 8)])
         self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), -82.14, places=1)
 
+    def test_spin_off_ratio_is_not_taken_out(self):
+        # v5r1: VRNT lists 1.963 on 2021-02-02 (a spin-off); the bars fall x0.66
+        # that day. v4 leaves it raw (-19.66, as stored); v5 must not take it out.
+        d0, d1, sd = date(2020, 12, 10), date(2021, 12, 10), date(2021, 2, 2)
+        db = _Db({("VRNT", d0): 60.0, ("VRNT", d1): 48.204},
+                 jumps=[("VRNT", sd, 47.0, 71.0, 47.2)], listed=[("VRNT", sd, 1963, 1000)])
+        self.assertAlmostEqual(self._one(db, "VRNT", 60.0, d0, d1, "miss"), -19.66, places=1)
+
+    def test_clean_split_ratio(self):
+        for f in (3, 2, 1.5, 1.25, 1 / 8, 0.08, 0.05, 0.04, 1 / 3, 2 / 3, 0.1, 0.2, 100):
+            self.assertTrue(rd._clean_split_ratio(f), f)
+        for f in (1.963, 1.41, 0.709, 1.1, 0.95):
+            self.assertFalse(rd._clean_split_ratio(f), f)
+
     def test_another_big_move_in_the_window_leaves_it_to_v4(self):
         d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
         db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
