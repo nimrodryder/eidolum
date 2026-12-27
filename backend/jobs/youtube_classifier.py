@@ -3885,6 +3885,22 @@ def _find_prior_prediction_for_revision(
 # with source_timestamp_method = STORED_TEXT_METHOD and a NULL second, and the
 # site links to the video itself ("Watch video"). Every other path keeps the
 # hard gate. youtube_timestamp_backfill may still add a real second later.
+# ETF -> lowest stated "price" that can only be its index's level (SPY ~690,
+# S&P ~6,900; QQQ ~600, Nasdaq-100 ~25,000; DIA ~480, Dow ~48,000; IWM ~250,
+# Russell 2000 ~2,500). An ETF has never traded near these levels.
+INDEX_LEVEL_FLOOR = {"SPY": 2000.0, "VOO": 2000.0, "IVV": 2000.0, "QQQ": 5000.0, "DIA": 5000.0, "IWM": 1200.0}
+
+
+def index_level_on_etf(ticker, target) -> float | None:
+    """The stated target when it is an index level stored on its ETF, else None."""
+    try:
+        t = float(target)
+    except (TypeError, ValueError):
+        return None
+    floor = INDEX_LEVEL_FLOOR.get((ticker or "").upper().lstrip("$"))
+    return t if floor is not None and t >= floor else None
+
+
 STORED_TEXT_METHOD = "stored_text"
 STORED_TEXT_TIMING = "none_stored_text"
 _QUOTE_NORM_RE = re.compile(r"[^\w\s]")
@@ -4520,6 +4536,15 @@ def insert_youtube_prediction(
         except (ValueError, TypeError):
             target_price = None
 
+    # An index LEVEL said about the S&P / Nasdaq / Dow / Russell but stored on
+    # its ETF ("7,600 on the S&P" -> SPY) is not an ETF price: Bug 4 below
+    # would drop it and score the call on direction only (785833, 2026-12-27).
+    # Such a call is held as being re-checked instead, with the stated level
+    # kept in its note.
+    _index_level = index_level_on_etf(ticker, target_price)
+    if _index_level is not None:
+        target_price = None
+
     # Bug 4: best-effort sanity check against a live spot price. If we can
     # see what the stock costs right now and Haiku's target implies more
     # than the per-window cap (e.g. a 40x move in 90 days), drop the
@@ -4679,7 +4704,15 @@ def insert_youtube_prediction(
         if _gdir in ("bullish", "bearish") and _gdir != direction:
             direction = _gdir
         if _gd.get("verbatim"):
-            _ts_fields["source_verbatim_quote"] = _gd["verbatim"][:2000]
+            # The swapped-in sentence is placed in time again and must stay
+            # near the call and keep its target number, else the original
+            # quote stays (jobs/quote_swap_check, 2026-12-27: 785826).
+            from jobs.quote_swap_check import checked_swap
+            _ts_fields, _swap = checked_swap(_ts_fields, _gd["verbatim"], transcript_data,
+                                             target_price=(target_price if target_price is not None
+                                                           else pred.get("price_target")))
+            if stats is not None:
+                stats["quote_swap_" + _swap] = int(stats.get("quote_swap_" + _swap, 0)) + 1
         _rg_reported = bool(_gd.get("reported_speech"))
         _rg_weak = bool(_gd.get("weak_flag"))
     except Exception:
@@ -4766,6 +4799,16 @@ def insert_youtube_prediction(
         _pred.evaluation_summary = (
             "[gradeable_guard] no gradeable claim (no number, no direction) — "
             "hidden + off scoreboard (not a scored call)")
+    if _index_level is not None:
+        _pred.target_price = None
+        _pred.outcome = "unresolved"
+        _pred.evaluation_deferred = True
+        _pred.evaluation_deferred_reason = "rechecking:index_level_target"
+        _pred.evaluation_summary = (
+            f"[index_level] stated level {_index_level:g} is an index level, not a {ticker} price; "
+            "held as being re-checked (not scored)")
+        if stats is not None:
+            stats["index_level_held"] = int(stats.get("index_level_held", 0)) + 1
     if _classifier_validation_gate(_pred, db, stats):
         return _reject("classifier_validation_gate")
     db.add(_pred)
