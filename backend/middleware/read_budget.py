@@ -155,6 +155,7 @@ def data_mode() -> str:
 current_budget: "HourlyBudget | None" = None
 current_mode: str = "off"
 current_data_mode: str = "off"
+current_calls_mode: str = "off"
 
 
 def budget_mode() -> str:
@@ -190,6 +191,7 @@ class HourlyBudget:
                  data_per_hour: int = 0):
         self.per_hour = per_hour
         self.data_per_hour = data_per_hour  # bytes; 0 = call data meter off
+        self.calls = None  # CallsMeter (middleware/calls_meter.py), attached by the middleware
         self._bytes: dict[str, int] = {}
         self._data_total = 0
         self.max_keys = max_keys
@@ -286,6 +288,7 @@ class HourlyBudget:
             "deep": self._deep,
             "bots": self._bot_requests,
             **self._data_summary(),
+            **(self.calls.hour_summary(int(self._window)) if self.calls is not None else {}),
         }
 
     def _data_summary(self) -> dict:
@@ -357,9 +360,11 @@ def counted(method: str, path: str) -> bool:
 
 class ReadBudgetMiddleware:
     def __init__(self, app, budget: HourlyBudget | None = None, mode: str | None = None,
-                 saver=None, data_mode_override: str | None = None):
+                 saver=None, data_mode_override: str | None = None, calls=None,
+                 calls_mode_override: str | None = None, day_saver=None):
         global current_budget, current_mode
         self.app = app
+        built_from_env = budget is None
         if saver is None and budget is None:
             from services.read_budget_store import save_pieces_safely as saver
         self.saver = saver
@@ -370,25 +375,44 @@ class ReadBudgetMiddleware:
                 # Request budget 0 with the data meter on: count, never refuse by requests.
                 budget = HourlyBudget(per_hour or 10**9, _int_env("API_BUDGET_MAX_KEYS", 50_000),
                                       data_per_hour=data_bytes)
+        from middleware import calls_meter as cm
         self.budget = budget
+        if self.budget is not None and calls is None and built_from_env:
+            from services.read_budget_store import saved_day_pieces_safely
+            calls = cm.CallsMeter(cm._int_env("API_HOURLY_CALLS", cm.DEFAULT_HOURLY),
+                                  cm._int_env("API_DAILY_CALLS", cm.DEFAULT_DAILY),
+                                  loader=saved_day_pieces_safely)
+            if day_saver is None:
+                from services.read_budget_store import save_day_pieces_safely as day_saver
+        if self.budget is not None and calls is not None and calls.on:
+            self.budget.calls = calls
+            self.calls = calls
+        else:
+            self.calls = None
+        self.calls_mode = (calls_mode_override or cm.calls_mode()) if self.calls is not None else "off"
+        self.day_saver = day_saver
         self.mode = (mode or budget_mode()) if budget is not None else "off"
         self.data_mode = (
             (data_mode_override or data_mode())
             if budget is not None and budget.data_per_hour else "off"
         )
         current_budget, current_mode = self.budget, self.mode
-        global current_data_mode
+        global current_data_mode, current_calls_mode
         current_data_mode = self.data_mode
+        current_calls_mode = self.calls_mode
 
     def _save_due(self) -> None:
-        """Save finished or 10-minute hour lines off the request path."""
-        due = self.budget.pop_due()
-        if not due or self.saver is None:
-            return
-        try:
-            asyncio.get_running_loop().run_in_executor(None, self.saver, due)
-        except RuntimeError:
-            pass
+        """Save finished or 10-minute hour lines (and day counts) off the request path."""
+        jobs = [(self.saver, self.budget.pop_due())]
+        if self.calls is not None:
+            jobs.append((self.day_saver, self.calls.pop_due()))
+        for saver, due in jobs:
+            if not due or saver is None:
+                continue
+            try:
+                asyncio.get_running_loop().run_in_executor(None, saver, due)
+            except RuntimeError:
+                pass
 
     async def __call__(self, scope, receive, send):
         if (
@@ -405,7 +429,8 @@ class ReadBudgetMiddleware:
         except Exception:
             key, bot = None, None
         path = scope.get("path", "")
-        data_route = bool(key) and self.budget.data_per_hour and is_data_path(path)
+        metered = bool(self.budget.data_per_hour) or self.calls is not None
+        data_route = bool(key) and metered and is_data_path(path)
         allowed = (
             not key
             or str(key).startswith("site-render:")
@@ -423,18 +448,32 @@ class ReadBudgetMiddleware:
         if self.budget.data_over(str(key)) and self.data_mode == "enforce":
             await self._refuse(send, "This address has read a lot of calls this hour. Please try again later.")
             return
+        if self.calls is not None and self.calls_mode == "enforce" and self.calls.over(str(key)):
+            await self._refuse(send, "This address has read a lot of calls today. Please try again later.")
+            return
         sent = 0
+        chunks: list[bytes] = []
+        keep = self.calls is not None
+        status = [200]
 
         async def counting_send(message):
             nonlocal sent
-            if message.get("type") == "http.response.body":
-                sent += len(message.get("body") or b"")
+            if message.get("type") == "http.response.start":
+                status[0] = int(message.get("status", 200))
+            elif message.get("type") == "http.response.body":
+                body = message.get("body") or b""
+                sent += len(body)
+                if keep and sent <= 2_000_000:
+                    chunks.append(body)
             await send(message)
 
         try:
             await self.app(scope, receive, counting_send)
         finally:
             self.budget.add_data(str(key), sent)
+            if keep and status[0] == 200:
+                from middleware.calls_meter import count_calls
+                self.calls.add(str(key), count_calls(b"".join(chunks)))
 
     async def _refuse(self, send, text: str) -> None:
         body = json.dumps({"detail": text}).encode()

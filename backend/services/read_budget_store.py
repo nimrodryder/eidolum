@@ -100,6 +100,10 @@ def merged_hours(pieces: list[dict], live: list[dict], hours: int = 24,
                                   "deep": 0, "bots": 0, "parts": 0})
         for k in ("visitors", "requests", "over", "deep", "bots"):
             line[k] += int(p.get(k) or 0)
+        if "calls" in p:
+            line["calls"] = line.get("calls", 0) + int(p.get("calls") or 0)
+            line["calls_over"] = line.get("calls_over", 0) + int(p.get("calls_over") or 0)
+            line["busiest_calls"] = max(line.get("busiest_calls", 0), int(p.get("busiest_calls") or 0))
         if "data_mb" in p:
             line["data_mb"] = round(line.get("data_mb", 0) + float(p.get("data_mb") or 0), 1)
             line["data_over"] = line.get("data_over", 0) + int(p.get("data_over") or 0)
@@ -114,3 +118,67 @@ def merged_hours(pieces: list[dict], live: list[dict], hours: int = 24,
         if p.get("current"):
             line["current"] = True
     return [out[h] for h in sorted(out, reverse=True)]
+
+
+# ── Daily calls per visitor (middleware/calls_meter.py) ──────────────────────
+DAY_KEY = "read_budget_daily"
+
+
+def save_day_pieces(db, pieces: list[dict], now: float | None = None) -> None:
+    """Write this process's day counts (hashed addresses only); keep 2 days."""
+    from models import Config
+
+    if not pieces:
+        return
+    now = time.time() if now is None else now
+    q = db.query(Config).filter(Config.key == DAY_KEY)
+    try:
+        row = q.with_for_update().first()
+    except Exception:
+        row = q.first()
+    try:
+        lines = [r for r in json.loads(row.value if row else "[]") if isinstance(r, dict) and "day" in r]
+    except (TypeError, ValueError):
+        lines = []
+    fresh = {(p["day"], p.get("proc")) for p in pieces}
+    oldest = now - (now % 86400) - 86400
+    lines = [r for r in lines if (r["day"], r.get("proc")) not in fresh and r["day"] >= oldest] + list(pieces)
+    value = json.dumps(lines[-50:], separators=(",", ":"))
+    if row:
+        row.value = value
+    else:
+        db.add(Config(key=DAY_KEY, value=value))
+    db.commit()
+
+
+def save_day_pieces_safely(pieces: list[dict]) -> None:
+    try:
+        from database import BgSessionLocal
+        db = BgSessionLocal()
+    except Exception:
+        return
+    try:
+        save_day_pieces(db, pieces)
+    except Exception as e:
+        db.rollback()
+        log.warning("[calls-meter] could not save day counts: %s", type(e).__name__)
+    finally:
+        db.close()
+
+
+def saved_day_pieces_safely() -> list[dict]:
+    """Saved day counts of all processes, or [] when the database can't be read."""
+    try:
+        from database import BgSessionLocal
+        from models import Config
+        db = BgSessionLocal()
+    except Exception:
+        return []
+    try:
+        row = db.query(Config).filter(Config.key == DAY_KEY).first()
+        rows = json.loads(row.value) if row and row.value else []
+        return [r for r in rows if isinstance(r, dict) and "day" in r]
+    except Exception:
+        return []
+    finally:
+        db.close()
