@@ -299,6 +299,27 @@ CORRECTIONS = [
         "unchanged": "The person, stock, up or down, price target, date, source and result of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-27",
+        "title": "Put stored prices of 136 stocks back on their real level and checked 72 calls again",
+        "what": (
+            "When our nightly price job caught up on missed days late, it was given "
+            "prices already adjusted for a stock split that happened after those days, "
+            "so some stocks had a stretch of days stored at a level 2 to 30 times too "
+            "low or too high (for example SITM from 18 August, at a third of its real "
+            "price until its 3-for-1 split on 7 December). Using a public second price "
+            "source, we put 9,166 such daily prices of 136 stocks back on the price "
+            "they really traded at, and added 146 splits that were missing from our "
+            "list of splits. The old prices were kept, not deleted. We then checked "
+            "again the 72 calls whose dates span such a stretch: 12 results changed (8 "
+            "from right to wrong, 2 from wrong to right, 2 from wrong to close), 12 "
+            "returns moved, and 8 calls that the second source could not confirm are "
+            "now marked \"being re-checked\" and count in no score until they are "
+            "checked."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
