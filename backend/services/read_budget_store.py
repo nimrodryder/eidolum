@@ -104,6 +104,8 @@ def merged_hours(pieces: list[dict], live: list[dict], hours: int = 24,
             line["calls"] = line.get("calls", 0) + int(p.get("calls") or 0)
             line["calls_over"] = line.get("calls_over", 0) + int(p.get("calls_over") or 0)
             line["busiest_calls"] = max(line.get("busiest_calls", 0), int(p.get("busiest_calls") or 0))
+            if p.get("plugin_calls"):
+                line["plugin_calls"] = line.get("plugin_calls", 0) + int(p["plugin_calls"])
         if "data_mb" in p:
             line["data_mb"] = round(line.get("data_mb", 0) + float(p.get("data_mb") or 0), 1)
             line["data_over"] = line.get("data_over", 0) + int(p.get("data_over") or 0)

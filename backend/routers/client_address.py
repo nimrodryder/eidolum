@@ -55,7 +55,7 @@ def client_address(request: Request, db: Session = Depends(get_db)):
             "counting_since": int(budget.started) if budget else None,
             "hours": _day(budget, db),
             "hours_saved": True,
-            "edge_paths_counted": False,
+            "edge_paths_counted": read_budget.count_edge_paths(),
         },
         "data_budget": {
             "mode": read_budget.current_data_mode,

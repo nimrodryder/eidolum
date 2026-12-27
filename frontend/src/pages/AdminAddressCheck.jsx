@@ -178,6 +178,7 @@ export default function AdminAddressCheck() {
                     h.data_over > 0 && `${h.data_over} over data limit`,
                     h.calls != null && `${h.calls} forecasts, most ${h.busiest_calls}`,
                     h.calls_over > 0 && `${h.calls_over} over forecast limit`,
+                    h.plugin_calls > 0 && `${h.plugin_calls} via plug-in`,
                     h.parts > 1 && 'restart',
                   ].filter(Boolean).join(' · ')}
                 </div>

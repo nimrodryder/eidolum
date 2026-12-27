@@ -108,6 +108,22 @@ function cacheControlFor(path, ok, status) {
   return MED;
 }
 
+// With EIDOLUM_SITE_KEY set (same value as the API's SITE_SERVER_KEY), the
+// upstream call carries the key and the visitor's address, so the API counts
+// each visitor on their own instead of lumping everyone behind Vercel's
+// shared addresses. Unset = the plain call below, as before. The address
+// comes from Vercel's own x-real-ip / x-forwarded-for, never from the client.
+export function upstreamHeaders(request, env = process.env) {
+  const headers = { accept: 'application/json' };
+  const key = (env.EIDOLUM_SITE_KEY || '').trim();
+  if (!key) return headers;
+  headers['x-eidolum-site-key'] = key;
+  const visitor = (request.headers.get('x-real-ip') ||
+    (request.headers.get('x-forwarded-for') || '').split(',')[0] || '').trim();
+  if (visitor) headers['x-eidolum-visitor-ip'] = visitor;
+  return headers;
+}
+
 export default async function handler(request) {
   if (request.method !== 'GET') {
     return new Response('Method not allowed', { status: 405 });
@@ -126,11 +142,11 @@ export default async function handler(request) {
   const search = qs.toString() ? `?${qs.toString()}` : '';
 
   // Fresh fetch with NO client headers — Authorization/Cookie are stripped
-  // by construction, not by deletion.
+  // by construction, not by deletion (only our own key + visitor address).
   let upstream;
   try {
     upstream = await fetch(`${ORIGIN}/api/${path}${search}`, {
-      headers: { accept: 'application/json' },
+      headers: upstreamHeaders(request),
     });
   } catch (_err) {
     return new Response(JSON.stringify({ detail: 'upstream error' }), {

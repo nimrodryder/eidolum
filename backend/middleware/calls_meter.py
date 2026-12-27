@@ -59,6 +59,14 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
+# The one line for site-key traffic with no visitor address (hosted plug-in):
+# counted and shown, never refused, never counted as "over".
+SHARED_KEY = "site server (plug-in)"
+
+# Keys whose lists hold forecast rows (expert/firm lists, stock pages).
+ROW_KEYS = ("predictions", "recent_predictions", "pending_predictions", "recent_evaluated")
+
+
 def count_calls(body: bytes) -> int:
     """Forecast rows in one JSON answer."""
     if not body or len(body) > MAX_BODY:
@@ -70,9 +78,10 @@ def count_calls(body: bytes) -> int:
     if isinstance(data, list):
         return len(data)
     if isinstance(data, dict):
-        rows = data.get("predictions")
-        if isinstance(rows, list):
-            return len(rows)
+        lists = [data.get(k) for k in ROW_KEYS]
+        lists = [rows for rows in lists if isinstance(rows, list)]
+        if lists:
+            return sum(len(rows) for rows in lists)
         if "id" in data and ("ticker" in data or "outcome" in data):
             return 1
     return 0
@@ -170,8 +179,12 @@ class CallsMeter:
         if int(self._hour) != int(hour_start):
             return {"calls": 0, "busiest_calls": 0, "calls_over": 0}
         top = max(self._hourly.values(), default=0)
-        over = sum(1 for k in self._hourly if self.per_hour and self._hourly[k] > self.per_hour)
-        return {"calls": self._hour_total, "busiest_calls": top, "calls_over": over}
+        over = sum(1 for k in self._hourly
+                   if k != SHARED_KEY and self.per_hour and self._hourly[k] > self.per_hour)
+        line = {"calls": self._hour_total, "busiest_calls": top, "calls_over": over}
+        if self._hourly.get(SHARED_KEY):
+            line["plugin_calls"] = self._hourly[SHARED_KEY]
+        return line
 
     def busiest(self, mask, n: int = 5) -> list[dict]:
         if not self.on:
