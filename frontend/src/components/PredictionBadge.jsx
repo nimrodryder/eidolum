@@ -38,7 +38,7 @@ export default function PredictionBadge({
     return (
       <span
         className="text-muted text-[10px] italic font-mono whitespace-nowrap"
-        title="We are checking this call again against the full video. It is not counted in any score until it passes."
+        title="We are checking this call again. It is not counted in any score until the check ends."
       >
         Being re-checked
       </span>
