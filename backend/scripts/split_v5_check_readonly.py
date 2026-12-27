@@ -65,11 +65,15 @@ def session():
     os.environ["DATABASE_URL"] = url
     from sqlalchemy import create_engine, text
     from sqlalchemy.orm import Session
-    eng = create_engine(url, connect_args={
-        "options": "-c default_transaction_read_only=on -c statement_timeout=60000"})
-    db = Session(eng)
-    db.execute(text("SELECT 1"))
-    if db.execute(text("SHOW transaction_read_only")).scalar() != "on":
+    try:
+        eng = create_engine(url, connect_args={
+            "options": "-c default_transaction_read_only=on -c statement_timeout=60000"})
+        db = Session(eng)
+        db.execute(text("SELECT 1"))
+        ro = db.execute(text("SHOW transaction_read_only")).scalar()
+    except Exception as e:  # never print the message: it can hold the host
+        sys.exit(f"STOP: could not open the read-only session ({type(e).__name__})")
+    if ro != "on":
         sys.exit("STOP: session is not read only")
     return db
 
@@ -430,4 +434,11 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # a driver message can hold the host: print type and place only
+        import traceback
+        tb = traceback.extract_tb(e.__traceback__)
+        where = next((f"{os.path.basename(f.filename)}:{f.lineno}" for f in reversed(tb)
+                      if f.filename.endswith("split_v5_check_readonly.py")), "?")
+        sys.exit(f"STOP: {type(e).__name__} at {where} (message not printed)")
