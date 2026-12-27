@@ -13,35 +13,43 @@ can therefore leave the two disagreeing without anything scoring the row again.
 Part A, for the named ids: every stored scoring field, the evaluation_summary
 the scorer wrote (it carries the prices it used), and the stored closes of the
 ticker around the call date and the exit date.
-Part B (v3, after two PC pre-checks): the rows are chosen by
+Part B (v4): EVERY shown scored call, no sample. The rows are chosen by
 jobs.replay_check.scored_shown_where, the nightly check's own selection
 (shown, ticker calls, no position/sector/pair/metric rows, direction
 bullish/bearish/neutral, no hidden Wall St copies).
-  B1 every such row through jobs.replay_check.replay_status (the nightly
-     check's rule: replay_from_stored, capped returns and rows that match the
+  B1 each row through jobs.replay_check.replay_status (the nightly check's
+     rule: replay_from_stored; capped returns and rows that match the
      pre-12-26 target rule kept apart); a mismatch with |return| < 0.01 is
-     counted apart as rounding.
-  B2 a fixed sample per source (first rows by md5 of the id) plus B1
-     mismatches (also by md5, up to a cap; the rest counted): the return a
-     VISITOR sees (services.return_display.verified_true_returns_batch, the
-     detail page's own function), checked only for a WRONG SIGN a visitor
-     notices: a bullish/bearish hit or a near shown as a loss, a no-target
-     miss shown as a gain. (The shown return starts from the call-date close,
-     not the stored entry, so a full replay from it would mix two prices.)
-     Price lookups that come back empty and failed jump queries are counted;
-     either one marks the run partial.
-Counts by source, up to 25 ids each. A failed filter import stops the run; a
-connection error prints only its type.
+     'rounding'.
+  B2 each row's return as a VISITOR sees it (services.return_display.
+     verified_true_returns_batch, the detail page's own function, in this
+     fresh process: empty split-jump cache, today's bars and split table),
+     checked for a WRONG SIGN a visitor notices: a bullish/bearish hit or a
+     near shown as a loss, a no-target miss shown as a gain.
+  Files, no cap on ids: flagged.csv (every row with a B1 status other than
+  ok/capped or a wrong sign: id, ticker, source, direction, outcome, target,
+  stored return, shown return, status, sign, group flag), no_shown.csv.gz
+  (rows with no shown return), group.csv (every row on --group-tickers, flagged
+  or not, plus prediction_date, evaluation_date, entry_price and the bar dates
+  the display's lookup takes for entry and exit). Counts by source and for the
+  group. --seams FILE (ticker,seam,post_unknown): for tickers with
+  post_unknown > 0, their price_bars rows from the seam date on go to
+  seam_bars.csv (licensed prices: the file stays on the PC).
+  Price lookups that come back empty, failed jump queries and the deadline
+  mark the run partial; files written so far are kept.
+A failed filter import stops the run; a connection error prints only its type.
 
 Usage (from backend/):
   railway run --service Postgres -- bash -c 'export DATABASE_URL="$DATABASE_PUBLIC_URL"; exec python3 \\
-      scripts/stale_verdict_read_2026_12_27.py read --ids 785514,785496,633984 --out OUT [--max-minutes 15]'
+      scripts/stale_verdict_read_2026_12_27.py read --ids 785514,785496,633984 --out OUT \\
+      [--group-tickers FILE] [--seams FILE] [--max-minutes 30]'
 The address is taken from DATABASE_URL in the environment only, never printed.
 Every statement runs inside a READ ONLY transaction.
 """
 import argparse
 import csv
 import datetime as dt
+import gzip
 import hashlib
 import json
 import os
@@ -49,14 +57,15 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v3"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v4"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
 SAMPLE = 25
-PER_SOURCE = 2000       # B2 rows per source
-MISMATCH_CAP = 5000     # B1 mismatches added to B2
 BATCH = 500
+CHUNK = 2000            # rows per verified_true_returns_batch call, in ticker order
+SEAM_MAX_ROWS = 3000    # price thread's guard: about 11 x 145 trading days expected
+LOOKUP_DAYS = 10        # verified_true_returns_batch takes the nearest bar within 10 days
 
 
 def _j(v):
@@ -97,7 +106,7 @@ def _scored_shown_where(db):
         from jobs.replay_check import scored_shown_where
         return scored_shown_where(db)
     except Exception as e:
-        sys.exit(f"row selection not loaded ({type(e).__name__}: {e}); stopping")
+        sys.exit(f"row selection not loaded ({type(e).__name__}); stopping")
 
 
 def _session(max_minutes):
@@ -180,10 +189,6 @@ def _bump(counts, samples, key, item):
         lst.append(item)
 
 
-def _md5(i):
-    return hashlib.md5(str(i).encode()).hexdigest()
-
-
 def _wrong_sign(r, shown):
     """The visitor-visible contradiction, or None."""
     d, out = r["direction"], r["outcome"]
@@ -198,88 +203,154 @@ def _wrong_sign(r, shown):
     return None
 
 
-def part_b(cur, db, deadline):
+FLAG_COLS = ("id", "ticker", "source", "direction", "outcome", "target", "stored_return", "shown_return",
+             "status", "wrong_sign", "in_group")
+GROUP_COLS = FLAG_COLS + ("prediction_date", "evaluation_date", "entry_price", "entry_bar_used", "exit_bar_used")
+
+
+def _nearest(dates, day):
+    """The bar the lookup takes: nearest date within LOOKUP_DAYS, the earlier on a tie."""
+    best = None
+    for d in dates:
+        gap = abs((d - day).days)
+        if gap <= LOOKUP_DAYS and (best is None or gap < best[0] or (gap == best[0] and d < best[1])):
+            best = (gap, d)
+    return best[1] if best else None
+
+
+def _as_day(v):
+    if v is None:
+        return None
+    if isinstance(v, dt.datetime):
+        return v.date()
+    if isinstance(v, dt.date):
+        return v
+    return dt.date.fromisoformat(str(v)[:10])
+
+
+def part_b(cur, db, deadline, out, group, seams):
     from jobs.replay_check import replay_status
     import services.return_display as rd
     where = _scored_shown_where(db)
     cur.execute(f"""
         SELECT p.id, COALESCE(p.source_type, '?'), p.outcome, p.direction, p.entry_price, p.actual_return,
                p.target_price, p.window_days, p.ticker, p.prediction_date, p.evaluation_date
-        FROM predictions p WHERE {where} ORDER BY p.id""")
+        FROM predictions p WHERE {where}""")
     rows = [dict(zip(B_COLS, r)) for r in cur.fetchall()]
-    scored, status = {}, {}
-    b1, b1s = {}, {}
-    mism = []
+    # every stored date of the group tickers, to name the bar each lookup takes
+    bar_dates = {}
+    if group:
+        cur.execute("SELECT ticker, bar_date FROM price_bars WHERE ticker = ANY(%s)", (sorted(group),))
+        for tk, d in cur.fetchall():
+            bar_dates.setdefault(tk.upper(), []).append(_as_day(d))
+    seam_rows = 0
+    with open(os.path.join(out, "seam_bars.csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(("ticker", "bar_date", "close", "source"))
+        for tk, seam in sorted(seams.items()):
+            cur.execute("SELECT ticker, bar_date, close, source FROM price_bars WHERE ticker = %s "
+                        "AND bar_date >= %s ORDER BY bar_date", (tk, seam))
+            got = cur.fetchall()
+            if seam_rows + len(got) > SEAM_MAX_ROWS:
+                sys.exit(f"seam bar dump would exceed {SEAM_MAX_ROWS} rows (expected about 1,600); stopping")
+            for row in got:
+                w.writerow((row[0], _j(row[1]), _j(row[2]), row[3]))
+                seam_rows += 1
+    counts = {"rows": {}, "status": {}, "wrong_sign": {}, "no_shown": {}}
+    gcounts = {"rows": 0, "status": {}, "wrong_sign": {}, "no_shown": 0}
+
+    def bump(d, k):
+        d[k] = d.get(k, 0) + 1
     for r in rows:
-        src = r["src"]
-        scored[src] = scored.get(src, 0) + 1
         st = replay_status(r["direction"], r["entry_price"], r["actual_return"], r["target_price"],
                            r["window_days"], r["outcome"])
         if st == "mismatch" and abs(float(r["actual_return"])) < 0.01:
             st = "rounding"
-        status[f"{src}|{st}"] = status.get(f"{src}|{st}", 0) + 1
-        if st == "mismatch":
-            rep = _replay(r["direction"], r["entry_price"], r["actual_return"], r["target_price"],
-                          r["window_days"])
-            _bump(b1, b1s, f"{src}|{r['outcome']}->{rep}",
-                  [r["id"], r["direction"], _j(r["actual_return"]), _j(r["target_price"])])
-            mism.append(r)
-    by_src = {}
-    for r in sorted(rows, key=lambda x: _md5(x["id"])):
-        lst = by_src.setdefault(r["src"], [])
-        if len(lst) < PER_SOURCE:
-            lst.append(r)
-    sampled_ids = {r["id"] for lst in by_src.values() for r in lst}
-    pick = {r["id"]: r for lst in by_src.values() for r in lst}
-    extra = sorted((r for r in mism if r["id"] not in pick), key=lambda x: _md5(x["id"]))
-    for r in extra[:MISMATCH_CAP]:
-        pick[r["id"]] = r
-    todo = sorted(pick.values(), key=lambda x: x["id"])
+        r["status"] = st
+    rows.sort(key=lambda x: ((x["ticker"] or "").upper(), x["id"]))
     jump_fail0 = getattr(rd, "_JUMP_FAILURES", 0)
-    shown, partial_reason, asked = {}, [], 0
-    for i in range(0, len(todo), BATCH * 4):
-        if dt.datetime.utcnow() > deadline:
-            partial_reason.append("deadline")
-            break
-        part = todo[i:i + BATCH * 4]
-        asked += len(part)
-        shown.update(_shown(db, part))
-    lookup_missing = asked - len(shown)
+    partial, asked, returned, done = [], 0, 0, 0
+    fh_f = open(os.path.join(out, "flagged.csv"), "w", newline="")
+    fh_g = open(os.path.join(out, "group.csv"), "w", newline="")
+    fh_n = gzip.open(os.path.join(out, "no_shown.csv.gz"), "wt", newline="")
+    wf, wg, wn = csv.writer(fh_f), csv.writer(fh_g), csv.writer(fh_n)
+    wf.writerow(FLAG_COLS)
+    wg.writerow(GROUP_COLS)
+    wn.writerow(("id", "ticker", "source", "outcome", "status"))
+    try:
+        for i in range(0, len(rows), CHUNK):
+            if dt.datetime.utcnow() > deadline:
+                partial.append("deadline")
+                break
+            part = rows[i:i + CHUNK]
+            shown = _shown(db, part)
+            asked += len(part)
+            returned += len(shown)
+            for r in part:
+                done += 1
+                src, tk = r["src"], (r["ticker"] or "").upper()
+                in_group = tk in group
+                bump(counts["rows"], src)
+                bump(counts["status"], f"{src}|{r['status']}")
+                if in_group:
+                    gcounts["rows"] += 1
+                    bump(gcounts["status"], r["status"])
+                sv = shown.get(r["id"])
+                sign = _wrong_sign(r, float(sv)) if sv is not None else None
+                if sv is None:
+                    bump(counts["no_shown"], src)
+                    if in_group:
+                        gcounts["no_shown"] += 1
+                    wn.writerow((r["id"], tk, src, r["outcome"], r["status"]))
+                if sign:
+                    bump(counts["wrong_sign"], f"{src}|{sign}")
+                    if in_group:
+                        bump(gcounts["wrong_sign"], sign)
+                line = (r["id"], tk, src, r["direction"], r["outcome"], _j(r["target_price"]),
+                        _j(r["actual_return"]), sv, r["status"], sign or "", int(in_group))
+                if r["status"] not in ("ok", "capped") or sign:
+                    wf.writerow(line)
+                if in_group:
+                    pd = _as_day(r["prediction_date"])
+                    ed = _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90)
+                                                           if pd else None)
+                    used = [(_nearest(bar_dates.get(tk, []), day) if day else None) for day in (pd, ed)]
+                    wg.writerow(line + (_j(pd), _j(ed), _j(r["entry_price"]),
+                                        _j(used[0]) or "", _j(used[1]) or ""))
+    finally:
+        for fh in (fh_f, fh_g, fh_n):
+            fh.close()
     jump_failures = getattr(rd, "_JUMP_FAILURES", 0) - jump_fail0
-    if lookup_missing:
-        partial_reason.append("price_lookup_failed")
+    if asked - returned:
+        partial.append("price_lookup_failed")
     if jump_failures:
-        partial_reason.append("jump_query_failed")
-    b2, b2s, b2_n, b2_none = {}, {}, {}, {}
-    for r in todo:
-        if r["id"] not in shown:
-            continue
-        tag = "sample" if r["id"] in sampled_ids else "b1_only"
-        if tag == "sample":
-            b2_n[r["src"]] = b2_n.get(r["src"], 0) + 1
-        sv = shown[r["id"]]
-        if sv is None:
-            b2_none[f"{tag}|{r['src']}"] = b2_none.get(f"{tag}|{r['src']}", 0) + 1
-            continue
-        kind = _wrong_sign(r, float(sv))
-        if kind:
-            _bump(b2, b2s, f"{tag}|{r['src']}|{kind}",
-                  [r["id"], r["direction"], _j(r["actual_return"]), float(sv), _j(r["target_price"])])
-    return {"selection": "jobs.replay_check.scored_shown_where",
-            "scored_shown_by_source": scored, "b1_status": status,
-            "b1_mismatch": b1, "b1_samples": b1s,
-            "b1_mismatch_left_out_of_b2": max(0, len(extra) - MISMATCH_CAP),
-            "b2_sample_size_by_source": b2_n, "b2_no_shown_return": b2_none,
-            "b2_wrong_sign": b2, "b2_samples": b2s,
-            "b2_rows_checked": len(shown), "b2_lookup_missing": lookup_missing,
-            "b2_jump_failures": jump_failures,
-            "b2_partial": bool(partial_reason), "b2_partial_reason": partial_reason}
+        partial.append("jump_query_failed")
+    return {"selection": "jobs.replay_check.scored_shown_where", "rows_total": len(rows), "rows_done": done,
+            "by_source": counts, "group": {"tickers": len(group), **gcounts},
+            "seam_tickers": len(seams), "seam_bar_rows": seam_rows, "lookup_missing": asked - returned, "jump_failures": jump_failures,
+            "partial": bool(partial), "partial_reason": partial}
 
 
-def read(ids, out, max_minutes):
+def _load_lists(group_path, seams_path):
+    group, seams = set(), {}
+    if group_path:
+        for line in open(group_path):
+            t = line.strip().upper()
+            if t and not t.startswith("#"):
+                group.add(t)
+    if seams_path:
+        with open(seams_path, newline="") as fh:
+            for row in csv.DictReader(fh):
+                if int(float(row.get("post_unknown") or 0)) > 0:
+                    seams[row["ticker"].strip().upper()] = dt.date.fromisoformat(row["seam"].strip()[:10])
+    return group, seams
+
+
+def read(ids, out, max_minutes, group_path=None, seams_path=None):
+    group, seams = _load_lists(group_path, seams_path)          # files first, before any connection
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.utcnow()
-    deadline = started + dt.timedelta(minutes=max_minutes * 0.8)
+    deadline = started + dt.timedelta(minutes=max_minutes * 0.85)
     conn, cur = _connect(max_minutes)
     db, eng = _session(max_minutes)
     try:
@@ -291,32 +362,24 @@ def read(ids, out, max_minutes):
                                      if r["shown_return"] is not None else None)
         with open(os.path.join(out, "part_a.json"), "w") as fh:
             json.dump({"script": SCRIPT_VERSION, "rows": rows, "missing": missing}, fh, indent=1)
-        b = part_b(cur, db, deadline)
+        b = part_b(cur, db, deadline, out, group, seams)
         with open(os.path.join(out, "part_b.json"), "w") as fh:
             json.dump({"script": SCRIPT_VERSION, **b}, fh, indent=1)
-        with open(os.path.join(out, "part_b_counts.csv"), "w", newline="") as fh:
-            w = csv.writer(fh)
-            w.writerow(["check", "key", "rows"])
-            for name in ("scored_shown_by_source", "b1_status", "b1_mismatch",
-                         "b2_sample_size_by_source", "b2_no_shown_return", "b2_wrong_sign"):
-                for k, n in sorted(b[name].items()):
-                    w.writerow([name, k, n])
     finally:
         conn.rollback()
         conn.close()
         db.rollback()
         db.close()
         eng.dispose()
+    files = ("part_a.json", "part_b.json", "flagged.csv", "group.csv", "no_shown.csv.gz", "seam_bars.csv")
     res = {"script": SCRIPT_VERSION, "started": started.isoformat() + "Z",
            "seconds": round((dt.datetime.utcnow() - started).total_seconds(), 1),
            "part_a_rows": len(rows), "missing": missing,
            "part_a": {r["id"]: [r["outcome"], r["stored_replay"], r["shown_return"], r["shown_wrong_sign"]]
                       for r in rows},
-           "b1_status": b["b1_status"], "b1_mismatch": b["b1_mismatch"],
-           "b2_sample_size_by_source": b["b2_sample_size_by_source"],
-           "b2_wrong_sign": b["b2_wrong_sign"], "b2_partial": b["b2_partial"],
-           "b2_partial_reason": b["b2_partial_reason"],
-           "files": {f: _sha(os.path.join(out, f)) for f in ("part_a.json", "part_b.json", "part_b_counts.csv")}}
+           "rows_total": b["rows_total"], "rows_done": b["rows_done"], "by_source": b["by_source"],
+           "group": b["group"], "seam_bar_rows": b["seam_bar_rows"], "partial": b["partial"], "partial_reason": b["partial_reason"],
+           "files": {f: _sha(os.path.join(out, f)) for f in files}}
     json.dump(res, open(os.path.join(out, "result.json"), "w"), indent=1)
     return res
 
@@ -327,12 +390,17 @@ def main():
     r = sub.add_parser("read")
     r.add_argument("--ids", required=True)
     r.add_argument("--out", required=True)
-    r.add_argument("--max-minutes", type=float, default=15)
+    r.add_argument("--max-minutes", type=float, default=30)
+    r.add_argument("--group-tickers")
+    r.add_argument("--seams")
     a = ap.parse_args()
     ids = [int(x) for x in a.ids.split(",") if x.strip()]
     if not ids or len(ids) > 50:
         sys.exit("give 1 to 50 ids")
-    print(json.dumps(read(ids, os.path.expanduser(a.out), a.max_minutes), indent=1))
+    x = os.path.expanduser
+    res = read(ids, x(a.out), a.max_minutes, a.group_tickers and x(a.group_tickers), a.seams and x(a.seams))
+    print(json.dumps({k: res[k] for k in ("seconds", "rows_total", "rows_done", "partial", "partial_reason")},
+                     indent=1))
 
 
 if __name__ == "__main__":

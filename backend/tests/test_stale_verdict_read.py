@@ -34,7 +34,7 @@ class TestStaleRead(unittest.TestCase):
             is_weak_basket_call BOOLEAN, is_holding_disclosure BOOLEAN, is_no_claim BOOLEAN,
             is_no_gradeable_claim BOOLEAN, source_timestamp_seconds INT, source_timestamp_method TEXT,
             prediction_type TEXT, prediction_category TEXT, is_duplicate_copy BOOLEAN)""")
-        cur.execute("CREATE TABLE price_bars (ticker TEXT, bar_date DATE, close NUMERIC)")
+        cur.execute("CREATE TABLE price_bars (ticker TEXT, bar_date DATE, close NUMERIC, source TEXT DEFAULT 'massive')")
         # 785514: stored return already contradicts the hit (B1 mismatch, B2 wrong sign).
         # 785496: stored return agrees with the hit, today's bars show a loss (B2 only, the v1 blind spot).
         # 633984: a 'near' whose own return reaches the target (B1 near->hit, v1 blind spot).
@@ -72,7 +72,7 @@ class TestStaleRead(unittest.TestCase):
              FALSE, NULL, NULL),
             (10, 'NVDA', 'bullish', 'hit', 100, 110, '2024-01-02', '2024-02-01', 30, 11.0, 'article', NULL, NULL,
              FALSE, NULL, NULL)""")
-        cur.execute("""INSERT INTO price_bars VALUES ('TSLA', '2022-07-22', 272.24), ('TSLA', '2023-12-29', 248.48),
+        cur.execute("""INSERT INTO price_bars (ticker, bar_date, close) VALUES ('TSLA', '2022-07-22', 272.24), ('TSLA', '2023-12-29', 248.48),
             ('CPB', '2023-10-17', 39.63), ('CPB', '2024-01-15', 43.55),
             ('AAPL', '2024-01-02', 100), ('AAPL', '2024-04-01', 97),
             ('NVDA', '2024-01-02', 108), ('NVDA', '2024-02-01', 111)""")
@@ -82,29 +82,47 @@ class TestStaleRead(unittest.TestCase):
 
     def test_read(self):
         env = dict(os.environ, DATABASE_URL=URL)
+        g = os.path.join(self.out, "..", "group.txt")
+        open(g, "w").write("# repaired\nTSLA\ncpb\n")
+        sm = os.path.join(self.out, "..", "seams.csv")
+        open(sm, "w").write("ticker,seam,post_unknown\nCPB,2024-01-01,2\nTSLA,2022-01-01,0\n")
         p = subprocess.run([sys.executable, SCRIPT, "read", "--ids", "785514,785496,633984,999", "--out", self.out,
-                            "--max-minutes", "1"], capture_output=True, text=True, env=env, timeout=60)
+                            "--group-tickers", g, "--seams", sm, "--max-minutes", "1"],
+                           capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
         r = json.load(open(os.path.join(self.out, "result.json")))   # stdout also carries import warnings
         self.assertEqual(r["part_a_rows"], 3)
         self.assertEqual(r["missing"], [999])
+        bs = r["by_source"]
+        self.assertEqual(r["rows_total"], 9)
+        self.assertEqual(r["rows_done"], 9)                         # every shown scored row, no sample
+        self.assertEqual(bs["rows"], {"youtube": 2, "article": 7})
         # row 3 (deferred, reason NULL) is in the nightly selection too, and its -9 contradicts the hit
-        self.assertEqual(r["b1_mismatch"], {"youtube|hit->miss": 1, "article|near->hit": 1, "article|hit->miss": 1})
-        self.assertEqual(r["b1_status"], {"youtube|mismatch": 1, "youtube|ok": 1, "article|mismatch": 2,
-                                          "article|ok": 3, "article|old_rule": 1, "article|rounding": 1})
-        self.assertEqual(r["b2_sample_size_by_source"], {"youtube": 2, "article": 7})
-        self.assertEqual(r["b2_wrong_sign"], {"sample|youtube|hit_shown_loss_no_target": 2})
-        self.assertFalse(r["b2_partial"], r["b2_partial_reason"])
+        self.assertEqual(bs["status"], {"youtube|mismatch": 1, "youtube|ok": 1, "article|mismatch": 2,
+                                        "article|ok": 3, "article|old_rule": 1, "article|rounding": 1})
+        self.assertEqual(bs["wrong_sign"], {"youtube|hit_shown_loss_no_target": 2})
+        self.assertEqual(bs["no_shown"], {"article": 5})
+        self.assertFalse(r["partial"], r["partial_reason"])
+        self.assertEqual(r["group"], {"tickers": 2, "rows": 2, "status": {"mismatch": 1, "ok": 1},
+                                      "wrong_sign": {"hit_shown_loss_no_target": 2}, "no_shown": 0})
+        self.assertEqual(r["seam_bar_rows"], 1)
         pa = r["part_a"]
         self.assertEqual(pa["785496"][:2], ["hit", "hit"])        # stored agrees
         self.assertLess(pa["785496"][2], -9)                        # shown return: a loss
         self.assertEqual(pa["785496"][3], "hit_shown_loss_no_target")
         self.assertEqual(pa["633984"][:2], ["near", "hit"])
-        b = json.load(open(os.path.join(self.out, "part_b.json")))
-        self.assertEqual(b["b2_no_shown_return"], {"sample|article": 5})
-        self.assertEqual(b["scored_shown_by_source"], {"youtube": 2, "article": 7})
-        self.assertEqual(b["b2_lookup_missing"], 0)
-        self.assertEqual(b["selection"], "jobs.replay_check.scored_shown_where")
+        import csv as _csv
+        fl = list(_csv.DictReader(open(os.path.join(self.out, "flagged.csv"))))
+        self.assertEqual(sorted(int(x["id"]) for x in fl), [3, 8, 9, 633984, 785496, 785514])
+        gr = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(self.out, "group.csv")))}
+        self.assertEqual(sorted(gr), [785496, 785514])
+        self.assertEqual((gr[785514]["entry_bar_used"], gr[785514]["exit_bar_used"]), ("2022-07-22", "2023-12-29"))
+        self.assertEqual(gr[785514]["entry_price"], "268.43")
+        sb = list(_csv.DictReader(open(os.path.join(self.out, "seam_bars.csv"))))
+        self.assertEqual([(x["ticker"], x["bar_date"]) for x in sb], [("CPB", "2024-01-15")])
+        import gzip as _gz
+        ns = list(_csv.DictReader(_gz.open(os.path.join(self.out, "no_shown.csv.gz"), "rt")))
+        self.assertEqual(len(ns), 5)
         a = json.load(open(os.path.join(self.out, "part_a.json")))
         tsla = [x for x in a["rows"] if x["id"] == 785514][0]
         self.assertEqual([d for d, _ in tsla["closes"]["call"]], ["2022-07-22"])
