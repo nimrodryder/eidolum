@@ -1214,6 +1214,20 @@ _UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 _TIMEFRAME_UNSET = object()
 
 
+def _as_utc(now: datetime | None) -> datetime:
+    """The moment the time words are counted from, as an aware UTC datetime.
+
+    Callers pass the post's own date (tweet dates are naive UTC). Without it
+    the count starts at the insert time, which is wrong for back-filled or late
+    posts: "EOY", "Q2" or "2027" then end at a different date (B23, 12-27).
+    """
+    if now is None:
+        return datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc)
+
+
 def _days_to(now: datetime, year: int, month: int, day: int) -> int:
     return max((datetime(year, month, day, tzinfo=timezone.utc) - now).days, 1)
 
@@ -1231,7 +1245,7 @@ def _stated_timeframe_days(tf_str, now: datetime | None = None) -> int | None:
     tf = tf_str.strip().lower()
     if not tf:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = _as_utc(now)
     m = re.match(r"^(\d+)\s*d$", tf)
     if m:
         return max(int(m.group(1)), 1)
@@ -1260,8 +1274,9 @@ def _stated_timeframe_days(tf_str, now: datetime | None = None) -> int | None:
     return None
 
 
-def _parse_ai_timeframe(tf_str: str) -> int:
-    stated = _stated_timeframe_days(tf_str)
+def _parse_ai_timeframe(tf_str: str, now: datetime | None = None) -> int:
+    """Window in days from ``now`` (pass the post's date) to the time said."""
+    stated = _stated_timeframe_days(tf_str, now=now)
     if stated is not None:
         return stated
     if not tf_str:
@@ -1273,8 +1288,8 @@ def _parse_ai_timeframe(tf_str: str) -> int:
     for name, days in TIMEFRAME_MAP.items():
         if name in tf:
             if days is None:
-                now = datetime.now(timezone.utc)
-                return max((datetime(now.year, 12, 31, tzinfo=timezone.utc) - now).days, 1)
+                start = _as_utc(now)
+                return _days_to(start, start.year, 12, 31)
             return days
     return 90
 
@@ -1497,7 +1512,7 @@ def _insert_prediction(db, ticker: str, direction: str, target_price, timeframe_
         no_date = False
         if X_SCORE_ONLY_STATED_TIME:
             _tf = None if timeframe_text is _TIMEFRAME_UNSET else timeframe_text
-            no_date = _stated_timeframe_days(_tf) is None
+            no_date = _stated_timeframe_days(_tf, now=pred_date) is None
 
         deferred_reason = "no_date" if no_date else None
         gate = _instrument_hold(db, ticker, body, target_price, pred_date)
@@ -1968,7 +1983,7 @@ def run_x_scraper(db=None):
                     except (ValueError, TypeError):
                         target_price = None
 
-                tf_days = _parse_ai_timeframe(result.get("timeframe", "90d"))
+                tf_days = _parse_ai_timeframe(result.get("timeframe", "90d"), now=pred_date)
 
                 # Position disclosure branch: if Haiku classified this as a
                 # position_disclosure with a valid action, route open/add to
