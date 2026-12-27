@@ -42,6 +42,15 @@ class TestConvert(unittest.TestCase):
         r = il.convert("QQQ", 25000, "the Nasdaq 100 above 25,000", date(2026, 12, 22))
         self.assertEqual((r["held"], r["fund"]), (False, "QQQ"))
 
+    def test_qqq_level_without_index_name_is_held(self):
+        # 785839: "if we break that, we go all the way down to the 20,000 level here."
+        r = il.convert("QQQ", 20000, "if we break that, we go all the way down to the 20,000 level here.",
+                       date(2026, 12, 22))
+        self.assertEqual((r["held"], r["reason"]), (True, "nasdaq_100_not_named"))
+        self.assertFalse(il.convert("NDX", 20000, "the 20,000 level", date(2026, 12, 22))["held"])
+        self.assertFalse(il.convert("QQQ", 20000, "QQQ, i.e. NDX 20,000", date(2026, 12, 22))["held"])
+        self.assertIsNone(il.convert("QQQ", 520, "QQQ to 520", date(2026, 12, 22)))   # a real fund price
+
     def test_left_alone(self):
         self.assertIsNone(il.convert("SPY", 720, "SPY to 720", date(2026, 1, 1)))      # a real fund price
         self.assertIsNone(il.convert("AAPL", 7600, "x", date(2026, 1, 1)))

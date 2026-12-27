@@ -106,8 +106,13 @@ def _fund_for(ticker, quote):
     fund = INDEX_FUND.get(tk) or (tk if tk in FUND_INDEX else None)
     if not fund:
         return "", None
-    if fund == "QQQ" and _NASDAQ_RE.search(quote or "") and not _NDX_RE.search(quote or ""):
-        return None, "nasdaq_composite_or_100_unclear"
+    if fund == "QQQ" and tk != "NDX" and not _NDX_RE.search(quote or ""):
+        # A QQQ level converts only when the quote names the Nasdaq-100 (or
+        # NDX / QQQ): plain "Nasdaq" may be the Composite, about 10% lower,
+        # and a bare "the 20,000 level" names no index at all (785839).
+        if _NASDAQ_RE.search(quote or ""):
+            return None, "nasdaq_composite_or_100_unclear"
+        return None, "nasdaq_100_not_named"
     return fund, None
 
 

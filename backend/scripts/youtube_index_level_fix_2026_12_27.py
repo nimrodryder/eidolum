@@ -8,9 +8,16 @@ Modes:
       symbols), lists every row the rule touches, with the level numbers its
       quote holds, so each level can be confirmed by hand.
   plan --db-cache CACHE --levels LEVELS.json --out OUT   (files only)
-      LEVELS.json = {"<id>": <level number> | null}; null = move to the fund
-      with no target (index symbol) or leave out. Rows not listed are left
-      out. Scored rows (hit / near / miss) are left out and listed: changing
+      LEVELS.json = {"<id>": <level number> | null | "clear"}; null = move
+      an index-symbol row to the fund with no target; "clear" = a fund row
+      whose stored target is an index level the speaker never stated (e.g.
+      612842: 3800 from an EPS sentence) gets no target. Rows not listed are
+      left out. A QQQ level is converted only when the quote names the
+      Nasdaq-100, NDX or QQQ (services/index_level._fund_for).
+      A row marked 'delisted' (index symbols have no prices, so the price job
+      marked them) is moved to unresolved + deferred
+      'rechecking:index_level_moved', so it is neither shown as a dead stock
+      nor scored before a separate decision. Scored rows (hit / near / miss) are left out and listed: changing
       their target is a re-score, a separate decision.
   apply --out OUT --confirm PLAN_SHA --max-rows N --approved-by MSG_ID
       One transaction: re-reads the rows FOR UPDATE, refuses if any planned
@@ -34,9 +41,11 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from services import index_level as il  # noqa: E402
 
-SCRIPT_VERSION = "youtube_index_level_fix_2026_12_27 v1"
+SCRIPT_VERSION = "youtube_index_level_fix_2026_12_27 v2"
 PLAN_COLS = ("ticker", "target_price", "outcome", "evaluation_deferred", "evaluation_deferred_reason")
-WRITE_COLS = ("ticker", "target_price", "evaluation_summary")
+WRITE_COLS = ("ticker", "target_price", "evaluation_summary", "outcome", "evaluation_deferred",
+              "evaluation_deferred_reason")
+MOVED_REASON = "rechecking:index_level_moved"
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 _NUM = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{3,6})(?:\.\d+)?(?!\d|,\d)")
 _YEAR = re.compile(r"^(?:19|20)\d{2}$")
@@ -142,10 +151,16 @@ def plan(db_cache, levels_path, out):
             left_out.append(f"{rid}: already scored ({r.get('outcome')}); a re-score is a separate decision")
             continue
         q = r.get("source_verbatim_quote") or ""
-        if fund == "QQQ" and il._NASDAQ_RE.search(q) and not il._NDX_RE.search(q) and level is not None:
-            left_out.append(f"{rid}: plain 'Nasdaq', Composite or Nasdaq-100 unclear")
+        _f, why = il._fund_for(tk, q)
+        if why and level is not None:
+            left_out.append(f"{rid}: held ({why})")
             continue
-        if level is not None and float(level) < il.INDEX_LEVEL_FLOOR[fund]:
+        if level == "clear":
+            tgt = r.get("target_price")
+            if tk != fund or tgt is None or float(tgt) < il.INDEX_LEVEL_FLOOR[fund]:
+                left_out.append(f"{rid}: 'clear' only for a fund row holding an index-level target")
+                continue
+        elif level is not None and float(level) < il.INDEX_LEVEL_FLOOR[fund]:
             left_out.append(f"{rid}: level {level} below the {fund} index floor")
             continue
         if level is None and tk == fund:
@@ -196,7 +211,10 @@ def apply(out, confirm, max_rows, approved_by):
     writes, skipped = [], []
     for c in changes:
         e = extra[c["id"]]
-        if c["level"] is None:
+        if c["level"] == "clear":
+            tgt, note = None, (f"[index_level] target {c['before']['target_price']} was an index level not "
+                               f"stated in the quote; cleared")
+        elif c["level"] is None:
             tgt, note = None, f"[index_level] index {c['ticker_before']} stored on its fund {c['fund']}"
         else:
             r, month = il.ratio(c["fund"], e["prediction_date"])
@@ -206,20 +224,28 @@ def apply(out, confirm, max_rows, approved_by):
             tgt = round(float(c["level"]) * r, 2)
             note = (f"[index_level] stated {float(c['level']):g} on the index = {c['fund']} {tgt:g} "
                     f"(fund/index ratio {r:.6f}, {month})")
+        b = c["before"]
+        if b["outcome"] == "delisted":
+            state = {"outcome": "unresolved", "evaluation_deferred": True, "evaluation_deferred_reason": MOVED_REASON}
+            note += "; was marked delisted only because the index symbol has no prices"
+        else:
+            state = {k: b[k] for k in ("outcome", "evaluation_deferred", "evaluation_deferred_reason")}
         summ = ((e["evaluation_summary"] + " ") if e["evaluation_summary"] else "") + note
-        writes.append({"id": c["id"], "before": {"ticker": c["before"]["ticker"],
-                                                 "target_price": c["before"]["target_price"],
-                                                 "evaluation_summary": e["evaluation_summary"]},
-                       "after": {"ticker": c["fund"], "target_price": tgt, "evaluation_summary": summ}})
+        writes.append({"id": c["id"], "before": {"ticker": b["ticker"], "target_price": b["target_price"],
+                                                 "evaluation_summary": e["evaluation_summary"],
+                                                 "outcome": b["outcome"],
+                                                 "evaluation_deferred": b["evaluation_deferred"],
+                                                 "evaluation_deferred_reason": b["evaluation_deferred_reason"]},
+                       "after": {"ticker": c["fund"], "target_price": tgt, "evaluation_summary": summ, **state}})
     stamp = dt.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
     backup = os.path.join(out, f"backup_{stamp}.json.gz")
     with gzip.open(backup, "wt") as fh:
         json.dump({"script": SCRIPT_VERSION, "plan_sha256": confirm, "approved_by": approved_by,
                    "rows": writes}, fh)
+    sets = ", ".join(f"{k} = %s" for k in WRITE_COLS)
     for w_ in writes:
-        cur.execute("UPDATE predictions SET ticker = %s, target_price = %s, evaluation_summary = %s WHERE id = %s",
-                    (w_["after"]["ticker"], w_["after"]["target_price"], w_["after"]["evaluation_summary"],
-                     w_["id"]))
+        cur.execute(f"UPDATE predictions SET {sets} WHERE id = %s",
+                    tuple(w_["after"][k] for k in WRITE_COLS) + (w_["id"],))
         if cur.rowcount != 1:
             conn.rollback()
             sys.exit(f"update of {w_['id']} touched {cur.rowcount} rows; nothing written")
@@ -238,18 +264,16 @@ def undo(backup, approved_by):
     conn.autocommit = False
     cur = conn.cursor()
     ids = [r["id"] for r in data["rows"]]
-    cur.execute("SELECT id, ticker, target_price, evaluation_summary FROM predictions WHERE id = ANY(%s) FOR UPDATE",
-                (ids,))
-    now = {row[0]: {"ticker": row[1], "target_price": _jsonable(row[2]), "evaluation_summary": row[3]}
-           for row in cur.fetchall()}
+    cur.execute(f"SELECT id, {', '.join(WRITE_COLS)} FROM predictions WHERE id = ANY(%s) FOR UPDATE", (ids,))
+    now = {row[0]: {k: _jsonable(v) for k, v in zip(WRITE_COLS, row[1:])} for row in cur.fetchall()}
+    sets = ", ".join(f"{k} = %s" for k in WRITE_COLS)
     restored, skipped = 0, []
     for r in data["rows"]:
         if now.get(r["id"]) != r["after"]:
             skipped.append(r["id"])
             continue
         b = r["before"]
-        cur.execute("UPDATE predictions SET ticker = %s, target_price = %s, evaluation_summary = %s WHERE id = %s",
-                    (b["ticker"], b["target_price"], b["evaluation_summary"], r["id"]))
+        cur.execute(f"UPDATE predictions SET {sets} WHERE id = %s", tuple(b[k] for k in WRITE_COLS) + (r["id"],))
         restored += 1
     conn.commit()
     conn.close()

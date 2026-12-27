@@ -48,7 +48,15 @@ class TestApply(unittest.TestCase):
             (9, 'QQQ', NULL, 'https://www.youtube.com/watch?v=cdsCw-Oi8wQ', 10,
              'where would I expect the Nasdaq to go back to? above 25,000', 'youtube', 'pending', '2026-12-22'),
             (10, 'SPY', NULL, 'https://www.youtube.com/watch?v=cdsCw-Oi8wQ', 12,
-             'the S&P 500 back to 4,800', 'youtube', 'miss', '2024-01-10')""")
+             'the S&P 500 back to 4,800', 'youtube', 'miss', '2024-01-10'),
+            (11, 'QQQ', NULL, 'https://www.youtube.com/watch?v=cdsCw-Oi8wQ', 14,
+             'if we break that, we go all the way down to the 20,000 level here.', 'youtube', 'pending',
+             '2026-12-22'),
+            (12, 'SPX', 3850, 'https://www.youtube.com/watch?v=cdsCw-Oi8wQ', 16,
+             'I think we will ultimately retest this trend line around 3 800 pretty close to 3 900', 'youtube',
+             'delisted', '2022-12-01'),
+            (13, 'SPY', 3800, 'https://www.youtube.com/watch?v=cdsCw-Oi8wQ', 18,
+             'if we can hit 230 EPS then I believe we are really fine', 'youtube', 'unresolved', '2022-12-01')""")
         c.commit()
         c.close()
         env = dict(os.environ, DATABASE_URL=URL)
@@ -63,18 +71,23 @@ class TestApply(unittest.TestCase):
         c = m.candidates(cache, os.path.join(self.d, "cand"))
         self.assertGreaterEqual(c["counts"]["touched"], 4)          # 1, 2 (SPX), 4 (SPY level), 9, 10
         lv = os.path.join(self.d, "levels.json")
-        json.dump({"1": 7600, "2": None, "4": 7600, "9": 25000, "10": 4800}, open(lv, "w"))
+        json.dump({"1": 7600, "2": None, "4": 7600, "9": 25000, "10": 4800, "11": 20000, "12": 3850,
+                   "13": "clear"}, open(lv, "w"))
         out = os.path.join(self.d, "fix")
         r = m.plan(cache, lv, out)
-        self.assertEqual(r["changes"], 3, r)                         # 9 plain Nasdaq, 10 scored: left out
-        self.assertEqual(len(r["left_out"]), 2)
+        self.assertEqual(r["changes"], 5, r)            # 9 plain Nasdaq, 10 scored, 11 no index named: left out
+        self.assertEqual(sorted(x.split(":")[0] for x in r["left_out"]), ["10", "11", "9"], r["left_out"])
+        self.assertTrue(any("nasdaq_100_not_named" in x for x in r["left_out"]))
         env = dict(os.environ, DATABASE_URL=URL)
         p = subprocess.run([sys.executable, FIX, "apply", "--out", out, "--confirm", r["plan_sha256"],
-                            "--max-rows", "3", "--approved-by", "t"], capture_output=True, text=True, env=env,
+                            "--max-rows", "5", "--approved-by", "t"], capture_output=True, text=True, env=env,
                            timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
         a = json.loads(p.stdout)
-        self.assertEqual(a["written"], 3)
+        self.assertEqual(a["written"], 5)
+        self.assertEqual(a["targets"]["13"], ["SPY", None])
+        self.assertEqual(a["targets"]["12"][0], "SPY")
+        self.assertTrue(300 < a["targets"]["12"][1] < 420, a["targets"]["12"])
         self.assertEqual(a["targets"]["1"], ["SPY", 758.21])
         self.assertEqual(a["targets"]["2"], ["SPY", None])
         self.assertEqual(a["targets"]["4"], ["SPY", 758.21])
@@ -85,14 +98,20 @@ class TestApply(unittest.TestCase):
         tk, tg, summ = cur.fetchone()
         self.assertEqual((tk, float(tg)), ("SPY", 758.21))
         self.assertIn("stated 7600 on the index = SPY 758.21", summ)
+        cur.execute("SELECT outcome, evaluation_deferred, evaluation_deferred_reason FROM predictions WHERE id=12")
+        self.assertEqual(cur.fetchone(), ("unresolved", True, "rechecking:index_level_moved"))
+        cur.execute("SELECT outcome, evaluation_deferred FROM predictions WHERE id=1")
+        self.assertNotEqual(cur.fetchone()[0], "unresolved")            # not delisted: state kept
         cn.close()
         p = subprocess.run([sys.executable, FIX, "undo", a["backup"], "--confirm-undo", "--approved-by", "t"],
                            capture_output=True, text=True, env=env, timeout=60)
-        self.assertEqual(json.loads(p.stdout)["restored"], 3)
+        self.assertEqual(json.loads(p.stdout)["restored"], 5, p.stderr[-2000:])
         cn = psycopg2.connect(self.dsn)
         cur = cn.cursor()
         cur.execute("SELECT ticker, target_price, evaluation_summary FROM predictions WHERE id IN (1, 4) ORDER BY id")
         self.assertEqual([(r[0], r[1] is None, r[2]) for r in cur.fetchall()], [("SPX", False, None), ("SPY", True, None)])
+        cur.execute("SELECT ticker, float8(target_price), outcome FROM predictions WHERE id IN (12, 13) ORDER BY id")
+        self.assertEqual(cur.fetchall(), [("SPX", 3850.0, "delisted"), ("SPY", 3800.0, "unresolved")])
         cn.close()
 
     def test_drift_refused(self):
