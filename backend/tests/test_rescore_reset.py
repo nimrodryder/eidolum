@@ -58,6 +58,9 @@ def test_judge_leaves_out_what_it_cannot_vouch_for():
     for call in (50.0, None):
         p, why = rr.judge(dict(BASE), 58.0, "m", None, CUT, call)
         assert p is None and "call" in why, call
+    # a bar stored on a non-trading exit or call date: the scorer would take it
+    p, why = rr.judge(dict(BASE), 58.0, "m", None, CUT, CALL, "exit")
+    assert p is None and "non-trading" in why
     # a call with no stored return is kept even when the verdict matches
     p, why = rr.judge(dict(BASE, outcome="miss", actual_return=None), 58.0, "m", None, CUT, CALL)
     assert why is None
@@ -106,17 +109,24 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
             (2, 'AAA', 'bullish', NULL, 10, '2026-09-13', '2026-12-12', 90, FALSE, NULL, 'article', 'hit', 5,
              1, 4, '2026-12-12 00:28', 's', NULL, NULL),
             (3, 'BBB', 'bullish', NULL, 10, '2026-09-13', '2026-12-12', 90, FALSE, NULL, 'article', 'hit', 5,
-             1, 4, '2026-12-12 00:28', 's', NULL, NULL)""")
+             1, 4, '2026-12-12 00:28', 's', NULL, NULL),
+            (4, 'CCC', 'bullish', NULL, 20, '2026-09-13', '2026-12-12', 90, FALSE, NULL, 'article', 'hit', 9,
+             1, 8, '2026-12-12 00:28', 'c', NULL, NULL),
+            (5, 'DDD', 'bullish', NULL, 20, '2026-09-13', '2026-12-12', 90, FALSE, NULL, 'article', 'hit', 9,
+             1, 8, '2026-12-12 00:28', 'd', NULL, NULL)""")
         # Friday 11 Dec close for XEL; AAA has only Thursday's; BBB split after its call
         cur.execute("""INSERT INTO price_bars VALUES ('XEL', '2026-12-11', 60.29, 'massive'),
             ('XEL', '2026-09-14', 60.4, 'massive'),
+            ('CCC', '2026-09-14', 20, 'massive'), ('CCC', '2026-12-11', 19, 'massive'),
+            ('DDD', '2026-09-14', 20, 'massive'), ('DDD', '2026-12-11', 19, 'massive'),
+            ('DDD', '2026-12-12', 25, 'massive'),
             ('AAA', '2026-12-10', 10.5, 'massive'), ('BBB', '2026-12-11', 11, 'massive')""")
         cur.execute("INSERT INTO fmp_splits VALUES ('BBB', '2026-11-01', 2, 1)")
         c.commit()
         c.close()
         self.out = tempfile.mkdtemp()
         self.ids = os.path.join(self.out, "ids.txt")
-        open(self.ids, "w").write("151548\n2\n3\n")
+        open(self.ids, "w").write("151548\n2\n3\n4\n5\n")
         self.env = dict(os.environ, DATABASE_URL=_URL)
 
     def run_(self, *args, ok=True):
@@ -130,13 +140,14 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
         import psycopg2
         out = os.path.join(self.out, "plan")
         r = self.run_("plan", "--ids", self.ids, "--out", out)
-        self.assertEqual(r["planned"], 1)
-        self.assertEqual({x["id"]: x["why"].split()[0] for x in r["left"]}, {2: "no", 3: "split"})
+        self.assertEqual(r["planned"], 2)
+        self.assertEqual({x["id"]: x["why"].split()[0] for x in r["left"]}, {2: "no", 3: "split", 5: "a"})
+        self.assertIn("non-trading", [x["why"] for x in r["left"] if x["id"] == 5][0])
         plan = json.load(open(os.path.join(out, "plan.json")))["planned"][0]
         self.assertEqual((plan["bar_day"], plan["expected_outcome"]), ("2026-12-11", "miss"))
         import csv as _csv
         rows = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(out, "rows.csv")))}
-        self.assertEqual(set(rows), {151548, 2, 3})
+        self.assertEqual(set(rows), {151548, 2, 3, 4, 5})
         self.assertEqual((rows[151548]["kept"], rows[151548]["stored_outcome"], rows[151548]["bar_day_outcome"]),
                          ("True", "hit", "miss"))
         self.assertTrue(rows[3]["reason"].startswith("split"))
@@ -145,7 +156,7 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
                       "--approved-by", "t", ok=False)
         self.assertNotEqual(p.returncode, 0)
         a = self.run_("apply", "--out", out, "--confirm", r["plan_sha256"], "--max-rows", "12", "--approved-by", "t")
-        self.assertEqual(a["written"], 1)
+        self.assertEqual(a["written"], 2)
         c = psycopg2.connect("host=localhost dbname=tdb_rr user=postgres password=pg")
         cur = c.cursor()
         cur.execute("SELECT outcome, actual_return, evaluated_at, evaluation_summary, target_price, entry_price "
@@ -153,9 +164,9 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
         self.assertEqual(cur.fetchone(), ("pending", None, None, None, 70, 60))
         cur.execute("SELECT outcome FROM predictions WHERE id IN (2, 3) ORDER BY id")
         self.assertEqual([x[0] for x in cur.fetchall()], ["hit", "hit"])
-        self.assertEqual(self.run_("after", "--out", out)["counts"]["pending"], 1)
+        self.assertEqual(self.run_("after", "--out", out)["counts"]["pending"], 2)
         u = self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t")
-        self.assertEqual(u["restored"], 1)
+        self.assertEqual(u["restored"], 2)
         cur.execute("SELECT outcome, actual_return::float, evaluation_summary, evaluated_at FROM predictions "
                     "WHERE id = 151548")
         self.assertEqual(cur.fetchone(), ("hit", 3.05, "old summary", datetime(2026, 12, 12, 0, 28)))
@@ -172,14 +183,22 @@ class TestPlanApplyAfterUndo(unittest.TestCase):
                            "direction='bearish', evaluated_at=now() WHERE id=151548")
         c.commit()
         af = self.run_("after", "--out", out)
-        self.assertEqual(af["counts"]["other"], 1)     # not as expected: reported
-        self.assertEqual(len(af["rows"][0]["differs"]), 4)
+        c.cursor().execute("UPDATE predictions SET outcome='miss', actual_return=-5, evaluated_at=now() WHERE id=4")
+        c.commit()
+        af = self.run_("after", "--out", out)
+        self.assertEqual((af["counts"]["other"], af["counts"]["as_expected"]), (1, 1))
+        self.assertEqual(len([x for x in af["rows"] if x["id"] == 151548][0]["differs"]), 4)
         self.assertEqual(self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t")["restored"], 0)
-        u = self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t", "--include-rescored")
+        p = self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t", "--include-rescored", ok=False)
+        self.assertIn("needs --ids", p.stderr)          # never every row at once
+        u = self.run_("undo", a["backup"], "--confirm-undo", "--approved-by", "t", "--include-rescored",
+                      "--ids", "151548")
         self.assertEqual(u["restored"], 1)
         cur = c.cursor()
         cur.execute("SELECT outcome, entry_price::float, direction FROM predictions WHERE id=151548")
         self.assertEqual(cur.fetchone(), ("hit", 60.0, "bullish"))      # entry and direction put back too
+        cur.execute("SELECT outcome, actual_return::float FROM predictions WHERE id=4")
+        self.assertEqual(cur.fetchone(), ("miss", -5.0))                  # the other row is left alone
         c.close()
 
     def test_apply_refuses_after_a_change(self):
@@ -212,3 +231,24 @@ def test_backup_covers_every_field_the_scorers_write():
     body += ev[ev.index("def _relock_entry_price"):ev.index("def _sweep_exit_from_bars_on")]
     cols |= set(re.findall(r"\bp\.([a-z_0-9]+)\s*=(?!=)", body))
     assert cols <= set(rr.WATCHED), cols - set(rr.WATCHED)
+
+
+@unittest.skipUnless(_DSN, "needs TEST_PG_DSN")
+class TestPartialPlan(TestPlanApplyAfterUndo):
+    def test_round_trip(self):
+        pass
+
+    def test_undo_of_a_row_the_scorer_already_scored(self):
+        pass
+
+    def test_apply_refuses_after_a_change(self):
+        pass
+
+    def test_a_plan_stopped_by_its_time_limit_is_partial_and_apply_refuses_it(self):
+        out = os.path.join(self.out, "planp")
+        r = self.run_("plan", "--ids", self.ids, "--out", out, "--max-minutes", "0")
+        self.assertTrue(r["partial"])
+        self.assertEqual(r["ids_read"], 0)
+        p = self.run_("apply", "--out", out, "--confirm", r["plan_sha256"], "--max-rows", "12",
+                      "--approved-by", "t", ok=False)
+        self.assertIn("partial", p.stderr)
