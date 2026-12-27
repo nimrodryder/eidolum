@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from scripts import target_date_fix_2026_12_27 as fx
 
-COLS = list(fx.INPUT_COLS)
+COLS = ["action"] + list(fx.INPUT_COLS)
 
 
 def _write_input(d, rows):
@@ -53,6 +53,12 @@ BASE = [
     {"id": 5, "source": "youtube", "ticker": "AAA", "direction": "bullish", "entry": "10", "call_date": "2025-01-01",
      "old_target": "", "new_target": "12", "old_end": "2025-04-01", "new_end": "", "old_window_days": "90",
      "old_outcome": "hit", "codes": "target_unstored"},
+]
+RECHECK = [
+    # 9: coin target lost thousands, right number not settled -> labelled being re-checked, 13-week row out
+    {"action": "recheck", "id": 9, "source": "x", "ticker": "GEV", "direction": "bullish", "entry": "1040",
+     "call_date": "2026-05-09", "old_target": "1.423", "old_end": "2026-08-07", "old_outcome": "miss",
+     "codes": "target_scale"},
 ]
 BAD = [
     {"id": 6, "source": "x", "ticker": "BTC", "direction": "bullish", "entry": "66276.8", "call_date": "2026-06-01",
@@ -97,7 +103,10 @@ class TestOnPostgres(unittest.TestCase):
         os.environ["DATABASE_URL"] = os.environ["TEST_PG_URL"]
         self.conn = psycopg2.connect(os.environ["TEST_PG_URL"])
         c = self.conn.cursor()
-        c.execute("DROP TABLE IF EXISTS predictions")
+        c.execute("DROP TABLE IF EXISTS predictions, prediction_alpha_13w")
+        c.execute("""CREATE TABLE prediction_alpha_13w (prediction_id bigint PRIMARY KEY, forecaster_id bigint,
+            alpha_13w real, entry_date date)""")
+        c.execute("INSERT INTO prediction_alpha_13w VALUES (9, 16, -4.5, '2026-05-11'), (1, 11, 2.0, '2026-06-10')")
         c.execute("""CREATE TABLE predictions (id int PRIMARY KEY, ticker text, direction text, target_price float,
             entry_price float, prediction_date timestamp, evaluation_date timestamp, window_days int, outcome text,
             actual_return float, sp500_return float, alpha float, evaluated_at timestamp, evaluation_summary text,
@@ -113,10 +122,12 @@ class TestOnPostgres(unittest.TestCase):
           (4,'NKE','bullish',NULL,76.66,'2024-11-12 09:00:00','2025-11-11 09:00:00',364,'hit',
            1.0,1.0,0.0,'2025-11-12 01:00:00','re-scored since the read',FALSE,NULL,'youtube','100 plus',NULL,14),
           (5,'AAA','bullish',NULL,10,'2025-01-01 09:00:00','2025-04-01 09:00:00',90,'hit',
-           1.0,1.0,0.0,'2025-04-02 01:00:00','x',TRUE,'rechecking:other','youtube','12',NULL,15)""")
+           1.0,1.0,0.0,'2025-04-02 01:00:00','x',TRUE,'rechecking:other','youtube','12',NULL,15),
+          (9,'GEV','bullish',1.423,1040,'2026-05-09 12:00:00','2026-08-07 12:00:00',90,'miss',
+           -4.8,1.0,-5.8,'2026-08-08 01:00:00','down 4.8%',NULL,NULL,'x','short term $1.423',NULL,16)""")
         self.conn.commit()
         self.d = tempfile.mkdtemp()
-        self.inp = _write_input(self.d, BASE + BAD)
+        self.inp = _write_input(self.d, BASE + RECHECK + BAD)
         self.excl = _write_excl(self.d, [7])
         self.out = os.path.join(self.d, "run")
         self.p_vis = patch.object(fx, "visible_ids", lambda cur, ids: set(ids))
@@ -141,7 +152,8 @@ class TestOnPostgres(unittest.TestCase):
 
     def test_plan_apply_check_undo(self):
         s = self._plan()
-        self.assertEqual(s["rows_to_change"], 3)                         # 1, 2, 3
+        self.assertEqual(s["rows_to_change"], 4)                         # 1, 2, 3 fix; 9 recheck
+        self.assertEqual((s["fix_rows"], s["recheck_rows"], s["recheck_13w_rows_to_take_out"]), (3, 1, 1))
         with open(os.path.join(self.out, "refused.csv")) as fh:
             ref = {int(r["id"]): r["why"] for r in csv.DictReader(fh)}
         self.assertEqual(sorted(ref), [4, 5, 6, 7, 8])
@@ -154,12 +166,12 @@ class TestOnPostgres(unittest.TestCase):
         self.assertEqual(self._row(1)[0], 65.0)
 
         with self.assertRaises(SystemExit):                              # wrong count
-            fx.main(["apply", self.out, "--confirm", sha, "--max", "4", "--approved-by", "m1"])
+            fx.main(["apply", self.out, "--confirm", sha, "--max", "5", "--approved-by", "m1"])
         with self.assertRaises(SystemExit):                              # wrong sha
-            fx.main(["apply", self.out, "--confirm", "0" * 64, "--max", "3", "--approved-by", "m1"])
+            fx.main(["apply", self.out, "--confirm", "0" * 64, "--max", "4", "--approved-by", "m1"])
         with self.assertRaises(SystemExit):                              # no approval id
-            fx.main(["apply", self.out, "--confirm", sha, "--max", "3"])
-        fx.main(["apply", self.out, "--confirm", sha, "--max", "3", "--approved-by", "m1"])
+            fx.main(["apply", self.out, "--confirm", sha, "--max", "4"])
+        fx.main(["apply", self.out, "--confirm", sha, "--max", "4", "--approved-by", "m1"])
 
         r1 = self._row(1)
         self.assertEqual(r1[0], 65000.0)
@@ -173,6 +185,14 @@ class TestOnPostgres(unittest.TestCase):
         r3 = self._row(3)
         self.assertEqual((r3[0], str(r3[1]), r3[2]), (125.0, "2025-11-07 20:00:00", 7))
         self.assertEqual(self._row(4)[3], "hit")                         # refused row untouched
+        r9 = self._row(9)
+        self.assertEqual((r9[0], r9[3], r9[6]), (1.423, "unresolved", fx.RECHECK_TEXT))   # no value set
+        c = self.conn.cursor()
+        c.execute("SELECT evaluation_deferred, evaluation_deferred_reason FROM predictions WHERE id=9")
+        self.assertEqual(c.fetchone(), (True, "rechecking:target_date:target_scale"))
+        c.execute("SELECT prediction_id FROM prediction_alpha_13w ORDER BY 1")
+        self.assertEqual([r[0] for r in c.fetchall()], [1])                # 13-week row of 9 out, 1 kept
+        self.conn.rollback()
         self.assertEqual(fx.main(["after-check", self.out]), 0)
 
         # evaluator scores row 1 again: after-check still passes, undo still restores it
@@ -184,7 +204,7 @@ class TestOnPostgres(unittest.TestCase):
         backup = [f for f in os.listdir(self.out) if f.startswith("backup_")][0]
         bp = os.path.join(self.out, backup)
         with gzip.open(bp, "rt") as fh:
-            self.assertEqual(len(json.load(fh)["changes"]), 3)
+            self.assertEqual(len(json.load(fh)["changes"]), 4)
         fx.main(["undo", bp])                                            # dry run: nothing changes
         self.assertEqual(self._row(1)[0], 65000.0)
         with self.assertRaises(SystemExit):
@@ -194,6 +214,13 @@ class TestOnPostgres(unittest.TestCase):
         self.assertEqual((r1[0], r1[2], r1[3], r1[4], r1[6]), (65.0, 90, "hit", 5.1, "up 5%"))
         self.assertEqual(str(r1[1]), "2026-09-07 14:03:11.250000")       # exact, microseconds kept
         self.assertEqual(str(self._row(2)[1]), "2026-07-15 10:00:00")
+        c = self.conn.cursor()
+        c.execute("SELECT outcome, evaluation_summary, evaluation_deferred, evaluation_deferred_reason "
+                  "FROM predictions WHERE id=9")
+        self.assertEqual(c.fetchone(), ("miss", "down 4.8%", None, None))   # NULLs back exactly
+        c.execute("SELECT prediction_id, alpha_13w, entry_date FROM prediction_alpha_13w ORDER BY 1")
+        self.assertEqual([(r[0], r[1], str(r[2])) for r in c.fetchall()], [(1, 2.0, "2026-06-10"), (9, -4.5, "2026-05-11")])
+        self.conn.rollback()
 
     def test_apply_refuses_after_drift(self):
         s = self._plan()
@@ -201,7 +228,7 @@ class TestOnPostgres(unittest.TestCase):
         c.execute("UPDATE predictions SET outcome='near' WHERE id=2")
         self.conn.commit()
         with self.assertRaises(SystemExit) as e:
-            fx.main(["apply", self.out, "--confirm", s["plan_sha256"], "--max", "3", "--approved-by", "m1"])
+            fx.main(["apply", self.out, "--confirm", s["plan_sha256"], "--max", "4", "--approved-by", "m1"])
         self.assertIn("changed since the plan", str(e.exception))
         self.assertEqual(self._row(1)[0], 65.0)                          # nothing written
 

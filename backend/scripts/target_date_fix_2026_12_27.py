@@ -71,9 +71,17 @@ FIX = "target-date-fix"
 HARD_MAX = 120
 SCORED = ("hit", "near", "miss", "correct", "incorrect")
 FIELDS = ("target_price", "evaluation_date", "window_days", "outcome", "actual_return",
-          "sp500_return", "alpha", "evaluated_at", "evaluation_summary")
+          "sp500_return", "alpha", "evaluated_at", "evaluation_summary", "evaluation_deferred",
+          "evaluation_deferred_reason")
 SET_FIELDS = ("target_price", "evaluation_date", "window_days")
+RECHECK_FIELDS = ("target_price", "outcome", "evaluation_deferred", "evaluation_deferred_reason")
+RECHECK_TEXT = ("Being re-checked: the stored target does not match the number said in the call, "
+                "and the call is not scored until it is read again.")
+ALPHA_TABLE = "prediction_alpha_13w"
 CLEARED = ("actual_return", "sp500_return", "alpha", "evaluated_at", "evaluation_summary")
+# "action" is optional: fix (default) sets the values; recheck sets no value and labels the row
+# "being re-checked" (deferred, outcome unresolved, 13-week row taken out) because its stored
+# target is wrong but the right number is not settled.
 INPUT_COLS = ("id", "source", "ticker", "direction", "entry", "call_date", "old_target", "new_target",
               "old_end", "new_end", "old_window_days", "old_outcome", "codes", "notes")
 
@@ -167,6 +175,19 @@ def read_input(path, exclude_path):
                 problems.append((i, "id twice in the input"))
                 continue
             seen.add(i)
+            action = (r.get("action") or "fix").strip() or "fix"
+            if action not in ("fix", "recheck"):
+                problems.append((i, f"unknown action {action!r}"))
+                continue
+            if i in excl:
+                problems.append((i, "in the exclusion file (owned by another thread)"))
+                continue
+            if action == "recheck":
+                if r["new_target"].strip() or r["new_end"].strip():
+                    problems.append((i, "a recheck row must not carry a new value"))
+                    continue
+                rows.append({**r, "id": i, "action": action})
+                continue
             nt, e = fnum(r["new_target"]), fnum(r["entry"])
             ne = r["new_end"].strip() or None
             if nt is None and ne is None:
@@ -191,7 +212,7 @@ def read_input(path, exclude_path):
                 if ned <= dt.date.fromisoformat(r["call_date"]):
                     problems.append((i, "new end on or before the call day"))
                     continue
-            rows.append({**r, "id": i})
+            rows.append({**r, "id": i, "action": "fix"})
     if len(rows) > HARD_MAX:
         sys.exit(f"REFUSED: {len(rows)} rows, more than the hard maximum {HARD_MAX}.")
     return rows, problems, len(excl)
@@ -201,6 +222,7 @@ def check_input(a):
     rows, problems, n_excl = read_input(a.input, a.exclude)
     print(json.dumps({"input_sha256": sha256_file(a.input), "exclusion_ids": n_excl,
                       "rows_ok": len(rows), "problems": problems,
+                      "recheck_rows": sum(1 for r in rows if r["action"] == "recheck"),
                       "target_changes": sum(1 for r in rows if r["new_target"].strip()),
                       "end_changes": sum(1 for r in rows if r["new_end"].strip())}, indent=1))
     return 0 if not problems else 3
@@ -213,7 +235,8 @@ SELECT_SQL = """
            p.evaluation_date, p.window_days, p.outcome, p.actual_return, p.sp500_return, p.alpha,
            p.evaluated_at, p.evaluation_summary, COALESCE(p.evaluation_deferred, FALSE),
            COALESCE(p.evaluation_deferred_reason, ''), LOWER(COALESCE(p.source_type, '')),
-           COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''), p.forecaster_id
+           COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''), p.forecaster_id,
+           p.evaluation_deferred, p.evaluation_deferred_reason
     FROM predictions p WHERE p.id = ANY(%s)
 """
 
@@ -227,8 +250,22 @@ def fetch(cur, ids, lock=False):
                      "forecaster_id": r[18],
                      "vals": {"target_price": norm(r[3]), "evaluation_date": ts(r[6]), "window_days": r[7],
                               "outcome": r[8], "actual_return": norm(r[9]), "sp500_return": norm(r[10]),
-                              "alpha": norm(r[11]), "evaluated_at": ts(r[12]), "evaluation_summary": r[13]}}
+                              "alpha": norm(r[11]), "evaluated_at": ts(r[12]), "evaluation_summary": r[13],
+                              "evaluation_deferred": r[19], "evaluation_deferred_reason": r[20]}}
     return out
+
+
+def alpha_rows(cur, ids):
+    """13-week rows of the given calls (none when the table is missing or ids is empty)."""
+    if not ids:
+        return []
+    cur.execute("SELECT to_regclass(%s)", (ALPHA_TABLE,))
+    if cur.fetchone()[0] is None:
+        return []
+    cur.execute(f"SELECT * FROM {ALPHA_TABLE} WHERE prediction_id = ANY(%s)", (ids,))
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, (str(x) if isinstance(x, (dt.date, dt.datetime)) else x for x in r)))
+            for r in cur.fetchall()]
 
 
 def visible_ids(cur, ids):
@@ -245,6 +282,8 @@ def plan(a):
     ids = [r["id"] for r in rows]
     db = fetch(cur, ids)
     vis = visible_ids(cur, ids) if ids else set()
+    rids = [r["id"] for r in rows if r["action"] == "recheck"]
+    n_alpha = len(alpha_rows(cur, rids))
     conn.rollback()
     conn.close()
 
@@ -277,6 +316,14 @@ def plan(a):
             refused.append((i, "no call date"))
             continue
         after = dict(v)
+        if r["action"] == "recheck":
+            code = (r["codes"] or "target").split("|")[0]
+            after.update({"evaluation_deferred": True, "evaluation_deferred_reason": f"rechecking:target_date:{code}",
+                          "outcome": "unresolved", "evaluation_summary": RECHECK_TEXT})
+            changes.append({"id": i, "action": "recheck", "source": d["source"], "ticker": d["ticker"],
+                            "direction": d["direction"], "entry": d["entry"], "visible": i in vis,
+                            "codes": r["codes"], "before": v, "after": after})
+            continue
         nt = fnum(r["new_target"])
         if nt is not None:
             after["target_price"] = round(nt, 8)
@@ -289,7 +336,8 @@ def plan(a):
         after["outcome"] = "pending"
         for c in CLEARED:
             after[c] = None
-        changes.append({"id": i, "source": d["source"], "ticker": d["ticker"], "direction": d["direction"],
+        changes.append({"id": i, "action": "fix", "source": d["source"], "ticker": d["ticker"],
+                        "direction": d["direction"],
                         "entry": d["entry"], "visible": i in vis, "codes": r["codes"],
                         "before": v, "after": after})
 
@@ -299,13 +347,18 @@ def plan(a):
         "input_sha256": sha256_file(a.input), "exclusion_ids": n_excl,
         "rows_in_input": len(rows) + len(problems), "rows_to_change": len(changes),
         "refused": len(refused),
+        "fix_rows": sum(1 for c in changes if c["action"] == "fix"),
+        "recheck_rows": sum(1 for c in changes if c["action"] == "recheck"),
+        "recheck_13w_rows_to_take_out": n_alpha,
         "target_changes": sum(1 for c in changes if c["before"]["target_price"] != c["after"]["target_price"]),
         "end_changes": sum(1 for c in changes if c["before"]["evaluation_date"] != c["after"]["evaluation_date"]),
         "by_source": dict(Counter(c["source"] for c in changes)),
         "scored_now_by_outcome": dict(Counter(c["before"]["outcome"] for c in changes)),
         "visible_now": sum(1 for c in changes if c["visible"]),
-        "scored_again_by_evaluator_when_due": sum(1 for c in changes if c["after"]["evaluation_date"][:10] < today),
-        "open_after_change_end_in_future": sum(1 for c in changes if c["after"]["evaluation_date"][:10] >= today),
+        "scored_again_by_evaluator_when_due": sum(1 for c in changes if c["action"] == "fix"
+                                                  and c["after"]["evaluation_date"][:10] < today),
+        "open_after_change_end_in_future": sum(1 for c in changes if c["action"] == "fix"
+                                               and c["after"]["evaluation_date"][:10] >= today),
         "hard_max": HARD_MAX,
     }
     pl = {"summary": summary, "changes": changes}
@@ -349,12 +402,14 @@ def _update(cur, items):
     execute_values(cur, """
         UPDATE predictions p SET target_price = v.tp, evaluation_date = v.ed, window_days = v.wd,
                outcome = v.oc, actual_return = v.ar, sp500_return = v.spr, alpha = v.al,
-               evaluated_at = v.ea, evaluation_summary = v.es
-        FROM (VALUES %s) AS v(id, tp, ed, wd, oc, ar, spr, al, ea, es) WHERE p.id = v.id
+               evaluated_at = v.ea, evaluation_summary = v.es, evaluation_deferred = v.dfr,
+               evaluation_deferred_reason = v.rsn
+        FROM (VALUES %s) AS v(id, tp, ed, wd, oc, ar, spr, al, ea, es, dfr, rsn) WHERE p.id = v.id
     """, [(x["id"], x["target_price"], x["evaluation_date"], x["window_days"], x["outcome"], x["actual_return"],
-           x["sp500_return"], x["alpha"], x["evaluated_at"], x["evaluation_summary"]) for x in items],
+           x["sp500_return"], x["alpha"], x["evaluated_at"], x["evaluation_summary"], x["evaluation_deferred"],
+           x["evaluation_deferred_reason"]) for x in items],
         template="(%s::int, %s::float, %s::timestamp, %s::int, %s::text, %s::float, %s::float, %s::float, "
-                 "%s::timestamp, %s::text)", page_size=200)
+                 "%s::timestamp, %s::text, %s::boolean, %s::text)", page_size=200)
 
 
 def _changelog(run_dir, header, lines):
@@ -386,14 +441,19 @@ def apply(a):
         conn.rollback()
         sys.exit(f"REFUSED: {len(bad)} rows changed since the plan (first: {bad[:10]}). Nothing written; "
                  "make the plan again.")
+    rids = [c["id"] for c in changes if c.get("action") == "recheck"]
+    alpha = alpha_rows(cur, rids)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bp = os.path.join(a.run_dir, f"backup_{stamp}.json.gz")
     log(f"writing plan {sha} ({len(ids)} rows), approved by {a.approved_by}")
     with gzip.open(bp, "wt") as fh:
         json.dump({"fix": FIX, "plan_sha256": sha, "made": now(), "approved_by": a.approved_by,
-                   "changes": [{"id": c["id"], "before": db[c["id"]]["vals"], "after": c["after"]}
-                               for c in changes]}, fh, default=str)
+                   "changes": [{"id": c["id"], "action": c.get("action", "fix"), "before": db[c["id"]]["vals"],
+                                "after": c["after"]} for c in changes],
+                   "alpha_13w_removed": alpha}, fh, default=str)
     _update(cur, [{"id": c["id"], **c["after"]} for c in changes])
+    if alpha:
+        cur.execute(f"DELETE FROM {ALPHA_TABLE} WHERE prediction_id = ANY(%s)", (rids,))
     after = fetch(cur, ids)
     wrong = [c["id"] for c in changes if after[c["id"]]["vals"] != c["after"]]
     if wrong:
@@ -411,13 +471,14 @@ def apply(a):
     clp = _changelog(a.run_dir, {"header": True, "stage": "applied", "at": at, "plan_sha": sha,
                                  "backup_file": os.path.basename(bp), "rows": len(ids), "lines": len(lines),
                                  "approved_by": a.approved_by}, lines)
-    log(f"applied {len(ids)} rows; backup {bp} sha256 {sha256_file(bp)}; change log {clp}")
+    log(f"applied {len(ids)} rows ({len(rids)} labelled being re-checked, {len(alpha)} 13-week rows taken out); backup {bp} sha256 {sha256_file(bp)}; change log {clp}")
     log(f"undo: python3 scripts/target_date_fix_2026_12_27.py undo {bp} --confirm-undo --approved-by <id>")
     return 0
 
 
-def _holds_applied(vals, after):
-    return all(vals[f] == after[f] for f in SET_FIELDS)
+def _holds_applied(vals, after, action="fix"):
+    keys = RECHECK_FIELDS if action == "recheck" else SET_FIELDS
+    return all(vals[f] == after[f] for f in keys)
 
 
 def after_check(a):
@@ -428,19 +489,21 @@ def after_check(a):
     db = fetch(cur, ids)
     conn.rollback()
     conn.close()
-    pending = rescored = other = 0
+    pending = rescored = rechecked = other = 0
     other_ids = []
     for c in pl["changes"]:
         v = db.get(c["id"], {}).get("vals")
-        if v is None or not _holds_applied(v, c["after"]):
+        if v is None or not _holds_applied(v, c["after"], c.get("action", "fix")):
             other += 1
             other_ids.append(c["id"])
+        elif c.get("action") == "recheck":
+            rechecked += 1
         elif v["outcome"] == "pending":
             pending += 1
         else:
             rescored += 1
     res = {"plan_sha256": sha, "plan_rows": len(ids), "new_values_pending": pending,
-           "new_values_scored_again": rescored, "not_in_new_state": other, "not_in_new_state_ids": other_ids[:50]}
+           "new_values_scored_again": rescored, "labelled_being_rechecked": rechecked, "not_in_new_state": other, "not_in_new_state_ids": other_ids[:50]}
     print(json.dumps(res, indent=1))
     return 0 if other == 0 else 4
 
@@ -453,7 +516,7 @@ def undo(a):
     conn = connect(readonly=not a.confirm_undo)
     cur = conn.cursor()
     db = fetch(cur, ids, lock=bool(a.confirm_undo))
-    back = [c for c in ch if c["id"] in db and _holds_applied(db[c["id"]]["vals"], c["after"])]
+    back = [c for c in ch if c["id"] in db and _holds_applied(db[c["id"]]["vals"], c["after"], c.get("action", "fix"))]
     moved = [c["id"] for c in ch if c not in back]
     if not a.confirm_undo:
         conn.rollback()
@@ -464,6 +527,13 @@ def undo(a):
         conn.rollback()
         sys.exit("--confirm-undo needs --approved-by <id of his typed approval>.")
     _update(cur, [{"id": c["id"], **c["before"]} for c in back])
+    back_ids = {c["id"] for c in back}
+    alpha = [r for r in b.get("alpha_13w_removed", []) if r["prediction_id"] in back_ids]
+    if alpha:
+        cols = list(alpha[0].keys())
+        from psycopg2.extras import execute_values
+        execute_values(cur, f"INSERT INTO {ALPHA_TABLE} ({', '.join(cols)}) VALUES %s ON CONFLICT DO NOTHING",
+                       [tuple(r[c] for c in cols) for r in alpha])
     conn.commit()
     conn.close()
     at = now()
@@ -472,7 +542,7 @@ def undo(a):
                 "backup_file": os.path.basename(a.backup), "rows": len(back), "approved_by": a.approved_by},
                [{"at": at, "fix": FIX + "-undo", "id": c["id"], "field": f, "new": c["before"][f],
                  "approved_by": a.approved_by} for c in back for f in FIELDS])
-    log(f"undone: {len(back)} rows put back; {len(moved)} left alone: {moved[:20]}")
+    log(f"undone: {len(back)} rows put back ({len(alpha)} 13-week rows back); {len(moved)} left alone: {moved[:20]}")
     return 0
 
 
