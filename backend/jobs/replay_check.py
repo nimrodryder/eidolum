@@ -94,9 +94,16 @@ def scored_shown_where(db) -> str:
           AND p.entry_price > 0 AND p.actual_return IS NOT NULL{dup}"""
 
 
-def replay_status(d, e, ret, tg, win, out) -> str:
+def replay_status(d, e, ret, tg, win, out, split_factor=None) -> str:
     """'capped' (the eval price cannot be rebuilt), 'ok', 'old_rule' (matches
-    the pre-12-26 target rule only) or 'mismatch' for one scored row."""
+    the pre-12-26 target rule only), 'split_scale' (matches only once the
+    target is divided by the splits listed after the call date) or
+    'mismatch' for one scored row.
+
+    ``split_factor``: product of numerator/denominator of every fmp_splits
+    row for the ticker after the call date (None or 1 = none). 12-27 read2:
+    2,566 of 3,727 "mismatches" were a target said before a split compared
+    with an entry stored after it; the verdict was right."""
     from services.eval_caps import max_return_pct
     from services.verdict_rule import replay_from_stored
     e, ret = float(e), float(ret)
@@ -105,7 +112,44 @@ def replay_status(d, e, ret, tg, win, out) -> str:
     t = float(tg) if tg else None
     if replay_from_stored(d, e, ret, t, win) == out:
         return "ok"
-    return "old_rule" if _matches_old_target_rule(d, e, ret, t, win, out) else "mismatch"
+    if _matches_old_target_rule(d, e, ret, t, win, out):
+        return "old_rule"
+    if t and split_factor and split_factor > 0 and abs(split_factor - 1) > 1e-9:
+        ts = t / split_factor
+        if replay_from_stored(d, e, ret, ts, win) == out or _matches_old_target_rule(d, e, ret, ts, win, out):
+            return "split_scale"
+    return "mismatch"
+
+
+def split_factors(db) -> dict:
+    """{TICKER: [(date, numerator/denominator), ...]} from fmp_splits; {} when
+    the table cannot be read (the check then runs without it and says so)."""
+    out = {}
+    try:
+        for tk, day, num, den in db.execute(sql_text(
+                "SELECT UPPER(symbol), date, numerator, denominator FROM fmp_splits")).fetchall():
+            try:
+                n, m = float(num), float(den)
+            except (TypeError, ValueError):
+                continue
+            if n > 0 and m > 0 and day is not None:
+                out.setdefault(tk, []).append((day.date() if hasattr(day, "date") and callable(day.date) else day, n / m))
+    except Exception:
+        db.rollback()
+        return None
+    return out
+
+
+def factor_after(splits: dict | None, ticker, day) -> float | None:
+    """Product of the split ratios listed for ``ticker`` after ``day``."""
+    if not splits or not ticker or day is None:
+        return None
+    day = day.date() if hasattr(day, "date") and callable(day.date) else day
+    f = 1.0
+    for d, r in splits.get(str(ticker).upper(), ()):
+        if d > day:
+            f *= r
+    return f
 
 
 def check_verdicts(db) -> dict:
@@ -113,18 +157,22 @@ def check_verdicts(db) -> dict:
     # counted 2,210 hidden insider/congress rows among its 8,462.
     rows = db.execute(sql_text(f"""
         SELECT id, direction, target_price, entry_price, actual_return, outcome, window_days,
-               COALESCE(source_type, '') FROM predictions p
+               COALESCE(source_type, ''), UPPER(p.ticker), p.prediction_date FROM predictions p
         WHERE {scored_shown_where(db)}
     """)).fetchall()
-    bad, by_src, capped = [], Counter(), 0
-    for pid, d, tg, e, ret, out, win, src in rows:
-        st = replay_status(d, e, ret, tg, win, out)
+    splits = split_factors(db)
+    bad, by_src, capped, split_scale = [], Counter(), 0, 0
+    for pid, d, tg, e, ret, out, win, src, tk, pdate in rows:
+        st = replay_status(d, e, ret, tg, win, out, factor_after(splits, tk, pdate))
         if st == "capped":
             capped += 1
+        elif st == "split_scale":
+            split_scale += 1
         elif st == "mismatch":
             bad.append(pid)
             by_src[src] += 1
     return {"scored_rows": len(rows), "capped_skipped": capped, "mismatches": len(bad),
+            "split_scale_matches": split_scale, "split_table_read": splits is not None,
             "mismatches_by_source": dict(by_src), "sample_ids": bad[:SAMPLE]}
 
 
