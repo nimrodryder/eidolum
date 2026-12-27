@@ -370,7 +370,7 @@ def verified_true_returns_batch(db, items) -> dict:
                        (SELECT b.close FROM {table} b
                          WHERE {key_col} = u.tk
                            AND {date_col} BETWEEN u.td - 10 AND u.td + 10
-                         ORDER BY ABS({date_col} - u.td), {date_col} LIMIT 1)
+                         ORDER BY ABS({date_col} - u.td) LIMIT 1)
                 FROM unnest(:idxs ::int[], :tks ::text[], :tds ::date[]) AS u(idx, tk, td)
             """)
             params = {"idxs": idxs, "tks": [to_key(tickers[i]) for i in idxs],

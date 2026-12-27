@@ -57,7 +57,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v5"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v6"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
@@ -150,7 +150,8 @@ def _replay(direction, entry, ret, target, window):
 
 
 def _shown(db, rows):
-    """{id: shown return or None} with the detail page's own function."""
+    """{id: shown return or None} with the lists' display function (the detail
+    page uses it for coins; for stocks it uses get_close, same nearest-bar rule)."""
     from services.return_display import verified_true_returns_batch
 
     def d(v):
@@ -337,7 +338,7 @@ def part_b(db, deadline, out, group, fetched):
     return {"selection": "jobs.replay_check.scored_shown_where", "rows_total": len(rows), "rows_done": done,
             "by_source": counts, "group": {"tickers": len(group), **gcounts}, **seam,
             "lookup_missing": asked - returned, "partial_reason": partial,
-            "bar_dates_note": "entry/exit_bar_used = nearest stored bar, earlier day on a tie (same rule as the display)"}
+            "bar_dates_note": "entry/exit_bar_used = nearest stored bar, earlier day on a tie; a hint only: on a tie the live display (unchanged) may take either day"}
 
 
 def _fail_counts():
