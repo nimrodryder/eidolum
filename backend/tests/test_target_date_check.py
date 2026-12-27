@@ -220,5 +220,46 @@ class TestNightlyCheck6(unittest.TestCase):
         self.assertEqual(res["alerts"], [])
 
 
+class TestReadCommand(unittest.TestCase):
+    def _fixture(self, tmp):
+        import tempfile
+        path = os.path.join(tmp, "sample.jsonl")
+        with open(path, "w") as f:
+            f.write(json.dumps({"id": 1, "s": "y", "t": "HNST", "d": "bullish", "tg": None, "en": 5.2, "w": 324,
+                                "c": "2026-02-10", "x": "2026-12-31", "o": "pending",
+                                "q": "a $10 stock by the end of this year"}) + "\n")
+            f.write(json.dumps({"id": 2, "s": "x", "t": "ABC", "d": "bullish", "tg": 25, "en": 20, "w": 90,
+                                "c": "2026-02-10", "x": "2026-05-11", "o": "pending", "q": "nice chart"}) + "\n")
+        return path
+
+    def test_fixture_run_writes_csv_and_counts(self):
+        import tempfile
+        from jobs import replay_check as rc
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "flagged.csv")
+            res = rc.target_date_only(out, 5, self._fixture(tmp), repeat=3)
+            self.assertEqual(res["rows_checked"], {"youtube": 3, "x": 3})
+            self.assertEqual(res["groups"]["td_target_unstored"], 3)
+            self.assertEqual(res["csv"]["rows"], 3)
+            self.assertFalse(res["partial"])
+            self.assertEqual(open(out).readline().strip().split(",")[:3], ["id", "source", "ticker"])
+
+    def test_time_cap_marks_partial_and_still_writes_csv(self):
+        import tempfile
+        from jobs import replay_check as rc
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "flagged.csv")
+            res = rc.target_date_only(out, -1, self._fixture(tmp))
+            self.assertTrue(res["partial"])
+            self.assertTrue(os.path.exists(out))
+
+    def test_address_guards(self):
+        from jobs import replay_check as rc
+        for url in ("", "sqlite:///x.db", "postgresql://u:p@postgres.railway.internal:5432/db"):
+            with patch.dict(os.environ, {"DATABASE_URL": url}):
+                with self.assertRaises(SystemExit):
+                    rc._read_only_session()
+
+
 if __name__ == "__main__":
     unittest.main()

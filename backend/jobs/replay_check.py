@@ -318,9 +318,11 @@ TD_WORDS = {
 }
 
 
-def check_target_date(db, collect: list | None = None) -> dict:
+def check_target_date(db, collect: list | None = None, deadline: float | None = None) -> dict:
     """Every shown YouTube and X call against the target and the time its own
-    words give. ``collect`` receives every flagged row for the by-hand CSV."""
+    words give. ``collect`` receives every flagged row for the by-hand CSV.
+    ``deadline`` (time.monotonic value): stop cleanly there, result marked partial."""
+    import time
     from collections import defaultdict
     from crypto_prices import COLLISION_SYMBOLS, is_crypto
     from services import target_date_check as tdc
@@ -341,7 +343,11 @@ def check_target_date(db, collect: list | None = None) -> dict:
     """).execution_options(stream_results=True))
     by_code, scored, checked = Counter(), Counter(), Counter()
     samples = defaultdict(list)
+    partial = False
     while True:
+        if deadline is not None and time.monotonic() > deadline:
+            partial = True
+            break
         chunk = list(res.fetchmany(FETCH))
         if not chunk:
             break
@@ -374,7 +380,7 @@ def check_target_date(db, collect: list | None = None) -> dict:
                                 "quote": quote[:1500]})
     groups = {g: sum(by_code[c] for c in codes) for g, codes in TD_GROUPS.items()}
     return {"rows_checked": dict(checked), "by_code": dict(by_code), "by_code_scored": dict(scored),
-            "samples": dict(samples), "groups": groups}
+            "samples": dict(samples), "groups": groups, "partial": partial}
 
 
 def run(db=None) -> dict:
@@ -561,28 +567,115 @@ def text_only(csv_path: str | None = None) -> dict:
     return res
 
 
-def target_date_only(csv_path: str | None = None) -> dict:
-    """Run check 6 alone in a read-only transaction, write nothing to the
-    database, and optionally write every flagged row to a CSV for reading by
-    hand (the list of existing calls to fix, 12-27)."""
+TD_CSV_FIELDS = ["id", "source", "ticker", "direction", "target", "entry", "call_date", "scored_end",
+                 "window_days", "outcome", "deferred", "reasons", "quote"]
+
+
+def _read_only_session():
+    """A read-only session on DATABASE_URL with the psycopg2 driver named
+    (SQLAlchemy 2.1 reads a bare postgresql:// as psycopg v3). Refuses sqlite
+    and Railway-internal addresses with a plain message."""
+    import os
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    url = os.environ.get("DATABASE_URL") or ""
+    if not url or url.startswith("sqlite"):
+        raise SystemExit("DATABASE_URL is not set to Postgres (export DATABASE_URL=\"$DATABASE_PUBLIC_URL\")")
+    if ".railway.internal" in url:
+        raise SystemExit("DATABASE_URL is an internal Railway address; use DATABASE_PUBLIC_URL")
+    for pre in ("postgres://", "postgresql://"):
+        if url.startswith(pre):
+            url = "postgresql+psycopg2://" + url[len(pre):]
+    eng = create_engine(url, pool_pre_ping=True, connect_args={"options": "-c default_transaction_read_only=on"})
+    return sessionmaker(bind=eng)()
+
+
+def _fixture_db(path: str, repeat: int):
+    """Files only: shown-row tuples made from a labelled-sample JSONL file,
+    repeated ``repeat`` times, served like the predictions query."""
+    from datetime import datetime as _dt
+
+    class _Res:
+        def __init__(self, rows):
+            self._rows, self._i = rows, 0
+
+        def fetchmany(self, n):
+            out = self._rows[self._i:self._i + n]
+            self._i += n
+            return out
+
+        def execution_options(self, **k):
+            return self
+
+    base = []
+    for line in open(path, encoding="utf-8"):
+        r = json.loads(line)
+        st = "youtube" if r.get("s") == "y" else "x"
+        c = _dt.fromisoformat(r["c"]) if r.get("c") else None
+        x = _dt.fromisoformat(r["x"]) if r.get("x") else None
+        base.append((r["id"], r.get("t", ""), r.get("d"), r.get("tg"), r.get("en"), st, r.get("q") or "",
+                     c, x, r.get("w"), r.get("o"), False, "", ""))
+    if not base:
+        raise SystemExit(f"fixture {path} has no rows")
+    rows = [(b[0] * 1000 + k,) + b[1:] for k in range(repeat) for b in base]
+
+    class _DB:
+        def execute(self, stmt, *a, **k):
+            sql = str(stmt)
+            if any(w in sql.upper() for w in ("UPDATE ", "INSERT ", "DELETE ")):
+                raise AssertionError("fixture db: write attempted")
+            return _Res(rows if "FROM predictions" in sql else [])
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+    return _DB(), len(rows)
+
+
+def target_date_only(csv_path: str | None = None, max_minutes: float = 12.0, fixture: str | None = None,
+                     repeat: int = 1) -> dict:
+    """Run check 6 alone, read-only, nothing stored; every flagged row goes to
+    a CSV for reading by hand (the list of existing calls to fix, 12-27).
+    ``fixture``: files-only run on a JSONL sample (no database) for timing.
+    Prints the clock and the code fingerprints before it reads anything."""
     import csv
-    from database import SessionLocal
-    db = SessionLocal()
+    import hashlib
+    import subprocess
+    import time
+    here = os.path.dirname(os.path.abspath(__file__))
+    for f in (os.path.join(here, "replay_check.py"), os.path.join(here, "..", "services", "target_date_check.py")):
+        print(f"[target-date] sha256 {os.path.basename(f)} {hashlib.sha256(open(f, 'rb').read()).hexdigest()}",
+              flush=True)
+    print("[target-date] date -u:", subprocess.run(["date", "-u"], capture_output=True, text=True).stdout.strip(),
+          flush=True)
+    started = time.monotonic()
+    deadline = started + max_minutes * 60
     rows: list = []
+    if fixture:
+        db, n = _fixture_db(fixture, repeat)
+        print(f"[target-date] files only: {n} fixture rows, no database", flush=True)
+    else:
+        db = _read_only_session()
+    res: dict = {}
     try:
-        db.execute(sql_text("SET TRANSACTION READ ONLY"))
-        res = check_target_date(db, collect=rows if csv_path else None)
+        if not fixture:
+            db.execute(sql_text("SET TRANSACTION READ ONLY"))
+        res = check_target_date(db, collect=rows if csv_path else None, deadline=deadline)
         db.rollback()
     finally:
         db.close()
-    if csv_path:
-        with open(csv_path, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=["id", "source", "ticker", "direction", "target", "entry",
-                                              "call_date", "scored_end", "window_days", "outcome",
-                                              "deferred", "reasons", "quote"])
-            w.writeheader()
-            w.writerows(rows)
-        res["csv"] = {"path": csv_path, "rows": len(rows)}
+        if csv_path:
+            with open(csv_path, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=TD_CSV_FIELDS)
+                w.writeheader()
+                w.writerows(rows)
+            res["csv"] = {"path": csv_path, "rows": len(rows),
+                          "sha256": hashlib.sha256(open(csv_path, "rb").read()).hexdigest()}
+    res["seconds"] = round(time.monotonic() - started, 1)
+    if res.get("partial"):
+        print("[target-date] PARTIAL: stopped at the time cap", flush=True)
     return res
 
 
@@ -594,10 +687,13 @@ if __name__ == "__main__":
     ap.add_argument("--text-only", action="store_true")
     ap.add_argument("--target-date-only", action="store_true",
                     help="check 6 alone (YouTube/X target and date vs words), read-only, nothing stored")
+    ap.add_argument("--max-minutes", type=float, default=12.0, help="with --target-date-only: stop cleanly here")
+    ap.add_argument("--fixture", default=None, help="with --target-date-only: files-only run on a JSONL sample")
+    ap.add_argument("--repeat", type=int, default=1, help="with --fixture: repeat the sample N times")
     ap.add_argument("--csv", default=None, help="with --text-only / --target-date-only: write every flagged row here")
     a = ap.parse_args()
     if a.target_date_only:
-        out = target_date_only(a.csv)
+        out = target_date_only(a.csv, a.max_minutes, a.fixture, a.repeat)
     else:
         out = text_only(a.csv) if a.text_only else run()
     print(json.dumps(out, indent=1, default=str))
