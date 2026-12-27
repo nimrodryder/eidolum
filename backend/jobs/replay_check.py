@@ -79,30 +79,49 @@ def _matches_old_target_rule(d, e, ret, tg, win, out) -> bool:
             os.environ["WRONG_SIDE_TARGET_RULE"] = prev
 
 
+def scored_shown_where(db) -> str:
+    """WHERE expression (alias p) for the scored ticker calls the site shows:
+    the rows check 1 replays. Shared with scripts/stale_verdict_read_2026_12_27.py
+    so a one-off read and the nightly check count the same rows (12-27: the
+    read's own hand-written selection also counted hidden insider/congress
+    rows, pair and metric calls, and odd direction values)."""
+    from services.prediction_visibility import visible_where_sql
+    dup = " AND COALESCE(p.is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
+    return f"""{visible_where_sql("p")} AND p.outcome IN ('hit','near','miss')
+          AND COALESCE(p.prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
+          AND COALESCE(p.prediction_category,'ticker_call') = 'ticker_call'
+          AND p.direction IN ('bullish','bearish','neutral')
+          AND p.entry_price > 0 AND p.actual_return IS NOT NULL{dup}"""
+
+
+def replay_status(d, e, ret, tg, win, out) -> str:
+    """'capped' (the eval price cannot be rebuilt), 'ok', 'old_rule' (matches
+    the pre-12-26 target rule only) or 'mismatch' for one scored row."""
+    from services.eval_caps import max_return_pct
+    from services.verdict_rule import replay_from_stored
+    e, ret = float(e), float(ret)
+    if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
+        return "capped"
+    t = float(tg) if tg else None
+    if replay_from_stored(d, e, ret, t, win) == out:
+        return "ok"
+    return "old_rule" if _matches_old_target_rule(d, e, ret, t, win, out) else "mismatch"
+
+
 def check_verdicts(db) -> dict:
     # Only calls the site shows (visible_where_sql): the first night (12-26)
     # counted 2,210 hidden insider/congress rows among its 8,462.
-    from services.eval_caps import max_return_pct
-    from services.prediction_visibility import visible_where_sql
-    from services.verdict_rule import replay_from_stored
-    dup = " AND COALESCE(is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
     rows = db.execute(sql_text(f"""
         SELECT id, direction, target_price, entry_price, actual_return, outcome, window_days,
                COALESCE(source_type, '') FROM predictions p
-        WHERE {visible_where_sql("p")} AND outcome IN ('hit','near','miss')
-          AND COALESCE(prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
-          AND COALESCE(prediction_category,'ticker_call') = 'ticker_call'
-          AND direction IN ('bullish','bearish','neutral')
-          AND entry_price > 0 AND actual_return IS NOT NULL{dup}
+        WHERE {scored_shown_where(db)}
     """)).fetchall()
     bad, by_src, capped = [], Counter(), 0
     for pid, d, tg, e, ret, out, win, src in rows:
-        e, ret = float(e), float(ret)
-        if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
-            capped += 1          # capped return: the eval price cannot be rebuilt
-            continue
-        t = float(tg) if tg else None
-        if replay_from_stored(d, e, ret, t, win) != out and not _matches_old_target_rule(d, e, ret, t, win, out):
+        st = replay_status(d, e, ret, tg, win, out)
+        if st == "capped":
+            capped += 1
+        elif st == "mismatch":
             bad.append(pid)
             by_src[src] += 1
     return {"scored_rows": len(rows), "capped_skipped": capped, "mismatches": len(bad),

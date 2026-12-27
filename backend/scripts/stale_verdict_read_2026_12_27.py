@@ -13,17 +13,25 @@ can therefore leave the two disagreeing without anything scoring the row again.
 Part A, for the named ids: every stored scoring field, the evaluation_summary
 the scorer wrote (it carries the prices it used), and the stored closes of the
 ticker around the call date and the exit date.
-Part B, over shown scored rows (v2, after the PC pre-check of v1):
-  B1 every shown scored row: the verdict rebuilt by the live rule from the
-     row's OWN stored entry, return, target and window
-     (services.verdict_rule.replay_from_stored; covers neutral bands, near and
-     target rows) against the stored outcome.
-  B2 a fixed sample per source (first rows by md5 of the id) plus every B1
-     mismatch: the return a VISITOR sees (services.return_display.
-     verified_true_returns_batch, the detail page's own function), and the
-     verdict rebuilt from that shown return, against the stored outcome.
-Counts by source and by stored->rebuilt outcome, up to 25 ids each. A failed
-visibility-filter import stops the run (v1 only warned).
+Part B (v3, after two PC pre-checks): the rows are chosen by
+jobs.replay_check.scored_shown_where, the nightly check's own selection
+(shown, ticker calls, no position/sector/pair/metric rows, direction
+bullish/bearish/neutral, no hidden Wall St copies).
+  B1 every such row through jobs.replay_check.replay_status (the nightly
+     check's rule: replay_from_stored, capped returns and rows that match the
+     pre-12-26 target rule kept apart); a mismatch with |return| < 0.01 is
+     counted apart as rounding.
+  B2 a fixed sample per source (first rows by md5 of the id) plus B1
+     mismatches (also by md5, up to a cap; the rest counted): the return a
+     VISITOR sees (services.return_display.verified_true_returns_batch, the
+     detail page's own function), checked only for a WRONG SIGN a visitor
+     notices: a bullish/bearish hit or a near shown as a loss, a no-target
+     miss shown as a gain. (The shown return starts from the call-date close,
+     not the stored entry, so a full replay from it would mix two prices.)
+     Price lookups that come back empty and failed jump queries are counted;
+     either one marks the run partial.
+Counts by source, up to 25 ids each. A failed filter import stops the run; a
+connection error prints only its type.
 
 Usage (from backend/):
   railway run --service Postgres -- bash -c 'export DATABASE_URL="$DATABASE_PUBLIC_URL"; exec python3 \\
@@ -41,7 +49,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v2"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v3"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
@@ -71,7 +79,10 @@ def _connect(max_minutes):
     url = os.environ.get("DATABASE_URL")
     if not url:
         sys.exit("DATABASE_URL is not set in the environment")
-    conn = psycopg2.connect(url)
+    try:
+        conn = psycopg2.connect(url)
+    except Exception as e:
+        sys.exit(f"database connection failed ({type(e).__name__})")
     conn.set_session(readonly=True, autocommit=False)
     cur = conn.cursor()
     cur.execute("SET statement_timeout = %s", (int(max_minutes * 60 * 1000 / 3),))
@@ -81,12 +92,12 @@ def _connect(max_minutes):
     return conn, cur
 
 
-def _shown_sql():
+def _scored_shown_where(db):
     try:
-        from routers._prediction_filters import hedged_filter_sql
+        from jobs.replay_check import scored_shown_where
+        return scored_shown_where(db)
     except Exception as e:
-        sys.exit(f"visibility filter not loaded ({e}); stopping")
-    return "TRUE" + hedged_filter_sql("p", include_alt_sources=True)
+        sys.exit(f"row selection not loaded ({type(e).__name__}: {e}); stopping")
 
 
 def _session(max_minutes):
@@ -102,7 +113,11 @@ def _session(max_minutes):
     ms = int(max_minutes * 60 * 1000 / 3)
     eng = create_engine(url, connect_args={"options": f"-c default_transaction_read_only=on -c statement_timeout={ms}"})
     db = Session(eng)
-    if db.execute(text("SHOW transaction_read_only")).scalar() != "on":
+    try:
+        ro = db.execute(text("SHOW transaction_read_only")).scalar()
+    except Exception as e:
+        sys.exit(f"second database connection failed ({type(e).__name__})")
+    if ro != "on":
         sys.exit("second session is not read-only; stopping")
     return db, eng
 
@@ -165,69 +180,100 @@ def _bump(counts, samples, key, item):
         lst.append(item)
 
 
+def _md5(i):
+    return hashlib.md5(str(i).encode()).hexdigest()
+
+
+def _wrong_sign(r, shown):
+    """The visitor-visible contradiction, or None."""
+    d, out = r["direction"], r["outcome"]
+    if d not in ("bullish", "bearish"):
+        return None
+    if out == "hit" and shown < 0:
+        return "hit_shown_loss_" + ("target" if r["target_price"] else "no_target")
+    if out == "near" and shown < 0:
+        return "near_shown_loss"
+    if out == "miss" and not r["target_price"] and shown > 0:
+        return "no_target_miss_shown_gain"
+    return None
+
+
 def part_b(cur, db, deadline):
-    vis = _shown_sql()
+    from jobs.replay_check import replay_status
+    import services.return_display as rd
+    where = _scored_shown_where(db)
     cur.execute(f"""
         SELECT p.id, COALESCE(p.source_type, '?'), p.outcome, p.direction, p.entry_price, p.actual_return,
                p.target_price, p.window_days, p.ticker, p.prediction_date, p.evaluation_date
-        FROM predictions p
-        WHERE p.outcome IN ('hit', 'near', 'miss')
-          AND COALESCE(p.evaluation_deferred, FALSE) = FALSE AND ({vis})
-        ORDER BY p.id""")
+        FROM predictions p WHERE {where} ORDER BY p.id""")
     rows = [dict(zip(B_COLS, r)) for r in cur.fetchall()]
-    scored = {}
-    b1, b1s, no_replay = {}, {}, {}
+    scored, status = {}, {}
+    b1, b1s = {}, {}
     mism = []
     for r in rows:
-        scored[r["src"]] = scored.get(r["src"], 0) + 1
-        rep = _replay(r["direction"], r["entry_price"], r["actual_return"], r["target_price"], r["window_days"])
-        if rep is None:
-            no_replay[r["src"]] = no_replay.get(r["src"], 0) + 1
-        elif rep != r["outcome"]:
-            _bump(b1, b1s, f"{r['src']}|{r['outcome']}->{rep}",
+        src = r["src"]
+        scored[src] = scored.get(src, 0) + 1
+        st = replay_status(r["direction"], r["entry_price"], r["actual_return"], r["target_price"],
+                           r["window_days"], r["outcome"])
+        if st == "mismatch" and abs(float(r["actual_return"])) < 0.01:
+            st = "rounding"
+        status[f"{src}|{st}"] = status.get(f"{src}|{st}", 0) + 1
+        if st == "mismatch":
+            rep = _replay(r["direction"], r["entry_price"], r["actual_return"], r["target_price"],
+                          r["window_days"])
+            _bump(b1, b1s, f"{src}|{r['outcome']}->{rep}",
                   [r["id"], r["direction"], _j(r["actual_return"]), _j(r["target_price"])])
             mism.append(r)
     by_src = {}
-    for r in sorted(rows, key=lambda x: hashlib.md5(str(x["id"]).encode()).hexdigest()):
+    for r in sorted(rows, key=lambda x: _md5(x["id"])):
         lst = by_src.setdefault(r["src"], [])
         if len(lst) < PER_SOURCE:
             lst.append(r)
+    sampled_ids = {r["id"] for lst in by_src.values() for r in lst}
     pick = {r["id"]: r for lst in by_src.values() for r in lst}
-    for r in mism[:MISMATCH_CAP]:
+    extra = sorted((r for r in mism if r["id"] not in pick), key=lambda x: _md5(x["id"]))
+    for r in extra[:MISMATCH_CAP]:
         pick[r["id"]] = r
     todo = sorted(pick.values(), key=lambda x: x["id"])
-    shown, partial = {}, False
+    jump_fail0 = getattr(rd, "_JUMP_FAILURES", 0)
+    shown, partial_reason, asked = {}, [], 0
     for i in range(0, len(todo), BATCH * 4):
         if dt.datetime.utcnow() > deadline:
-            partial = True
+            partial_reason.append("deadline")
             break
-        shown.update(_shown(db, todo[i:i + BATCH * 4]))
-    sampled_ids = {r["id"] for lst in by_src.values() for r in lst}
-    b2, b2s, b2_n, b2_none, moved = {}, {}, {}, {}, {}
+        part = todo[i:i + BATCH * 4]
+        asked += len(part)
+        shown.update(_shown(db, part))
+    lookup_missing = asked - len(shown)
+    jump_failures = getattr(rd, "_JUMP_FAILURES", 0) - jump_fail0
+    if lookup_missing:
+        partial_reason.append("price_lookup_failed")
+    if jump_failures:
+        partial_reason.append("jump_query_failed")
+    b2, b2s, b2_n, b2_none = {}, {}, {}, {}
     for r in todo:
         if r["id"] not in shown:
             continue
-        in_sample = r["id"] in sampled_ids
-        if in_sample:
+        tag = "sample" if r["id"] in sampled_ids else "b1_only"
+        if tag == "sample":
             b2_n[r["src"]] = b2_n.get(r["src"], 0) + 1
         sv = shown[r["id"]]
         if sv is None:
-            if in_sample:
-                b2_none[r["src"]] = b2_none.get(r["src"], 0) + 1
+            b2_none[f"{tag}|{r['src']}"] = b2_none.get(f"{tag}|{r['src']}", 0) + 1
             continue
-        if in_sample and r["actual_return"] is not None and abs(float(sv) - float(r["actual_return"])) > 1.0:
-            moved[r["src"]] = moved.get(r["src"], 0) + 1
-        rep = _replay(r["direction"], r["entry_price"], sv, r["target_price"], r["window_days"])
-        if rep is not None and rep != r["outcome"]:
-            tag = "sample" if in_sample else "b1_only"
-            _bump(b2, b2s, f"{tag}|{r['src']}|{r['outcome']}->{rep}",
+        kind = _wrong_sign(r, float(sv))
+        if kind:
+            _bump(b2, b2s, f"{tag}|{r['src']}|{kind}",
                   [r["id"], r["direction"], _j(r["actual_return"]), float(sv), _j(r["target_price"])])
-    return {"scored_shown_by_source": scored,
-            "b1_stored_replay_mismatch": b1, "b1_samples": b1s, "b1_no_replay": no_replay,
+    return {"selection": "jobs.replay_check.scored_shown_where",
+            "scored_shown_by_source": scored, "b1_status": status,
+            "b1_mismatch": b1, "b1_samples": b1s,
+            "b1_mismatch_left_out_of_b2": max(0, len(extra) - MISMATCH_CAP),
             "b2_sample_size_by_source": b2_n, "b2_no_shown_return": b2_none,
-            "b2_shown_vs_stored_return_over_1pt": moved,
-            "b2_shown_replay_mismatch": b2, "b2_samples": b2s,
-            "b2_rows_checked": len(shown), "b2_partial": partial}
+            "b2_wrong_sign": b2, "b2_samples": b2s,
+            "b2_rows_checked": len(shown), "b2_lookup_missing": lookup_missing,
+            "b2_jump_failures": jump_failures,
+            "b2_partial": bool(partial_reason), "b2_partial_reason": partial_reason}
 
 
 def read(ids, out, max_minutes):
@@ -241,8 +287,8 @@ def read(ids, out, max_minutes):
         sh = _shown(db, rows)
         for r in rows:
             r["shown_return"] = sh.get(r["id"])
-            r["shown_replay"] = _replay(r["direction"], r["entry_price"], r["shown_return"],
-                                        r["target_price"], r["window_days"])
+            r["shown_wrong_sign"] = (_wrong_sign(r, float(r["shown_return"]))
+                                     if r["shown_return"] is not None else None)
         with open(os.path.join(out, "part_a.json"), "w") as fh:
             json.dump({"script": SCRIPT_VERSION, "rows": rows, "missing": missing}, fh, indent=1)
         b = part_b(cur, db, deadline)
@@ -251,9 +297,8 @@ def read(ids, out, max_minutes):
         with open(os.path.join(out, "part_b_counts.csv"), "w", newline="") as fh:
             w = csv.writer(fh)
             w.writerow(["check", "key", "rows"])
-            for name in ("scored_shown_by_source", "b1_stored_replay_mismatch", "b1_no_replay",
-                         "b2_sample_size_by_source", "b2_no_shown_return",
-                         "b2_shown_vs_stored_return_over_1pt", "b2_shown_replay_mismatch"):
+            for name in ("scored_shown_by_source", "b1_status", "b1_mismatch",
+                         "b2_sample_size_by_source", "b2_no_shown_return", "b2_wrong_sign"):
                 for k, n in sorted(b[name].items()):
                     w.writerow([name, k, n])
     finally:
@@ -265,10 +310,12 @@ def read(ids, out, max_minutes):
     res = {"script": SCRIPT_VERSION, "started": started.isoformat() + "Z",
            "seconds": round((dt.datetime.utcnow() - started).total_seconds(), 1),
            "part_a_rows": len(rows), "missing": missing,
-           "part_a": {r["id"]: [r["outcome"], r["stored_replay"], r["shown_return"], r["shown_replay"]] for r in rows},
-           "b1_stored_replay_mismatch": b["b1_stored_replay_mismatch"],
+           "part_a": {r["id"]: [r["outcome"], r["stored_replay"], r["shown_return"], r["shown_wrong_sign"]]
+                      for r in rows},
+           "b1_status": b["b1_status"], "b1_mismatch": b["b1_mismatch"],
            "b2_sample_size_by_source": b["b2_sample_size_by_source"],
-           "b2_shown_replay_mismatch": b["b2_shown_replay_mismatch"], "b2_partial": b["b2_partial"],
+           "b2_wrong_sign": b["b2_wrong_sign"], "b2_partial": b["b2_partial"],
+           "b2_partial_reason": b["b2_partial_reason"],
            "files": {f: _sha(os.path.join(out, f)) for f in ("part_a.json", "part_b.json", "part_b_counts.csv")}}
     json.dump(res, open(os.path.join(out, "result.json"), "w"), indent=1)
     return res
