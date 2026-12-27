@@ -66,6 +66,8 @@ _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
 _JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio)] split jumps, [bar_date] other lasting big moves)
 _JUMP_CHUNK = 200              # tickers per jump query
 _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
+_SPLIT_FAILURES = 0            # failed split-table reads (shown without listed splits)
+_COIN_FAILURES = 0             # failed coin-price reads (coin rows shown as "—")
 _HIT = ("hit", "correct")
 
 
@@ -185,6 +187,8 @@ def _listed_splits(db, tickers) -> dict:
             if num and den and float(num) > 0 and float(den) > 0:
                 out.setdefault(tk, []).append((_as_date(d), float(num) / float(den)))
     except Exception:
+        global _SPLIT_FAILURES
+        _SPLIT_FAILURES += 1
         return {}
     return out
 
@@ -366,7 +370,7 @@ def verified_true_returns_batch(db, items) -> dict:
                        (SELECT b.close FROM {table} b
                          WHERE {key_col} = u.tk
                            AND {date_col} BETWEEN u.td - 10 AND u.td + 10
-                         ORDER BY ABS({date_col} - u.td) LIMIT 1)
+                         ORDER BY ABS({date_col} - u.td), {date_col} LIMIT 1)
                 FROM unnest(:idxs ::int[], :tks ::text[], :tds ::date[]) AS u(idx, tk, td)
             """)
             params = {"idxs": idxs, "tks": [to_key(tickers[i]) for i in idxs],
@@ -382,6 +386,8 @@ def verified_true_returns_batch(db, items) -> dict:
             except Exception:
                 if table == "price_bars":
                     return out  # leave every still-pending key as None ("—") on failure
+                global _COIN_FAILURES
+                _COIN_FAILURES += 1
                 continue  # coins stay None ("—")
             for idx, close in rows:
                 closes[slot_key[idx]] = float(close) if close is not None else None

@@ -57,12 +57,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v4"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v5"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
-SAMPLE = 25
-BATCH = 500
+BATCH = 2000            # rows per display lookup (PC 12-27: ~1/4 of the round trips of 500)
 CHUNK = 2000            # rows per verified_true_returns_batch call, in ticker order
 SEAM_MAX_ROWS = 3000    # price thread's guard: about 11 x 145 trading days expected
 LOOKUP_DAYS = 10        # verified_true_returns_batch takes the nearest bar within 10 days
@@ -99,6 +98,14 @@ def _connect(max_minutes):
     if cur.fetchone()[0] != "on":
         sys.exit("session is not read-only; stopping")
     return conn, cur
+
+
+def _close(conn):
+    try:
+        conn.rollback()
+        conn.close()
+    except Exception as e:
+        print(f"first connection close: {type(e).__name__}", file=sys.stderr)
 
 
 def _scored_shown_where(db):
@@ -182,13 +189,6 @@ B_COLS = ("id", "src", "outcome", "direction", "entry_price", "actual_return", "
           "window_days", "ticker", "prediction_date", "evaluation_date")
 
 
-def _bump(counts, samples, key, item):
-    counts[key] = counts.get(key, 0) + 1
-    lst = samples.setdefault(key, [])
-    if len(lst) < SAMPLE:
-        lst.append(item)
-
-
 def _wrong_sign(r, shown):
     """The visitor-visible contradiction, or None."""
     d, out = r["direction"], r["outcome"]
@@ -228,9 +228,10 @@ def _as_day(v):
     return dt.date.fromisoformat(str(v)[:10])
 
 
-def part_b(cur, db, deadline, out, group, seams):
-    from jobs.replay_check import replay_status
-    import services.return_display as rd
+def part_b_fetch(cur, db, out, group, seams, seam_max):
+    """Every query on the first connection; the caller closes it right after
+    (PC 12-27: an idle connection held through the price loop could drop and
+    lose result.json)."""
     where = _scored_shown_where(db)
     cur.execute(f"""
         SELECT p.id, COALESCE(p.source_type, '?'), p.outcome, p.direction, p.entry_price, p.actual_return,
@@ -243,19 +244,31 @@ def part_b(cur, db, deadline, out, group, seams):
         cur.execute("SELECT ticker, bar_date FROM price_bars WHERE ticker = ANY(%s)", (sorted(group),))
         for tk, d in cur.fetchall():
             bar_dates.setdefault(tk.upper(), []).append(_as_day(d))
-    seam_rows = 0
+    # Seam dump: count first; too many rows skips the dump (marked partial),
+    # never the whole run (PC 12-27: an exit here would spend the approval).
+    seam_rows, seam_skipped, seam_total = 0, False, 0
+    for tk, seam in sorted(seams.items()):
+        cur.execute("SELECT count(*) FROM price_bars WHERE ticker = %s AND bar_date >= %s", (tk, seam))
+        seam_total += cur.fetchone()[0]
     with open(os.path.join(out, "seam_bars.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(("ticker", "bar_date", "close", "source"))
-        for tk, seam in sorted(seams.items()):
-            cur.execute("SELECT ticker, bar_date, close, source FROM price_bars WHERE ticker = %s "
-                        "AND bar_date >= %s ORDER BY bar_date", (tk, seam))
-            got = cur.fetchall()
-            if seam_rows + len(got) > SEAM_MAX_ROWS:
-                sys.exit(f"seam bar dump would exceed {SEAM_MAX_ROWS} rows (expected about 1,600); stopping")
-            for row in got:
-                w.writerow((row[0], _j(row[1]), _j(row[2]), row[3]))
-                seam_rows += 1
+        if seam_total > seam_max:
+            seam_skipped = True
+        else:
+            for tk, seam in sorted(seams.items()):
+                cur.execute("SELECT ticker, bar_date, close, source FROM price_bars WHERE ticker = %s "
+                            "AND bar_date >= %s ORDER BY bar_date", (tk, seam))
+                for row in cur.fetchall():
+                    w.writerow((row[0], _j(row[1]), _j(row[2]), row[3]))
+                    seam_rows += 1
+    return rows, bar_dates, {"seam_tickers": len(seams), "seam_bar_rows": seam_rows,
+                             "seam_bar_rows_counted": seam_total, "seam_dump_skipped": seam_skipped}
+
+
+def part_b(db, deadline, out, group, fetched):
+    from jobs.replay_check import replay_status
+    rows, bar_dates, seam = fetched
     counts = {"rows": {}, "status": {}, "wrong_sign": {}, "no_shown": {}}
     gcounts = {"rows": 0, "status": {}, "wrong_sign": {}, "no_shown": 0}
 
@@ -268,7 +281,6 @@ def part_b(cur, db, deadline, out, group, seams):
             st = "rounding"
         r["status"] = st
     rows.sort(key=lambda x: ((x["ticker"] or "").upper(), x["id"]))
-    jump_fail0 = getattr(rd, "_JUMP_FAILURES", 0)
     partial, asked, returned, done = [], 0, 0, 0
     fh_f = open(os.path.join(out, "flagged.csv"), "w", newline="")
     fh_g = open(os.path.join(out, "group.csv"), "w", newline="")
@@ -320,15 +332,17 @@ def part_b(cur, db, deadline, out, group, seams):
     finally:
         for fh in (fh_f, fh_g, fh_n):
             fh.close()
-    jump_failures = getattr(rd, "_JUMP_FAILURES", 0) - jump_fail0
-    if asked - returned:
-        partial.append("price_lookup_failed")
-    if jump_failures:
-        partial.append("jump_query_failed")
+    if seam["seam_dump_skipped"]:
+        partial.append("seam_dump_too_large")
     return {"selection": "jobs.replay_check.scored_shown_where", "rows_total": len(rows), "rows_done": done,
-            "by_source": counts, "group": {"tickers": len(group), **gcounts},
-            "seam_tickers": len(seams), "seam_bar_rows": seam_rows, "lookup_missing": asked - returned, "jump_failures": jump_failures,
-            "partial": bool(partial), "partial_reason": partial}
+            "by_source": counts, "group": {"tickers": len(group), **gcounts}, **seam,
+            "lookup_missing": asked - returned, "partial_reason": partial,
+            "bar_dates_note": "entry/exit_bar_used = nearest stored bar, earlier day on a tie (same rule as the display)"}
+
+
+def _fail_counts():
+    import services.return_display as rd
+    return {k: getattr(rd, k, 0) for k in ("_JUMP_FAILURES", "_SPLIT_FAILURES", "_COIN_FAILURES")}
 
 
 def _load_lists(group_path, seams_path):
@@ -346,31 +360,48 @@ def _load_lists(group_path, seams_path):
     return group, seams
 
 
-def read(ids, out, max_minutes, group_path=None, seams_path=None):
+def read(ids, out, max_minutes, group_path=None, seams_path=None, seam_max=SEAM_MAX_ROWS):
     group, seams = _load_lists(group_path, seams_path)          # files first, before any connection
     os.makedirs(out, exist_ok=True)
     started = dt.datetime.utcnow()
     deadline = started + dt.timedelta(minutes=max_minutes * 0.85)
     conn, cur = _connect(max_minutes)
     db, eng = _session(max_minutes)
+    fail0 = _fail_counts()
     try:
         rows, missing = part_a(cur, ids)
+        fetched = part_b_fetch(cur, db, out, group, seams, seam_max)
+        _close(conn)                                   # nothing more on the first connection
+        conn = None
         sh = _shown(db, rows)
+        a_missing = len(rows) - len(sh)
         for r in rows:
             r["shown_return"] = sh.get(r["id"])
             r["shown_wrong_sign"] = (_wrong_sign(r, float(r["shown_return"]))
                                      if r["shown_return"] is not None else None)
         with open(os.path.join(out, "part_a.json"), "w") as fh:
             json.dump({"script": SCRIPT_VERSION, "rows": rows, "missing": missing}, fh, indent=1)
-        b = part_b(cur, db, deadline, out, group, seams)
+        b = part_b(db, deadline, out, group, fetched)
+        fails = {k: v - fail0[k] for k, v in _fail_counts().items()}
+        partial = list(b["partial_reason"])
+        if b["lookup_missing"] or a_missing:
+            partial.append("price_lookup_failed")
+        for k, why in (("_JUMP_FAILURES", "jump_query_failed"), ("_SPLIT_FAILURES", "split_table_failed"),
+                       ("_COIN_FAILURES", "coin_lookup_failed")):
+            if fails[k]:
+                partial.append(why)
+        b.update({"failures": fails, "part_a_lookup_missing": a_missing,
+                  "partial": bool(partial), "partial_reason": partial})
         with open(os.path.join(out, "part_b.json"), "w") as fh:
             json.dump({"script": SCRIPT_VERSION, **b}, fh, indent=1)
     finally:
-        conn.rollback()
-        conn.close()
-        db.rollback()
-        db.close()
-        eng.dispose()
+        if conn is not None:
+            _close(conn)
+        for f in (db.rollback, db.close, eng.dispose):
+            try:
+                f()
+            except Exception as e:
+                print(f"cleanup: {type(e).__name__}", file=sys.stderr)
     files = ("part_a.json", "part_b.json", "flagged.csv", "group.csv", "no_shown.csv.gz", "seam_bars.csv")
     res = {"script": SCRIPT_VERSION, "started": started.isoformat() + "Z",
            "seconds": round((dt.datetime.utcnow() - started).total_seconds(), 1),
@@ -378,7 +409,8 @@ def read(ids, out, max_minutes, group_path=None, seams_path=None):
            "part_a": {r["id"]: [r["outcome"], r["stored_replay"], r["shown_return"], r["shown_wrong_sign"]]
                       for r in rows},
            "rows_total": b["rows_total"], "rows_done": b["rows_done"], "by_source": b["by_source"],
-           "group": b["group"], "seam_bar_rows": b["seam_bar_rows"], "partial": b["partial"], "partial_reason": b["partial_reason"],
+           "group": b["group"], "seam_bar_rows": b["seam_bar_rows"], "seam_dump_skipped": b["seam_dump_skipped"],
+           "failures": b["failures"], "partial": b["partial"], "partial_reason": b["partial_reason"],
            "files": {f: _sha(os.path.join(out, f)) for f in files}}
     json.dump(res, open(os.path.join(out, "result.json"), "w"), indent=1)
     return res
@@ -390,7 +422,8 @@ def main():
     r = sub.add_parser("read")
     r.add_argument("--ids", required=True)
     r.add_argument("--out", required=True)
-    r.add_argument("--max-minutes", type=float, default=30)
+    r.add_argument("--max-minutes", type=float, default=60)
+    r.add_argument("--seam-max-rows", type=int, default=SEAM_MAX_ROWS)
     r.add_argument("--group-tickers")
     r.add_argument("--seams")
     a = ap.parse_args()
@@ -398,9 +431,12 @@ def main():
     if not ids or len(ids) > 50:
         sys.exit("give 1 to 50 ids")
     x = os.path.expanduser
-    res = read(ids, x(a.out), a.max_minutes, a.group_tickers and x(a.group_tickers), a.seams and x(a.seams))
+    res = read(ids, x(a.out), a.max_minutes, a.group_tickers and x(a.group_tickers), a.seams and x(a.seams),
+               a.seam_max_rows)
     print(json.dumps({k: res[k] for k in ("seconds", "rows_total", "rows_done", "partial", "partial_reason")},
                      indent=1))
+    if res["partial"]:
+        sys.exit(3)          # result.json is written; exit 3 = partial (read partial_reason)
 
 
 if __name__ == "__main__":

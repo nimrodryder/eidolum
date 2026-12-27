@@ -35,6 +35,10 @@ class TestStaleRead(unittest.TestCase):
             is_no_gradeable_claim BOOLEAN, source_timestamp_seconds INT, source_timestamp_method TEXT,
             prediction_type TEXT, prediction_category TEXT, is_duplicate_copy BOOLEAN)""")
         cur.execute("CREATE TABLE price_bars (ticker TEXT, bar_date DATE, close NUMERIC, source TEXT DEFAULT 'massive')")
+        # empty side tables: a coin row (APT) and the split read must find them (a missing one = partial)
+        cur.execute("DROP TABLE IF EXISTS fmp_crypto_prices; DROP TABLE IF EXISTS fmp_splits")
+        cur.execute("CREATE TABLE fmp_crypto_prices (symbol TEXT, date DATE, close NUMERIC)")
+        cur.execute("CREATE TABLE fmp_splits (symbol TEXT, date DATE, numerator NUMERIC, denominator NUMERIC)")
         # 785514: stored return already contradicts the hit (B1 mismatch, B2 wrong sign).
         # 785496: stored return agrees with the hit, today's bars show a loss (B2 only, the v1 blind spot).
         # 633984: a 'near' whose own return reaches the target (B1 near->hit, v1 blind spot).
@@ -89,8 +93,8 @@ class TestStaleRead(unittest.TestCase):
         p = subprocess.run([sys.executable, SCRIPT, "read", "--ids", "785514,785496,633984,999", "--out", self.out,
                             "--group-tickers", g, "--seams", sm, "--max-minutes", "1"],
                            capture_output=True, text=True, env=env, timeout=60)
-        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
         r = json.load(open(os.path.join(self.out, "result.json")))   # stdout also carries import warnings
+        self.assertEqual(p.returncode, 0, (r.get("partial_reason"), r.get("failures"), p.stderr[-1500:]))
         self.assertEqual(r["part_a_rows"], 3)
         self.assertEqual(r["missing"], [999])
         bs = r["by_source"]
@@ -133,3 +137,37 @@ class TestStaleRead(unittest.TestCase):
         cur.execute("SELECT COUNT(*) FROM predictions")
         self.assertEqual(cur.fetchone()[0], 13)         # nothing written
         c.close()
+
+    def test_partial_marks_and_still_writes(self):
+        """A failed split-table or coin read marks the run partial; a seam dump
+        over the limit is skipped (partial), never the whole run; result.json
+        is written and the exit code is 3 (PC pre-check 12-27)."""
+        import psycopg2
+        c = psycopg2.connect("host=localhost dbname=tdb_sv user=postgres password=pg")
+        c.autocommit = True
+        cur = c.cursor()
+        cur.execute("SELECT ticker FROM predictions WHERE id = 785496")
+        tk = cur.fetchone()[0]
+        for nid, ntk in ((900001, "BTC"), (900002, "JMP")):
+            cur.execute("""INSERT INTO predictions SELECT (jsonb_populate_record(NULL::predictions,
+                to_jsonb(p) || jsonb_build_object('id', %s, 'ticker', %s))).* FROM predictions p WHERE id = 785496""",
+                        (nid, ntk))
+        cur.execute("INSERT INTO price_bars SELECT 'JMP', bar_date, close, source FROM price_bars WHERE ticker = %s", (tk,))
+        cur.execute("""INSERT INTO price_bars (ticker, bar_date, close) VALUES ('JMP', '2010-01-04', 100),
+            ('JMP', '2010-01-05', 100), ('JMP', '2010-01-06', 50), ('JMP', '2010-01-07', 50), ('JMP', '2010-01-08', 50)""")
+        cur.execute("DROP TABLE fmp_splits; DROP TABLE fmp_crypto_prices")   # both reads now fail
+        c.close()
+        sm = os.path.join(self.out, "..", "seams.csv")
+        open(sm, "w").write("ticker,seam,post_unknown\nCPB,2024-01-01,2\n")
+        p = subprocess.run([sys.executable, SCRIPT, "read", "--ids", "785514", "--out", self.out, "--seams", sm,
+                            "--seam-max-rows", "0", "--max-minutes", "1"],
+                           capture_output=True, text=True, env=dict(os.environ, DATABASE_URL=URL), timeout=60)
+        self.assertEqual(p.returncode, 3, p.stderr[-2000:])
+        r = json.load(open(os.path.join(self.out, "result.json")))
+        self.assertTrue(r["partial"])
+        for why in ("seam_dump_too_large", "split_table_failed", "coin_lookup_failed"):
+            self.assertIn(why, r["partial_reason"])
+        self.assertEqual(r["rows_done"], r["rows_total"])          # the count itself still ran in full
+        self.assertTrue(r["seam_dump_skipped"])
+        self.assertEqual(open(os.path.join(self.out, "seam_bars.csv")).read().strip(), "ticker,bar_date,close,source")
+
