@@ -50,6 +50,19 @@ bucket that hid stored 0.0 returns):
   A stored 0.0 with |shown| over 2 points is status 'zero_stored_far_shown',
   not 'rounding'. flagged.csv now also carries entry, dates, evaluated_at and
   window (for hand checks without the DB). --ids is optional.
+v8 (PC pre-check of v7): phase C (B3 + flagged detail) runs AFTER part_b.json
+and a first result.json are written, under the deadline and in its own try,
+so a failure or the outer timeout never loses the main count. The live-price
+test tries the scoring day and the 3 days before it (a sweep at 00:23 UTC used
+the previous close) and records which matched; the same test on a fake date
+45 days earlier gives the chance-match count beside it; the most common
+evaluated_at stamps among live-price rows are listed (one sweep run = one
+stamp). Labels: live_price / other / not_late / no_evaluated_at /
+no_scoring_day_price / not_looked_up (deadline). flagged_detail.csv: for every
+flagged row the replay verdict, whether today's target_sanity drops the
+target, the splits listed in fmp_splits between call and exit, and the first
+200 characters of evaluation_summary. Capped rows scored 7+ days late are
+counted (capped_late).
 A failed filter import stops the run; a connection error prints only its type.
 
 Usage (from backend/):
@@ -70,7 +83,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v7"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v8"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
@@ -204,6 +217,8 @@ B_COLS = ("id", "src", "outcome", "direction", "entry_price", "actual_return", "
 DIFF_POINTS = 2.0       # stored vs shown return gap that goes to differs.csv
 LIVE_MATCH = 1.5        # stored within this of the scoring-day return = 'live_price'
 LATE_DAYS = 7
+SCORE_OFFSETS = (0, 1, 2, 3)   # scoring day and the 3 days before (previous close)
+FAKE_SHIFT = 45                # chance test: same match on a date 45 days earlier
 
 
 def _wrong_sign(r, shown):
@@ -225,7 +240,9 @@ FLAG_COLS = ("id", "ticker", "source", "direction", "outcome", "target", "stored
              "evaluated_at", "window_days")
 DIFF_COLS = ("id", "ticker", "source", "direction", "outcome", "target", "entry_price", "prediction_date",
              "evaluation_date", "evaluated_at", "lag_days", "window_days", "stored_return", "shown_return",
-             "scoring_day_return", "label", "verdict_if_shown", "status")
+             "scoring_day_return", "label", "verdict_if_shown", "status", "matched_offset_days", "chance_match")
+DETAIL_COLS = ("id", "ticker", "status", "replay_verdict", "target", "target_kept_today", "splits_between",
+               "evaluation_summary")
 GROUP_COLS = FLAG_COLS + ("entry_bar_used", "exit_bar_used")
 
 
@@ -290,7 +307,8 @@ def part_b_fetch(cur, db, out, group, seams, seam_max):
 def part_b(db, deadline, out, group, fetched):
     from jobs.replay_check import replay_status
     rows, bar_dates, seam = fetched
-    counts = {"rows": {}, "status": {}, "wrong_sign": {}, "no_shown": {}}
+    counts = {"rows": {}, "status": {}, "wrong_sign": {}, "no_shown": {}, "capped_late": {}}
+    flagged = []
     gcounts = {"rows": 0, "status": {}, "wrong_sign": {}, "no_shown": 0}
 
     def bump(d, k):
@@ -353,54 +371,103 @@ def part_b(db, deadline, out, group, fetched):
                         _j(r["entry_price"]), _j(pd), _j(ed), _j(r["evaluated_at"]), r["window_days"])
                 if r["status"] not in ("ok", "capped") or sign:
                     wf.writerow(line)
+                    flagged.append(r)
+                ea = _as_day(r["evaluated_at"])
+                if r["status"] == "capped" and ea and ed and (ea - ed).days >= LATE_DAYS:
+                    bump(counts["capped_late"], src)
                 if in_group:
                     used = [(_nearest(bar_dates.get(tk, []), day) if day else None) for day in (pd, ed)]
                     wg.writerow(line + (_j(used[0]) or "", _j(used[1]) or ""))
     finally:
         for fh in (fh_f, fh_g, fh_n):
             fh.close()
-    dstats = _differs(db, differs, out, partial)
     if seam["seam_dump_skipped"]:
         partial.append("seam_dump_too_large")
     return {"selection": "jobs.replay_check.scored_shown_where", "rows_total": len(rows), "rows_done": done,
             "by_source": counts, "group": {"tickers": len(group), **gcounts}, **seam,
-            "lookup_missing": asked - returned, "partial_reason": partial, "differs": dstats,
+            "lookup_missing": asked - returned, "partial_reason": partial,
+            "_differs_rows": differs, "_flagged_rows": flagged,
             "bar_dates_note": "entry/exit_bar_used = nearest stored bar, earlier day on a tie; a hint only: on a tie the live display (unchanged) may take either day"}
 
 
-def _differs(db, differs, out, partial):
-    """B3: every stored-vs-shown gap over DIFF_POINTS, with the return the
-    display gives at the SCORING day (evaluated_at) to name live-price scoring."""
+def _lookup(db, rows, day_of, deadline):
+    """{id: display return with the exit moved to day_of(row)}; stops at the
+    deadline. Returns (values, asked, looked_up_ids)."""
     from services.return_display import verified_true_returns_batch
-    at = {}
-    todo = [r for r, _ in differs if r["evaluated_at"] is not None]
-    asked = 0
-    for i in range(0, len(todo), BATCH):
-        chunk = todo[i:i + BATCH]
+    got, asked, done = {}, 0, set()
+    for i in range(0, len(rows), BATCH):
+        if dt.datetime.utcnow() > deadline:
+            break
+        chunk = rows[i:i + BATCH]
         asked += len(chunk)
-        at.update(verified_true_returns_batch(db, [
+        got.update(verified_true_returns_batch(db, [
             (r["id"], r["ticker"], r["direction"], r["entry_price"], _as_day(r["prediction_date"]),
-             _as_day(r["evaluated_at"]), r["window_days"], r["outcome"]) for r in chunk]))
+             day_of(r), r["window_days"], r["outcome"]) for r in chunk]))
+        done.update(r["id"] for r in chunk)
         db.rollback()
-    if asked - len(at):
+    return got, asked, done
+
+
+def _differs(db, differs, out, partial, deadline):
+    """B3: every stored-vs-shown gap over DIFF_POINTS; live-price test on the
+    scoring day and the 3 days before, plus a chance test on a fake date."""
+    def ed_of(r):
+        pd = _as_day(r["prediction_date"])
+        return _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90) if pd else None)
+    late = [r for r, _ in differs if r["evaluated_at"] is not None and ed_of(r)
+            and (_as_day(r["evaluated_at"]) - ed_of(r)).days >= LATE_DAYS]
+    real, fake, looked = {}, {}, None
+    missing = 0
+    for off in SCORE_OFFSETS:
+        for store, shift in ((real, 0), (fake, FAKE_SHIFT)):
+            got, asked, done = _lookup(db, late, lambda r, o=off, sh=shift:
+                                       _as_day(r["evaluated_at"]) - dt.timedelta(days=o + sh), deadline)
+            missing += asked - len(got)
+            for k, v in got.items():
+                store.setdefault(k, {})[off] = v
+            looked = done if looked is None else (looked & done)
+    looked = looked or set()
+    if missing:
         partial.append("scoring_day_lookup_failed")
-    st = {"rows": len(differs), "by_source": {}, "label": {}, "size": {}, "verdict_change": {},
-          "live_price_by_scored_month": {}}
+    if len(looked) < len(late):
+        partial.append("deadline_scoring_day")
+    st = {"rows": len(differs), "late_rows": len(late), "by_source": {}, "label": {}, "size": {},
+          "verdict_change": {}, "live_price_by_scored_month": {}, "matched_offset": {},
+          "chance_match_late_rows": 0, "top_evaluated_at_live_price": {}}
 
     def bump(d, k):
         d[k] = d.get(k, 0) + 1
+
+    def match(vals, stored):
+        for off in SCORE_OFFSETS:
+            v = (vals or {}).get(off)
+            if v is not None and abs(stored - float(v)) <= LIVE_MATCH:
+                return off
+        return None
+    stamps = {}
     with open(os.path.join(out, "differs.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(DIFF_COLS)
         for r, sv in differs:
             stored = float(r["actual_return"])
-            pd = _as_day(r["prediction_date"])
-            ed = _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90) if pd else None)
-            ea = _as_day(r["evaluated_at"])
+            pd, ed, ea = _as_day(r["prediction_date"]), ed_of(r), _as_day(r["evaluated_at"])
             lag = (ea - ed).days if (ea and ed) else None
-            sd = at.get(r["id"])
-            label = ("live_price" if (sd is not None and lag is not None and lag >= LATE_DAYS
-                                      and abs(stored - float(sd)) <= LIVE_MATCH) else "other")
+            vals = real.get(r["id"])
+            off = chance = None
+            if ea is None:
+                label = "no_evaluated_at"
+            elif lag is None or lag < LATE_DAYS:
+                label = "not_late"
+            elif r["id"] not in looked:
+                label = "not_looked_up"
+            elif not vals or all(v is None for v in vals.values()):
+                label = "no_scoring_day_price"
+            else:
+                off = match(vals, stored)
+                label = "live_price" if off is not None else "other"
+                chance = match(fake.get(r["id"]), stored) is not None
+                if chance:
+                    st["chance_match_late_rows"] += 1
             vis = _replay(r["direction"], r["entry_price"], sv, r["target_price"], r["window_days"])
             gap = abs(stored - sv)
             bump(st["by_source"], f"{r['src']}|{label}")
@@ -410,10 +477,69 @@ def _differs(db, differs, out, partial):
                  else f"{label}|same")
             if label == "live_price":
                 bump(st["live_price_by_scored_month"], str(ea)[:7])
+                bump(st["matched_offset"], str(off))
+                bump(stamps, _j(r["evaluated_at"]))
             w.writerow((r["id"], (r["ticker"] or "").upper(), r["src"], r["direction"], r["outcome"],
                         _j(r["target_price"]), _j(r["entry_price"]), _j(pd), _j(ed), _j(r["evaluated_at"]),
-                        lag, r["window_days"], _j(r["actual_return"]), sv, sd, label, vis or "", r["status"]))
+                        lag, r["window_days"], _j(r["actual_return"]), sv, (vals or {}).get(0), label,
+                        vis or "", r["status"], "" if off is None else off,
+                        "" if chance is None else int(chance)))
+    st["top_evaluated_at_live_price"] = dict(sorted(stamps.items(), key=lambda kv: -kv[1])[:10])
     return st
+
+
+def _flag_detail(db, flagged, out, partial, deadline):
+    """flagged_detail.csv: replay verdict, target kept by today's sanity rule,
+    fmp_splits between call and exit, evaluation_summary (200 chars)."""
+    from sqlalchemy import text as _t
+    from services.target_sanity import sanity_check_target
+    summ, splits = {}, {}
+    ids = [r["id"] for r in flagged]
+    for i in range(0, len(ids), BATCH):
+        if dt.datetime.utcnow() > deadline:
+            partial.append("deadline_flag_detail")
+            break
+        for k, v in db.execute(_t("SELECT id, evaluation_summary FROM predictions WHERE id = ANY(:ids)"),
+                               {"ids": ids[i:i + BATCH]}).fetchall():
+            summ[k] = v
+        db.rollback()
+    tks = sorted({(r["ticker"] or "").upper() for r in flagged if r["ticker"]})
+    try:
+        for i in range(0, len(tks), BATCH):
+            for tk, d, num, den in db.execute(_t(
+                    "SELECT UPPER(symbol), date, numerator, denominator FROM fmp_splits WHERE UPPER(symbol) = ANY(:t)"),
+                    {"t": tks[i:i + BATCH]}).fetchall():
+                if num and den and float(num) > 0 and float(den) > 0:
+                    splits.setdefault(tk, []).append((_as_day(d), float(num) / float(den)))
+            db.rollback()
+    except Exception as e:
+        db.rollback()
+        partial.append(f"flag_detail_splits_failed:{type(e).__name__}")
+    n = n_split = n_drop = 0
+    with open(os.path.join(out, "flagged_detail.csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(DETAIL_COLS)
+        for r in flagged:
+            pd = _as_day(r["prediction_date"])
+            ed = _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90) if pd else None)
+            tk = (r["ticker"] or "").upper()
+            between = [f"{d}:{f:g}" for d, f in sorted(splits.get(tk, [])) if pd and ed and pd < d <= ed]
+            kept = None
+            try:
+                if r["entry_price"] and r["target_price"]:
+                    kept = sanity_check_target(float(r["entry_price"]), float(r["target_price"]),
+                                               r["window_days"], direction=r["direction"]) is not None
+            except Exception:
+                kept = None
+            sm = (summ.get(r["id"]) or "").replace("\n", " ")[:200]
+            w.writerow((r["id"], tk, r["status"],
+                        _replay(r["direction"], r["entry_price"], r["actual_return"], r["target_price"],
+                                r["window_days"]) or "",
+                        _j(r["target_price"]), "" if kept is None else int(kept), ";".join(between), sm))
+            n += 1
+            n_split += bool(between)
+            n_drop += kept is False
+    return {"rows": n, "with_splits_between": n_split, "target_dropped_today": n_drop}
 
 
 def _fail_counts():
@@ -466,10 +592,24 @@ def read(ids, out, max_minutes, group_path=None, seams_path=None, seam_max=SEAM_
                        ("_COIN_FAILURES", "coin_lookup_failed")):
             if fails[k]:
                 partial.append(why)
-        b.update({"failures": fails, "part_a_lookup_missing": a_missing,
-                  "partial": bool(partial), "partial_reason": partial})
-        with open(os.path.join(out, "part_b.json"), "w") as fh:
-            json.dump({"script": SCRIPT_VERSION, **b}, fh, indent=1)
+        differs, flagged = b.pop("_differs_rows"), b.pop("_flagged_rows")
+        b.update({"failures": fails, "part_a_lookup_missing": a_missing, "differs": "pending",
+                  "flagged_detail": "pending", "partial": True, "partial_reason": partial + ["phase_c_pending"]})
+        _write_b(out, b)
+        _result(out, started, rows, missing, b)                 # survives anything in phase C
+        # phase C: under the deadline, in its own try (PC pre-check of v7)
+        try:
+            b["differs"] = _differs(db, differs, out, partial, deadline)
+            b["flagged_detail"] = _flag_detail(db, flagged, out, partial, deadline)
+        except Exception as e:
+            partial.append(f"phase_c_failed:{type(e).__name__}")
+        fails2 = {k: v - fail0[k] for k, v in _fail_counts().items()}
+        for k, why in (("_JUMP_FAILURES", "jump_query_failed"), ("_SPLIT_FAILURES", "split_table_failed"),
+                       ("_COIN_FAILURES", "coin_lookup_failed")):
+            if fails2[k] and why not in partial:
+                partial.append(why)
+        b.update({"failures": fails2, "partial": bool(partial), "partial_reason": partial})
+        _write_b(out, b)
     finally:
         if conn is not None:
             _close(conn)
@@ -478,8 +618,17 @@ def read(ids, out, max_minutes, group_path=None, seams_path=None, seam_max=SEAM_
                 f()
             except Exception as e:
                 print(f"cleanup: {type(e).__name__}", file=sys.stderr)
+    return _result(out, started, rows, missing, b)
+
+
+def _write_b(out, b):
+    with open(os.path.join(out, "part_b.json"), "w") as fh:
+        json.dump({"script": SCRIPT_VERSION, **b}, fh, indent=1)
+
+
+def _result(out, started, rows, missing, b):
     files = ("part_a.json", "part_b.json", "flagged.csv", "group.csv", "no_shown.csv.gz", "seam_bars.csv",
-             "differs.csv")
+             "differs.csv", "flagged_detail.csv")
     res = {"script": SCRIPT_VERSION, "started": started.isoformat() + "Z",
            "seconds": round((dt.datetime.utcnow() - started).total_seconds(), 1),
            "part_a_rows": len(rows), "missing": missing,
@@ -487,9 +636,11 @@ def read(ids, out, max_minutes, group_path=None, seams_path=None, seam_max=SEAM_
                       for r in rows},
            "rows_total": b["rows_total"], "rows_done": b["rows_done"], "by_source": b["by_source"],
            "group": b["group"], "seam_bar_rows": b["seam_bar_rows"], "seam_dump_skipped": b["seam_dump_skipped"],
-           "failures": b["failures"], "differs": b["differs"],
+           "failures": b["failures"], "differs": b["differs"], "flagged_detail": b["flagged_detail"],
+           "capped_late": b["by_source"]["capped_late"],
            "partial": b["partial"], "partial_reason": b["partial_reason"],
-           "files": {f: _sha(os.path.join(out, f)) for f in files}}
+           "files": {f: (_sha(os.path.join(out, f)) if os.path.exists(os.path.join(out, f)) else None)
+                     for f in files}}
     json.dump(res, open(os.path.join(out, "result.json"), "w"), indent=1)
     return res
 

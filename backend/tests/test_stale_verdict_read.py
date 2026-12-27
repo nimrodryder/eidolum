@@ -119,7 +119,12 @@ class TestStaleRead(unittest.TestCase):
                                             "article|hit_shown_loss_no_target": 1})
         dfs = r["differs"]
         self.assertEqual(dfs["rows"], 4)                            # 785496, 10, 11, 12
-        self.assertEqual(dfs["label"], {"live_price": 1, "other": 3})
+        self.assertEqual(dfs["label"], {"live_price": 1, "no_evaluated_at": 3})
+        self.assertEqual(dfs["matched_offset"], {"0": 1})
+        self.assertEqual(dfs["chance_match_late_rows"], 0)
+        self.assertEqual(dfs["top_evaluated_at_live_price"], {"2026-12-25T00:23:01": 1})
+        self.assertEqual(r["flagged_detail"]["rows"], 8)
+        self.assertNotIn("phase_c_pending", r["partial_reason"])
         self.assertEqual(dfs["verdict_change"].get("live_price|hit->miss"), 1)
         self.assertEqual(dfs["live_price_by_scored_month"], {"2026-12": 1})
         self.assertEqual(bs["no_shown"], {"article": 5})
@@ -140,6 +145,9 @@ class TestStaleRead(unittest.TestCase):
         self.assertEqual((df[11]["label"], df[11]["lag_days"], df[11]["verdict_if_shown"]), ("live_price", "1362", "miss"))
         self.assertAlmostEqual(float(df[11]["scoring_day_return"]), 40.0, places=1)
         self.assertEqual(df[12]["status"], "zero_stored_far_shown")
+        det = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(self.out, "flagged_detail.csv")))}
+        self.assertEqual(det[785514]["evaluation_summary"], "TSLA bullish: entry $245.00, exit $250.00")
+        self.assertEqual(det[8]["target_kept_today"], "0")          # bullish target 70 under entry 100: dropped today
         gr = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(self.out, "group.csv")))}
         self.assertEqual(sorted(gr), [785496, 785514])
         self.assertEqual((gr[785514]["entry_bar_used"], gr[785514]["exit_bar_used"]), ("2022-07-22", "2023-12-29"))
@@ -189,6 +197,8 @@ class TestStaleRead(unittest.TestCase):
         self.assertTrue(r["partial"])
         for why in ("seam_dump_too_large", "split_table_failed", "coin_lookup_failed"):
             self.assertIn(why, r["partial_reason"])
+        self.assertTrue(any(x.startswith("flag_detail_splits_failed") for x in r["partial_reason"]))
+        self.assertTrue(os.path.exists(os.path.join(self.out, "flagged_detail.csv")))
         self.assertEqual(r["rows_done"], r["rows_total"])          # the count itself still ran in full
         self.assertTrue(r["seam_dump_skipped"])
         self.assertEqual(open(os.path.join(self.out, "seam_bars.csv")).read().strip(), "ticker,bar_date,close,source")
