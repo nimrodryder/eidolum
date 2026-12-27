@@ -55,6 +55,7 @@ import psycopg2  # noqa: E402
 import psycopg2.extras  # noqa: E402
 
 from services.price_bars_check import is_trading_day  # noqa: E402
+from services.price_bars_holes import refuse_holes  # noqa: E402
 
 FIX_SOURCE = "massive_fix_1225"
 SCORED = ("hit", "near", "miss")
@@ -589,6 +590,9 @@ def cmd_apply(args):
                    spy_return = v.sp::real, entry_date = v.ed::date, window_close = v.ed::date + 91
               FROM (VALUES %s) AS v(id, al, sr, sp, ed) WHERE a.prediction_id = v.id
         """, av, page_size=1000)
+        # moved days are weekends/holidays; stop if any leaves a trading day empty under a call
+        cur.execute("SELECT ticker, bar_date FROM price_bars_excluded WHERE plan_sha = %s", (args.confirm,))
+        refuse_holes(cur, [(r[0], r[1]) for r in cur.fetchall()])
         con.commit()
     except Exception:
         con.rollback()

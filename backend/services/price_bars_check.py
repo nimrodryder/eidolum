@@ -19,6 +19,10 @@ fired on the first bad night:
 
 Reported beside them (not part of ok / the brake):
   scored_early         calls scored before their exit-day close (26 Dec)
+  holes                trading days whose bar was moved aside with nothing in
+                       its place, and the visible scored or pending calls
+                       whose entry or exit lands there (27 Dec: SITM 149729
+                       showed +51% instead of +35%; services/price_bars_holes)
   spikes               any ticker's bar in the window that jumps >1.6x or
                        <0.625x and is back within 15% the next bar, plus
                        rows whose source is 'live' (26 Dec 2026 read: 8,428
@@ -196,6 +200,15 @@ def run_check(db, today: date | None = None, second_source=_tiingo_closes) -> di
         except Exception:
             pass
         res["checks"]["spikes"] = {"ok": True, "skipped": f"not run: {e}"}
+    try:
+        from services.price_bars_holes import check_holes
+        res["checks"]["holes"] = check_holes(db)
+    except Exception as e:  # never let this line break the price check
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        res["checks"]["holes"] = {"ok": True, "skipped": f"not run: {type(e).__name__}"}
     return res
 
 
@@ -301,7 +314,8 @@ def health_lines(db) -> list[tuple[str, bool, str]]:
     names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
              "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני",
              "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)",
-             "spikes": "קפיצות של יום אחד ושורות live"}
+             "spikes": "קפיצות של יום אחד ושורות live",
+             "holes": "תחזיות על יום מסחר שהמחיר שלו הוצא בלי מחיר חלופי"}
     for k, c in last.get("checks", {}).items():
         if c.get("skipped"):
             detail = c["skipped"]
