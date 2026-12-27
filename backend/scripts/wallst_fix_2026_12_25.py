@@ -656,6 +656,23 @@ def _norm(v):
     return v
 
 
+COLUMNS["evaluation_summary"] = "text"
+
+
+def stale_summary_ids(cur, changes, side):
+    """Rows whose ``side`` sets a result but not the summary sentence, while
+    the stored sentence's mark says another result (services/summary_mark).
+    12-26: plan c2c7f949 changed 660 results and left 578 contradicting
+    sentences that the public API returns next to the result."""
+    from services.summary_mark import mark_conflicts
+    need = {c["id"]: c[side]["outcome"] for c in changes
+            if "outcome" in c[side] and "evaluation_summary" not in c[side]}
+    if not need:
+        return []
+    cur.execute("SELECT id, evaluation_summary FROM predictions WHERE id = ANY(%s)", (list(need),))
+    return sorted(pid for pid, s in cur.fetchall() if mark_conflicts(s, need[pid]))
+
+
 def _write(conn, changes, side):
     """Check every row still holds the other side's values, then write
     ``side`` ('after' to apply, 'before' to undo) in one transaction."""
@@ -671,6 +688,12 @@ def _write(conn, changes, side):
     if drift:
         conn.rollback()
         sys.exit(f"ABORT: {len(drift)} rows no longer hold the expected values (first: {drift[:10]}). Nothing written.")
+    stale = stale_summary_ids(cur, changes, side)
+    if stale:
+        conn.rollback()
+        sys.exit(f"ABORT: {len(stale)} rows would show a summary sentence whose mark contradicts the new result "
+                 f"(first: {stale[:10]}). Put evaluation_summary in the plan (or undo the summary fix first). "
+                 "Nothing written.")
     by_cols = defaultdict(list)
     for c in changes:
         by_cols[tuple(sorted(c[side]))].append(c)

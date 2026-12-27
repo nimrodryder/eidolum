@@ -109,6 +109,24 @@ def check_verdicts(db) -> dict:
             "mismatches_by_source": dict(by_src), "sample_ids": bad[:SAMPLE]}
 
 
+def check_summary_marks(db) -> dict:
+    """Shown calls whose summary sentence ends with a mark (✓ ~ ✗) that
+    says another result (services/summary_mark). The public API returns the
+    sentence next to the result; 12-26 a write that changed 660 results
+    left 578 such sentences."""
+    from services.prediction_visibility import visible_where_sql
+    from services.summary_mark import conflict_sql
+    dup = " AND COALESCE(p.is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
+    rows = db.execute(sql_text(f"""
+        SELECT p.id, COALESCE(p.verified_by, p.source_type, '') FROM predictions p
+        WHERE {visible_where_sql("p")} AND {conflict_sql("p")}{dup}
+        ORDER BY p.id
+    """)).fetchall()
+    by_src = Counter(src for _, src in rows)
+    return {"conflicts": len(rows), "by_source": dict(by_src.most_common(10)),
+            "sample_ids": [pid for pid, _ in rows[:SAMPLE]]}
+
+
 def check_copies(db, today: date | None = None) -> dict:
     from services import wallst_copies as wc
     today = today or date.today()
@@ -300,6 +318,12 @@ def run(db=None) -> dict:
         db.rollback()
         db.execute(sql_text("SET TRANSACTION READ ONLY"))
         try:
+            res["summary_marks"] = check_summary_marks(db)
+        except Exception as e:
+            db.rollback()
+            db.execute(sql_text("SET TRANSACTION READ ONLY"))
+            res["summary_marks"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+        try:
             res["row_text"] = check_row_text(db)
         except Exception as e:
             res["row_text"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
@@ -324,6 +348,10 @@ def run(db=None) -> dict:
             n = res["headlines"].get(key, 0)
             if n > int(base.get(f"headline_{key}", 0)):
                 alerts.append(f"{n} shown calls have {words} > baseline {base.get(f'headline_{key}', 0)}")
+        n = res["summary_marks"].get("conflicts", 0)
+        if n > int(base.get("summary_mark_conflicts", 0)):
+            alerts.append(f"{n} shown calls: summary mark against the result > baseline "
+                          f"{base.get('summary_mark_conflicts', 0)}")
         for key, n in (res["row_text"].get("groups") or {}).items():
             if n > int(base.get(key, 0)):
                 alerts.append(f"{n} shown calls: {TEXT_WORDS.get(key, key)} > baseline {base.get(key, 0)}")
@@ -355,6 +383,7 @@ HEALTH_NAMES = {
     "text_label": "תווית במקום המשפט שנאמר",
     "text_wallst_target": "יעד וול סטריט שונה משורת המקור",
     "text_same_moment": "רגע אחד בסרטון שנשמר על יותר מ-3 מניות (קבוצות)",
+    "summary_mark_conflicts": "משפט סיכום שהסימן בו (✓/✗) סותר את התוצאה",
 }
 STALE_HOURS = 36
 
@@ -386,6 +415,8 @@ def health_lines(db, now: datetime | None = None) -> list[tuple[str, bool, str]]
         "copies": (c.get("copies_found"), c.get("sample_ids")),
         "headline_other_stock": (h.get("other_stock"), h.get("sample_ids")),
         "headline_not_named": (h.get("not_named"), h.get("not_named_sample_ids")),
+        "summary_mark_conflicts": ((last.get("summary_marks") or {}).get("conflicts"),
+                                   (last.get("summary_marks") or {}).get("sample_ids")),
     }
     samples = t.get("samples") or {}
     for g, n in (t.get("groups") or {}).items():
@@ -400,7 +431,7 @@ def health_lines(db, now: datetime | None = None) -> list[tuple[str, bool, str]]
         b = int(base.get(key, 0))
         detail = f"{n:,} (מותר עד {b:,})" + (": " + ", ".join(str(i) for i in (ids or [])[:5]) if n else "")
         out.append((f"בדיקה לילית: {HEALTH_NAMES.get(key, key)}", n <= b, detail))
-    for part in ("row_text", "headlines", "x_instrument"):
+    for part in ("row_text", "headlines", "x_instrument", "summary_marks"):
         err = (last.get(part) or {}).get("error")
         if err:
             out.append((f"בדיקה לילית: {part}", False, f"שגיאה: {err}"))
