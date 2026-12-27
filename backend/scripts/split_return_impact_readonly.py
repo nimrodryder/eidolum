@@ -176,7 +176,7 @@ def _closes(db, pairs, chunk=5000):
     return got
 
 
-def _returns_both(db, rd, items, jumps_all, listed_all):
+def _returns_both(db, rd, items, jumps_all, listed_all, others_all=None):
     """{key: (old, new)}: old = the display rule with no split handling (what
     the live site shows), new = the split rule. One price read for both.
     items: (key, ticker, direction, entry, prediction_date, eval_date, window_days, outcome)."""
@@ -209,7 +209,8 @@ def _returns_both(db, rd, items, jumps_all, listed_all):
     for key, (direction, e, tk, outcome, d0, d1) in meta.items():
         ref, ev = cl.get((tk, d0)), cl.get((tk, d1))
         old = rd._display_from_closes(direction, e, ref, ev)
-        new = rd._pick(direction, e, ref, ev, outcome, jumps_all.get(tk, []), listed_all.get(tk, []), d0, d1)
+        new = rd._pick(direction, e, ref, ev, outcome, jumps_all.get(tk, []), listed_all.get(tk, []), d0, d1,
+                       (others_all or {}).get(tk, []))
         out[key] = (old, new)
     return out
 
@@ -237,6 +238,7 @@ def part_c(db, cross, out):
     jumps_all = rd._split_jumps(db, tks)
     jt = sorted(t for t in tks if jumps_all.get(t))
     listed_all = rd._listed_splits(db, jt) if jt else {}
+    others_all = rd._other_moves(db, jt) if jt else {}
     print(f"  C tickers {len(tks)}, with jumps {len(jt)} ({time.time() - t0:.0f}s)", flush=True)
 
     def item(r):
@@ -262,7 +264,15 @@ def part_c(db, cross, out):
     f_ch = open(path, "w", newline="")
     w_ch = csv.writer(f_ch, lineterminator="\n")
     w_ch.writerow(["id", "fid", "ticker", "direction", "outcome", "prediction_date", "evaluation_date",
-                   "old_shown", "new_shown"])
+                   "old_shown", "new_shown", "jumps", "others", "listed"])
+
+    def diag(tk, d0, d1):
+        d0, d1 = rd._as_date(d0), rd._as_date(d1)
+        js = [(d, r) for d, r in jumps_all.get(tk, []) if d0 and d1 and d0 < d <= d1]
+        os_ = [d for d in others_all.get(tk, []) if d0 and d1 and d0 < d <= d1]
+        ls = [(d, f) for d, f in listed_all.get(tk, []) if d0 and d1 and d0 - timedelta(days=5) <= d <= d1 + timedelta(days=5)]
+        return (";".join(f"{d}:{r:.4f}" for d, r in js), ";".join(str(d) for d in os_),
+                ";".join(f"{d}:{f:.4f}" for d, f in ls))
     changed_calls = []
     step = 4000
     stopped = ""
@@ -271,7 +281,7 @@ def part_c(db, cross, out):
             stopped = f"DEADLINE: cross calls stopped at {i} of {len(cross_items)}"
             print("  C " + stopped, flush=True)
             break
-        got = _returns_both(db, rd, cross_items[i:i + step], jumps_all, listed_all)
+        got = _returns_both(db, rd, cross_items[i:i + step], jumps_all, listed_all, others_all)
         vals.update(got)
         for k, (o, n) in sorted(got.items()):
             if o != n:
@@ -279,7 +289,7 @@ def part_c(db, cross, out):
                 it = item(r)
                 changed_calls.append((k, r[1], r[2], r[3], r[8], it[4], it[5], o, n))
                 w_ch.writerow([k, r[1], r[2], r[3], r[8], _iso(it[4]), _iso(it[5]),
-                               "" if o is None else o, "" if n is None else n])
+                               "" if o is None else o, "" if n is None else n, *diag(r[2], it[4], it[5])])
         f_ch.flush()
         print(f"  C cross calls {min(i + step, len(cross_items))}/{len(cross_items)}, changed so far "
               f"{len(changed_calls)} ({time.time() - t0:.0f}s)", flush=True)
@@ -358,10 +368,10 @@ def part_c(db, cross, out):
     with open(os.path.join(out, "c_changed_calls.csv"), "w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["id", "fid", "ticker", "direction", "outcome", "prediction_date", "evaluation_date",
-                    "old_shown", "new_shown"])
+                    "old_shown", "new_shown", "jumps", "others", "listed"])
         for c in sorted(changed_calls):
             w.writerow([c[0], c[1], c[2], c[3], c[4], _iso(c[5]), _iso(c[6]),
-                        "" if c[7] is None else c[7], "" if c[8] is None else c[8]])
+                        "" if c[7] is None else c[7], "" if c[8] is None else c[8], *diag(c[2], c[5], c[6])])
     lines = ([f"C PARTIAL RESULT ({stopped}): the numbers below cover only what finished"] if stopped else [])
     lines += [f"C changed calls {len(changed_calls)} (to dash {sum(1 for c in changed_calls if c[8] is None)}, "
              f"from dash {sum(1 for c in changed_calls if c[7] is None)}) of {len(cross_items)} calls across a jump",

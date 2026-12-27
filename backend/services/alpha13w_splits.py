@@ -9,7 +9,8 @@ reads as -50%. The rule is the one the site uses for shown returns
     exit bar is found (return_display.split_ratio);
   * a jump the split table (fmp_splits) lists, or an unlisted rise of 5x or
     more (a reverse split missing from the table), is taken out: the exit
-    close is put back at the entry's scale;
+    close is put back at the entry's scale (rule v3: not when the window also
+    holds a stretch at another scale that comes back, see return_display);
   * any other unlisted jump (a drop of a third, a half, ...) is kept as a
     real move: biotech crashes have exactly those sizes (Yahoo check
     2026-12-26). The 13-week table has no verdict to settle it.
@@ -31,13 +32,15 @@ def window_jumps(jumps, entry_date, exit_date):
     return [(d, r) for d, r in (jumps or []) if d and entry_date < d <= exit_date]
 
 
-def adjust_exit(entry_date, exit_date, exit_close, jumps, listed):
+def adjust_exit(entry_date, exit_date, exit_close, jumps, listed, others=()):
     """(exit close at the entry's scale, status). status: 'none' (no jump, or
-    only jumps kept as real moves) or 'split' (close adjusted)."""
+    only jumps kept as real moves, or a window left as it is) or 'split'
+    (close adjusted). others: dates of other lasting big moves (rule v3)."""
     inside = window_jumps(jumps, entry_date, exit_date)
     if not inside:
         return exit_close, "none"
-    take, _maybe = rd.split_factors(inside, listed or [])
+    oth = [d for d in (others or ()) if d and entry_date < d <= exit_date]
+    take, _maybe = rd.split_factors(inside, listed or [], oth)
     if take == 1.0:
         return exit_close, "none"
     return float(exit_close) / take, "split"

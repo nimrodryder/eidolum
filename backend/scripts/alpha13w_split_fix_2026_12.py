@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 PLAN_COLS = ["prediction_id", "forecaster_id", "ticker", "direction", "entry_date", "exit_date",
              "window_close", "action", "reason", "old_alpha", "new_alpha", "old_stock", "new_stock",
-             "spy", "new_spy", "jumps"]
+             "spy", "new_spy", "jumps", "others"]
 
 
 def session(read_only):
@@ -115,6 +115,7 @@ def build_plan(db, log=print):
     hit = [r for r in rows if window_jumps(jumps.get(r[2]), r[4], r[5])]
     log(f"  rows with a split-sized jump in the window: {len(hit)} ({time.time() - t0:.0f}s)")
     listed = rd._listed_splits(db, sorted({r[2] for r in hit})) if hit else {}
+    others = rd._other_moves(db, sorted({r[2] for r in hit})) if hit else {}
     closes = {}
     for i in range(0, len(hit), 2000):
         part = hit[i:i + 2000]
@@ -130,7 +131,9 @@ def build_plan(db, log=print):
         rec = {"prediction_id": pid, "forecaster_id": fid, "ticker": tk, "direction": direction,
                "entry_date": ed, "exit_date": xd, "window_close": wc,
                "old_alpha": _f(a_old), "old_stock": _f(s_old), "spy": _f(spy_old),
-               "jumps": ";".join(f"{d}:{r:.4f}" for d, r in jl), "new_alpha": "", "new_stock": "",
+               "jumps": ";".join(f"{d}:{r:.4f}" for d, r in jl),
+               "others": ";".join(str(d) for d in (others.get(tk) or []) if ed < d <= (xd or wc)),
+               "new_alpha": "", "new_stock": "",
                "new_spy": ""}
         if direction not in ("bullish", "bearish"):
             rec.update(action="same", reason="not directional now (left to its own fix)")
@@ -140,14 +143,17 @@ def build_plan(db, log=print):
             rec.update(action="same", reason="jump after the exit bar")
         else:
             sgn = 1 if direction == "bullish" else -1
-            x_adj, status = adjust_exit(ed, xd, xc, jumps.get(tk), listed.get(tk))
+            x_adj, status = adjust_exit(ed, xd, xc, jumps.get(tk), listed.get(tk), others.get(tk))
             v = values(sgn, ec, x_adj, sec, sxc)
             if v is None and status == "split":
                 rec.update(action="remove", reason="return out of bounds after the split")
             elif v is None:
                 rec.update(action="same", reason="out of bounds without a split (not in this fix)")
             elif status != "split":
-                rec.update(action="same", reason="jump kept as a real move (not in this fix)")
+                mixed = any(r > 1 for _d, r in jl) and any(r < 1 for _d, r in jl)
+                rec.update(action="same", reason=("window holds a stretch at another scale (left as is)"
+                                                  if rec["others"] or mixed else
+                                                  "jump kept as a real move (not in this fix)"))
             elif abs(v[0] - (rec["old_alpha"] or 0)) <= 0.011 and abs(v[1] - (rec["old_stock"] or 0)) <= 0.011:
                 rec.update(action="same", reason="already at the entry's scale",
                            new_alpha=v[0], new_stock=v[1], new_spy=v[2])

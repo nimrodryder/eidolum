@@ -143,9 +143,10 @@ def candidate_rows(db, lo, hi, ids=None) -> tuple[list, dict]:
     jumps = rd._split_jumps(db, tks) if tks else {}
     with_jumps = [t for t in tks if jumps.get(t)]
     listed = rd._listed_splits(db, with_jumps) if with_jumps else {}
+    others = rd._other_moves(db, with_jumps) if with_jumps else {}
     out, counts = [], {"candidates": len(raw), "split": 0, "out_of_bounds": 0}
     for pid, fid, tk, sgn, e_d, e_c, x_d, x_c, se_c, sx_c in raw:
-        x_adj, status = adjust_exit(e_d, x_d, x_c, jumps.get(tk), listed.get(tk))
+        x_adj, status = adjust_exit(e_d, x_d, x_c, jumps.get(tk), listed.get(tk), others.get(tk))
         v = values(sgn, e_c, x_adj, se_c, sx_c)
         if v is None:
             counts["out_of_bounds"] += 1
