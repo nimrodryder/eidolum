@@ -242,16 +242,45 @@ def check_spikes(db, since: date) -> dict:
             + [f"{tk} {d} {pc:g}>{c:g}>{nc:g} ({src})" for tk, d, pc, c, nc, src in spikes[:20]]}
 
 
+def scored_bar_day(eval_day: date) -> date:
+    """The trading day whose close the scorer uses for this evaluation date:
+    the day itself, else the nearest trading day, the earlier one on a tie
+    (jobs.historical_evaluator._closest_price walks the bars oldest first and
+    keeps the first strict minimum). Saturday -> Friday, Sunday -> Monday,
+    Fri 25 Dec 2026 -> Thu 24 Dec, Sat 26 Dec 2026 -> Thu 24 Dec (a tie with
+    Mon 28 Dec)."""
+    for k in range(0, 11):
+        for d in (eval_day - timedelta(days=k), eval_day + timedelta(days=k)):
+            if is_trading_day(d):
+                return d
+    return eval_day
+
+
+def scored_ready_at(eval_day: date) -> datetime:
+    """When the close the scorer uses for this evaluation date is in
+    price_bars (the nightly job stores day D by EXIT_READY_UTC_HOUR on D+1)."""
+    from jobs.historical_evaluator import EXIT_READY_UTC_HOUR
+    d = scored_bar_day(eval_day)
+    return datetime.combine(d + timedelta(days=1), datetime.min.time()) + timedelta(hours=EXIT_READY_UTC_HOUR)
+
+
 def find_scored_early(rows) -> list:
     """Rows (id, ticker, evaluation_date, evaluated_at) scored before the
-    exit-day close was in price_bars (jobs.historical_evaluator.exit_ready_at)."""
-    from jobs.historical_evaluator import exit_ready_at
+    close the scorer uses was in price_bars.
+
+    27 Dec 2026: this used jobs.historical_evaluator.exit_ready_at, the
+    evaluator's own wait, which rolls a weekend or holiday exit FORWARD to
+    the next trading day. The scorer then takes the nearest close, often the
+    earlier one, which already existed. So 18 calls with a 25/26 Dec exit,
+    scored after the 24 Dec close was stored, were flagged as early; a PC
+    files-only check found all 18 fine. The check now asks the same question
+    as the scorer: was the close it uses stored yet?"""
     out = []
     for pid, tk, ed, ev in rows:
         if ed is None or ev is None:
             continue
         ed = ed.date() if isinstance(ed, datetime) else ed
-        if ev < exit_ready_at(ed):
+        if ev < scored_ready_at(ed):
             out.append((pid, tk, ed, ev))
     return out
 

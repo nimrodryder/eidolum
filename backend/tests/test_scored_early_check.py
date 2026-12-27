@@ -8,11 +8,40 @@ def test_flags_score_taken_before_close_only():
     rows = [
         (1, "AAPL", datetime(2026, 12, 16), datetime(2026, 12, 16, 20, 15)),   # the old early score
         (2, "AAPL", datetime(2026, 12, 16), datetime(2026, 12, 17, 4, 30)),    # after the bar landed
-        (3, "MSFT", date(2026, 12, 19), datetime(2026, 12, 21, 23, 0)),        # Sat -> Mon close not in yet
-        (4, "MSFT", date(2026, 12, 19), datetime(2026, 12, 22, 5, 0)),
+        (3, "MSFT", date(2026, 12, 19), datetime(2026, 12, 19, 0, 18)),        # Sat -> Fri close not stored yet
+        (4, "MSFT", date(2026, 12, 19), datetime(2026, 12, 21, 23, 0)),        # Sat -> Fri close stored: fine
         (5, "X", None, datetime(2026, 12, 22, 5, 0)),
+        # 27 Dec false alarm: holiday / Saturday exit, the 24 Dec close was in
+        (6, "LEXX", date(2026, 12, 26), datetime(2026, 12, 26, 0, 21)),
+        (7, "AAA", date(2026, 12, 25), datetime(2026, 12, 26, 0, 21)),
+        # the real early weekend case of read2 (XEL 151548)
+        (8, "XEL", date(2026, 12, 12), datetime(2026, 12, 12, 0, 28)),
     ]
-    assert [r[0] for r in find_scored_early(rows)] == [1, 3]
+    assert [r[0] for r in find_scored_early(rows)] == [1, 3, 8]
+
+
+def test_bar_day_matches_the_scorer():
+    from services.price_bars_check import scored_bar_day
+    assert scored_bar_day(date(2026, 12, 12)) == date(2026, 12, 11)    # Sat -> Fri
+    assert scored_bar_day(date(2026, 12, 13)) == date(2026, 12, 14)    # Sun -> Mon
+    assert scored_bar_day(date(2026, 12, 25)) == date(2026, 12, 24)    # holiday Fri -> Thu
+    assert scored_bar_day(date(2026, 12, 26)) == date(2026, 12, 24)    # Sat, tie Thu/Mon -> Thu
+    assert scored_bar_day(date(2026, 12, 23)) == date(2026, 12, 23)
+
+
+def test_bar_day_agrees_with_closest_price():
+    from datetime import timedelta
+    from jobs.historical_evaluator import _closest_price
+    from services.price_bars_check import is_trading_day, scored_bar_day
+    d0 = date(2026, 11, 1)
+    prices = {}
+    for k in range(70):
+        d = d0 + timedelta(days=k)
+        if is_trading_day(d):
+            prices[str(d)] = float(k)          # value = day number, oldest first
+    for k in range(5, 60):
+        d = d0 + timedelta(days=k)
+        assert _closest_price(prices, d) == float((scored_bar_day(d) - d0).days), d
 
 
 import os
@@ -44,7 +73,9 @@ class TestStillEarlyLine(unittest.TestCase):
             cx.exec_driver_sql("""CREATE TABLE predictions (id BIGINT PRIMARY KEY, ticker TEXT, outcome TEXT,
                 evaluation_date TIMESTAMP, evaluated_at TIMESTAMP, prediction_category TEXT)""")
             cx.exec_driver_sql("""INSERT INTO predictions VALUES
-                (1, 'LEXX', 'miss', '2026-12-25', '2026-12-26 00:21', NULL),   -- early, never re-scored
+                (1, 'LEXX', 'miss', '2026-12-24', '2026-12-25 03:00', NULL),   -- early, never re-scored
+                (7, 'LEXX', 'miss', '2026-12-26', '2026-12-26 00:21', NULL),   -- Sat exit, 24 Dec close in: fine
+                (8, 'XEL', 'hit', '2026-12-12', '2026-12-12 00:28', NULL),     -- Sat exit, Fri close not stored
                 (2, 'AAA', 'hit', '2026-12-24', '2026-12-26 05:00', NULL),     -- after the close: fine
                 (3, 'BBB', 'hit', '2026-12-25', '2026-12-29 05:00', NULL),     -- re-scored after the close
                 (4, 'CCC', 'hit', '2026-12-01', '2026-12-01 20:00', NULL),     -- early, 27 days before
@@ -63,6 +94,6 @@ class TestStillEarlyLine(unittest.TestCase):
         self.assertEqual(check_scored_early(self.db, night_27)["count"], 1)
         self.assertEqual(check_scored_early(self.db, night_28)["count"], 0)   # the blind spot
         still = check_scored_early(self.db, night_28, hours=STILL_EARLY_HOURS)
-        self.assertEqual(still["count"], 2)
+        self.assertEqual(still["count"], 3)
         self.assertFalse(still["ok"])
-        self.assertEqual(sorted(r.split()[0] for r in still["rows"]), ["1", "4"])
+        self.assertEqual(sorted(r.split()[0] for r in still["rows"]), ["1", "4", "8"])
