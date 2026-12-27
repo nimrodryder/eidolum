@@ -62,6 +62,7 @@ def client_address(request: Request, db: Session = Depends(get_db)):
             "mb_per_hour": (budget.data_per_hour // read_budget.MB) if budget and budget.data_per_hour else 0,
             "busiest_this_hour": budget.busiest_data(5) if budget else [],
         },
+        "account_depth": _account_depth_status(),
         "calls_budget": {
             "mode": read_budget.current_calls_mode,
             "per_hour": budget.calls.per_hour if budget and budget.calls else 0,
@@ -69,3 +70,11 @@ def client_address(request: Request, db: Session = Depends(get_db)):
             "busiest": budget.calls.busiest(read_budget.mask_address, 5) if budget and budget.calls else [],
         },
     }
+
+
+def _account_depth_status() -> dict:
+    try:
+        from services import account_depth
+        return account_depth.status()
+    except Exception:
+        return {}

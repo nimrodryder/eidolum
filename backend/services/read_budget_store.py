@@ -126,14 +126,14 @@ def merged_hours(pieces: list[dict], live: list[dict], hours: int = 24,
 DAY_KEY = "read_budget_daily"
 
 
-def save_day_pieces(db, pieces: list[dict], now: float | None = None) -> None:
+def save_day_pieces(db, pieces: list[dict], now: float | None = None, key: str = DAY_KEY) -> None:
     """Write this process's day counts (hashed addresses only); keep 2 days."""
     from models import Config
 
     if not pieces:
         return
     now = time.time() if now is None else now
-    q = db.query(Config).filter(Config.key == DAY_KEY)
+    q = db.query(Config).filter(Config.key == key)
     try:
         row = q.with_for_update().first()
     except Exception:
@@ -149,18 +149,18 @@ def save_day_pieces(db, pieces: list[dict], now: float | None = None) -> None:
     if row:
         row.value = value
     else:
-        db.add(Config(key=DAY_KEY, value=value))
+        db.add(Config(key=key, value=value))
     db.commit()
 
 
-def save_day_pieces_safely(pieces: list[dict]) -> None:
+def save_day_pieces_safely(pieces: list[dict], key: str = DAY_KEY) -> None:
     try:
         from database import BgSessionLocal
         db = BgSessionLocal()
     except Exception:
         return
     try:
-        save_day_pieces(db, pieces)
+        save_day_pieces(db, pieces, key=key)
     except Exception as e:
         db.rollback()
         log.warning("[calls-meter] could not save day counts: %s", type(e).__name__)
@@ -168,7 +168,7 @@ def save_day_pieces_safely(pieces: list[dict]) -> None:
         db.close()
 
 
-def saved_day_pieces_safely() -> list[dict]:
+def saved_day_pieces_safely(key: str = DAY_KEY) -> list[dict]:
     """Saved day counts of all processes, or [] when the database can't be read."""
     try:
         from database import BgSessionLocal
@@ -177,7 +177,7 @@ def saved_day_pieces_safely() -> list[dict]:
     except Exception:
         return []
     try:
-        row = db.query(Config).filter(Config.key == DAY_KEY).first()
+        row = db.query(Config).filter(Config.key == key).first()
         rows = json.loads(row.value) if row and row.value else []
         return [r for r in rows if isinstance(r, dict) and "day" in r]
     except Exception:

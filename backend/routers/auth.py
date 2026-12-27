@@ -267,6 +267,9 @@ def google_callback(request: Request, code: str = Query(...), state: str = Query
         db.commit()
     else:
         # New user — create account
+        from services import account_depth
+        if not account_depth.signup_allowed(request):
+            raise HTTPException(status_code=429, detail=account_depth.SIGNUP_FULL_TEXT)
         username = _generate_username(google_email, db)
         user = User(
             username=username,
@@ -280,6 +283,7 @@ def google_callback(request: Request, code: str = Query(...), state: str = Query
         db.add(user)
         db.commit()
         db.refresh(user)
+        account_depth.signup_made(request)
 
         from activity import log_activity
         log_activity(user_id=user.id, event_type="user_joined", description=f"{user.username} joined Eidolum", data={"user_id": user.id}, db=db)
@@ -360,6 +364,9 @@ def register(request: Request, req: RegisterRequest, db: Session = Depends(get_d
         if referrer:
             referrer_id = referrer.id
 
+    from services import account_depth
+    if not account_depth.signup_allowed(request):
+        raise HTTPException(status_code=429, detail=account_depth.SIGNUP_FULL_TEXT)
     user = User(
         username=req.username,
         email=req.email,
@@ -370,6 +377,7 @@ def register(request: Request, req: RegisterRequest, db: Session = Depends(get_d
     db.add(user)
     db.commit()
     db.refresh(user)
+    account_depth.signup_made(request)
     record_ip_registration(client_ip)
 
     from activity import log_activity

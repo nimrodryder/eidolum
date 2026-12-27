@@ -458,10 +458,19 @@ def analyst_predictions(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    from utils.list_depth import PROFILE_MAX_PAGE, clip_to_depth, profile_max_rows
+    from services import account_depth
+    from utils.list_depth import PROFILE_MAX_PAGE, profile_max_rows
     cap = profile_max_rows()
     if cap:
-        limit = clip_to_depth(offset, min(limit, PROFILE_MAX_PAGE), cap)
+        limit = min(limit, PROFILE_MAX_PAGE)
+    # Same depth rule as the expert pages (services/account_depth); with its
+    # switches off this is clip_to_depth(offset, limit, cap) as before.
+    depth = account_depth.decide(request, db, offset, limit, cap)
+    if depth.refuse:
+        import time as _t
+        raise HTTPException(status_code=429, detail=account_depth.REFUSE_TEXT,
+                            headers={"Retry-After": str(int(86400 - _t.time() % 86400))})
+    limit = depth.rows
     f = db.query(Forecaster).filter(func.lower(Forecaster.name) == name.lower()).first()
     if not f:
         f = db.query(Forecaster).filter(func.lower(Forecaster.handle) == name.lower()).first()
@@ -479,11 +488,15 @@ def analyst_predictions(
         query = query.filter(Prediction.ticker == ticker.upper())
 
     total = query.count()
+    extra = ({"more_requires_account": True, "older_calls": account_depth.older_calls(total, cap)}
+             if depth.blocked else {})
     if limit <= 0:
-        return {"total": total, "predictions": []}
+        return {"total": total, "predictions": [], **extra}
     preds = query.order_by(Prediction.prediction_date.desc().nullslast()).offset(offset).limit(limit).all()
+    account_depth.after_fetch(depth, offset, len(preds))
 
     return {
+        **extra,
         "total": total,
         "predictions": [
             {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useSearchParams } from 'react-router-dom';
 import { API_BASE } from '../api';
+import { takeReturnTo } from '../utils/returnTo';
 
 export default function GoogleCallback() {
   const [searchParams] = useSearchParams();
@@ -17,7 +18,7 @@ export default function GoogleCallback() {
       localStorage.setItem('eidolum_user', JSON.stringify({
         id: parseInt(userId), user_id: parseInt(userId), username,
       }));
-      window.location.href = '/';
+      window.location.href = takeReturnTo('/');
       return;
     }
 
@@ -53,7 +54,7 @@ export default function GoogleCallback() {
             username: data.username, display_name: data.display_name,
           }));
           // Use window.location to force full page reload with fresh auth state
-          window.location.href = '/';
+          window.location.href = takeReturnTo('/');
         } else {
           setError(data.detail || 'Login failed. No token received.');
         }
