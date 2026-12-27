@@ -322,8 +322,11 @@ def health_lines(db) -> list[tuple[str, bool, str]]:
     out = []
     names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
              "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני",
-             "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)",
-             "scored_early_30d": "ציונים מוקדמים שעוד לא תוקנו (30 יום)",
+             # "before the wait time", not "wrong": a call whose exit day is a
+             # holiday or weekend may have used a close that already existed
+             # (27 Dec 2026: 18 such calls were first told as wrong).
+             "scored_early": "נוקדו לפני זמן ההמתנה, 48 שעות (לא בהכרח שגוי)",
+             "scored_early_30d": "נוקדו לפני זמן ההמתנה ועוד לא נוקדו מחדש, 30 יום (לא בהכרח שגוי)",
              "spikes": "קפיצות של יום אחד ושורות live"}
     for k, c in last.get("checks", {}).items():
         if c.get("skipped"):
