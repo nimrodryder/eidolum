@@ -23,9 +23,18 @@ def test_reverse_split_listed():
     assert st == "split" and abs(x - 10.0) < 1e-9
 
 
-def test_unlisted_reverse_split_of_5x_or_more_is_taken_out():
-    x, st = adjust_exit(E, X, 6.25, [(date(2026, 9, 1), 15.0)], [])
-    assert st == "split" and abs(x - 6.25 / 15) < 1e-9
+def test_unlisted_big_rise_is_a_real_move():
+    # rule v4 (Yahoo check 2026-12-27): only the split table's own splits are taken out
+    assert adjust_exit(E, X, 6.25, [(date(2026, 9, 1), 15.0)], []) == (6.25, "none")
+
+
+def test_stretch_at_another_scale_is_left_as_is():
+    # a listed split next to another lasting big move: the raw reading stands
+    jumps = [(date(2026, 10, 1), 0.5)]
+    assert adjust_exit(E, X, 25.0, jumps, [(date(2026, 10, 1), 2.0)], [date(2026, 9, 15)]) == (25.0, "none")
+    # jumps both ways (x6 then /6, MCD.BA-like): left as is
+    jumps = [(date(2026, 9, 1), 6.0), (date(2026, 9, 8), 1 / 6.0)]
+    assert adjust_exit(E, X, 25.0, jumps, [(date(2026, 9, 1), 1 / 6.0)]) == (25.0, "none")
 
 
 def test_unlisted_drop_is_a_real_move():
