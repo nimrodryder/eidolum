@@ -168,6 +168,7 @@ class TestStaleRead(unittest.TestCase):
         self.assertEqual(lc["label_direction_scored"], 1)
         lab = list(_csv.DictReader(open(os.path.join(self.out, "label_direction.csv"))))
         self.assertEqual([(x["id"], x["direction"]) for x in lab], [("785496", "bearish")])
+        self.assertTrue(lab[0]["context"].startswith("Some Channel: Bullish on CPB."))
         self.assertIsNotNone(r["files"]["label_direction.csv"])
         self.assertFalse([f for f in os.listdir(self.out) if f.endswith(".tmp")])
         self.assertEqual(r["differs"]["chance_test_rows"], r["differs"]["late_rows"])

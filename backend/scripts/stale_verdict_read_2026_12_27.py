@@ -94,7 +94,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v9"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v9.1"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
@@ -566,7 +566,7 @@ def _flag_detail(db, flagged, out, partial, deadline):
             "target_dropped_today": n_drop}
 
 
-LABEL_COLS = ("id", "source", "ticker", "direction", "outcome", "reasons", "quote")
+LABEL_COLS = ("id", "source", "ticker", "direction", "outcome", "reasons", "quote", "exact_quote", "context")
 
 
 def _label_check(db, out, partial, deadline):
@@ -582,6 +582,15 @@ def _label_check(db, out, partial, deadline):
     res = check_row_text(db, collect=rows)
     db.rollback()
     lab = [x for x in rows if "direction_vs_label" in x["reasons"].split("|")]
+    # the label itself (exact_quote or the head of the context), so a fix
+    # plan needs no second read (PC pre-check of v9)
+    from sqlalchemy import text as _t
+    texts, ids = {}, [x["id"] for x in lab]
+    for i in range(0, len(ids), BATCH):
+        for k, eq, cx in db.execute(_t("SELECT id, exact_quote, context FROM predictions WHERE id = ANY(:ids)"),
+                                    {"ids": ids[i:i + BATCH]}).fetchall():
+            texts[k] = (eq or "", cx or "")
+        db.rollback()
     by_src, scored = {}, 0
     tmp = os.path.join(out, "label_direction.csv.tmp")
     with open(tmp, "w", newline="") as fh:
@@ -589,7 +598,9 @@ def _label_check(db, out, partial, deadline):
         w.writerow(LABEL_COLS)
         for x in sorted(lab, key=lambda x: x["id"]):
             w.writerow((x["id"], x["source"], x["ticker"], x["direction"], x["outcome"], x["reasons"],
-                        (x["quote"] or "").replace("\n", " ")[:300]))
+                        (x["quote"] or "").replace("\n", " ")[:300],
+                        texts.get(x["id"], ("", ""))[0].replace("\n", " ")[:300],
+                        texts.get(x["id"], ("", ""))[1].replace("\n", " ")[:300]))
             by_src[x["source"]] = by_src.get(x["source"], 0) + 1
             scored += x["outcome"] in ("hit", "near", "miss")
     os.replace(tmp, os.path.join(out, "label_direction.csv"))
