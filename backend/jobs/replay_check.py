@@ -286,7 +286,8 @@ def check_row_text(db, collect: list | None = None) -> dict:
                 kind = "spoken"
                 coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
                 reasons = rtc.check_spoken({"ticker": ticker, "direction": d, "target": tg, "entry": entry,
-                                            "quote": quote, "label_text": exact, "is_coin": coin}, index)
+                                            "quote": quote, "label_text": exact, "context": ctx,
+                                            "is_coin": coin}, index)
                 key = rtc.moment_key(st_l, url, plat, sec, quote, tweet)
                 if key is not None:
                     moments[key][ticker].append(pid)

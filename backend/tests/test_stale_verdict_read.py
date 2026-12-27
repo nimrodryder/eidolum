@@ -33,12 +33,20 @@ class TestStaleRead(unittest.TestCase):
             evaluation_summary TEXT, conviction_level TEXT, is_reported_speech BOOLEAN, is_ambiguous_symbol BOOLEAN,
             is_weak_basket_call BOOLEAN, is_holding_disclosure BOOLEAN, is_no_claim BOOLEAN,
             is_no_gradeable_claim BOOLEAN, source_timestamp_seconds INT, source_timestamp_method TEXT,
-            prediction_type TEXT, prediction_category TEXT, is_duplicate_copy BOOLEAN)""")
+            prediction_type TEXT, prediction_category TEXT, is_duplicate_copy BOOLEAN, verified_by TEXT,
+            source_verbatim_quote TEXT, exact_quote TEXT, context TEXT, source_url TEXT, source_platform_id TEXT,
+            tweet_id TEXT, sector TEXT)""")
         cur.execute("CREATE TABLE price_bars (ticker TEXT, bar_date DATE, close NUMERIC, source TEXT DEFAULT 'massive')")
         # empty side tables: a coin row (APT) and the split read must find them (a missing one = partial)
         cur.execute("DROP TABLE IF EXISTS fmp_crypto_prices; DROP TABLE IF EXISTS fmp_splits")
         cur.execute("CREATE TABLE fmp_crypto_prices (symbol TEXT, date DATE, close NUMERIC)")
         cur.execute("CREATE TABLE fmp_splits (symbol TEXT, date DATE, numerator NUMERIC, denominator NUMERIC)")
+        # v9: a split AFTER the exit of 785496 (exit 2024-01-15) must show in splits_after_exit
+        cur.execute("INSERT INTO fmp_splits VALUES ('CPB', '2025-03-01', 1, 10)")
+        # v9 phase D (the nightly text check): its columns and name table
+        cur.execute("DROP TABLE IF EXISTS ticker_sectors")
+        cur.execute("CREATE TABLE ticker_sectors (ticker TEXT, company_name TEXT)")
+        cur.execute("INSERT INTO ticker_sectors VALUES ('CPB', 'Campbell Soup'), ('TSLA', 'Tesla')")
         # 785514: stored return already contradicts the hit (B1 mismatch, B2 wrong sign).
         # 785496: stored return agrees with the hit, today's bars show a loss (B2 only, the v1 blind spot).
         # 633984: a 'near' whose own return reaches the target (B1 near->hit, v1 blind spot).
@@ -90,6 +98,12 @@ class TestStaleRead(unittest.TestCase):
             ('CPB', '2023-10-17', 39.63), ('CPB', '2024-01-15', 43.55),
             ('AAPL', '2024-01-02', 100), ('AAPL', '2024-04-01', 97),
             ('NVDA', '2024-01-02', 108), ('NVDA', '2024-02-01', 111)""")
+        # v9 phase D: 785496 is stored bearish while its context opens with a generated "Bullish" label
+        # (the 606878 shape); 785514's label agrees with its direction.
+        cur.execute("""UPDATE predictions SET context = 'Some Channel: Bullish on CPB. soup sales keep growing'
+            WHERE id = 785496""")
+        cur.execute("""UPDATE predictions SET exact_quote = 'Some Channel: Bullish on TSLA. target $300.00'
+            WHERE id = 785514""")
         c.commit()
         c.close()
         self.out = tempfile.mkdtemp()
@@ -147,6 +161,21 @@ class TestStaleRead(unittest.TestCase):
         self.assertEqual(df[12]["status"], "zero_stored_far_shown")
         det = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(self.out, "flagged_detail.csv")))}
         self.assertEqual(det[785514]["evaluation_summary"], "TSLA bullish: entry $245.00, exit $250.00")
+        self.assertEqual((det[785496]["splits_between"], det[785496]["splits_after_exit"]), ("", "2025-03-01:0.1"))
+        self.assertEqual(r["flagged_detail"]["with_splits_after_exit"], 1)
+        lc = r["label_check"]
+        self.assertEqual(lc["label_direction_rows"], 1, lc)
+        self.assertEqual(lc["label_direction_scored"], 1)
+        lab = list(_csv.DictReader(open(os.path.join(self.out, "label_direction.csv"))))
+        self.assertEqual([(x["id"], x["direction"]) for x in lab], [("785496", "bearish")])
+        self.assertIsNotNone(r["files"]["label_direction.csv"])
+        self.assertFalse([f for f in os.listdir(self.out) if f.endswith(".tmp")])
+        self.assertEqual(r["differs"]["chance_test_rows"], r["differs"]["late_rows"])
+        # a second run into the same folder is refused before any connection
+        p2 = subprocess.run([sys.executable, SCRIPT, "read", "--out", self.out], capture_output=True, text=True,
+                            env=dict(os.environ, DATABASE_URL="postgresql://nobody@127.0.0.1:1/none"), timeout=60)
+        self.assertNotEqual(p2.returncode, 0)
+        self.assertIn("new folder", p2.stderr)
         self.assertEqual(det[8]["target_kept_today"], "0")          # bullish target 70 under entry 100: dropped today
         gr = {int(x["id"]): x for x in _csv.DictReader(open(os.path.join(self.out, "group.csv")))}
         self.assertEqual(sorted(gr), [785496, 785514])

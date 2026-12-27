@@ -53,8 +53,19 @@ MAX_TICKERS_PER_MOMENT = 3
 # A generated label in place of spoken words: "Everything Money: Bullish on
 # RCL", "Bullish on SOFI". Wall St contexts are "Firm: Bullish — Upgraded to
 # Buy on AAPL. Target: $250.00" (jobs/context_formatter.format_context).
-LABEL = re.compile(r"^\s*(?:[^:\n]{1,80}:\s*)?(bullish|bearish|neutral)\s+on\s+\$?([A-Za-z0-9.\-^=]{1,15})\s*\.?\s*$",
-                   re.I)
+# Since 12-27 a label may carry the converted target and the index level:
+# "Name: Bullish on SPY. target $753.23 (S&P 500 at 7,500 to 7,600)"
+# (services.index_level.relabel); the old pattern stopped at the symbol, so
+# those labels went unchecked.
+_LABEL_TAIL = r"(?:\s*\.\s*target\s+\$?[\d,]+(?:\.\d+)?(?:\s*\([^)\n]{0,80}\))?)?"
+LABEL = re.compile(r"^\s*(?:[^:\n]{1,80}:\s*)?(bullish|bearish|neutral)\s+on\s+\$?([A-Za-z0-9.\-^=]{1,15})"
+                   + _LABEL_TAIL + r"\s*\.?\s*$", re.I)
+# The same label at the head of ``context``, followed by the quote
+# ("The Patient Investor: Bullish on SPY. <spoken words>"). The name before
+# the colon is required here, and the symbol must end the sentence, so a
+# spoken "bullish on NVDA because" never counts as a label.
+LABEL_HEAD = re.compile(r"^\s*[^:\n]{1,80}:\s*(bullish|bearish|neutral)\s+on\s+\$?([A-Za-z0-9.\-^=]{1,15})"
+                        + _LABEL_TAIL + r"\s*(?:\.|$)", re.I)
 WALLST_CONTEXT = re.compile(
     r"^[^:\n]{1,120}:\s*(bullish|bearish|neutral)\s*[—–-]\s*(.*?)\s+on\s+([A-Za-z0-9.\-^=]{1,15})\.(?:\s*Target:\s*\$([\d,]+(?:\.\d+)?))?",
     re.I)
@@ -110,6 +121,15 @@ def _norm(text: str | None) -> str:
 def is_label(text: str | None) -> bool:
     """True when the stored quote is a generated label ("Name: Bullish on X")."""
     return bool(text) and LABEL.match(_norm(text)) is not None
+
+
+def label_head_direction(text: str | None) -> str | None:
+    """Direction of a generated label at the head of ``text`` (the context
+    field: label, then the quote), else None."""
+    if not text:
+        return None
+    m = LABEL_HEAD.match(_norm(text))
+    return m.group(1).lower() if m else None
 
 
 def numbers_in(text: str) -> list[float]:
@@ -357,7 +377,8 @@ def check_spoken(row: dict, index: NameIndex | None) -> list[str]:
     """Reasons for one YouTube / X / other spoken-word row. ``row`` keys:
     ticker, direction, target, entry, quote (the quote the site shows),
     label_text (exact_quote, where old rows keep a generated label),
-    is_coin."""
+    context (optional; a generated label at its head is read for the
+    direction), is_coin."""
     out = []
     quote, label = row.get("quote"), row.get("label_text")
     lab = label if is_label(label) else (quote if is_label(quote) else None)
@@ -368,6 +389,13 @@ def check_spoken(row: dict, index: NameIndex | None) -> list[str]:
         out.append(r)
     r = direction_verdict(row.get("direction"), quote=quote, label=lab,
                           target=row.get("target"), entry=row.get("entry"))
+    if r is None:
+        # The label at the head of the context (12-27: 606878 stored bearish,
+        # context "The Patient Investor: Bullish on SPY. ..."; nothing read it).
+        said = label_head_direction(row.get("context"))
+        d = (row.get("direction") or "").lower()
+        if said and d in ("bullish", "bearish", "neutral") and said != d:
+            r = "direction_vs_label"
     if r:
         out.append(r)
     r = ticker_verdict(row.get("ticker"), quote=quote, label=lab, index=index, is_coin=row.get("is_coin"))

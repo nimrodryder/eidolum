@@ -73,6 +73,29 @@ class TestCreatorFileRows(unittest.TestCase):
         self.assertEqual(spoken(ticker="RCL", quote="Everything Money: Bullish on CCL"),
                          ["quote_is_label", "ticker_vs_label"])
 
+    def test_label_with_converted_target_is_a_label(self):
+        # 12-27 label write (services.index_level.relabel): the label carries
+        # the fund target and the index level; it must still count as a label
+        # and its direction still be read.
+        lab = "Gareth Soloway: Bullish on SPY. target $753.23 (S&P 500 at 7,500 to 7,600)"
+        self.assertTrue(rtc.is_label(lab))
+        self.assertEqual(spoken(ticker="SPY", direction="bearish", quote=lab),
+                         ["quote_is_label", "direction_vs_label"])
+
+    def test_606878_label_at_head_of_context(self):
+        # Stored bearish; context "The Patient Investor: Bullish on SPY. <quote>".
+        ctx = "The Patient Investor: Bullish on SPY. I think the market can keep going from here."
+        self.assertEqual(spoken(ticker="SPY", direction="bearish", quote="I think the market can keep going from here.",
+                                context=ctx), ["direction_vs_label"])
+        self.assertEqual(spoken(ticker="SPY", direction="bullish", quote="I think the market can keep going from here.",
+                                context=ctx), [])
+
+    def test_spoken_context_is_not_a_label(self):
+        for ctx in ("bullish on NVDA because the data center business keeps growing",
+                    "Bullish on NVDA because the data center business keeps growing",
+                    "I said: bullish on NVDA because it keeps growing"):
+            self.assertIsNone(rtc.label_head_direction(ctx), ctx)
+
 
 class TestNoFalseFlags(unittest.TestCase):
     def test_target_said_in_many_forms(self):
