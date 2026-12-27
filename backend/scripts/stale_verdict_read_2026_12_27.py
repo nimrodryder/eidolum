@@ -37,12 +37,25 @@ bullish/bearish/neutral, no hidden Wall St copies).
   seam_bars.csv (licensed prices: the file stays on the PC).
   Price lookups that come back empty, failed jump queries and the deadline
   mark the run partial; files written so far are kept.
+Part B, v7 additions (12-27, after read1 found TSLA 785514 / CPB 785496 scored
+on 12-25 at the live price by the old stuck-call sweep, and a 'rounding'
+bucket that hid stored 0.0 returns):
+  B3 EVERY row whose stored return differs from the shown return by more than
+     2 points (capped rows left out) goes to differs.csv with its entry,
+     dates, evaluated_at and window, plus the return the display gives if the
+     exit were the SCORING day (evaluated_at). label 'live_price' = scored 7+
+     days after its exit date and the stored return is within 1.5 points of
+     the scoring-day return (the sweep's live quote); else 'other'.
+     verdict_if_shown = today's rule replayed on the shown return.
+  A stored 0.0 with |shown| over 2 points is status 'zero_stored_far_shown',
+  not 'rounding'. flagged.csv now also carries entry, dates, evaluated_at and
+  window (for hand checks without the DB). --ids is optional.
 A failed filter import stops the run; a connection error prints only its type.
 
 Usage (from backend/):
   railway run --service Postgres -- bash -c 'export DATABASE_URL="$DATABASE_PUBLIC_URL"; exec python3 \\
-      scripts/stale_verdict_read_2026_12_27.py read --ids 785514,785496,633984 --out OUT \\
-      [--group-tickers FILE] [--seams FILE] [--max-minutes 30]'
+      scripts/stale_verdict_read_2026_12_27.py read [--ids 785514,785496,633984] --out OUT \\
+      [--group-tickers FILE] [--seams FILE] [--max-minutes 60]'
 The address is taken from DATABASE_URL in the environment only, never printed.
 Every statement runs inside a READ ONLY transaction.
 """
@@ -57,7 +70,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v6"
+SCRIPT_VERSION = "stale_verdict_read_2026_12_27 v7"
 FIELDS = ("id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
           "evaluation_date", "evaluated_at", "window_days", "actual_return", "alpha", "source_type",
           "evaluation_deferred", "evaluation_deferred_reason", "created_at", "evaluation_summary")
@@ -187,7 +200,10 @@ def part_a(cur, ids):
 
 
 B_COLS = ("id", "src", "outcome", "direction", "entry_price", "actual_return", "target_price",
-          "window_days", "ticker", "prediction_date", "evaluation_date")
+          "window_days", "ticker", "prediction_date", "evaluation_date", "evaluated_at")
+DIFF_POINTS = 2.0       # stored vs shown return gap that goes to differs.csv
+LIVE_MATCH = 1.5        # stored within this of the scoring-day return = 'live_price'
+LATE_DAYS = 7
 
 
 def _wrong_sign(r, shown):
@@ -205,8 +221,12 @@ def _wrong_sign(r, shown):
 
 
 FLAG_COLS = ("id", "ticker", "source", "direction", "outcome", "target", "stored_return", "shown_return",
-             "status", "wrong_sign", "in_group")
-GROUP_COLS = FLAG_COLS + ("prediction_date", "evaluation_date", "entry_price", "entry_bar_used", "exit_bar_used")
+             "status", "wrong_sign", "in_group", "entry_price", "prediction_date", "evaluation_date",
+             "evaluated_at", "window_days")
+DIFF_COLS = ("id", "ticker", "source", "direction", "outcome", "target", "entry_price", "prediction_date",
+             "evaluation_date", "evaluated_at", "lag_days", "window_days", "stored_return", "shown_return",
+             "scoring_day_return", "label", "verdict_if_shown", "status")
+GROUP_COLS = FLAG_COLS + ("entry_bar_used", "exit_bar_used")
 
 
 def _nearest(dates, day):
@@ -236,7 +256,7 @@ def part_b_fetch(cur, db, out, group, seams, seam_max):
     where = _scored_shown_where(db)
     cur.execute(f"""
         SELECT p.id, COALESCE(p.source_type, '?'), p.outcome, p.direction, p.entry_price, p.actual_return,
-               p.target_price, p.window_days, p.ticker, p.prediction_date, p.evaluation_date
+               p.target_price, p.window_days, p.ticker, p.prediction_date, p.evaluation_date, p.evaluated_at
         FROM predictions p WHERE {where}""")
     rows = [dict(zip(B_COLS, r)) for r in cur.fetchall()]
     # every stored date of the group tickers, to name the bar each lookup takes
@@ -283,6 +303,7 @@ def part_b(db, deadline, out, group, fetched):
         r["status"] = st
     rows.sort(key=lambda x: ((x["ticker"] or "").upper(), x["id"]))
     partial, asked, returned, done = [], 0, 0, 0
+    differs = []
     fh_f = open(os.path.join(out, "flagged.csv"), "w", newline="")
     fh_g = open(os.path.join(out, "group.csv"), "w", newline="")
     fh_n = gzip.open(os.path.join(out, "no_shown.csv.gz"), "wt", newline="")
@@ -304,11 +325,16 @@ def part_b(db, deadline, out, group, fetched):
                 src, tk = r["src"], (r["ticker"] or "").upper()
                 in_group = tk in group
                 bump(counts["rows"], src)
+                sv = shown.get(r["id"])
+                if r["status"] == "rounding" and sv is not None and abs(float(sv)) > DIFF_POINTS:
+                    r["status"] = "zero_stored_far_shown"
                 bump(counts["status"], f"{src}|{r['status']}")
                 if in_group:
                     gcounts["rows"] += 1
                     bump(gcounts["status"], r["status"])
-                sv = shown.get(r["id"])
+                if (sv is not None and r["actual_return"] is not None and r["status"] != "capped"
+                        and abs(float(r["actual_return"]) - float(sv)) > DIFF_POINTS):
+                    differs.append((r, float(sv)))
                 sign = _wrong_sign(r, float(sv)) if sv is not None else None
                 if sv is None:
                     bump(counts["no_shown"], src)
@@ -319,26 +345,75 @@ def part_b(db, deadline, out, group, fetched):
                     bump(counts["wrong_sign"], f"{src}|{sign}")
                     if in_group:
                         bump(gcounts["wrong_sign"], sign)
+                pd = _as_day(r["prediction_date"])
+                ed = _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90)
+                                                       if pd else None)
                 line = (r["id"], tk, src, r["direction"], r["outcome"], _j(r["target_price"]),
-                        _j(r["actual_return"]), sv, r["status"], sign or "", int(in_group))
+                        _j(r["actual_return"]), sv, r["status"], sign or "", int(in_group),
+                        _j(r["entry_price"]), _j(pd), _j(ed), _j(r["evaluated_at"]), r["window_days"])
                 if r["status"] not in ("ok", "capped") or sign:
                     wf.writerow(line)
                 if in_group:
-                    pd = _as_day(r["prediction_date"])
-                    ed = _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90)
-                                                           if pd else None)
                     used = [(_nearest(bar_dates.get(tk, []), day) if day else None) for day in (pd, ed)]
-                    wg.writerow(line + (_j(pd), _j(ed), _j(r["entry_price"]),
-                                        _j(used[0]) or "", _j(used[1]) or ""))
+                    wg.writerow(line + (_j(used[0]) or "", _j(used[1]) or ""))
     finally:
         for fh in (fh_f, fh_g, fh_n):
             fh.close()
+    dstats = _differs(db, differs, out, partial)
     if seam["seam_dump_skipped"]:
         partial.append("seam_dump_too_large")
     return {"selection": "jobs.replay_check.scored_shown_where", "rows_total": len(rows), "rows_done": done,
             "by_source": counts, "group": {"tickers": len(group), **gcounts}, **seam,
-            "lookup_missing": asked - returned, "partial_reason": partial,
+            "lookup_missing": asked - returned, "partial_reason": partial, "differs": dstats,
             "bar_dates_note": "entry/exit_bar_used = nearest stored bar, earlier day on a tie; a hint only: on a tie the live display (unchanged) may take either day"}
+
+
+def _differs(db, differs, out, partial):
+    """B3: every stored-vs-shown gap over DIFF_POINTS, with the return the
+    display gives at the SCORING day (evaluated_at) to name live-price scoring."""
+    from services.return_display import verified_true_returns_batch
+    at = {}
+    todo = [r for r, _ in differs if r["evaluated_at"] is not None]
+    asked = 0
+    for i in range(0, len(todo), BATCH):
+        chunk = todo[i:i + BATCH]
+        asked += len(chunk)
+        at.update(verified_true_returns_batch(db, [
+            (r["id"], r["ticker"], r["direction"], r["entry_price"], _as_day(r["prediction_date"]),
+             _as_day(r["evaluated_at"]), r["window_days"], r["outcome"]) for r in chunk]))
+        db.rollback()
+    if asked - len(at):
+        partial.append("scoring_day_lookup_failed")
+    st = {"rows": len(differs), "by_source": {}, "label": {}, "size": {}, "verdict_change": {},
+          "live_price_by_scored_month": {}}
+
+    def bump(d, k):
+        d[k] = d.get(k, 0) + 1
+    with open(os.path.join(out, "differs.csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(DIFF_COLS)
+        for r, sv in differs:
+            stored = float(r["actual_return"])
+            pd = _as_day(r["prediction_date"])
+            ed = _as_day(r["evaluation_date"]) or (pd + dt.timedelta(days=r["window_days"] or 90) if pd else None)
+            ea = _as_day(r["evaluated_at"])
+            lag = (ea - ed).days if (ea and ed) else None
+            sd = at.get(r["id"])
+            label = ("live_price" if (sd is not None and lag is not None and lag >= LATE_DAYS
+                                      and abs(stored - float(sd)) <= LIVE_MATCH) else "other")
+            vis = _replay(r["direction"], r["entry_price"], sv, r["target_price"], r["window_days"])
+            gap = abs(stored - sv)
+            bump(st["by_source"], f"{r['src']}|{label}")
+            bump(st["label"], label)
+            bump(st["size"], "2-5" if gap <= 5 else "5-20" if gap <= 20 else "20+")
+            bump(st["verdict_change"], f"{label}|{r['outcome']}->{vis}" if vis and vis != r["outcome"]
+                 else f"{label}|same")
+            if label == "live_price":
+                bump(st["live_price_by_scored_month"], str(ea)[:7])
+            w.writerow((r["id"], (r["ticker"] or "").upper(), r["src"], r["direction"], r["outcome"],
+                        _j(r["target_price"]), _j(r["entry_price"]), _j(pd), _j(ed), _j(r["evaluated_at"]),
+                        lag, r["window_days"], _j(r["actual_return"]), sv, sd, label, vis or "", r["status"]))
+    return st
 
 
 def _fail_counts():
@@ -403,7 +478,8 @@ def read(ids, out, max_minutes, group_path=None, seams_path=None, seam_max=SEAM_
                 f()
             except Exception as e:
                 print(f"cleanup: {type(e).__name__}", file=sys.stderr)
-    files = ("part_a.json", "part_b.json", "flagged.csv", "group.csv", "no_shown.csv.gz", "seam_bars.csv")
+    files = ("part_a.json", "part_b.json", "flagged.csv", "group.csv", "no_shown.csv.gz", "seam_bars.csv",
+             "differs.csv")
     res = {"script": SCRIPT_VERSION, "started": started.isoformat() + "Z",
            "seconds": round((dt.datetime.utcnow() - started).total_seconds(), 1),
            "part_a_rows": len(rows), "missing": missing,
@@ -411,7 +487,8 @@ def read(ids, out, max_minutes, group_path=None, seams_path=None, seam_max=SEAM_
                       for r in rows},
            "rows_total": b["rows_total"], "rows_done": b["rows_done"], "by_source": b["by_source"],
            "group": b["group"], "seam_bar_rows": b["seam_bar_rows"], "seam_dump_skipped": b["seam_dump_skipped"],
-           "failures": b["failures"], "partial": b["partial"], "partial_reason": b["partial_reason"],
+           "failures": b["failures"], "differs": b["differs"],
+           "partial": b["partial"], "partial_reason": b["partial_reason"],
            "files": {f: _sha(os.path.join(out, f)) for f in files}}
     json.dump(res, open(os.path.join(out, "result.json"), "w"), indent=1)
     return res
@@ -421,7 +498,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="mode", required=True)
     r = sub.add_parser("read")
-    r.add_argument("--ids", required=True)
+    r.add_argument("--ids", default="")
     r.add_argument("--out", required=True)
     r.add_argument("--max-minutes", type=float, default=60)
     r.add_argument("--seam-max-rows", type=int, default=SEAM_MAX_ROWS)
@@ -429,8 +506,8 @@ def main():
     r.add_argument("--seams")
     a = ap.parse_args()
     ids = [int(x) for x in a.ids.split(",") if x.strip()]
-    if not ids or len(ids) > 50:
-        sys.exit("give 1 to 50 ids")
+    if len(ids) > 50:
+        sys.exit("give at most 50 ids")
     x = os.path.expanduser
     res = read(ids, x(a.out), a.max_minutes, a.group_tickers and x(a.group_tickers), a.seams and x(a.seams),
                a.seam_max_rows)
