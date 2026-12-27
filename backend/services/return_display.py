@@ -66,6 +66,13 @@ _JUMP_TTL = 6 * 3600           # per-process cache of each ticker's jumps
 _JUMP_CACHE: dict = {}         # ticker -> (loaded_at, [(bar_date, ratio)] split jumps, [bar_date] other lasting big moves)
 _JUMP_CHUNK = 200              # tickers per jump query
 _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
+# A script that rewrites stored prices or adds splits sets the config row
+# price_data_epoch (services/price_data_epoch.bump). Each process looks at it
+# at most once a minute and drops its jump cache when it has changed, so the
+# site stops using pre-repair jumps within about a minute, not 6 hours
+# (2026-12-27: "RIGHT -61%" on SITM 151753 for hours after the bar repair).
+_EPOCH_CHECK_EVERY = 60
+_EPOCH_STATE = {"checked": 0.0, "value": None, "seen": False}
 _HIT = ("hit", "correct")
 
 
@@ -106,11 +113,31 @@ def _split_jumps(db, tickers) -> dict:
     """{ticker: [(bar_date, ratio)]} of lasting split-sized jumps in price_bars.
     One query per 200 tickers not cached; a failure leaves them without jumps."""
     now = time.time()
+    _check_epoch(db, now)
     want = sorted({t for t in tickers if t})
     miss = [t for t in want if t not in _JUMP_CACHE or now - _JUMP_CACHE[t][0] > _JUMP_TTL]
     for i in range(0, len(miss), _JUMP_CHUNK):
         _load_jumps(db, miss[i:i + _JUMP_CHUNK], now)
     return {t: ([] if _foreign(t) else _JUMP_CACHE.get(t, (0, [], []))[1]) for t in want}
+
+
+def _check_epoch(db, now) -> None:
+    """Drop the jump cache when price_data_epoch has changed since the last
+    look (at most one tiny query a minute). A failed read changes nothing."""
+    if now - _EPOCH_STATE["checked"] < _EPOCH_CHECK_EVERY:
+        return
+    _EPOCH_STATE["checked"] = now
+    from sqlalchemy import text as _t
+    from services.price_data_epoch import KEY
+    try:
+        with db.begin_nested():
+            row = db.execute(_t("SELECT value FROM config WHERE key = :k"), {"k": KEY}).fetchall()
+        value = row[0][0] if row else None
+    except Exception:
+        return
+    if _EPOCH_STATE["seen"] and value != _EPOCH_STATE["value"]:
+        _JUMP_CACHE.clear()
+    _EPOCH_STATE["value"], _EPOCH_STATE["seen"] = value, True
 
 
 def _foreign(ticker) -> bool:

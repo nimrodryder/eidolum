@@ -55,6 +55,7 @@ import psycopg2  # noqa: E402
 import psycopg2.extras  # noqa: E402
 
 from services.price_bars_check import is_trading_day  # noqa: E402
+from services.price_data_epoch import bump_cursor  # noqa: E402
 
 FIX_SOURCE = "massive_fix_1225"
 SCORED = ("hit", "near", "miss")
@@ -589,6 +590,7 @@ def cmd_apply(args):
                    spy_return = v.sp::real, entry_date = v.ed::date, window_close = v.ed::date + 91
               FROM (VALUES %s) AS v(id, al, sr, sp, ed) WHERE a.prediction_id = v.id
         """, av, page_size=1000)
+        bump_cursor(cur, "price_bars_fix_2026_12 apply")
         con.commit()
     except Exception:
         con.rollback()
@@ -647,6 +649,7 @@ def cmd_undo(args):
               FROM (VALUES %s) AS v(id, al, sr, sp, ed, wc) WHERE a.prediction_id = v.id
         """, [(r["prediction_id"], r["alpha_13w"], r["stock_return"], r["spy_return"], r["entry_date"],
                r["window_close"]) for r in bk["alpha13w"]], page_size=1000)
+        bump_cursor(cur, "price_bars_fix_2026_12 undo")
         con.commit()
     except Exception:
         con.rollback()
