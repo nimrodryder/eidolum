@@ -74,6 +74,10 @@ const ALLOWLIST = [
   // guaranteed 504). Exact match only: /analysts/subscriptions and the
   // other personalized sub-paths stay direct.
   /^analysts$/,
+  // 2026-12-22 weekly quality check: a fixed random sample of last week's
+  // new calls (read only, no per-user data; same answer for everyone).
+  // Lets the weekly check run from the cloud with Nimrod's PC off.
+  /^quality\/weekly-sample$/,
 ];
 
 const LONG = 'public, s-maxage=600, stale-while-revalidate=1200';
