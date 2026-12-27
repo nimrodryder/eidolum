@@ -69,6 +69,35 @@ INDEX_FUND = {"SPX": "SPY", "^GSPC": "SPY", "GSPC": "SPY", "NDX": "QQQ", "^NDX":
 # lowest stated "price" on a fund that can only be its index's level
 INDEX_LEVEL_FLOOR = {"SPY": 2000.0, "VOO": 2000.0, "IVV": 2000.0, "QQQ": 5000.0, "DIA": 5000.0, "IWM": 1200.0}
 
+INDEX_NAME = {"SPY": "S&P 500", "QQQ": "Nasdaq-100", "IWM": "Russell 2000", "DIA": "Dow"}
+# The generated row label the classifier writes into context / exact_quote:
+# "<Channel>: Bullish on SPX. target $7600" (youtube_classifier, context_str).
+_LABEL_RE = re.compile(r"^(?P<name>[^\n]{0,200}?): (?P<dir>Bullish|Bearish|Neutral) on \$?(?P<tk>[A-Z^]{1,6})"
+                       r"(?:\. target \$(?P<tg>\d[\d,]*(?:\.\d+)?)(?: \(said: [^)]*\))?)?")
+
+
+def said_level_text(fund, level):
+    """'(said: S&P 500 7,550)': the level as the speaker said it, for a
+    converted target's label."""
+    return f"(said: {INDEX_NAME.get(fund, fund)} {format(float(level), ',g')})"
+
+
+def relabel(text, old_tickers, fund, target, level):
+    """The row label with the fund, the converted target and the said level,
+    keeping everything after the label (the quote). None when ``text`` is
+    not such a label for one of ``old_tickers`` (spoken words are never
+    touched)."""
+    m = _LABEL_RE.match(text or "")
+    if not m or m.group("tk").upper().lstrip("^") not in {t.upper().lstrip("^$") for t in old_tickers}:
+        return None
+    new = f"{m.group('name')}: {m.group('dir')} on {fund}"
+    if target is not None:
+        new += f". target ${float(target):g}"
+        if level is not None and level != "clear":
+            new += " " + said_level_text(fund, level)
+    return new + text[m.end():]
+
+
 _NDX_RE = re.compile(r"nasdaq[\s-]*100|\bndx\b|\bqqq\b", re.I)
 _NASDAQ_RE = re.compile(r"\bnasdaq\b|\bnas\s*daq\b", re.I)
 

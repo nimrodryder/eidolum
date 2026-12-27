@@ -4386,6 +4386,19 @@ def _classifier_validation_gate(pred, db, stats):
     return True
 
 
+def _call_label(channel_name, direction, ticker, target_price, idx=None):
+    """The generated label parts: ["<Channel>: Bullish on SPY", "target $753.23 (said: S&P 500 7,550)"].
+    A converted index level keeps the level as said beside the fund price
+    (12-27: "Bullish on SPX. target $7600" was left on rows moved to SPY 753.23)."""
+    parts = [f"{channel_name}: {direction.capitalize()} on {ticker}"]
+    if target_price is not None:
+        parts.append(f"target ${target_price:g}")
+        if idx and not idx.get("held") and idx.get("level") is not None and ticker == idx.get("fund"):
+            from services.index_level import said_level_text
+            parts[-1] += " " + said_level_text(idx["fund"], idx["level"])
+    return parts
+
+
 def insert_youtube_prediction(
     pred: dict,
     *,
@@ -4614,9 +4627,7 @@ def insert_youtube_prediction(
     # Build a compact human-readable context
     quote = (pred.get("quote") or "").strip()
     reasoning = (pred.get("reasoning") or "").strip()
-    parts = [f"{channel_name}: {direction.capitalize()} on {ticker}"]
-    if target_price is not None:
-        parts.append(f"target ${target_price:g}")
+    parts = _call_label(channel_name, direction, ticker, target_price, _idx)
     if quote:
         parts.append(f"\"{quote[:120]}\"")
     elif reasoning:
