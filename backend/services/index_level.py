@@ -71,31 +71,43 @@ INDEX_LEVEL_FLOOR = {"SPY": 2000.0, "VOO": 2000.0, "IVV": 2000.0, "QQQ": 5000.0,
 
 INDEX_NAME = {"SPY": "S&P 500", "QQQ": "Nasdaq-100", "IWM": "Russell 2000", "DIA": "Dow"}
 # The generated row label the classifier writes into context / exact_quote:
-# "<Channel>: Bullish on SPX. target $7600" (youtube_classifier, context_str).
+# "<Channel>: Bullish on SPX. target $7600" (youtube_classifier, context_str),
+# and the conditional label "<Channel>: IF ... THEN Bearish SPX".
 _LABEL_RE = re.compile(r"^(?P<name>[^\n]{0,200}?): (?P<dir>Bullish|Bearish|Neutral) on \$?(?P<tk>[A-Z^]{1,6})"
-                       r"(?:\. target \$(?P<tg>\d[\d,]*(?:\.\d+)?)(?: \(said: [^)]*\))?)?")
+                       r"(?:\. target \$(?P<tg>\d[\d,]*(?:\.\d+)?)(?: \([^)\n]{0,80}\))?)?")
+_COND_RE = re.compile(r"^(?P<head>[^\n]{0,300}? THEN (?:Bullish|Bearish|Neutral) )\$?(?P<tk>[A-Z^]{1,6})\b")
 
 
-def said_level_text(fund, level):
-    """'(said: S&P 500 7,550)': the level as the speaker said it, for a
-    converted target's label."""
-    return f"(said: {INDEX_NAME.get(fund, fund)} {format(float(level), ',g')})"
+def level_text(fund, said):
+    """'(S&P 500 at 7,550)' / '(S&P 500 at 7,500 to 7,600)': the index level
+    beside a converted fund price. ``said`` is a number or the speaker's own
+    range text; never "said:" for a number we derived (12-27, PC check: the
+    middle of a range was shown as if spoken)."""
+    if isinstance(said, (int, float)):
+        said = format(float(said), ",g")
+    return f"({INDEX_NAME.get(fund, fund)} at {said})"
 
 
-def relabel(text, old_tickers, fund, target, level):
-    """The row label with the fund, the converted target and the said level,
-    keeping everything after the label (the quote). None when ``text`` is
-    not such a label for one of ``old_tickers`` (spoken words are never
-    touched)."""
-    m = _LABEL_RE.match(text or "")
-    if not m or m.group("tk").upper().lstrip("^") not in {t.upper().lstrip("^$") for t in old_tickers}:
-        return None
-    new = f"{m.group('name')}: {m.group('dir')} on {fund}"
-    if target is not None:
-        new += f". target ${float(target):g}"
-        if level is not None and level != "clear":
-            new += " " + said_level_text(fund, level)
-    return new + text[m.end():]
+def relabel(text, old_tickers, fund, target, level, said=None):
+    """The row label with the fund, the converted target and the index level,
+    keeping everything after the label (the quote). ``said`` (optional) is the
+    speaker's own wording of the level, e.g. "7,500 to 7,600"; else the level.
+    None when ``text`` is not such a label for one of ``old_tickers`` (spoken
+    words are never touched)."""
+    olds = {t.upper().lstrip("^$") for t in old_tickers}
+    text = text or ""
+    m = _LABEL_RE.match(text)
+    if m and m.group("tk").upper().lstrip("^") in olds:
+        new = f"{m.group('name')}: {m.group('dir')} on {fund}"
+        if target is not None:
+            new += f". target ${float(target):.2f}"
+            if level is not None and level != "clear":
+                new += " " + level_text(fund, said if said else level)
+        return new + text[m.end():]
+    c = _COND_RE.match(text)
+    if c and c.group("tk").upper().lstrip("^") in olds:
+        return c.group("head") + fund + text[c.end():]
+    return None
 
 
 _NDX_RE = re.compile(r"nasdaq[\s-]*100|\bndx\b|\bqqq\b", re.I)

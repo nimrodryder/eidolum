@@ -8,14 +8,19 @@ the reader gave no quote, ``exact_quote`` still read e.g.
 785826 / 785804). This rewrites only that label, with
 services.index_level.relabel:
 
-    "<name>: Bullish on SPY. target $753.23 (said: S&P 500 7,550)"
+    "<name>: Bullish on SPY. target $753.23 (S&P 500 at 7,500 to 7,600)"
 
-Everything after the label (the quote) is kept. Text that is not such a label
-(spoken words) is never touched. A row whose target was cleared or that has no
-level gets the label without a target.
+The bracket holds the speaker's own wording of the level when --said gives it
+(a range: the stored level is its middle, which he never said), else the
+level. A label that had no target gains one (the converted fund price).
+Everything after the label (the quote) is kept. A conditional label
+"... THEN Bearish SPX" gets the fund. Text that is not such a label (spoken
+words) is never touched. A row whose target was cleared or that has no level
+gets the label without a target.
 
 Modes:
-  plan --db-cache CACHE --index-plan PLAN2/plan.json --index-backup BACKUP --out OUT   (files only)
+  plan --db-cache CACHE --index-plan PLAN2/plan.json --index-backup BACKUP [--said SAID.json] --out OUT
+      (files only; SAID.json = {"<id>": "7,500 to 7,600"})
       CACHE = the 12-27 read's db_cache (part2 rows: exact_quote, shown);
       BACKUP = the index write's backup (its "after" ticker and target are
       what the rows hold now). Lists exact_quote before/after for each row.
@@ -41,7 +46,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from services.index_level import relabel  # noqa: E402
 
-SCRIPT_VERSION = "youtube_index_label_fix_2026_12_27 v1"
+SCRIPT_VERSION = "youtube_index_label_fix_2026_12_27 v2"
 COLS = ("exact_quote", "context")
 
 
@@ -65,11 +70,12 @@ def _same_target(a, b):
     return abs(float(a) - float(b)) < 0.005
 
 
-def plan(db_cache, index_plan, index_backup, out):
+def plan(db_cache, index_plan, index_backup, out, said_path=None):
     os.makedirs(out, exist_ok=True)
     cache = {int(r["id"]): r for r in (_load(db_cache).get("part2") or [])}
     levels = {int(c["id"]): c for c in _load(index_plan)["changes"]}
     written = _load(index_backup)["rows"]
+    said = {int(k): v for k, v in (_load(said_path).items() if said_path else [])}
     changes, problems = [], []
     for w in sorted(written, key=lambda x: x["id"]):
         rid = int(w["id"])
@@ -80,8 +86,9 @@ def plan(db_cache, index_plan, index_backup, out):
         fund, tgt = w["after"]["ticker"], w["after"]["target_price"]
         old = sorted({ip["ticker_before"], fund})
         eq = r.get("exact_quote") or ""
-        new_eq = relabel(eq, old, fund, tgt, ip["level"])
-        changes.append({"id": rid, "fund": fund, "target": tgt, "level": ip["level"], "old_tickers": old,
+        new_eq = relabel(eq, old, fund, tgt, ip["level"], said.get(rid))
+        changes.append({"id": rid, "fund": fund, "target": tgt, "level": ip["level"], "said": said.get(rid),
+                        "old_tickers": old,
                         "shown": bool(r.get("shown")), "exact_quote_before": eq,
                         "exact_quote_after": new_eq if new_eq != eq else None})
     p = os.path.join(out, "label_plan.json")
@@ -89,11 +96,12 @@ def plan(db_cache, index_plan, index_backup, out):
         json.dump({"script": SCRIPT_VERSION, "changes": changes}, fh, indent=1, sort_keys=True)
     res = {"script": SCRIPT_VERSION, "plan": p, "plan_sha256": _sha(p), "rows": len(changes),
            "exact_quote_relabelled": sum(1 for c in changes if c["exact_quote_after"]),
+           "said_given": sorted(said), "said_unused": sorted(set(said) - {c["id"] for c in changes}),
            "shown": sum(1 for c in changes if c["shown"]),
            "not_shown_ids": [c["id"] for c in changes if not c["shown"]], "problems": problems}
     json.dump(res, open(os.path.join(out, "label_plan_result.json"), "w"), indent=1)
-    if problems:
-        sys.exit(f"plan problems: {problems}")
+    if problems or res["said_unused"]:
+        sys.exit(f"plan problems: {problems}; said for ids not in the plan: {res['said_unused']}")
     return res
 
 
@@ -135,7 +143,7 @@ def apply(out, confirm, max_rows, approved_by):
     for c in changes:
         _t, _g, eq, ctx = now[c["id"]]
         new_eq = c["exact_quote_after"] or eq
-        new_ctx = relabel(ctx or "", c["old_tickers"], c["fund"], c["target"], c["level"])
+        new_ctx = relabel(ctx or "", c["old_tickers"], c["fund"], c["target"], c["level"], c.get("said"))
         if new_ctx is None:
             context_not_label.append(c["id"])
             new_ctx = ctx
@@ -192,6 +200,7 @@ def main():
     p.add_argument("--db-cache", required=True)
     p.add_argument("--index-plan", required=True)
     p.add_argument("--index-backup", required=True)
+    p.add_argument("--said")
     p.add_argument("--out", required=True)
     a_ = sub.add_parser("apply")
     a_.add_argument("--out", required=True)
@@ -205,7 +214,7 @@ def main():
     a = ap.parse_args()
     x = os.path.expanduser
     if a.cmd == "plan":
-        r = plan(x(a.db_cache), x(a.index_plan), x(a.index_backup), x(a.out))
+        r = plan(x(a.db_cache), x(a.index_plan), x(a.index_backup), x(a.out), a.said and x(a.said))
     elif a.cmd == "apply":
         r = apply(x(a.out), a.confirm, a.max_rows, a.approved_by)
     else:
