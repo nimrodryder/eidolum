@@ -269,6 +269,38 @@ def holes_part(db, out_dir, visible_where_sql, deadline):
     return L
 
 
+def detail_part(db, out_dir, ids, ys, ydir, offline):
+    """Stored fields of named suspect ids (AGIG 639074/5, BDRBF 455364 ...) to
+    OUT/detail.csv (PC only: it holds the stored entry and target), and one
+    summary line per id with ratios only: target/entry and Yahoo's close at
+    the call date's scale / stored entry (about 1 = same instrument and scale)."""
+    from sqlalchemy import text
+    rows = db.execute(text("""
+        SELECT id, ticker, direction, outcome, entry_price, target_price, prediction_date, evaluation_date,
+               window_days, actual_return FROM predictions WHERE id = ANY(:i) ORDER BY id"""),
+        {"i": list(ids)}).fetchall()
+    db.rollback()
+    with open(os.path.join(out_dir, "detail.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["id", "ticker", "direction", "outcome", "entry_price", "target_price", "prediction_date",
+                    "evaluation_date", "window_days", "actual_return"])
+        w.writerows(rows)
+    L = [f"DETAIL {len(rows)} of {len(ids)} named ids (id ticker direction outcome | target/entry | "
+         f"Yahoo at call date / entry | Yahoo return | stored return):"]
+    for pid, tk, di, oc, en, tg, pd, ed, wd, ar in rows:
+        y = ys.get((tk or "").upper())
+        if y is None and tk:
+            y, _st = yahoo((tk or "").upper(), ydir, offline)
+        d0 = as_d(pd)
+        d1 = as_d(ed) if ed else d0 + timedelta(days=wd or 90)
+        at = nearest_traded(y, d0) if y else None
+        r_te = round(float(tg) / float(en), 3) if en and tg else None
+        r_ye = round(at[1] / float(en), 3) if (at and at[1] and en) else None
+        yr = yahoo_return(y, di, d0, d1) if y else None
+        L.append(f"  {pid} {tk} {di} {oc} | {r_te} | {r_ye} | {yr} | {ar}")
+    return L
+
+
 # ---------------------------------------------------------------- main
 
 def as_d(x):
@@ -284,6 +316,7 @@ def main(argv=None):
     ap.add_argument("--check-connection", action="store_true")
     ap.add_argument("--no-yahoo", action="store_true", help="cached charts only, no network")
     ap.add_argument("--deadline-min", type=float, default=25.0)
+    ap.add_argument("--detail-ids", default="", help="file of ids: write their stored fields to OUT/detail.csv (PC only)")
     a = ap.parse_args(argv)
     t_start = time.time()
     deadline = t_start + a.deadline_min * 60
@@ -470,6 +503,8 @@ def main(argv=None):
     L += [fmt(r) for r in bad[:60]]
     L.append(f"changed, first 120 by id ({len(chg)}):")
     L += [fmt(r) for r in chg[:120]]
+    if a.detail_ids:
+        L += detail_part(db, a.out, read_ids(a.detail_ids), ys, a.yahoo_dir, a.no_yahoo)
     L += holes_part(db, a.out, visible_where_sql, deadline)
     txt = "\n".join(L) + "\n"
     with open(os.path.join(a.out, "summary.txt"), "w") as f:
