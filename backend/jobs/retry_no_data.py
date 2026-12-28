@@ -522,6 +522,18 @@ def _score_predictions(preds, prices, now, ticker, verbose=False):
                           f"outcome=DROPPED reason=entry_price_none", flush=True)
                 continue
 
+            # Split guard (28 Dec 2026, services/split_guard): exit price on
+            # the call's share scale; an unexplained split-sized jump leaves
+            # the row as it is (no verdict on two share scales).
+            from services import split_guard
+            if split_guard.enabled():
+                g = split_guard.guard(ticker, prices, p["prediction_date"], p["evaluation_date"])
+                if g.hold:
+                    no_data += 1
+                    print(f"[RetryNoData] split guard skip id={p['id']} {ticker} {g.reason}", flush=True)
+                    continue
+                eval_price = eval_price * g.factor
+
             target = p["target_price"]
             # Bug 4: drop absurd targets (>cap × entry) so they degrade
             # to direction-only scoring instead of dominating the verdict.

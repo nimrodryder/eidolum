@@ -497,6 +497,28 @@ def _exit_day_close(p: Prediction) -> float | None:
     return price if price and price > 0 else None
 
 
+def _split_guarded_price(p: Prediction, price: float, exit_at) -> float | None:
+    """The exit price on the call's share scale, or None after putting the
+    call on hold (evaluation_deferred, reason rechecking_split:...)."""
+    from services import split_guard
+    if not split_guard.enabled() or not p.ticker or not p.prediction_date:
+        return price
+    try:
+        from jobs.historical_evaluator import _fetch_history
+        prices = _fetch_history(p.ticker, None, None) or {}
+    except Exception:
+        return price
+    g = split_guard.guard(p.ticker, prices, p.prediction_date, exit_at, exit_price=price)
+    if g.hold:
+        p.evaluation_deferred = True
+        p.evaluation_deferred_reason = g.reason[:200]
+        print(f"[Evaluator] split guard hold id={p.id} {p.ticker} {g.reason}", flush=True)
+        return None
+    if g.factor != 1.0:
+        print(f"[Evaluator] split guard id={p.id} {p.ticker} exit x{g.factor:g} ({g.splits_used})", flush=True)
+    return price * g.factor
+
+
 def _evaluate_prediction(p: Prediction, price: float, now: datetime, spy_end: datetime | None = None):
     """Score a prediction using three-tier system: hit / near / miss.
 
@@ -505,6 +527,14 @@ def _evaluate_prediction(p: Prediction, price: float, now: datetime, spy_end: da
     date, so a late-scored call is compared over its own window."""
     _relock_entry_price(p)
     if not p.entry_price or p.entry_price <= 0:
+        return False
+
+    # Split guard (28 Dec 2026, services/split_guard): a split between the
+    # call and the exit puts the exit price on the call's share scale; a
+    # split-sized jump nobody has explained holds the call ("Being
+    # re-checked") instead of scoring it on two share scales.
+    price = _split_guarded_price(p, price, spy_end or now)
+    if price is None:
         return False
 
     # Raw underlying move (bullish frame): positive = price rose.
@@ -789,6 +819,19 @@ def sweep_stuck_predictions(db: Session):
     print(f"[Sweep] Checking for stuck predictions at {datetime.utcnow().isoformat()}")
     _price_cache.clear()
     _failed_tickers.clear()
+
+    # Calls the split guard held: lift the hold where the cause is gone (split
+    # row added, jump cleared, bar arrived), so they are scored, not stuck.
+    try:
+        from services import split_guard
+        if split_guard.enabled():
+            split_guard.release_held(db)
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        print(f"[Sweep] split guard release failed ({type(e).__name__})", flush=True)
 
     from feature_flags import is_x_evaluation_enabled
     from sqlalchemy import or_
