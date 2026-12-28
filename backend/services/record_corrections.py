@@ -280,6 +280,22 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 6773,
     },
+    {
+        "date": "2026-12-28",
+        "title": "Hid 12 X calls with a target in another currency or a buy-only-if plan",
+        "what": (
+            "Ten X posts gave their price target in another currency, such as "
+            "Danish kroner, euros or British pence, while we checked them against "
+            "the share's dollar price, so the result said nothing about the call. "
+            "We hid them, and one of them, which had been marked right, no longer "
+            "counts in anyone's record. Two more posts were plans to buy only if a "
+            "price was reached; they were stored as calls made now, so we hid them "
+            "too. From 28 December new X calls with a target in another currency "
+            "are held when they come in."
+        ),
+        "unchanged": "The person, symbol, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 
