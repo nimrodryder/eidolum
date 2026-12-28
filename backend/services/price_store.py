@@ -134,6 +134,7 @@ def get_history(ticker: str, start, end, db=None) -> dict:
               FROM price_bars
              WHERE ticker = :t
                AND bar_date BETWEEN :sd AND :ed
+             ORDER BY bar_date
         """), {"t": ticker.upper(), "sd": sd, "ed": ed}).fetchall()
         return {r.bar_date.strftime("%Y-%m-%d"): float(r.close) for r in rows if r.close is not None}
     except Exception:

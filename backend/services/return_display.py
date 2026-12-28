@@ -73,6 +73,8 @@ _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
 # (2026-12-27: "RIGHT -61%" on SITM 151753 for hours after the bar repair).
 _EPOCH_CHECK_EVERY = 60
 _EPOCH_STATE = {"checked": 0.0, "value": None, "seen": False}
+_SPLIT_FAILURES = 0            # failed split-table reads (shown without listed splits)
+_COIN_FAILURES = 0             # failed coin-price reads (coin rows shown as "—")
 _HIT = ("hit", "correct")
 _V5 = True                     # rule v5 on (scripts/split_v5_check_readonly.py compares with it off)
 _V5_RATIO_GUARD = True   # v5.2: only plain split ratios (see _split_ratio_class); False = v5 as read in v5r1
@@ -251,6 +253,8 @@ def _listed_splits(db, tickers) -> dict:
             if num and den and float(num) > 0 and float(den) > 0:
                 out.setdefault(tk, []).append((_as_date(d), float(num) / float(den)))
     except Exception:
+        global _SPLIT_FAILURES
+        _SPLIT_FAILURES += 1
         return {}
     return out
 
@@ -589,6 +593,8 @@ def verified_true_returns_batch(db, items) -> dict:
             except Exception:
                 if table == "price_bars":
                     return out  # leave every still-pending key as None ("—") on failure
+                global _COIN_FAILURES
+                _COIN_FAILURES += 1
                 continue  # coins stay None ("—")
             for idx, close in rows:
                 closes[slot_key[idx]] = float(close) if close is not None else None

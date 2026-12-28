@@ -79,33 +79,100 @@ def _matches_old_target_rule(d, e, ret, tg, win, out) -> bool:
             os.environ["WRONG_SIDE_TARGET_RULE"] = prev
 
 
+def scored_shown_where(db) -> str:
+    """WHERE expression (alias p) for the scored ticker calls the site shows:
+    the rows check 1 replays. Shared with scripts/stale_verdict_read_2026_12_27.py
+    so a one-off read and the nightly check count the same rows (12-27: the
+    read's own hand-written selection also counted hidden insider/congress
+    rows, pair and metric calls, and odd direction values)."""
+    from services.prediction_visibility import visible_where_sql
+    dup = " AND COALESCE(p.is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
+    return f"""{visible_where_sql("p")} AND p.outcome IN ('hit','near','miss')
+          AND COALESCE(p.prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
+          AND COALESCE(p.prediction_category,'ticker_call') = 'ticker_call'
+          AND p.direction IN ('bullish','bearish','neutral')
+          AND p.entry_price > 0 AND p.actual_return IS NOT NULL{dup}"""
+
+
+def replay_status(d, e, ret, tg, win, out, split_factor=None) -> str:
+    """'capped' (the eval price cannot be rebuilt), 'ok', 'old_rule' (matches
+    the pre-12-26 target rule only), 'split_scale' (matches only once the
+    target is divided by the splits listed after the call date) or
+    'mismatch' for one scored row.
+
+    ``split_factor``: product of numerator/denominator of every fmp_splits
+    row for the ticker after the call date (None or 1 = none). 12-27 read2:
+    2,566 of 3,727 "mismatches" were a target said before a split compared
+    with an entry stored after it; the verdict was right."""
+    from services.eval_caps import max_return_pct
+    from services.verdict_rule import replay_from_stored
+    e, ret = float(e), float(ret)
+    if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
+        return "capped"
+    t = float(tg) if tg else None
+    if replay_from_stored(d, e, ret, t, win) == out:
+        return "ok"
+    if _matches_old_target_rule(d, e, ret, t, win, out):
+        return "old_rule"
+    if t and split_factor and split_factor > 0 and abs(split_factor - 1) > 1e-9:
+        ts = t / split_factor
+        if replay_from_stored(d, e, ret, ts, win) == out or _matches_old_target_rule(d, e, ret, ts, win, out):
+            return "split_scale"
+    return "mismatch"
+
+
+def split_factors(db) -> dict:
+    """{TICKER: [(date, numerator/denominator), ...]} from fmp_splits; {} when
+    the table cannot be read (the check then runs without it and says so)."""
+    out = {}
+    try:
+        for tk, day, num, den in db.execute(sql_text(
+                "SELECT UPPER(symbol), date, numerator, denominator FROM fmp_splits")).fetchall():
+            try:
+                n, m = float(num), float(den)
+            except (TypeError, ValueError):
+                continue
+            if n > 0 and m > 0 and day is not None:
+                out.setdefault(tk, []).append((day.date() if hasattr(day, "date") and callable(day.date) else day, n / m))
+    except Exception:
+        db.rollback()
+        return None
+    return out
+
+
+def factor_after(splits: dict | None, ticker, day) -> float | None:
+    """Product of the split ratios listed for ``ticker`` after ``day``."""
+    if not splits or not ticker or day is None:
+        return None
+    day = day.date() if hasattr(day, "date") and callable(day.date) else day
+    f = 1.0
+    for d, r in splits.get(str(ticker).upper(), ()):
+        if d > day:
+            f *= r
+    return f
+
+
 def check_verdicts(db) -> dict:
     # Only calls the site shows (visible_where_sql): the first night (12-26)
     # counted 2,210 hidden insider/congress rows among its 8,462.
-    from services.eval_caps import max_return_pct
-    from services.prediction_visibility import visible_where_sql
-    from services.verdict_rule import replay_from_stored
-    dup = " AND COALESCE(is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
     rows = db.execute(sql_text(f"""
         SELECT id, direction, target_price, entry_price, actual_return, outcome, window_days,
-               COALESCE(source_type, '') FROM predictions p
-        WHERE {visible_where_sql("p")} AND outcome IN ('hit','near','miss')
-          AND COALESCE(prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
-          AND COALESCE(prediction_category,'ticker_call') = 'ticker_call'
-          AND direction IN ('bullish','bearish','neutral')
-          AND entry_price > 0 AND actual_return IS NOT NULL{dup}
+               COALESCE(source_type, ''), UPPER(p.ticker), p.prediction_date FROM predictions p
+        WHERE {scored_shown_where(db)}
     """)).fetchall()
-    bad, by_src, capped = [], Counter(), 0
-    for pid, d, tg, e, ret, out, win, src in rows:
-        e, ret = float(e), float(ret)
-        if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
-            capped += 1          # capped return: the eval price cannot be rebuilt
-            continue
-        t = float(tg) if tg else None
-        if replay_from_stored(d, e, ret, t, win) != out and not _matches_old_target_rule(d, e, ret, t, win, out):
+    splits = split_factors(db)
+    bad, by_src, capped, split_scale = [], Counter(), 0, 0
+    for pid, d, tg, e, ret, out, win, src, tk, pdate in rows:
+        st = replay_status(d, e, ret, tg, win, out, factor_after(splits, tk, pdate))
+        if st == "capped":
+            capped += 1
+        elif st == "split_scale":
+            split_scale += 1
+        elif st == "mismatch":
             bad.append(pid)
             by_src[src] += 1
     return {"scored_rows": len(rows), "capped_skipped": capped, "mismatches": len(bad),
+            "split_scale_matches": split_scale, "split_table_read": splits is not None,
             "mismatches_by_source": dict(by_src), "sample_ids": bad[:SAMPLE]}
 
 
@@ -241,7 +308,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
                COALESCE(p.source_type, ''), COALESCE(p.verified_by, ''),
                COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''), p.exact_quote, p.context,
                p.outcome, p.source_url, p.source_platform_id, p.source_timestamp_seconds, p.tweet_id,
-               COALESCE(p.sector, '')
+               COALESCE(p.sector, ''), p.prediction_date
         FROM predictions p
         WHERE {visible_where_sql("p")}
           AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
@@ -256,7 +323,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
         if not chunk:
             break
         for (pid, ticker, d, tg, entry, st, vb, quote, exact, ctx, out, url, plat, sec, tweet,
-             sector) in chunk:
+             sector, when) in chunk:
             st_l = st.lower()
             if vb in WALLST_FEEDS:
                 kind = "wallst"
@@ -267,7 +334,8 @@ def check_row_text(db, collect: list | None = None) -> dict:
                 kind = "spoken"
                 coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
                 reasons = rtc.check_spoken({"ticker": ticker, "direction": d, "target": tg, "entry": entry,
-                                            "quote": quote, "label_text": exact, "is_coin": coin}, index)
+                                            "quote": quote, "label_text": exact, "context": ctx,
+                                            "is_coin": coin, "when": when}, index)
                 key = rtc.moment_key(st_l, url, plat, sec, quote, tweet)
                 if key is not None:
                     moments[key][ticker].append(pid)

@@ -3878,6 +3878,22 @@ def _find_prior_prediction_for_revision(
     return prior_id, prior_target
 
 
+# ETF -> lowest stated "price" that can only be its index's level (SPY ~690,
+# S&P ~6,900; QQQ ~600, Nasdaq-100 ~25,000; DIA ~480, Dow ~48,000; IWM ~250,
+# Russell 2000 ~2,500). An ETF has never traded near these levels.
+INDEX_LEVEL_FLOOR = {"SPY": 2000.0, "VOO": 2000.0, "IVV": 2000.0, "QQQ": 5000.0, "DIA": 5000.0, "IWM": 1200.0}
+
+
+def index_level_on_etf(ticker, target) -> float | None:
+    """The stated target when it is an index level stored on its ETF, else None."""
+    try:
+        t = float(target)
+    except (TypeError, ValueError):
+        return None
+    floor = INDEX_LEVEL_FLOOR.get((ticker or "").upper().lstrip("$"))
+    return t if floor is not None and t >= floor else None
+
+
 # Stored-transcript calls (2026-12-21, Nimrod's pick "link to video, no exact
 # second"): ~19k videos were read from video_transcripts, which keeps plain
 # text only, so no second can be resolved. Such a call is allowed in ONLY when
@@ -4370,6 +4386,22 @@ def _classifier_validation_gate(pred, db, stats):
     return True
 
 
+def _call_label(channel_name, direction, ticker, target_price, idx=None):
+    """The generated label parts: ["<Channel>: Bullish on SPY", "target $753.23 (from S&P 500 7,550)"].
+    A converted index level keeps the level as said beside the fund price
+    (12-27: "Bullish on SPX. target $7600" was left on rows moved to SPY 753.23)."""
+    parts = [f"{channel_name}: {direction.capitalize()} on {ticker}"]
+    if target_price is not None:
+        parts.append(f"target ${target_price:g}")
+        if idx and not idx.get("held") and idx.get("level") is not None and ticker == idx.get("fund"):
+            # "from", not "at": the reader's one number may be the middle of a
+            # spoken range (PC check 12-27), so the label never claims he said it.
+            from services.index_level import INDEX_NAME
+            name = INDEX_NAME.get(idx["fund"], idx["fund"])
+            parts[-1] = f"target ${target_price:.2f} (from {name} {format(float(idx['level']), ',g')})"
+    return parts
+
+
 def insert_youtube_prediction(
     pred: dict,
     *,
@@ -4520,6 +4552,43 @@ def insert_youtube_prediction(
         except (ValueError, TypeError):
             target_price = None
 
+    # An index LEVEL said about the S&P / Nasdaq / Dow / Russell ("7,600 on
+    # the S&P") is not a fund price: Bug 4 below would drop it and score the
+    # call on direction only (785833, 2026-12-27). His decision (card,
+    # 2026-12-27): convert the level to the fund's price with the fund/index
+    # ratio of the call's month, and store the call on the fund (an index
+    # symbol such as SPX has no price series). When that is unclear (plain
+    # "Nasdaq", VOO/IVV, before 2019) the call is held as being re-checked.
+    # INDEX_LEVEL_CONVERT=off restores the hold for every index level.
+    _index_level = None
+    _index_hold_reason = None
+    _index_note = None
+    try:
+        from services.index_level import convert as _convert_index_level
+        _idx = _convert_index_level(ticker, target_price, pred.get("quote") or pred.get("context") or "",
+                                    publish_date)
+    except Exception as _e:                      # never block an insert on this
+        log.warning("[YT-CLASSIFIER] index level check failed: %s", _e)
+        _idx = None
+    if _idx is not None and os.environ.get("INDEX_LEVEL_CONVERT", "on").strip().lower() == "off":
+        if _idx.get("level") is not None:
+            _idx = {"held": True, "reason": "convert_switched_off", "level": _idx["level"]}
+        else:
+            _idx = None
+    if _idx is not None:
+        if _idx["held"]:
+            _index_level = _idx.get("level")
+            _index_hold_reason = _idx.get("reason")
+            target_price = None
+        else:
+            if _idx.get("level") is not None:
+                _index_note = (f"[index_level] stated {_idx['level']:g} on the index = {_idx['fund']} "
+                               f"{_idx['target']:g} (fund/index ratio {_idx['ratio']:.6f}, {_idx['month']})")
+            elif ticker.upper().lstrip("$") != _idx["fund"]:
+                _index_note = f"[index_level] index {ticker} stored on its fund {_idx['fund']}"
+            ticker = _idx["fund"]
+            target_price = _idx["target"]
+
     # Bug 4: best-effort sanity check against a live spot price. If we can
     # see what the stock costs right now and Haiku's target implies more
     # than the per-window cap (e.g. a 40x move in 90 days), drop the
@@ -4561,9 +4630,7 @@ def insert_youtube_prediction(
     # Build a compact human-readable context
     quote = (pred.get("quote") or "").strip()
     reasoning = (pred.get("reasoning") or "").strip()
-    parts = [f"{channel_name}: {direction.capitalize()} on {ticker}"]
-    if target_price is not None:
-        parts.append(f"target ${target_price:g}")
+    parts = _call_label(channel_name, direction, ticker, target_price, _idx)
     if quote:
         parts.append(f"\"{quote[:120]}\"")
     elif reasoning:
@@ -4679,7 +4746,15 @@ def insert_youtube_prediction(
         if _gdir in ("bullish", "bearish") and _gdir != direction:
             direction = _gdir
         if _gd.get("verbatim"):
-            _ts_fields["source_verbatim_quote"] = _gd["verbatim"][:2000]
+            # The swapped-in sentence is placed in time again and must stay
+            # near the call and keep its target number, else the original
+            # quote stays (jobs/quote_swap_check, 2026-12-27: 785826).
+            from jobs.quote_swap_check import checked_swap
+            _ts_fields, _swap = checked_swap(_ts_fields, _gd["verbatim"], transcript_data,
+                                             target_price=(target_price if target_price is not None
+                                                           else pred.get("price_target")))
+            if stats is not None:
+                stats["quote_swap_" + _swap] = int(stats.get("quote_swap_" + _swap, 0)) + 1
         _rg_reported = bool(_gd.get("reported_speech"))
         _rg_weak = bool(_gd.get("weak_flag"))
     except Exception:
@@ -4766,6 +4841,21 @@ def insert_youtube_prediction(
         _pred.evaluation_summary = (
             "[gradeable_guard] no gradeable claim (no number, no direction) — "
             "hidden + off scoreboard (not a scored call)")
+    if _index_hold_reason is not None:
+        _pred.target_price = None
+        _pred.outcome = "unresolved"
+        _pred.evaluation_deferred = True
+        _pred.evaluation_deferred_reason = "rechecking:index_level_target"
+        _lvl = f"stated level {_index_level:g}" if _index_level is not None else "index call"
+        _pred.evaluation_summary = (
+            f"[index_level] {_lvl} on {ticker} could not be converted ({_index_hold_reason}); "
+            "held as being re-checked (not scored)")
+        if stats is not None:
+            stats["index_level_held"] = int(stats.get("index_level_held", 0)) + 1
+    elif _index_note is not None:
+        _pred.evaluation_summary = ((_pred.evaluation_summary + " ") if _pred.evaluation_summary else "") + _index_note
+        if stats is not None:
+            stats["index_level_converted"] = int(stats.get("index_level_converted", 0)) + 1
     if _classifier_validation_gate(_pred, db, stats):
         return _reject("classifier_validation_gate")
     # Target and date against the call's own words (12-27,

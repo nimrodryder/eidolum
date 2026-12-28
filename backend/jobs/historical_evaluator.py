@@ -1191,20 +1191,26 @@ def _closest_price(prices: dict, target_date) -> float | None:
             return prices["_current"]
         return None  # Too old for current quote — need historical data
 
-    # Find nearest date in the history
-    best, best_diff = None, 999
+    # Find nearest date in the history. On a tie (the target sits exactly
+    # between two trading days: a one-day closure, the Saturday after Good
+    # Friday) the EARLIER day wins, whatever order the dict came in.
+    # 28 Dec 2026: this kept the first strict minimum it met, and
+    # price_store.get_history had no ORDER BY, so a tie could take either
+    # day; 6 of 454 re-scored calls stored the later day's return while
+    # services.price_bars_check.scored_bar_day assumes the earlier one.
+    best, best_key = None, None
     for ds, price in prices.items():
         if ds.startswith("_"):
             continue
         try:
             parts = ds.split("-")
             d = _date(int(parts[0]), int(parts[1]), int(parts[2]))
-            diff = abs((d - target).days)
-            if diff < best_diff:
-                best_diff, best = diff, price
+            key = (abs((d - target).days), d)
+            if best_key is None or key < best_key:
+                best_key, best = key, price
         except Exception:
             continue
-    return best if best_diff <= 5 else None
+    return best if best_key is not None and best_key[0] <= 5 else None
 
 
 def _update_stats(fids: set):

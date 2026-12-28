@@ -23,6 +23,7 @@ Reported beside them (not part of ok / the brake):
                        its place, and the visible scored or pending calls
                        whose entry or exit lands there (27 Dec: SITM 149729
                        showed +51% instead of +35%; services/price_bars_holes)
+  scored_early_30d     the same over 30 days: early scores still standing (27 Dec)
   spikes               any ticker's bar in the window that jumps >1.6x or
                        <0.625x and is back within 15% the next bar, plus
                        rows whose source is 'live' (26 Dec 2026 read: 8,428
@@ -63,8 +64,73 @@ NYSE_HOLIDAYS = {
 }
 
 
+# Years before 2026 (27 Dec 2026: the PC found that scored_bar_day treated old
+# holidays as trading days, e.g. Martin Luther King Day 2024-01-15 for CPB
+# 785496; calls go back to the 2000s). Computed from the NYSE rules, plus the
+# unscheduled closures.
+_NYSE_SPECIAL_CLOSURES = {
+    date(2001, 9, 11), date(2001, 9, 12), date(2001, 9, 13), date(2001, 9, 14),
+    date(2004, 6, 11), date(2007, 1, 2), date(2012, 10, 29), date(2012, 10, 30),
+    date(2018, 12, 5), date(2025, 1, 9),
+}
+_RULE_YEARS = range(1990, 2026)
+
+
+def _easter(y: int) -> date:
+    a, b, c = y % 19, y // 100, y % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l_ = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_) // 451
+    month = (h + l_ - 7 * m + 114) // 31
+    return date(y, month, (h + l_ - 7 * m + 114) % 31 + 1)
+
+
+def _nth_weekday(y: int, month: int, weekday: int, n: int) -> date:
+    d = date(y, month, 1)
+    d += timedelta(days=(weekday - d.weekday()) % 7)
+    return d + timedelta(weeks=n - 1)
+
+
+def _last_weekday(y: int, month: int, weekday: int) -> date:
+    d = date(y, month + 1, 1) - timedelta(days=1)
+    return d - timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def _observed(d: date) -> date | None:
+    """Saturday -> Friday, Sunday -> Monday."""
+    return d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d
+
+
+def nyse_holidays(y: int) -> set[date]:
+    """NYSE full-day holidays of one year from the exchange's rules (used
+    for the years before the hand-kept NYSE_HOLIDAYS list)."""
+    out = set()
+    ny = date(y, 1, 1)
+    if ny.weekday() != 5:               # a Saturday New Year is not moved to Friday
+        out.add(_observed(ny))
+    if y >= 1998:
+        out.add(_nth_weekday(y, 1, 0, 3))   # Martin Luther King Jr. Day
+    out.add(_nth_weekday(y, 2, 0, 3))       # Washington's Birthday
+    out.add(_easter(y) - timedelta(days=2))  # Good Friday
+    out.add(_last_weekday(y, 5, 0))         # Memorial Day
+    if y >= 2022:
+        out.add(_observed(date(y, 6, 19)))  # Juneteenth
+    out.add(_observed(date(y, 7, 4)))
+    out.add(_nth_weekday(y, 9, 0, 1))       # Labor Day
+    out.add(_nth_weekday(y, 11, 3, 4))      # Thanksgiving
+    out.add(_observed(date(y, 12, 25)))
+    return {d for d in out if d.year == y}
+
+
+_PAST_HOLIDAYS = set().union(*(nyse_holidays(y) for y in _RULE_YEARS)) | _NYSE_SPECIAL_CLOSURES
+
+
 def is_trading_day(d: date) -> bool:
-    return d.weekday() < 5 and d not in NYSE_HOLIDAYS
+    return d.weekday() < 5 and d not in NYSE_HOLIDAYS and d not in _PAST_HOLIDAYS
 
 
 def expected_trading_days(start: date, end: date) -> list[date]:
@@ -193,6 +259,14 @@ def run_check(db, today: date | None = None, second_source=_tiingo_closes) -> di
     except Exception as e:  # never let this line break the price check
         res["checks"]["scored_early"] = {"ok": True, "skipped": f"not run: {e}"}
     try:
+        res["checks"]["scored_early_30d"] = check_scored_early(db, datetime.utcnow(), hours=STILL_EARLY_HOURS)
+    except Exception as e:  # never let this line break the price check
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        res["checks"]["scored_early_30d"] = {"ok": True, "skipped": f"not run: {e}"}
+    try:
         res["checks"]["spikes"] = check_spikes(db, since)
     except Exception as e:  # never let this line break the price check
         try:
@@ -246,18 +320,59 @@ def check_spikes(db, since: date) -> dict:
             + [f"{tk} {d} {pc:g}>{c:g}>{nc:g} ({src})" for tk, d, pc, c, nc, src in spikes[:20]]}
 
 
+def scored_bar_day(eval_day: date) -> date:
+    """The trading day whose close the scorer uses for this evaluation date:
+    the day itself, else the nearest trading day, the earlier one on a tie
+    (jobs.historical_evaluator._closest_price walks the bars oldest first and
+    keeps the first strict minimum). Saturday -> Friday, Sunday -> Monday,
+    Fri 25 Dec 2026 -> Thu 24 Dec, Sat 26 Dec 2026 -> Thu 24 Dec (a tie with
+    Mon 28 Dec)."""
+    for k in range(0, 11):
+        for d in (eval_day - timedelta(days=k), eval_day + timedelta(days=k)):
+            if is_trading_day(d):
+                return d
+    return eval_day
+
+
+def scored_ready_at(eval_day: date) -> datetime:
+    """When the close the scorer uses for this evaluation date is in
+    price_bars (the nightly job stores day D by EXIT_READY_UTC_HOUR on D+1)."""
+    from jobs.historical_evaluator import EXIT_READY_UTC_HOUR
+    d = scored_bar_day(eval_day)
+    return datetime.combine(d + timedelta(days=1), datetime.min.time()) + timedelta(hours=EXIT_READY_UTC_HOUR)
+
+
 def find_scored_early(rows) -> list:
     """Rows (id, ticker, evaluation_date, evaluated_at) scored before the
-    exit-day close was in price_bars (jobs.historical_evaluator.exit_ready_at)."""
-    from jobs.historical_evaluator import exit_ready_at
+    close the scorer uses was in price_bars.
+
+    27 Dec 2026: this used jobs.historical_evaluator.exit_ready_at, the
+    evaluator's own wait, which rolls a weekend or holiday exit FORWARD to
+    the next trading day. The scorer then takes the nearest close, often the
+    earlier one, which already existed. So 18 calls with a 25/26 Dec exit,
+    scored after the 24 Dec close was stored, were flagged as early; a PC
+    files-only check found all 18 fine. The check now asks the same question
+    as the scorer: was the close it uses stored yet?"""
     out = []
     for pid, tk, ed, ev in rows:
         if ed is None or ev is None:
             continue
         ed = ed.date() if isinstance(ed, datetime) else ed
-        if ev < exit_ready_at(ed):
+        if ev < scored_ready_at(ed):
             out.append((pid, tk, ed, ev))
     return out
+
+
+# The 48 h line goes back to 0 two nights after an early score even when the
+# row was never scored again (27 Dec 2026: 18 calls scored early on 26 Dec
+# 00:21Z showed on the 27 Dec line and would have read 0 on 28 Dec while
+# still wrong). This second line counts every call scored early in the last
+# 30 days that still holds that score; it clears only when the rows are
+# scored again after their close.
+STILL_EARLY_HOURS = 30 * 24
+# A score taken 15+ days after the exit day can't be before its close
+# (exit_ready_at is at most 11 days after the exit day); the query skips those.
+_EARLY_PREFILTER_DAYS = 15
 
 
 def check_scored_early(db, now: datetime, hours: int = 48) -> dict:
@@ -267,8 +382,9 @@ def check_scored_early(db, now: datetime, hours: int = 48) -> dict:
         SELECT id, ticker, evaluation_date, evaluated_at FROM predictions
          WHERE outcome IN ('hit', 'near', 'miss', 'correct', 'incorrect')
            AND evaluated_at >= :s AND evaluation_date IS NOT NULL
+           AND evaluated_at < evaluation_date + make_interval(days => :pre)
            AND COALESCE(prediction_category, 'ticker_call') IN ('ticker_call', 'sector_call')
-    """), {"s": now - timedelta(hours=hours)}).fetchall()
+    """), {"s": now - timedelta(hours=hours), "pre": _EARLY_PREFILTER_DAYS}).fetchall()
     early = find_scored_early(rows)
     return {"ok": not early, "count": len(early), "checked": len(rows),
             "rows": [f"{pid} {tk} {ed} scored {str(ev)[:16]}" for pid, tk, ed, ev in early[:20]]}
@@ -313,9 +429,12 @@ def health_lines(db) -> list[tuple[str, bool, str]]:
     out = []
     names = {"weekend_rows": "מחירים בסופי שבוע", "full_repeats": "יום שחוזר על היום הקודם",
              "missing_days": "ימי מסחר חסרים (SPY)", "second_source": "SPY מול מקור שני",
-             "scored_early": "ציונים לפני סגירת יום היעד (48 שעות)",
-             "spikes": "קפיצות של יום אחד ושורות live",
-             "holes": "תחזיות על יום מסחר שהמחיר שלו הוצא בלי מחיר חלופי"}
+             # "before the wait time", not "wrong": a call whose exit day is a
+             # holiday or weekend may have used a close that already existed
+             # (27 Dec 2026: 18 such calls were first told as wrong).
+             "scored_early": "נוקדו לפני זמן ההמתנה, 48 שעות (לא בהכרח שגוי)",
+             "scored_early_30d": "נוקדו לפני זמן ההמתנה ועוד לא נוקדו מחדש, 30 יום (לא בהכרח שגוי)",
+             "spikes": "קפיצות של יום אחד ושורות live"}
     for k, c in last.get("checks", {}).items():
         if c.get("skipped"):
             detail = c["skipped"]
