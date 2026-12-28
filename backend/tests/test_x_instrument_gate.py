@@ -256,6 +256,36 @@ class InsertTest(unittest.TestCase):
         self.assertNotIn("other_instrument", UNSCORED_REASONS)
 
 
+class ForeignCurrencyTest(unittest.TestCase):
+    """2026-12-28 free-tool scan: NVO 786378 'pt 409 DKK', HAG 786384 '117€'."""
+
+    def test_dkk_target_held(self):
+        r = check_x_instrument("NVO", "$NVO Novo Nordisk breakout, my pt 409 DKK by summer", 409.0, 48.0)
+        self.assertTrue(r.hold)
+        self.assertIn("foreign_currency_target", r.signals)
+
+    def test_euro_sign_after_and_before(self):
+        self.assertTrue(check_x_instrument("HAG", "$HAG Hensoldt target 117€ next", 117.0, None).hold)
+        self.assertTrue(check_x_instrument("HAG", "$HAG Hensoldt target €117.50", 117.5, None).hold)
+        self.assertTrue(check_x_instrument("BP", "$BP to £5.20 this year", 5.2, 34.0).hold)
+
+    def test_dollar_target_with_other_currency_mention_passes(self):
+        body = "$NVO pt $72. In Copenhagen the stock is 470 DKK."
+        self.assertFalse(check_x_instrument("NVO", body, 72.0, 48.0).hold)
+
+    def test_plain_targets_pass(self):
+        self.assertFalse(check_x_instrument("NVDA", "$NVDA to $200 by Q2 2027", 200.0, 150.0).hold)
+        self.assertFalse(check_x_instrument("SOFI", "$SOFI 30 next", 30.0, 25.0).hold)
+        # words that only look like a currency code
+        self.assertFalse(check_x_instrument("AAPL", "$AAPL 300 eurozone demand", 300.0, 250.0).hold)
+
+    def test_amounts_parser(self):
+        from services.x_instrument_gate import foreign_currency_amounts as f
+        self.assertEqual(f("pt 409 DKK"), [409.0])
+        self.assertEqual(f("€1,250.5 and 3,40 kr"), [1250.5, 3.4])
+        self.assertEqual(f("$409 and 12%"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -1191,20 +1191,26 @@ def _closest_price(prices: dict, target_date) -> float | None:
             return prices["_current"]
         return None  # Too old for current quote — need historical data
 
-    # Find nearest date in the history
-    best, best_diff = None, 999
+    # Find nearest date in the history. On a tie (the target sits exactly
+    # between two trading days: a one-day closure, the Saturday after Good
+    # Friday) the EARLIER day wins, whatever order the dict came in.
+    # 28 Dec 2026: this kept the first strict minimum it met, and
+    # price_store.get_history had no ORDER BY, so a tie could take either
+    # day; 6 of 454 re-scored calls stored the later day's return while
+    # services.price_bars_check.scored_bar_day assumes the earlier one.
+    best, best_key = None, None
     for ds, price in prices.items():
         if ds.startswith("_"):
             continue
         try:
             parts = ds.split("-")
             d = _date(int(parts[0]), int(parts[1]), int(parts[2]))
-            diff = abs((d - target).days)
-            if diff < best_diff:
-                best_diff, best = diff, price
+            key = (abs((d - target).days), d)
+            if best_key is None or key < best_key:
+                best_key, best = key, price
         except Exception:
             continue
-    return best if best_diff <= 5 else None
+    return best if best_key is not None and best_key[0] <= 5 else None
 
 
 def _update_stats(fids: set):
@@ -1382,7 +1388,7 @@ def _refresh_all_forecaster_stats_unlocked():
             # true_return − the call's stored SPY return over the same window.
             drows = db.execute(sql_text(f"""
                 SELECT id, ticker, direction, prediction_date, evaluation_date,
-                       entry_price, window_days, sp500_return, outcome
+                       entry_price, window_days, sp500_return, outcome, actual_return
                 FROM predictions
                 WHERE forecaster_id = :f AND outcome IN {_SCORED_OUTCOMES}
                   AND direction IN ('bullish','bearish')
@@ -1396,7 +1402,7 @@ def _refresh_all_forecaster_stats_unlocked():
                 _pd, _ed, _wd = dr[3], dr[4], (dr[6] or 90)
                 if not _ed and _pd:
                     _ed = _pd + timedelta(days=_wd)
-                _items.append((dr[0], dr[1], dr[2], dr[5], _pd, _ed, _wd, dr[8]))
+                _items.append((dr[0], dr[1], dr[2], dr[5], _pd, _ed, _wd, dr[8], dr[9]))
             _true = verified_true_returns_batch(db, _items) if _items else {}
             _rets, _alphas = [], []
             for dr in drows:

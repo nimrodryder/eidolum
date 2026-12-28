@@ -673,6 +673,23 @@ def stale_summary_ids(cur, changes, side):
     return sorted(pid for pid, s in cur.fetchall() if mark_conflicts(s, need[pid]))
 
 
+def direction_only_scored_ids(cur, changes, side):
+    """Ids whose change sets a new direction on a scored call (hit/near/miss)
+    without carrying outcome. Such a row keeps a result scored for the old
+    direction (2026-12-26: SAND 126919 shown as a Buy that rose 133%, scored a
+    miss). Undo ('before') puts back what was there, so it is not checked."""
+    if side != "after":
+        return []
+    other = "before"
+    ids = [c["id"] for c in changes
+           if "direction" in c[side] and "outcome" not in c[side]
+           and _norm(c[side]["direction"]) != _norm(c[other].get("direction"))]
+    if not ids:
+        return []
+    cur.execute("SELECT id FROM predictions WHERE id = ANY(%s) AND outcome IN ('hit', 'near', 'miss')", (ids,))
+    return sorted(r[0] for r in cur.fetchall())
+
+
 def _write(conn, changes, side):
     """Check every row still holds the other side's values, then write
     ``side`` ('after' to apply, 'before' to undo) in one transaction."""
@@ -694,6 +711,12 @@ def _write(conn, changes, side):
         sys.exit(f"ABORT: {len(stale)} rows would show a summary sentence whose mark contradicts the new result "
                  f"(first: {stale[:10]}). Put evaluation_summary in the plan (or undo the summary fix first). "
                  "Nothing written.")
+    lone = direction_only_scored_ids(cur, changes, side)
+    if lone:
+        conn.rollback()
+        sys.exit(f"ABORT: {len(lone)} scored rows would change direction and keep a result scored for the old "
+                 f"direction (first: {lone[:10]}). Score them for the new direction and put outcome in the plan "
+                 "(before and after, even when it stays the same). Nothing written.")
     by_cols = defaultdict(list)
     for c in changes:
         by_cols[tuple(sorted(c[side]))].append(c)

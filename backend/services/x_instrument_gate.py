@@ -131,6 +131,27 @@ _LEVEL_RE = re.compile(
     r"(?<![+\-−\d])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)", re.I)
 
 
+# A target written in another currency ("pt 409 DKK", "117€", "£12.40")
+# is measured against a price in the ticker's own (usually dollar) listing,
+# which gives a wrong verdict. Found 2026-12-28 on the first free-tool scan
+# (NVO 786378 "409 DKK", HAG 786384 "117€"). Such a call is held for review.
+_CUR_AFTER = r"(?:dkk|sek|nok|chf|eur|euros?|gbp|gbx|jpy|inr|cad|aud|hkd|cny|rmb|kr\.?|€|£|¥|₹)"
+_CUR_BEFORE = r"(?:€|£|¥|₹|hk\$|c\$|a\$|dkk|sek|nok|chf|eur|gbp|jpy|inr|cad|aud|hkd|kr\.?)"
+_NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)"
+_FOREIGN_AMOUNT = re.compile(
+    rf"(?<![\w$]){_CUR_BEFORE}\s?{_NUM}|(?<![\d.,$]){_NUM}\s?{_CUR_AFTER}(?![a-z])", re.I)
+
+
+def foreign_currency_amounts(body: str) -> list[float]:
+    """Numbers in ``body`` written with a non-dollar currency mark."""
+    out = []
+    for m in _FOREIGN_AMOUNT.finditer(body or ""):
+        v = _to_float(m.group(1) or m.group(2))
+        if v is not None:
+            out.append(v)
+    return out
+
+
 @dataclass
 class GateResult:
     hold: bool
@@ -211,6 +232,16 @@ def check_x_instrument(ticker: str, body: str, target_price=None,
     if _symbol_pair(t, text):
         signals.append("pair")
         return GateResult(True, REASON, signals, f"{t} written as a pair or contract")
+
+    try:
+        _tp = float(target_price) if target_price is not None else None
+    except (TypeError, ValueError):
+        _tp = None
+    foreign = foreign_currency_amounts(text)
+    if _tp and _tp > 0 and any(abs(a - _tp) <= max(0.01, 0.005 * _tp) for a in foreign):
+        signals.append("foreign_currency_target")
+        return GateResult(True, REASON, signals,
+                          f"target {_tp:g} is written in another currency than the {t} listing")
 
     coin_words = bool(_CRYPTO_WORDS.search(text))
     coin_style = bool(_COIN_STYLE_PRICE.search(text))

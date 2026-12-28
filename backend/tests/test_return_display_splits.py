@@ -256,3 +256,152 @@ class RuleV3Test(unittest.TestCase):
                  jumps=[("ABC", SPLIT_DAY, 49.0, 100.0, 49.5)], listed=[("ABC", SPLIT_DAY, 2, 1)])
         got = rd.verified_true_returns_batch(db, [(1, "ABC", "bullish", 100.0, D0, D1, 80, "miss")])[1]
         self.assertAlmostEqual(got, -2.0, places=1)
+
+
+class RuleV5Test(unittest.TestCase):
+    """2026-12-27 rgy1 (files-only Yahoo check after the bar repair): a split
+    the table lists, whose day the bars show as the split PLUS that day's real
+    move, was left raw because the jump is not within 3% of the split size
+    (SITM 151753: 472.50 -> 130.09 = x0.275 on the listed 3:1 day; shown -61%,
+    Yahoo +15%). v5 takes the listed factor out when every big move in the
+    window confirms a listed split."""
+
+    def setUp(self):
+        rd._JUMP_CACHE.clear()
+
+    def _one(self, db, tk, entry, d0, d1, outcome="hit", direction="bullish", stored=None):
+        return rd.verified_true_returns_batch(db, [
+            (1, tk, direction, entry, d0, d1, 365, outcome, stored)])[1]
+
+    def test_listed_split_plus_a_real_fall_the_same_day(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", sd, 130.09, 472.50, 130.5)], listed=[("SITM", sd, 3, 1)])
+        # 130.3 x 3 = 390.9 at the call's scale: +14.97%
+        self.assertAlmostEqual(self._one(db, "SITM", 340.0, d0, d1), 14.97, places=1)
+
+    def test_listed_reverse_split_with_a_crash_the_same_day(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        # 1:8 reverse; the day shows x6.3 (split and a 21% fall); exit 1.4284 x entry raw
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
+                 jumps=[("APRE", sd, 1.89, 0.30, 1.88)], listed=[("APRE", sd, 1, 8)])
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), -82.14, places=1)
+
+    def test_split_sized_jump_with_another_listed_factor_is_confirmed(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        # the day shows x6.0 (a split size, but the table lists 1:8)
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
+                 jumps=[("APRE", sd, 1.80, 0.30, 1.79)], listed=[("APRE", sd, 1, 8)])
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), -82.14, places=1)
+
+    def test_spin_off_ratio_is_not_taken_out(self):
+        # v5r1: VRNT lists 1.963 on 2021-02-02 (a spin-off); the bars fall x0.66
+        # that day. v4 leaves it raw (-19.66, as stored); v5 must not take it out.
+        d0, d1, sd = date(2020, 12, 10), date(2021, 12, 10), date(2021, 2, 2)
+        db = _Db({("VRNT", d0): 60.0, ("VRNT", d1): 48.204},
+                 jumps=[("VRNT", sd, 47.0, 71.0, 47.2)], listed=[("VRNT", sd, 1963, 1000)])
+        self.assertAlmostEqual(self._one(db, "VRNT", 60.0, d0, d1, "miss"), -19.66, places=1)
+
+    def test_split_ratio_class(self):
+        plain = (3, 2, 3 / 2, 5 / 4, 4 / 3, 6 / 5, 8 / 5, 7 / 4, 10, 100, 150,
+                 1 / 8, 2 / 25, 1 / 20, 1 / 25, 1 / 3, 2 / 3, 3 / 4, 5 / 6, 1 / 35, 1 / 150,
+                 1 / 12.5, 3.0000001, 0.33333334)
+        for f in plain:
+            self.assertEqual(rd._split_ratio_class(f), "plain", f)
+        for f in (21 / 20, 11 / 10, 20 / 21, 1.15):
+            self.assertEqual(rd._split_ratio_class(f), "small", f)
+        for f in (1.963, 1.41, 1 / 1.41, 2.37, 0.0):
+            self.assertEqual(rd._split_ratio_class(f), "other", f)
+
+    def test_stock_dividend_in_the_window_does_not_block_v5(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", sd, 130.09, 472.50, 130.5)],
+                 listed=[("SITM", sd, 3, 1), ("SITM", date(2026, 3, 2), 21, 20)])
+        self.assertAlmostEqual(self._one(db, "SITM", 340.0, d0, d1), 14.97, places=1)
+
+    def test_another_big_move_in_the_window_leaves_it_to_v4_under_v52(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 1.4284},
+                 jumps=[("APRE", sd, 1.89, 0.30, 1.88),
+                        ("APRE", date(2026, 3, 2), 0.5, 1.0, 0.51)], listed=[("APRE", sd, 1, 8)])
+        rd._V6 = False
+        try:
+            self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), 42.84, places=1)
+        finally:
+            rd._V6 = True
+        rd._JUMP_CACHE.clear()
+        # v6 without a stored return: unchanged
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss"), 42.84, places=1)
+        # v6 with the stored return (= Yahoo): the real -50% stays in, the listed 1:8 comes out
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss", stored=-82.0), -82.14, places=1)
+        # v6 never moves a row away from its stored return
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss", stored=40.0), 42.84, places=1)
+
+    def test_v6_real_news_jump_does_not_block_the_listed_split(self):
+        # XAIR 135983 (12-28): x2.5 on 2026-01-13 (news, in Yahoo's own series), listed 1:20 on
+        # 2026-07-13 shown in the bars as x17.96; traded exit/entry 1.7222 -> holder lost 91.4%
+        d0, d1, sd = date(2025, 7, 17), date(2026, 7, 17), date(2026, 7, 13)
+        db = _Db({("XAIR", d0): 1.0, ("XAIR", d1): 1.7222},
+                 jumps=[("XAIR", date(2026, 1, 13), 2.5, 1.0, 2.2),
+                        ("XAIR", sd, 1.7962, 0.1, 1.3838)], listed=[("XAIR", sd, 1, 20)])  # next day x0.7704
+        self.assertAlmostEqual(self._one(db, "XAIR", 1.0, d0, d1, "miss", stored=-91.39), -91.39, places=1)
+        rd._JUMP_CACHE.clear()
+        self.assertAlmostEqual(self._one(db, "XAIR", 1.0, d0, d1, "miss"), 72.22, places=1)  # no stored: as v5.2
+        rd._JUMP_CACHE.clear()
+        with mock.patch("services.price_store.get_close", lambda tk, d, db=None: {d0: 1.0, d1: 1.7222}.get(d)):
+            got = rd.verified_true_return(db, "XAIR", "bullish", 1.0, d0, d1, 365, "miss", stored=-91.39)
+        self.assertAlmostEqual(got, -91.39, places=1)
+
+    def test_v6_a_move_that_comes_back_still_leaves_it_to_v4(self):
+        # /8 in March, x8 back on the listed 1:8 day: one scale already (raw is right)
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        db = _Db({("APRE", d0): 1.0, ("APRE", d1): 0.9},
+                 jumps=[("APRE", date(2026, 3, 2), 0.125, 1.0, 0.126),
+                        ("APRE", sd, 1.0, 0.125, 1.01)], listed=[("APRE", sd, 1, 8)])
+        self.assertAlmostEqual(self._one(db, "APRE", 1.0, d0, d1, "miss", stored=-98.75), -10.0, places=1)
+
+    def test_move_too_small_for_the_split_is_not_confirmed(self):
+        d0, d1, sd = date(2025, 12, 18), date(2026, 12, 18), date(2026, 12, 8)
+        # x2.5 on a listed 1:20 day: log ratio 0.31 of the split's
+        db = _Db({("ABC", d0): 1.0, ("ABC", d1): 2.6},
+                 jumps=[("ABC", sd, 2.5, 1.0, 2.5)], listed=[("ABC", sd, 1, 20)])
+        self.assertAlmostEqual(self._one(db, "ABC", 1.0, d0, d1, "miss"), 160.0, places=1)
+
+    def test_move_more_than_four_days_from_the_listing_is_not_confirmed(self):
+        d0, d1 = date(2025, 12, 15), date(2026, 12, 15)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", date(2026, 12, 7), 130.09, 472.50, 130.5)],
+                 listed=[("SITM", date(2026, 12, 14), 3, 1)])
+        self.assertAlmostEqual(self._one(db, "SITM", 340.0, d0, d1, "miss"), -61.68, places=1)
+
+    def test_move_the_wrong_way_is_not_confirmed(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        # a 3:1 forward split listed, but the bars rise x2.8 that day
+        db = _Db({("XYZ", d0): 100.0, ("XYZ", d1): 290.0},
+                 jumps=[("XYZ", sd, 280.0, 100.0, 281.0)], listed=[("XYZ", sd, 3, 1)])
+        self.assertAlmostEqual(self._one(db, "XYZ", 100.0, d0, d1, "miss"), 190.0, places=1)
+
+    def test_single_row_path_agrees_with_the_batch(self):
+        d0, d1, sd = date(2025, 12, 15), date(2026, 12, 15), date(2026, 12, 7)
+        db = _Db({("SITM", d0): 340.0, ("SITM", d1): 130.3},
+                 jumps=[("SITM", sd, 130.09, 472.50, 130.5)], listed=[("SITM", sd, 3, 1)])
+        closes = {d0: 340.0, d1: 130.3}
+        with mock.patch("services.price_store.get_close", lambda tk, d, db=None: closes.get(d)):
+            got = rd.verified_true_return(db, "SITM", "bullish", 340.0, d0, d1, 365, "hit")
+        self.assertAlmostEqual(got, 14.97, places=1)
+
+
+class RuleV6StretchTest(unittest.TestCase):
+    def setUp(self):
+        rd._JUMP_CACHE.clear()
+
+    def test_can_stretch_stays_raw_even_with_a_stored_return(self):
+        # the v3 CAN fixture (raw +28% right): v6 would give -94.88; stored is +28 -> not taken
+        db = _Db({("CAN", date(2026, 1, 5)): 1.0, ("CAN", date(2026, 12, 8)): 1.28},
+                 jumps=[("CAN", date(2026, 11, 20), 0.55, 1.0, 0.56),
+                        ("CAN", date(2026, 12, 4), 1.25, 0.05, 1.26)],
+                 listed=[("CAN", date(2026, 12, 4), 1, 25)])
+        got = rd.verified_true_returns_batch(db, [
+            (1, "CAN", "bullish", 1.0, date(2026, 1, 5), date(2026, 12, 8), 365, "hit", 28.0)])[1]
+        self.assertAlmostEqual(got, 28.0, places=1)

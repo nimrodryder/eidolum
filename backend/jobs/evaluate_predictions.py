@@ -43,8 +43,10 @@ def _fetch_candles(ticker, from_date, to_date):
 
 def _find_closest_price(prices, target_date, max_days=5):
     """Find the closest available price to the target date."""
+    # Earlier day first on a tie, the same rule as
+    # historical_evaluator._closest_price (28 Dec 2026).
     for offset in range(max_days + 1):
-        for delta in [offset, -offset]:
+        for delta in [-offset, offset]:
             d = (target_date + timedelta(days=delta)).strftime("%Y-%m-%d")
             if d in prices:
                 return prices[d]
