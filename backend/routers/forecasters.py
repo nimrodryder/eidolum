@@ -946,7 +946,7 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
             _pd, _ed, _w = p[5], p[6], (p[7] or 90)
             if not _ed and _pd:
                 _ed = _pd + datetime.timedelta(days=_w)
-            _ret_items.append((p[0], p[1], p[2], p[4], _pd, _ed, _w, p[8]))
+            _ret_items.append((p[0], p[1], p[2], p[4], _pd, _ed, _w, p[8], p[9]))  # p[9] stored actual_return (rule v6)
     _disp_returns = verified_true_returns_batch(db, _ret_items) if _ret_items else {}
     results = []
     for p in rows:
@@ -955,7 +955,9 @@ def _get_preds(fid, page, limit, filter_type, sector, db):
         w = p[7] or 90
         if not ed and pd:
             ed = pd + datetime.timedelta(days=w)
-        disp_return = _disp_returns.get(p[0]) if p[8] in _scored_outcomes else p[9]
+        from services.return_display import stored_return_for_list
+        disp_return = (_disp_returns.get(p[0]) if p[8] in _scored_outcomes
+                       else stored_return_for_list(p[8], p[9], p[52], p[53]))
         results.append({
             "id": p[0], "ticker": p[1], "direction": p[2],
             "target_price": p[3], "entry_price": p[4],
@@ -1073,7 +1075,7 @@ def get_portfolio_simulator(
     # is monotone vs the X-axis the frontend renders.
     rows = db.execute(sql_text(f"""
         SELECT id, ticker, direction, prediction_date, evaluation_date,
-               entry_price, target_price, outcome, window_days
+               entry_price, target_price, outcome, window_days, actual_return
         FROM predictions
         WHERE forecaster_id = :fid
           AND outcome IN ('correct', 'incorrect', 'hit', 'near', 'miss')
@@ -1095,7 +1097,7 @@ def get_portfolio_simulator(
         _pd, _ed, _wd = r[3], r[4], (r[8] or 90)
         if not _ed and _pd:
             _ed = _pd + datetime.timedelta(days=_wd)
-        _items.append((r[0], r[1], r[2], r[5], _pd, _ed, _wd, r[7]))
+        _items.append((r[0], r[1], r[2], r[5], _pd, _ed, _wd, r[7], r[9]))
     true_ret = verified_true_returns_batch(db, _items) if _items else {}
     calls = [r for r in rows if true_ret.get(r[0]) is not None]
 

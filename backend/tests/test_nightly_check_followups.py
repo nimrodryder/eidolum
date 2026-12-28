@@ -87,3 +87,41 @@ def test_verdict_check_accepts_calls_scored_under_the_old_target_rule():
     assert replay_from_stored("bullish", 30.0, -10.0, 26.0, 365) == "miss"
     assert rc._matches_old_target_rule("bullish", 30.0, -10.0, 26.0, 365, "hit")
     assert not rc._matches_old_target_rule("bullish", 30.0, -10.0, 26.0, 365, "near")
+
+
+def test_target_said_before_a_split_is_not_a_mismatch():
+    # 12-27 read2: a 2:1 split after the call; entry stored after the split
+    # (50), target said before it (120 = 60 after the split). Price +25%:
+    # bullish hit at the split scale (62.5 >= 60), only near against 120.
+    from jobs import replay_check as rc
+    from datetime import date
+    assert rc.replay_status("bullish", 50.0, 25.0, 120.0, 365, "hit") == "mismatch"
+    assert rc.replay_status("bullish", 50.0, 25.0, 120.0, 365, "near") == "ok"
+    splits = {"ABC": [(date(2025, 6, 1), 2.0), (date(2020, 1, 1), 5.0)]}
+    f = rc.factor_after(splits, "abc", date(2025, 1, 2))
+    assert f == 2.0                                   # the 2020 split is before the call
+    assert rc.replay_status("bullish", 50.0, 25.0, 120.0, 365, "hit", f) == "split_scale"
+    # a verdict that fits neither scale stays a mismatch
+    assert rc.replay_status("bullish", 50.0, 25.0, 120.0, 365, "miss", f) == "mismatch"
+    assert rc.factor_after(splits, "XYZ", date(2025, 1, 2)) == 1.0
+    assert rc.factor_after(None, "ABC", date(2025, 1, 2)) is None
+
+
+def test_verdict_check_counts_split_scale_rows_apart():
+    from jobs import replay_check as rc
+    from datetime import date
+    db = mock.MagicMock()
+    main_rows = [(1, "bullish", 120.0, 50.0, 25.0, "hit", 365, "article", "ABC", date(2025, 1, 2)),
+                 (2, "bullish", 120.0, 50.0, 25.0, "miss", 365, "article", "ABC", date(2025, 1, 2))]
+
+    def ex(sql, *a, **k):
+        r = mock.MagicMock()
+        q = str(sql)
+        r.first.return_value = None
+        r.fetchall.return_value = (main_rows if "actual_return IS NOT NULL" in q
+                                   else [("ABC", date(2025, 6, 1), 2, 1)] if "fmp_splits" in q else [])
+        return r
+    db.execute.side_effect = ex
+    res = rc.check_verdicts(db)
+    assert (res["split_scale_matches"], res["mismatches"], res["split_table_read"]) == (1, 1, True)
+    assert res["sample_ids"] == [2]

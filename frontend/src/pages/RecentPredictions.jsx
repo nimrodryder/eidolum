@@ -142,7 +142,7 @@ export default function RecentPredictions() {
 
                         {/* Row 2: Headline */}
                         {p.context && (
-                          <p className="text-sm text-text-secondary mt-1 leading-relaxed">
+                          <p className="text-sm text-text-secondary mt-1 leading-relaxed break-words">
                             {p.context}
                           </p>
                         )}

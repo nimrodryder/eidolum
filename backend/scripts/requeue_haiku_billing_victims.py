@@ -176,17 +176,17 @@ def _insert_requeued_prediction(db, victim: dict, result: dict) -> bool:
         position_action = paction
         target_price = None
     elif is_sector_call:
-        timeframe_days = _parse_ai_timeframe(result.get("timeframe", "90d"))
+        timeframe_days = None  # set from the post date below (B23)
         confidence_tier = 0.85
         prediction_type = "sector_call"
         position_action = None
     elif ptype == "vibes":
-        timeframe_days = _parse_ai_timeframe(result.get("timeframe", "90d"))
+        timeframe_days = None  # set from the post date below (B23)
         confidence_tier = 0.5
         prediction_type = "vibes"
         position_action = None
     else:
-        timeframe_days = _parse_ai_timeframe(result.get("timeframe", "90d"))
+        timeframe_days = None  # set from the post date below (B23)
         confidence_tier = 1.0
         prediction_type = "price_target"
         position_action = None
@@ -210,6 +210,9 @@ def _insert_requeued_prediction(db, victim: dict, result: dict) -> bool:
             pred_date = None
     if not pred_date:
         pred_date = victim["rejected_at"]
+    # Count the time words from the post's own date, not from today (B23).
+    if prediction_type != "position_disclosure":
+        timeframe_days = _parse_ai_timeframe(result.get("timeframe", "90d"), now=pred_date)
 
     if prediction_exists_cross_scraper(ticker, forecaster.id, direction, pred_date, db):
         return False

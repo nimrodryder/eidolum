@@ -93,7 +93,52 @@ _LAST_RUN = {"status": None}
 # Per-process actor run outcomes, so a dead actor (every run FAILED, e.g. 410
 # "permanently discontinued") ends the script non-zero instead of reading as
 # a quiet day with 0 tweets (2026-12-19..21 went unnoticed that way).
-RUN_STATS = {"tried": 0, "succeeded": 0, "failed": 0, "last_error": ""}
+RUN_STATS = {"tried": 0, "succeeded": 0, "failed": 0, "last_error": "", "items": 0}
+
+# A run can end SUCCEEDED with no items and a status message saying the actor
+# needs a paid plan (xquik~x-tweet-scraper from 2026-12-24: 170 runs, 0 tweets,
+# 4 days unseen). Such a run counts as failed, so the day is not marked done
+# and no account is marked as scanned.
+_PLAN_BLOCK = re.compile(r"paid (apify )?plan|returned no results|upgrade your (apify )?plan", re.I)
+# Only an EMPTY run is judged by its message: apisamurai~x-twitter-scraper's
+# free runs return 20 real tweets AND say "Any paid Apify plan removes the limit".
+# Every run succeeding but all of them empty is also a failure (at least this many runs).
+EMPTY_DAY_MIN_RUNS = int(os.environ.get("X_SCOUT_EMPTY_DAY_MIN_RUNS", "10"))
+# Hard cap on actor runs started per UTC day, counted in the state file so a
+# retry later the same day cannot go over it (apisamurai's free plan: 3 live
+# runs a day). 0 = no cap.
+MAX_RUNS_PER_DAY = int(os.environ.get("X_SCOUT_MAX_RUNS_PER_DAY", "0"))
+
+
+def plan_blocked(status_message) -> bool:
+    return bool(_PLAN_BLOCK.search(str(status_message or "")))
+
+
+def coverage_gap(items, last_ingested):
+    """When a run returns the full depth and even its oldest tweet is newer than
+    the account's last scan, tweets in between were never read (the free tool
+    returns only the newest ~20). Returns the oldest tweet time, else None."""
+    if len(items or []) < INGEST_DEPTH or not last_ingested:
+        return None
+    try:
+        last = datetime.fromisoformat(last_ingested).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
+    times = [tweet_id_to_datetime(t.get("id")) for t in items]
+    times = [x for x in times if x]
+    if not times or min(times) <= last:
+        return None
+    return min(times).strftime("%Y-%m-%d %H:%M")
+
+
+def judge_run(d, items):
+    """A SUCCEEDED run with no real tweet and a paid-plan message is PLAN_BLOCKED.
+    A run that brought real tweets stays SUCCEEDED whatever its message says."""
+    if d.get("status") != "SUCCEEDED" or not plan_blocked(d.get("statusMessage")):
+        return d
+    if any(not is_placeholder(t) for t in (items or [])):
+        return d
+    return dict(d, status="PLAN_BLOCKED")
 # Discovery / probe / carry-over still send apidojo-style input; the search
 # actor would ignore twitterHandles and run its default query. Ingest only.
 if SEARCH_ACTOR and not INGEST_ONLY:
@@ -176,6 +221,10 @@ def today_key():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def runs_today(s):
+    return int((s.get("daily_runs") or {}).get(today_key(), 0))
+
+
 def spent_today(s):
     return float(s["daily_spend"].get(today_key(), 0.0))
 
@@ -232,9 +281,15 @@ def apify_run(payload, est_tweets, state):
     if spent_today(state) + est > DAILY_APIFY_CAP:
         print(f"[scout] BUDGET CAP — skip run (spent ${spent_today(state):.3f} + est ${est:.3f} > ${DAILY_APIFY_CAP})", flush=True)
         return [], 0.0
+    if MAX_RUNS_PER_DAY and runs_today(state) >= MAX_RUNS_PER_DAY:
+        print(f"[scout] RUN CAP — {runs_today(state)} actor runs already today (max {MAX_RUNS_PER_DAY})", flush=True)
+        _LAST_RUN["status"] = "RUN_CAP"
+        return [], 0.0
     try:
         _LAST_RUN["status"] = None
         RUN_STATS["tried"] += 1
+        state.setdefault("daily_runs", {})[today_key()] = runs_today(state) + 1
+        save_json(STATE_PATH, state)   # count the run before it starts (crash-safe cap)
         r = httpx.post(f"{APIFY}/acts/{SCOUT_ACTOR}/runs", headers=_APIFY_HEADERS, json=payload, timeout=30)
         if r.status_code != 201:
             print(f"[scout] apify start {r.status_code}: {r.text[:160]}", flush=True)
@@ -248,13 +303,6 @@ def apify_run(payload, est_tweets, state):
             d = httpx.get(f"{APIFY}/actor-runs/{rid}", headers=_APIFY_HEADERS, timeout=15).json()["data"]
             if d["status"] in ("SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"):
                 break
-        _LAST_RUN["status"] = d["status"]
-        if d["status"] == "SUCCEEDED":
-            RUN_STATS["succeeded"] += 1
-        else:
-            RUN_STATS["failed"] += 1
-            RUN_STATS["last_error"] = f"{d['status']}: {str(d.get('statusMessage') or '')[:200]}"
-            print(f"[scout] actor run {d['status']}: {RUN_STATS['last_error']}", flush=True)
         usd = float(d.get("usageTotalUsd") or 0.0)
         add_spend(state, usd)
         save_json(STATE_PATH, state)   # persist budget after every run (crash-safe cap)
@@ -264,6 +312,16 @@ def apify_run(payload, est_tweets, state):
             items = httpx.get(f"{APIFY}/datasets/{ds}/items", params={"format": "json"},
                               headers=_APIFY_HEADERS, timeout=90).json()
             items = items if isinstance(items, list) else []
+        d = judge_run(d, items)
+        _LAST_RUN["status"] = d["status"]
+        if d["status"] == "SUCCEEDED":
+            RUN_STATS["succeeded"] += 1
+        else:
+            RUN_STATS["failed"] += 1
+            RUN_STATS["last_error"] = f"{d['status']}: {str(d.get('statusMessage') or '')[:200]}"
+            print(f"[scout] actor run {d['status']}: {RUN_STATS['last_error']}", flush=True)
+            items = []
+        RUN_STATS["items"] += sum(1 for t in items if not is_placeholder(t))
         return items, usd
     except Exception as e:
         print(f"[scout] apify error: {e}", flush=True)
@@ -344,7 +402,12 @@ def search_input(query, n, template=None):
 
 def actor_broken():
     """True when actor runs were tried and none succeeded."""
-    return RUN_STATS["tried"] > 0 and RUN_STATS["succeeded"] == 0
+    if RUN_STATS["tried"] > 0 and RUN_STATS["succeeded"] == 0:
+        return True
+    if RUN_STATS["succeeded"] >= EMPTY_DAY_MIN_RUNS and RUN_STATS["items"] == 0:
+        RUN_STATS["last_error"] = RUN_STATS["last_error"] or f"{RUN_STATS['succeeded']} runs, 0 items"
+        return True
+    return False
 
 
 def load_tiers():
@@ -579,10 +642,17 @@ def main(live):
         if budget_left(state) <= 0 or _REAL["stopped"]:
             print("  budget cap — stopping ingest", flush=True); break
         items, _ = apify_run(ingest_payload(h, rec), INGEST_DEPTH, state)
+        if _LAST_RUN["status"] == "RUN_CAP":
+            print("  daily run cap reached — stopping ingest", flush=True); break
         n_ph = sum(1 for t in items if is_placeholder(t))
         items = [t for t in items if not is_placeholder(t)]
         if n_ph:
             print(f"  @{h}: {n_ph} placeholder item(s) dropped (actor free-plan limit?)", flush=True)
+        gap = coverage_gap(items, rec.get("last_ingested"))
+        if gap:
+            RUN_STATS["gaps"] = RUN_STATS.get("gaps", 0) + 1
+            print(f"  @{h}: COVERAGE GAP — {len(items)} tweets (the cap) reach back only to {gap}; "
+                  f"older tweets since the last scan were not read", flush=True)
         # only count the account as scanned when real data came back, or the
         # search actor's run succeeded (an empty search = nothing new). With
         # apidojo, placeholder-only results must not advance the rotation.
@@ -746,7 +816,7 @@ def main(live):
     print(f"  candidates in backlog: {sum(1 for r in state['handles'].values() if r.get('status')=='candidate')}")
     print(f"  state: {STATE_PATH} | CSV: {CSV_OUT}")
     print(f"  actor runs: {RUN_STATS['tried']} tried, {RUN_STATS['succeeded']} succeeded, "
-          f"{RUN_STATS['failed']} failed")
+          f"{RUN_STATS['failed']} failed, {RUN_STATS['items']} items")
     if not live:
         print("  [DRY-RUN] No production writes. Local scout state updated (probe results cached, "
               "so the live run won't re-probe/re-spend).")

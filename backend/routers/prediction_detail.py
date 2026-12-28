@@ -144,13 +144,18 @@ def get_prediction_detail(
         # price_bars. actual_return is NOT used: its meaning depends on the
         # call type (raw move, error to target, spread, capped return).
         call_return = None
-        if pred.outcome and pred.outcome != "pending":
+        # Only scored rows carry a return: an unresolved or "being re-checked"
+        # row has none to show (12-27: SFUN 170305 returned -100 after it was
+        # taken out of scoring).
+        if pred.outcome in ("hit", "near", "miss", "correct", "incorrect") and not (
+                getattr(pred, "evaluation_deferred", False)
+                and str(getattr(pred, "evaluation_deferred_reason", "") or "").startswith("rechecking")):
             try:
                 from services.return_display import verified_true_return
                 call_return = verified_true_return(
                     db, pred.ticker, pred.direction, pred.entry_price,
                     pred.prediction_date, pred.evaluation_date, pred.window_days,
-                    outcome=pred.outcome,
+                    outcome=pred.outcome, stored=pred.actual_return,
                 )
             except Exception:
                 call_return = None

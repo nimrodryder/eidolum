@@ -280,6 +280,173 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 6773,
     },
+    {
+        "date": "2026-12-26",
+        "title": "Fixed the direction and result of 2 Wall Street calls",
+        "what": (
+            "Two Wall Street calls, on SAND and KLAC, had been checked as neutral "
+            "although the analyst's rating said the stock would rise. We gave both "
+            "the up direction of their rating and checked them again: both are now "
+            "right."
+        ),
+        "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
+        "calls": 2,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Took stock splits out of 130 rows of the 13-week measure",
+        "what": (
+            "The 13-week measure compares a call's stock with the S&P 500 over the "
+            "13 weeks after the call. When the stock split inside those 13 weeks, "
+            "our stored prices before and after the split were on different "
+            "levels, so a 2-for-1 split read as a 50% fall. We now take a split out "
+            "when our list of splits names it for those days, and we fixed 130 "
+            "stored rows this way. Before the change we checked them against a "
+            "public second price source: 127 agreed with the new value, none with "
+            "the old one, and 3 could not be checked. 8 rows that the alpha board "
+            "ranks moved; the top 20 and top 100 names did not change. Jumps that "
+            "no listed split explains were left as real moves. From 27 December "
+            "the daily job that adds new rows uses the same rule."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date, source and result of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Put stored prices of 136 stocks back on their real level and checked 72 calls again",
+        "what": (
+            "When our nightly price job caught up on missed days late, it was given "
+            "prices already adjusted for a stock split that happened after those days, "
+            "so some stocks had a stretch of days stored at a level 2 to 30 times too "
+            "low or too high (for example SITM from 18 August, at a third of its real "
+            "price until its 3-for-1 split on 7 December). Using a public second price "
+            "source, we put 9,166 such daily prices of 136 stocks back on the price "
+            "they really traded at, and added 146 splits that were missing from our "
+            "list of splits. The old prices were kept, not deleted. We then checked "
+            "again the 72 calls whose dates span such a stretch: 12 results changed (8 "
+            "from right to wrong, 2 from wrong to right, 2 from wrong to close), 12 "
+            "returns moved, and 8 calls that the second source could not confirm are "
+            "now marked \"being re-checked\" and count in no score until they are "
+            "checked."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Set the target or end date that 104 YouTube and X calls actually said, and marked 16 as being re-checked",
+        "what": (
+            "An automatic check compared each shown YouTube and X call with its own "
+            "words. Claude then read every flagged call twice, the second time without "
+            "seeing the first answer; no person read them. Only calls where both reads "
+            "agreed were changed. For 65 scored calls we stored the target (43) or the "
+            "end date (27) that was said, and scored them again: 11 results changed (5 "
+            "to right, 2 from right to wrong, 4 from right to close) and 11 are open "
+            "again because their new end date has not come. For 39 calls not scored yet "
+            "we stored the target (32) or the end date (7) that was said. 16 coin calls "
+            "whose stored target was on the wrong scale (for example 70 for 70,000) are "
+            "marked \"being re-checked\" and count in no score until the right number is "
+            "settled. Ranges were stored as their middle, and calls with several targets "
+            "as the last one."
+        ),
+        "unchanged": "The person, stock, up or down, call date and source of each call stayed the same.",
+        "calls": 120,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Put 16 YouTube calls back on the words at their time in the video",
+        "what": (
+            "For some YouTube calls our reader replaced the saved quote with "
+            "another sentence from near the same moment, but kept the original "
+            "time in the video. We compared each quote with the video's captions. "
+            "For 9 calls we put back the words actually said at the saved time; "
+            "for 7 we kept the quote and corrected its time. None of these calls "
+            "had a result yet."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Turned index levels into fund prices on 23 YouTube calls",
+        "what": (
+            "Some YouTube speakers named a level of the S&P 500 or another index "
+            "(for example \"7,600 on the S&P\"), and our reader stored it as a "
+            "price target on a fund such as SPY, or on the index itself, which we "
+            "cannot price. On 23 such calls we turned the level into the fund's "
+            "price with the ratio between the fund and the index on the call's own "
+            "date, or removed a target the speaker never said. A converted target "
+            "on the wrong side of the fund's price that day was not used. The "
+            "label of 20 of these calls now names the fund price and the level as "
+            "said, for example \"(S&P 500 at 7,600)\"."
+        ),
+        "unchanged": "The person, up or down, date and source of each call stayed the same.",
+        "calls": 23,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Checked again 12 calls that were scored before their end date's close",
+        "what": (
+            "12 calls had been scored before the closing price of their end date "
+            "was stored, with an earlier price. We sent them back to our checker, "
+            "which scored them again with the close of their end date. All 12 "
+            "results changed between right, close and wrong."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Fixed the result of 3 calls across reverse splits, marked 1 as being re-checked, and put back 6 missing daily prices",
+        "what": (
+            "A second check against a public price source found 3 calls whose "
+            "stored result used a price on the wrong side of a reverse split "
+            "(XAIR, GAUZ, LGVN): the stock had in fact fallen, so 2 results moved "
+            "from right to wrong and 1 from close to wrong. One more call (SFUN), "
+            "whose stored return the second source could not explain, is now marked "
+            "\"being re-checked\" and counts in no score until it is checked. We also "
+            "put back 6 daily prices (BKGFY, SITM, TLKMF) that had been set aside on "
+            "26 December with nothing in their place; one SITM call now shows +34.9% "
+            "instead of +51.2%. The old values were kept, not deleted. From the next "
+            "update, the shown return of 14 calls with a stock split inside their "
+            "window is also computed with the split taken out; 13 of them now match "
+            "a public second price source, and 1 could not be checked there."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-28",
+        "title": "Hid 12 X calls with a target in another currency or a buy-only-if plan",
+        "what": (
+            "Ten X posts gave their price target in another currency, such as "
+            "Danish kroner, euros or British pence, while we checked them against "
+            "the share's dollar price, so the result said nothing about the call. "
+            "We hid them, and one of them, which had been marked right, no longer "
+            "counts in anyone's record. Two more posts were plans to buy only if a "
+            "price was reached; they were stored as calls made now, so we hid them "
+            "too. From 28 December new X calls with a target in another currency "
+            "are held when they come in."
+        ),
+        "unchanged": "The person, symbol, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-28",
+        "title": "Checked again 454 calls that were scored late on a later price",
+        "what": (
+            "Some calls were scored days after their end date, with the price of "
+            "the day they were scored instead of the close of their end date. We "
+            "compared each of 454 such calls, one by one, with a second, public "
+            "source of daily prices before changing anything, and sent them back to "
+            "our checker, which scored them with the close of their end date. 3 "
+            "results changed (1 from close to right, 1 from right to wrong and 1 "
+            "from close to wrong); for the other 451 only the saved return moved. "
+            "16 calls the second source could not price were left as they were."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 

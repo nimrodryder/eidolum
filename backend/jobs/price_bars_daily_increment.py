@@ -151,8 +151,7 @@ def _fetch_day(day: _date):
     try:
         r = httpx.get(
             GROUPED_URL.format(day=day.isoformat()),
-            # split-adjusted, like the FMP-built history
-            params={"adjusted": "true", "apiKey": MASSIVE_KEY},
+            params={**GROUPED_PARAMS, "apiKey": MASSIVE_KEY},
             timeout=60,
         )
     except Exception as e:
@@ -196,6 +195,18 @@ def _insert_bars(db, bars: list) -> int:
         ), params)
     return len(bars)
 
+
+# The true traded price of the day, never split-adjusted. The feed's
+# "adjusted" prices are adjusted as of the moment of the request: a day
+# fetched late (a backfill, a catch-up after downtime, a repair) after a later
+# split came back divided by that split, while its neighbours, fetched on
+# time, hold the true price. That mixed two scales inside one ticker
+# (2026-12-27: SITM, 3:1 on 12-07, stored at a third of its price from August;
+# XAIR, FEMY, UPLD, OPAD jumped on 2026-06-01, the backfill start). A day
+# fetched on time is the same either way; a late one now matches its
+# neighbours. Splits then show as a jump on their real date, which the shown
+# returns and the 13-week table take out (services/return_display).
+GROUPED_PARAMS = {"adjusted": "false"}
 
 GUARD_TICKERS = ("SPY", "QQQ", "AAPL", "MSFT", "NVDA")
 

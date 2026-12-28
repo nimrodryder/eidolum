@@ -1,4 +1,6 @@
 """13-week table: splits inside the window (services/alpha13w_splits)."""
+import os
+import unittest
 from datetime import date
 
 from services.alpha13w_splits import adjust_exit, values, window_jumps
@@ -80,3 +82,28 @@ def test_candidates_sql_is_the_fill_without_insert_or_bounds():
     # the job's eligibility rules are carried over unchanged
     for rule in ("rechecking%", "COALESCE(p.sector, '') <> 'Crypto'", "NOT EXISTS"):
         assert rule in s
+
+
+class ApplyComparesOnlyRowsThatChange(unittest.TestCase):
+    """2026-12-27: one new 13-week row (action 'same') arrived between plan and
+    apply and the whole-file check stopped an approved run. Apply compares
+    the update/remove rows only."""
+
+    def _plan(self, tmp, rows):
+        import csv as _csv
+        p = os.path.join(tmp, f"plan{len(os.listdir(tmp))}.csv")
+        with open(p, "w", newline="") as f:
+            w = _csv.writer(f, lineterminator="\n")
+            w.writerow(["prediction_id", "action", "new_alpha"])
+            w.writerows(rows)
+        return p
+
+    def test_new_same_row_is_ignored_and_changed_update_is_caught(self):
+        import tempfile
+        from scripts.alpha13w_split_fix_2026_12 import change_rows
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._plan(tmp, [[1, "update", "5.0"], [2, "same", ""]])
+            more = self._plan(tmp, [[1, "update", "5.0"], [2, "same", ""], [3, "same", ""]])
+            moved = self._plan(tmp, [[1, "update", "6.0"], [2, "same", ""]])
+            self.assertEqual(change_rows(base), change_rows(more))
+            self.assertNotEqual(change_rows(base), change_rows(moved))

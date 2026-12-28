@@ -2,7 +2,8 @@
 # Hourly on the collection PC (cron). Files only: no database, no network,
 # unless step 4 is switched on.
 #   1. check: every video the reader finished has its caption times on disk,
-#      and the reader has not been gone for more than two hours; the result
+#      the reader has not been gone for more than two hours, and no process
+#      holds a database address in its arguments (count only); the result
 #      goes to CHECK_STATUS.txt, a failure also to an alert file.
 #   2. export: each kept video once, in the timed-caption shape.
 #   3. mirror: a second copy of the evidence folder.
@@ -23,7 +24,8 @@ export EVIDENCE_DIR
 cd "$EVIDENCE_TREE/backend" || exit 1
 report="$EVIDENCE_DIR/hourly_last.json"
 args=(--worker-log scripts/_artifacts/recovery_progress.log --hours 24
-      --ops-dir "$HOME/eidolum-ops" --report-json "$report")
+      --ops-dir "$HOME/eidolum-ops" --report-json "$report"
+      --address-scan "$EVIDENCE_DIR/address_in_arguments.jsonl")
 [ -n "$EVIDENCE_NOT_BEFORE" ] && args+=(--not-before "$EVIDENCE_NOT_BEFORE")
 if [ -n "$EVIDENCE_MIRROR_DIR" ]; then
   mkdir -p "$EVIDENCE_MIRROR_DIR"

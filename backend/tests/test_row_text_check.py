@@ -73,6 +73,29 @@ class TestCreatorFileRows(unittest.TestCase):
         self.assertEqual(spoken(ticker="RCL", quote="Everything Money: Bullish on CCL"),
                          ["quote_is_label", "ticker_vs_label"])
 
+    def test_label_with_converted_target_is_a_label(self):
+        # 12-27 label write (services.index_level.relabel): the label carries
+        # the fund target and the index level; it must still count as a label
+        # and its direction still be read.
+        lab = "Gareth Soloway: Bullish on SPY. target $753.23 (S&P 500 at 7,500 to 7,600)"
+        self.assertTrue(rtc.is_label(lab))
+        self.assertEqual(spoken(ticker="SPY", direction="bearish", quote=lab),
+                         ["quote_is_label", "direction_vs_label"])
+
+    def test_606878_label_at_head_of_context(self):
+        # Stored bearish; context "The Patient Investor: Bullish on SPY. <quote>".
+        ctx = "The Patient Investor: Bullish on SPY. I think the market can keep going from here."
+        self.assertEqual(spoken(ticker="SPY", direction="bearish", quote="I think the market can keep going from here.",
+                                context=ctx), ["direction_vs_label"])
+        self.assertEqual(spoken(ticker="SPY", direction="bullish", quote="I think the market can keep going from here.",
+                                context=ctx), [])
+
+    def test_spoken_context_is_not_a_label(self):
+        for ctx in ("bullish on NVDA because the data center business keeps growing",
+                    "Bullish on NVDA because the data center business keeps growing",
+                    "I said: bullish on NVDA because it keeps growing"):
+            self.assertIsNone(rtc.label_head_direction(ctx), ctx)
+
 
 class TestNoFalseFlags(unittest.TestCase):
     def test_target_said_in_many_forms(self):
@@ -89,6 +112,47 @@ class TestNoFalseFlags(unittest.TestCase):
     def test_decimal_lost_is_a_scale_flag(self):
         self.assertEqual(rtc.target_verdict(1.95, "XRP is going to 195 easily", 0.6), "target_scale")
         self.assertEqual(rtc.target_verdict(24000, "bitcoin to 240,000", 60000), "target_scale")
+
+    def test_spoken_forms_found_by_the_27_dec_night_read(self):
+        # Rows whose stored target was right (read twice, blind) but check 5
+        # flagged them: 630692, 632164, 634111, 785314, 785479, plus "2 and
+        # a quarter" and the range forms of the 19:56Z open-rows write.
+        for target, entry, q in (
+                (100000, 57077, "by the summer of 2025 will inevitably reach sixf figure Bitcoin"),
+                (0.11, 0.17, "Next target 0.10-12$ ki range me aa sakta hai"),
+                (76400, 79287.73, "sequence activated w target levels around 76.4  hour close below 79.1"),
+                (100, 114.92, "I think we're going to go 95 to a dollar five zone within two days."),
+                (30, 17.17, "I would say probably between like $27 and probably like 33"),
+                (2.25, 1.8, "this one goes to 2 and a quarter"),
+                (910, 700, "somewhere 820 to under 1,000"),
+                (53500, 60000, "bitcoin 59k-48k next"),
+                (65150, 64000, "range 64,800-65,500 then")):
+            self.assertIsNone(rtc.target_verdict(target, q, entry), q)
+
+    def test_new_forms_do_not_hide_real_faults(self):
+        # thousands shorthand only when the entry is in the thousands too
+        self.assertEqual(rtc.target_verdict(76400, "target 76.4", 80.0), "target_scale")
+        # a range whose middle is not the stored target still fails
+        self.assertEqual(rtc.target_verdict(40, "between like $27 and probably like 33", 20), "target_missing")
+        self.assertEqual(rtc.target_verdict(0.5, "Next target 0.10-12$", 0.17), "target_missing")
+        self.assertEqual(rtc.target_verdict(500000, "six figure Bitcoin", 60000), "target_missing")
+
+    def test_converted_index_target_is_checked_as_the_level(self):
+        from datetime import date
+        from services.index_level import ratio
+        when = date(2026, 12, 10)
+        r, _ = ratio("SPY", when)
+        fund_target = round(7550 * r, 2)
+        q = "I think the S&P gets to 7,550 by March"
+        self.assertIsNone(rtc.target_verdict(fund_target, q, 680, "SPY", when))
+        # without the date the old flag stays (this is what the live check did)
+        self.assertEqual(rtc.target_verdict(fund_target, q, 680, "SPY", None), "target_scale")
+        # a level the quote never says still fails
+        self.assertEqual(rtc.target_verdict(round(8200 * r, 2), q, 680, "SPY", when), "target_missing")
+        # a range of levels: the middle converts
+        self.assertIsNone(rtc.target_verdict(round(7550 * r, 2), "S&P 7,500 to 7,600 this year", 680, "SPY", when))
+        # through check_spoken with the call date
+        self.assertEqual(spoken(ticker="SPY", target=fund_target, entry=680, quote=q, when=when), [])
 
     def test_no_target_or_no_text_is_not_judged(self):
         self.assertIsNone(rtc.target_verdict(None, "anything", 10))
@@ -199,8 +263,8 @@ class TestNightlyJob(unittest.TestCase):
 
     @staticmethod
     def row(pid, ticker, d, tg, entry, st, vb, quote, exact=None, ctx=None, out="pending",
-            url=None, sec=None, sector=""):
-        return (pid, ticker, d, tg, entry, st, vb, quote, exact, ctx, out, url, None, sec, None, sector)
+            url=None, sec=None, sector="", when=None):
+        return (pid, ticker, d, tg, entry, st, vb, quote, exact, ctx, out, url, None, sec, None, sector, when)
 
     def test_counts_groups_and_csv_rows(self):
         from jobs import replay_check as rc

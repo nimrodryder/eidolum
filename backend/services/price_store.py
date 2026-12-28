@@ -134,6 +134,7 @@ def get_history(ticker: str, start, end, db=None) -> dict:
               FROM price_bars
              WHERE ticker = :t
                AND bar_date BETWEEN :sd AND :ed
+             ORDER BY bar_date
         """), {"t": ticker.upper(), "sd": sd, "ed": ed}).fetchall()
         return {r.bar_date.strftime("%Y-%m-%d"): float(r.close) for r in rows if r.close is not None}
     except Exception:
@@ -199,6 +200,51 @@ def persist_bar(ticker: str, bar_date, close: float, source: str = "live",
                 pass
 
 
+SCALE_TOL = 0.05        # fetched vs stored close on the same day
+SCALE_JUMP = 1.45       # fetched vs nearest stored close when no day overlaps
+SCALE_NEAR_DAYS = 30
+
+
+def _stored_closes(db, ticker: str, rows) -> dict:
+    """{YYYY-MM-DD: close} stored for the ticker around the fetched dates."""
+    ds = sorted(r["date"] for r in rows)
+    got = db.execute(_sql("""
+        SELECT bar_date, close FROM price_bars
+         WHERE ticker = :t AND bar_date BETWEEN CAST(:a AS date) - 31 AND CAST(:b AS date) + 31
+    """), {"t": ticker, "a": ds[0], "b": ds[-1]}).fetchall()
+    return {str(d)[:10]: float(c) for d, c in got if c is not None and float(c) > 0}
+
+
+def scale_agrees(fetched: dict, stored: dict):
+    """(ok, reason): may a fetched series be added next to what is stored?
+
+    A history fetched today can be split-adjusted as of today while the
+    stored bars hold the true price of each day (2026-12-27, SITM): written
+    into the gaps, it mixes two scales inside one ticker. So the series is
+    written only when it agrees with the stored bars where they meet: on the
+    days both have, the median ratio is within 5%; with no common day, the
+    fetched close nearest a stored day (within 30 days) is within 1.45x of
+    it. With nothing stored nearby there is nothing to clash with."""
+    common = sorted(set(fetched) & set(stored))
+    if common:
+        ks = sorted(fetched[d] / stored[d] for d in common)
+        k = ks[len(ks) // 2]
+        if abs(k - 1) > SCALE_TOL:
+            return False, f"other scale than the stored bars (median ratio {k:.4f} on {len(common)} days)"
+        return True, ""
+    from datetime import date as _d
+    best = None
+    for fd, fc in fetched.items():
+        f0 = _d.fromisoformat(fd)
+        for sd, sc in stored.items():
+            gap = abs((_d.fromisoformat(sd) - f0).days)
+            if gap <= SCALE_NEAR_DAYS and (best is None or gap < best[0]):
+                best = (gap, fc / sc, fd, sd)
+    if best and not (1 / SCALE_JUMP <= best[1] <= SCALE_JUMP):
+        return False, f"{best[1]:.3f}x the stored close {best[3]} next to {best[2]}"
+    return True, ""
+
+
 def persist_bars_bulk(ticker: str, bars, source: str = "live", db=None) -> int:
     """Bulk insert. `bars` may be either:
       - dict {YYYY-MM-DD: close}  (matches historical_evaluator output)
@@ -252,6 +298,12 @@ def persist_bars_bulk(ticker: str, bars, source: str = "live", db=None) -> int:
         db = BgSessionLocal()
         own_session = True
     try:
+        stored = _stored_closes(db, ticker.upper(), rows)
+        ok, why = scale_agrees({r["date"]: r["close"] for r in rows}, stored)
+        if not ok:
+            print(f"[price_store] {ticker.upper()} {len(rows)} bars from {source} NOT stored: {why}",
+                  flush=True)
+            return 0
         # Chunked VALUES insert (chunk_size avoids Postgres 65535-param cap;
         # 6 params × 500 rows = 3,000 params, well under)
         chunk_size = 500

@@ -108,7 +108,7 @@ def build_row(result, body, handle, tid, url, pred_date):
                 target = None
         except (ValueError, TypeError):
             target = None
-    tf_days = _parse_ai_timeframe(result.get("timeframe", "90d"))
+    tf_days = _parse_ai_timeframe(result.get("timeframe", "90d"), now=pred_date)
     ptype, paction = _extract_position_fields(result)
     is_vibes = (result.get("prediction_type") or "").strip().lower() == "vibes"
     if ptype == "position_disclosure" and paction in ("trim", "exit"):

@@ -23,7 +23,8 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 CONFIG_KEY = "evidence_hourly_last"
-KEEP = ("at", "hours", "read", "with_times", "missing", "missing_n", "held", "problem", "reader")
+KEEP = ("at", "hours", "read", "with_times", "missing", "missing_n", "held", "problem", "reader",
+        "arguments")
 
 
 def build_value(result: dict, now: datetime | None = None) -> str:

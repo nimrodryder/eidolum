@@ -79,33 +79,100 @@ def _matches_old_target_rule(d, e, ret, tg, win, out) -> bool:
             os.environ["WRONG_SIDE_TARGET_RULE"] = prev
 
 
+def scored_shown_where(db) -> str:
+    """WHERE expression (alias p) for the scored ticker calls the site shows:
+    the rows check 1 replays. Shared with scripts/stale_verdict_read_2026_12_27.py
+    so a one-off read and the nightly check count the same rows (12-27: the
+    read's own hand-written selection also counted hidden insider/congress
+    rows, pair and metric calls, and odd direction values)."""
+    from services.prediction_visibility import visible_where_sql
+    dup = " AND COALESCE(p.is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
+    return f"""{visible_where_sql("p")} AND p.outcome IN ('hit','near','miss')
+          AND COALESCE(p.prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
+          AND COALESCE(p.prediction_category,'ticker_call') = 'ticker_call'
+          AND p.direction IN ('bullish','bearish','neutral')
+          AND p.entry_price > 0 AND p.actual_return IS NOT NULL{dup}"""
+
+
+def replay_status(d, e, ret, tg, win, out, split_factor=None) -> str:
+    """'capped' (the eval price cannot be rebuilt), 'ok', 'old_rule' (matches
+    the pre-12-26 target rule only), 'split_scale' (matches only once the
+    target is divided by the splits listed after the call date) or
+    'mismatch' for one scored row.
+
+    ``split_factor``: product of numerator/denominator of every fmp_splits
+    row for the ticker after the call date (None or 1 = none). 12-27 read2:
+    2,566 of 3,727 "mismatches" were a target said before a split compared
+    with an entry stored after it; the verdict was right."""
+    from services.eval_caps import max_return_pct
+    from services.verdict_rule import replay_from_stored
+    e, ret = float(e), float(ret)
+    if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
+        return "capped"
+    t = float(tg) if tg else None
+    if replay_from_stored(d, e, ret, t, win) == out:
+        return "ok"
+    if _matches_old_target_rule(d, e, ret, t, win, out):
+        return "old_rule"
+    if t and split_factor and split_factor > 0 and abs(split_factor - 1) > 1e-9:
+        ts = t / split_factor
+        if replay_from_stored(d, e, ret, ts, win) == out or _matches_old_target_rule(d, e, ret, ts, win, out):
+            return "split_scale"
+    return "mismatch"
+
+
+def split_factors(db) -> dict:
+    """{TICKER: [(date, numerator/denominator), ...]} from fmp_splits; {} when
+    the table cannot be read (the check then runs without it and says so)."""
+    out = {}
+    try:
+        for tk, day, num, den in db.execute(sql_text(
+                "SELECT UPPER(symbol), date, numerator, denominator FROM fmp_splits")).fetchall():
+            try:
+                n, m = float(num), float(den)
+            except (TypeError, ValueError):
+                continue
+            if n > 0 and m > 0 and day is not None:
+                out.setdefault(tk, []).append((day.date() if hasattr(day, "date") and callable(day.date) else day, n / m))
+    except Exception:
+        db.rollback()
+        return None
+    return out
+
+
+def factor_after(splits: dict | None, ticker, day) -> float | None:
+    """Product of the split ratios listed for ``ticker`` after ``day``."""
+    if not splits or not ticker or day is None:
+        return None
+    day = day.date() if hasattr(day, "date") and callable(day.date) else day
+    f = 1.0
+    for d, r in splits.get(str(ticker).upper(), ()):
+        if d > day:
+            f *= r
+    return f
+
+
 def check_verdicts(db) -> dict:
     # Only calls the site shows (visible_where_sql): the first night (12-26)
     # counted 2,210 hidden insider/congress rows among its 8,462.
-    from services.eval_caps import max_return_pct
-    from services.prediction_visibility import visible_where_sql
-    from services.verdict_rule import replay_from_stored
-    dup = " AND COALESCE(is_duplicate_copy, FALSE) = FALSE" if _has_column(db, "is_duplicate_copy") else ""
     rows = db.execute(sql_text(f"""
         SELECT id, direction, target_price, entry_price, actual_return, outcome, window_days,
-               COALESCE(source_type, '') FROM predictions p
-        WHERE {visible_where_sql("p")} AND outcome IN ('hit','near','miss')
-          AND COALESCE(prediction_type,'price_target') NOT IN ('position_disclosure','sector_call')
-          AND COALESCE(prediction_category,'ticker_call') = 'ticker_call'
-          AND direction IN ('bullish','bearish','neutral')
-          AND entry_price > 0 AND actual_return IS NOT NULL{dup}
+               COALESCE(source_type, ''), UPPER(p.ticker), p.prediction_date FROM predictions p
+        WHERE {scored_shown_where(db)}
     """)).fetchall()
-    bad, by_src, capped = [], Counter(), 0
-    for pid, d, tg, e, ret, out, win, src in rows:
-        e, ret = float(e), float(ret)
-        if abs(abs(ret) - max_return_pct(win)) < 1e-6 or ret <= -100:
-            capped += 1          # capped return: the eval price cannot be rebuilt
-            continue
-        t = float(tg) if tg else None
-        if replay_from_stored(d, e, ret, t, win) != out and not _matches_old_target_rule(d, e, ret, t, win, out):
+    splits = split_factors(db)
+    bad, by_src, capped, split_scale = [], Counter(), 0, 0
+    for pid, d, tg, e, ret, out, win, src, tk, pdate in rows:
+        st = replay_status(d, e, ret, tg, win, out, factor_after(splits, tk, pdate))
+        if st == "capped":
+            capped += 1
+        elif st == "split_scale":
+            split_scale += 1
+        elif st == "mismatch":
             bad.append(pid)
             by_src[src] += 1
     return {"scored_rows": len(rows), "capped_skipped": capped, "mismatches": len(bad),
+            "split_scale_matches": split_scale, "split_table_read": splits is not None,
             "mismatches_by_source": dict(by_src), "sample_ids": bad[:SAMPLE]}
 
 
@@ -241,7 +308,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
                COALESCE(p.source_type, ''), COALESCE(p.verified_by, ''),
                COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''), p.exact_quote, p.context,
                p.outcome, p.source_url, p.source_platform_id, p.source_timestamp_seconds, p.tweet_id,
-               COALESCE(p.sector, '')
+               COALESCE(p.sector, ''), p.prediction_date
         FROM predictions p
         WHERE {visible_where_sql("p")}
           AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
@@ -256,7 +323,7 @@ def check_row_text(db, collect: list | None = None) -> dict:
         if not chunk:
             break
         for (pid, ticker, d, tg, entry, st, vb, quote, exact, ctx, out, url, plat, sec, tweet,
-             sector) in chunk:
+             sector, when) in chunk:
             st_l = st.lower()
             if vb in WALLST_FEEDS:
                 kind = "wallst"
@@ -267,7 +334,8 @@ def check_row_text(db, collect: list | None = None) -> dict:
                 kind = "spoken"
                 coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
                 reasons = rtc.check_spoken({"ticker": ticker, "direction": d, "target": tg, "entry": entry,
-                                            "quote": quote, "label_text": exact, "is_coin": coin}, index)
+                                            "quote": quote, "label_text": exact, "context": ctx,
+                                            "is_coin": coin, "when": when}, index)
                 key = rtc.moment_key(st_l, url, plat, sec, quote, tweet)
                 if key is not None:
                     moments[key][ticker].append(pid)
@@ -294,6 +362,93 @@ def check_row_text(db, collect: list | None = None) -> dict:
             "same_moment_sample": [
                 {"key": list(map(str, k)), "tickers": sorted(v), "ids": sorted(i for ids in v.values() for i in ids)[:12]}
                 for k, v in sorted(many.items(), key=lambda kv: -len(kv[1]))[:TEXT_SAMPLE]]}
+
+
+# Check 6 (12-27, services/target_date_check): YouTube and X calls whose
+# target or end date does not fit their own words. Kept apart from check 5
+# (services/row_text_check), which already flags a stored target that is not
+# in the words; this one adds the target that was said but not stored and the
+# scored end against the time said. His open points A/B/C (buy level as
+# target, percent target, window exactly 15 days off) are one line of their own.
+TD_GROUPS = {
+    "td_target_unstored": ("target_unstored",),
+    "td_coin_scale": ("target_scale",),
+    "td_window_youtube": ("window_mismatch@youtube",),
+    "td_window_x": ("window_mismatch@x",),
+    "td_unruled": ("target_is_trigger", "target_unstored_change", "window_edge"),
+}
+TD_WORDS = {
+    "td_target_unstored": "YouTube/X target said in the words but not stored",
+    "td_coin_scale": "coin target stored without its thousands",
+    "td_window_youtube": "YouTube end date more than 14 days from the time said",
+    "td_window_x": "X end date more than 14 days from the time said (reading list only)",
+    "td_unruled": "buy level as target, percent target or window 15 days off (his points A/B/C)",
+}
+
+
+def check_target_date(db, collect: list | None = None, deadline: float | None = None) -> dict:
+    """Every shown YouTube and X call against the target and the time its own
+    words give. ``collect`` receives every flagged row for the by-hand CSV.
+    ``deadline`` (time.monotonic value): stop cleanly there, result marked partial."""
+    import time
+    from collections import defaultdict
+    from crypto_prices import COLLISION_SYMBOLS, is_crypto
+    from services import target_date_check as tdc
+    from services.prediction_visibility import visible_where_sql
+
+    db.execute(sql_text("SET LOCAL statement_timeout = '300s'"))
+    res = db.execute(sql_text(f"""
+        SELECT p.id, UPPER(p.ticker), p.direction, p.target_price, p.entry_price,
+               LOWER(COALESCE(p.source_type, '')),
+               COALESCE(NULLIF(p.source_verbatim_quote, ''), p.exact_quote, ''),
+               p.prediction_date, p.evaluation_date, p.window_days, p.outcome,
+               COALESCE(p.evaluation_deferred, FALSE), COALESCE(p.evaluation_deferred_reason, ''),
+               COALESCE(p.sector, '')
+        FROM predictions p
+        WHERE {visible_where_sql("p")}
+          AND COALESCE(p.prediction_category, 'ticker_call') = 'ticker_call'
+          AND LOWER(COALESCE(p.source_type, '')) IN ('youtube', 'x')
+    """).execution_options(stream_results=True))
+    by_code, scored, checked = Counter(), Counter(), Counter()
+    samples = defaultdict(list)
+    partial = False
+    while True:
+        if deadline is not None and time.monotonic() > deadline:
+            partial = True
+            break
+        chunk = list(res.fetchmany(FETCH))
+        if not chunk:
+            break
+        for (pid, ticker, d, tg, entry, st, quote, pdate, edate, win, out, deferred, dreason,
+             sector) in chunk:
+            checked[st] += 1
+            coin = sector == "Crypto" or (is_crypto(ticker) and ticker not in COLLISION_SYMBOLS)
+            row = {"target": tg, "entry": entry, "direction": d, "quote": quote, "is_coin": coin, "source": st,
+                   "call_date": pdate.date() if hasattr(pdate, "date") else pdate,
+                   "scored_end": edate.date() if hasattr(edate, "date") else edate}
+            try:
+                codes = tdc.check_row(row)
+            except Exception:
+                codes = ["check_error"]
+            # A row held with no date is not scored against any window.
+            if deferred and dreason == "no_date":
+                codes = [c for c in codes if c not in ("window_mismatch", "window_edge")]
+            keys = [f"{c}@{st}" if c == "window_mismatch" else c for c in codes]
+            for k in keys:
+                by_code[k] += 1
+                if out in ("hit", "near", "miss"):
+                    scored[k] += 1
+                if len(samples[k]) < TEXT_SAMPLE:
+                    samples[k].append(pid)
+            if keys and collect is not None:
+                collect.append({"id": pid, "source": st, "ticker": ticker, "direction": d, "target": tg,
+                                "entry": entry, "call_date": row["call_date"], "scored_end": row["scored_end"],
+                                "window_days": win, "outcome": out,
+                                "deferred": dreason if deferred else "", "reasons": "|".join(codes),
+                                "quote": quote[:1500]})
+    groups = {g: sum(by_code[c] for c in codes) for g, codes in TD_GROUPS.items()}
+    return {"rows_checked": dict(checked), "by_code": dict(by_code), "by_code_scored": dict(scored),
+            "samples": dict(samples), "groups": groups, "partial": partial}
 
 
 def run(db=None) -> dict:
@@ -328,6 +483,12 @@ def run(db=None) -> dict:
         except Exception as e:
             res["row_text"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
         db.rollback()
+        db.execute(sql_text("SET TRANSACTION READ ONLY"))
+        try:
+            res["target_date"] = check_target_date(db)
+        except Exception as e:
+            res["target_date"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+        db.rollback()
         base = {}
         row = db.execute(sql_text("SELECT value FROM config WHERE key = 'replay_check_baseline'")).first()
         if row and row[0]:
@@ -355,6 +516,9 @@ def run(db=None) -> dict:
         for key, n in (res["row_text"].get("groups") or {}).items():
             if n > int(base.get(key, 0)):
                 alerts.append(f"{n} shown calls: {TEXT_WORDS.get(key, key)} > baseline {base.get(key, 0)}")
+        for key, n in (res["target_date"].get("groups") or {}).items():
+            if n > int(base.get(key, 0)):
+                alerts.append(f"{n} shown calls: {TD_WORDS.get(key, key)} > baseline {base.get(key, 0)}")
         res["alerts"] = alerts
         for a in alerts:
             print(f"[ReplayCheck] ALERT {a}", flush=True)
@@ -384,6 +548,11 @@ HEALTH_NAMES = {
     "text_wallst_target": "יעד וול סטריט שונה משורת המקור",
     "text_same_moment": "רגע אחד בסרטון שנשמר על יותר מ-3 מניות (קבוצות)",
     "summary_mark_conflicts": "משפט סיכום שהסימן בו (✓/✗) סותר את התוצאה",
+    "td_target_unstored": "יוטיוב/X: יעד שנאמר ולא נשמר",
+    "td_coin_scale": "מטבע: יעד שנשמר בלי האלפים",
+    "td_window_youtube": "יוטיוב: תאריך סיום רחוק יותר מ-14 יום מהזמן שנאמר",
+    "td_window_x": "X: תאריך סיום רחוק מהזמן שנאמר (רשימת קריאה)",
+    "td_unruled": "רמת קנייה כיעד, יעד באחוזים, או חלון רחוק ב-15 יום (נקודות A/B/C שלך)",
 }
 STALE_HOURS = 36
 
@@ -425,13 +594,17 @@ def health_lines(db, now: datetime | None = None) -> list[tuple[str, bool, str]]
         else:
             ids = [i for r in TEXT_GROUPS.get(g, ()) for i in samples.get(r, [])]
         counts[g] = (n, ids)
+    td = last.get("target_date") or {}
+    tds = td.get("samples") or {}
+    for g, n in (td.get("groups") or {}).items():
+        counts[g] = (n, [i for c in TD_GROUPS.get(g, ()) for i in tds.get(c, [])])
     for key, (n, ids) in counts.items():
         if n is None:
             continue
         b = int(base.get(key, 0))
         detail = f"{n:,} (מותר עד {b:,})" + (": " + ", ".join(str(i) for i in (ids or [])[:5]) if n else "")
         out.append((f"בדיקה לילית: {HEALTH_NAMES.get(key, key)}", n <= b, detail))
-    for part in ("row_text", "headlines", "x_instrument", "summary_marks"):
+    for part in ("row_text", "target_date", "headlines", "x_instrument", "summary_marks"):
         err = (last.get(part) or {}).get("error")
         if err:
             out.append((f"בדיקה לילית: {part}", False, f"שגיאה: {err}"))
@@ -462,12 +635,133 @@ def text_only(csv_path: str | None = None) -> dict:
     return res
 
 
+TD_CSV_FIELDS = ["id", "source", "ticker", "direction", "target", "entry", "call_date", "scored_end",
+                 "window_days", "outcome", "deferred", "reasons", "quote"]
+
+
+def _read_only_session():
+    """A read-only session on DATABASE_URL with the psycopg2 driver named
+    (SQLAlchemy 2.1 reads a bare postgresql:// as psycopg v3). Refuses sqlite
+    and Railway-internal addresses with a plain message."""
+    import os
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    url = os.environ.get("DATABASE_URL") or ""
+    if not url or url.startswith("sqlite"):
+        raise SystemExit("DATABASE_URL is not set to Postgres (export DATABASE_URL=\"$DATABASE_PUBLIC_URL\")")
+    if ".railway.internal" in url:
+        raise SystemExit("DATABASE_URL is an internal Railway address; use DATABASE_PUBLIC_URL")
+    for pre in ("postgres://", "postgresql://"):
+        if url.startswith(pre):
+            url = "postgresql+psycopg2://" + url[len(pre):]
+    eng = create_engine(url, pool_pre_ping=True, connect_args={"options": "-c default_transaction_read_only=on"})
+    return sessionmaker(bind=eng)()
+
+
+def _fixture_db(path: str, repeat: int):
+    """Files only: shown-row tuples made from a labelled-sample JSONL file,
+    repeated ``repeat`` times, served like the predictions query."""
+    from datetime import datetime as _dt
+
+    class _Res:
+        def __init__(self, rows):
+            self._rows, self._i = rows, 0
+
+        def fetchmany(self, n):
+            out = self._rows[self._i:self._i + n]
+            self._i += n
+            return out
+
+        def execution_options(self, **k):
+            return self
+
+    base = []
+    for line in open(path, encoding="utf-8"):
+        r = json.loads(line)
+        st = "youtube" if r.get("s") == "y" else "x"
+        c = _dt.fromisoformat(r["c"]) if r.get("c") else None
+        x = _dt.fromisoformat(r["x"]) if r.get("x") else None
+        base.append((r["id"], r.get("t", ""), r.get("d"), r.get("tg"), r.get("en"), st, r.get("q") or "",
+                     c, x, r.get("w"), r.get("o"), False, "", ""))
+    if not base:
+        raise SystemExit(f"fixture {path} has no rows")
+    rows = [(b[0] * 1000 + k,) + b[1:] for k in range(repeat) for b in base]
+
+    class _DB:
+        def execute(self, stmt, *a, **k):
+            sql = str(stmt)
+            if any(w in sql.upper() for w in ("UPDATE ", "INSERT ", "DELETE ")):
+                raise AssertionError("fixture db: write attempted")
+            return _Res(rows if "FROM predictions" in sql else [])
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+    return _DB(), len(rows)
+
+
+def target_date_only(csv_path: str | None = None, max_minutes: float = 12.0, fixture: str | None = None,
+                     repeat: int = 1) -> dict:
+    """Run check 6 alone, read-only, nothing stored; every flagged row goes to
+    a CSV for reading by hand (the list of existing calls to fix, 12-27).
+    ``fixture``: files-only run on a JSONL sample (no database) for timing.
+    Prints the clock and the code fingerprints before it reads anything."""
+    import csv
+    import hashlib
+    import subprocess
+    import time
+    here = os.path.dirname(os.path.abspath(__file__))
+    for f in (os.path.join(here, "replay_check.py"), os.path.join(here, "..", "services", "target_date_check.py")):
+        print(f"[target-date] sha256 {os.path.basename(f)} {hashlib.sha256(open(f, 'rb').read()).hexdigest()}",
+              flush=True)
+    print("[target-date] date -u:", subprocess.run(["date", "-u"], capture_output=True, text=True).stdout.strip(),
+          flush=True)
+    started = time.monotonic()
+    deadline = started + max_minutes * 60
+    rows: list = []
+    if fixture:
+        db, n = _fixture_db(fixture, repeat)
+        print(f"[target-date] files only: {n} fixture rows, no database", flush=True)
+    else:
+        db = _read_only_session()
+    res: dict = {}
+    try:
+        if not fixture:
+            db.execute(sql_text("SET TRANSACTION READ ONLY"))
+        res = check_target_date(db, collect=rows if csv_path else None, deadline=deadline)
+        db.rollback()
+    finally:
+        db.close()
+        if csv_path:
+            with open(csv_path, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=TD_CSV_FIELDS)
+                w.writeheader()
+                w.writerows(rows)
+            res["csv"] = {"path": csv_path, "rows": len(rows),
+                          "sha256": hashlib.sha256(open(csv_path, "rb").read()).hexdigest()}
+    res["seconds"] = round(time.monotonic() - started, 1)
+    if res.get("partial"):
+        print("[target-date] PARTIAL: stopped at the time cap", flush=True)
+    return res
+
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Nightly replay check. Without flags: the full job "
                                  "(reads, then stores its result in config). --text-only: check 5 "
                                  "alone, read-only, nothing stored.")
     ap.add_argument("--text-only", action="store_true")
-    ap.add_argument("--csv", default=None, help="with --text-only: write every flagged row here")
+    ap.add_argument("--target-date-only", action="store_true",
+                    help="check 6 alone (YouTube/X target and date vs words), read-only, nothing stored")
+    ap.add_argument("--max-minutes", type=float, default=12.0, help="with --target-date-only: stop cleanly here")
+    ap.add_argument("--fixture", default=None, help="with --target-date-only: files-only run on a JSONL sample")
+    ap.add_argument("--repeat", type=int, default=1, help="with --fixture: repeat the sample N times")
+    ap.add_argument("--csv", default=None, help="with --text-only / --target-date-only: write every flagged row here")
     a = ap.parse_args()
-    print(json.dumps(text_only(a.csv) if a.text_only else run(), indent=1, default=str))
+    if a.target_date_only:
+        out = target_date_only(a.csv, a.max_minutes, a.fixture, a.repeat)
+    else:
+        out = text_only(a.csv) if a.text_only else run()
+    print(json.dumps(out, indent=1, default=str))
