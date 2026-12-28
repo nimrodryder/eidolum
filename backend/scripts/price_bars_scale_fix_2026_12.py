@@ -529,10 +529,14 @@ def cmd_apply(a):
     if left or left_splits or worse:
         db.rollback()
         sys.exit("STOP: after-check not empty or a call got worse; rolled back, nothing written")
+    from services.price_bars_holes import refuse_holes
+    from services.price_data_epoch import bump
+    refuse_holes(db, keys)  # rows are updated in place, so no day is left empty; the guard checks it
     if not a.apply:
         db.rollback()
         print("dry run (no --apply): rolled back")
         return
+    bump(db, f"price_bars_scale_fix_2026_12 apply {want[:12]}")
     db.commit()
     print(f"COMMITTED {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} plan {want} approved_by {a.approved_by}")
 
@@ -569,6 +573,8 @@ def cmd_undo(a):
         db.rollback()
         print("dry run (no --apply): rolled back")
         return
+    from services.price_data_epoch import bump
+    bump(db, "price_bars_scale_fix_2026_12 undo")
     db.commit()
     print(f"UNDONE {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} approved_by {a.approved_by}")
 
