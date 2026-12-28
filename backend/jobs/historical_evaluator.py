@@ -313,6 +313,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
         # ── STEP 4: Score predictions ───────────────────────────────────
         updates = []
         no_data_updates = []
+        held_updates = []      # (id, reason): split guard holds
         skipped_no_eval_price = 0
         skipped_exit_bar_missing = 0
         skipped_no_ref = 0
@@ -425,6 +426,21 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                     no_data_updates.append(p["id"])
                 skipped_no_ref += 1
                 continue
+
+            # Split guard (28 Dec 2026, services/split_guard): the exit price
+            # goes on the call's share scale when a listed split sits in the
+            # window; an unexplained split-sized jump holds the call.
+            from services import split_guard
+            if split_guard.enabled():
+                g = split_guard.guard(p["ticker"], prices, p["prediction_date"], p["evaluation_date"])
+                if g.hold:
+                    held_updates.append((p["id"], g.reason[:200]))
+                    print(f"[HistEval] split guard hold id={p['id']} {p['ticker']} {g.reason}", flush=True)
+                    continue
+                if g.factor != 1.0:
+                    print(f"[HistEval] split guard id={p['id']} {p['ticker']} exit x{g.factor:g} "
+                          f"({g.splits_used})", flush=True)
+                    eval_price = eval_price * g.factor
 
             # Position disclosure branch: score by entry->close return, ignore target/tolerance.
             if p.get("prediction_type") == "position_disclosure":
@@ -560,7 +576,7 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
             print(f"[HistEval] {ticker}: {len(updates)} scored, {len(no_data_updates)} no_data out of {len(preds)}")
 
         # ── STEP 5: Write results (short DB connection) ─────────────────
-        if updates or no_data_updates:
+        if updates or no_data_updates or held_updates:
             db = SessionLocal()
             try:
                 for u in updates:
@@ -584,6 +600,11 @@ def evaluate_batch(max_tickers: int | None = None) -> dict:
                     db.execute(sql_text(
                         "UPDATE predictions SET outcome='no_data', evaluated_at=:now WHERE id=:id"
                     ), {"now": now, "id": pid})
+                for pid, why in held_updates:
+                    db.execute(sql_text(
+                        "UPDATE predictions SET evaluation_deferred=TRUE, evaluation_deferred_reason=:r "
+                        "WHERE id=:id AND (outcome='pending' OR outcome IS NULL OR outcome='')"
+                    ), {"r": why, "id": pid})
                 db.commit()
                 total_scored += len(updates)
             except Exception as e:

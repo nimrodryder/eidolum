@@ -54,6 +54,7 @@ KNOWN_UNFILTERED = {
     "services/price_bars_check.py": (1, "internal daily health check: every scored call, hidden ones too"),
     "services/wallst_copies.py": (1, "intake copy check must see every row, hidden ones too"),
     "services/sector_filter.py": (1, "distinct sector names only"),
+    "services/split_guard.py": (1, "scorer side: re-checks the calls it held itself (pending, deferred)"),
     "services/ticker_ranking.py": (1, "WHERE passed in by the caller"),
     "services/whole_record.py": (1, "WHERE passed in by the caller"),
 }
