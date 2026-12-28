@@ -8,8 +8,8 @@ Two sources, both read-only:
   2. The row the collection machine's hourly check writes
      (config key evidence_hourly_last, scripts/evidence_report.py): videos
      read without their caption times on disk, a reader gone for more than
-     two hours, the shared YouTube stop file, and a check that stopped
-     reporting. No row yet means that report is not switched on: no lines.
+     two hours, the shared YouTube stop file, a database address sitting
+     in a process's arguments, and a check that stopped reporting. No row yet means that report is not switched on: no lines.
 
 health_lines() returns (name, ok, detail) like the other checks and never
 raises; a failed read is rolled back and gives no line.
@@ -107,6 +107,28 @@ def _report_lines(db, now: datetime):
             out.append(("יוטיוב: קובץ עצירה משותף", False,
                         f"קיים מאז {rd['yt_blocked_since']}: כל הבקשות ליוטיוב מהמחשב "
                         f"ממתינות עד שאדם מסיר אותו"))
+    ad = rep.get("arguments")
+    if isinstance(ad, dict):
+        name = "מחשב: כתובת מסד הנתונים בפרטי תהליך"
+        now_n, seen = ad.get("now"), int(ad.get("samples") or 0)
+        if now_n is None:
+            out.append((name, False, "הבדיקה לא הצליחה לקרוא את רשימת התהליכים"))
+        elif not now_n and not seen and not ad.get("unreadable_lines"):
+            out.append((name, True, f"לא נמצאה ב-{ad.get('hours', 24):g} השעות האחרונות"))
+        else:
+            parts = []
+            if now_n:
+                parts.append(f"עכשיו ב-{now_n} תהליכים ({ad.get('with_password_now') or 0} "
+                             f"עם סיסמה; תוכנות: "
+                             f"{', '.join(ad.get('programs_now') or []) or 'לא ידוע'})")
+            if seen:
+                parts.append(f"נראתה ב-{seen} דגימות של דקה ב-{ad.get('hours', 24):g} השעות "
+                             f"האחרונות, אחרונה {ad.get('last_seen') or 'לא ידוע'} "
+                             f"({ad.get('samples_with_password') or 0} עם סיסמה; תוכנות: "
+                             f"{', '.join(ad.get('programs_seen') or []) or 'לא ידוע'})")
+            if ad.get("unreadable_lines"):
+                parts.append(f"{ad['unreadable_lines']} שורות בקובץ הדגימות אינן קריאות")
+            out.append((name, False, "; ".join(parts)))
     return out
 
 

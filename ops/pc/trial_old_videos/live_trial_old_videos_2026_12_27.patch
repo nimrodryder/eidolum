@@ -1,0 +1,82 @@
+--- a/backend/scripts/cc_recover_classifier_errors.py	2026-12-27 10:09:09.660670181 +0000
++++ b/backend/scripts/cc_recover_classifier_errors.py	2026-12-27 10:09:44.049505133 +0000
+@@ -191,6 +191,32 @@
+ EXTRA_CHANNELS = [c.strip() for c in _EXTRA_RAW.split(";" if ";" in _EXTRA_RAW else ",")
+                   if c.strip()]
+ QUEUED_PC_STATUS = "queued_pc"
++# RECOVERY_EXTRA_PROXY_MAX_AGE_DAYS=N: for a trial channel, a video whose
++# transcript fetch died on the server's proxy is taken only when it was
++# published in the last N days. Why: the queue has no publish-date limit, and
++# in the minutes before the server's seed sync switches a new trial channel
++# off, its history job records the channel's oldest uploads (three years back)
++# as proxy errors. Without this they would be read here, with the home
++# address's daily requests, far outside the trial's window (found 2026-12-27:
++# three videos of December 2023). Videos this machine queued itself
++# (queued_pc) and best channels are not affected. Unset or 0 = no limit, as
++# before. A value that is not a whole number stops the worker at start.
++
++
++def _env_days(name: str) -> int:
++    raw = os.environ.get(name, "").strip()
++    if not raw:
++        return 0
++    try:
++        days = int(raw)
++    except ValueError:
++        days = -1
++    if days < 0:
++        raise SystemExit(f"{name} must be a whole number of days, 0 or more")
++    return days
++
++
++EXTRA_PROXY_MAX_AGE_DAYS = _env_days("RECOVERY_EXTRA_PROXY_MAX_AGE_DAYS")
+ BEST_MIN_SAMPLE = 20
+ BEST_CHANNEL_FRACTION = 1 / 3
+ _BEST = {"day": None, "channels": []}
+@@ -247,17 +273,31 @@
+     return s.startswith("error") and any(m in s for m in _BLOCK_MARKERS)
+ 
+ 
++def _extra_proxy_limit_on() -> bool:
++    return bool(INCLUDE_PROXY_ERRORS and EXTRA_CHANNELS and EXTRA_PROXY_MAX_AGE_DAYS)
++
++
+ def _queue_where_sql() -> str:
+     if INCLUDE_PROXY_ERRORS:
+-        return ("(transcript_status = 'classifier_error' OR "
+-                f"transcript_status = '{QUEUED_PC_STATUS}' OR "
+-                "(transcript_status LIKE :pxprefix AND processed_at >= :pxsince)) ")
++        q = ("(transcript_status = 'classifier_error' OR "
++             f"transcript_status = '{QUEUED_PC_STATUS}' OR "
++             "(transcript_status LIKE :pxprefix AND processed_at >= :pxsince)) ")
++        if _extra_proxy_limit_on():
++            # a trial channel's server-side proxy failure: recent uploads only
++            q += ("AND NOT (channel_name = ANY(:xtra) AND transcript_status LIKE :pxprefix "
++                  "AND (publish_date IS NULL OR publish_date < :xmin)) ")
++        return q
+     return f"transcript_status IN ('classifier_error', '{QUEUED_PC_STATUS}') "
+ 
+ 
+ def _queue_params() -> dict:
+-    return ({"pxprefix": _PROXY_ERROR_PREFIX, "pxsince": PROXY_ERROR_SINCE}
+-            if INCLUDE_PROXY_ERRORS else {})
++    if not INCLUDE_PROXY_ERRORS:
++        return {}
++    params = {"pxprefix": _PROXY_ERROR_PREFIX, "pxsince": PROXY_ERROR_SINCE}
++    if _extra_proxy_limit_on():
++        params["xtra"] = list(EXTRA_CHANNELS)
++        params["xmin"] = datetime.utcnow() - timedelta(days=EXTRA_PROXY_MAX_AGE_DAYS)
++    return params
+ 
+ 
+ def _best_channels(db) -> list:
+@@ -1160,6 +1200,9 @@
+          f"pacing={TRANSCRIPT_FETCH_PACING}s | queue="
+          f"{'classifier_error + ProxyError since ' + PROXY_ERROR_SINCE if INCLUDE_PROXY_ERRORS else 'classifier_error'} | "
+          f"order={'newest' if QUEUE_NEWEST else 'random'}")
++    _log(f"[recover] trial channels: {len(EXTRA_CHANNELS)} | their proxy-failed videos: "
++         + (f"only if published in the last {EXTRA_PROXY_MAX_AGE_DAYS} days"
++            if _extra_proxy_limit_on() else "no publish-date limit"))
+     if APIFY_MODE:
+         _log(f"[recover] transcript source: APIFY actor {APIFY_YT_ACTOR} (no home-IP "
+              f"fetch) | daily cap={DAILY_VIDEO_CAP or 'none'} (used today "
