@@ -409,8 +409,8 @@ CORRECTIONS = [
             "26 December with nothing in their place; one SITM call now shows +34.9% "
             "instead of +51.2%. The old values were kept, not deleted. From the next "
             "update, the shown return of 14 calls with a stock split inside their "
-            "window is also computed with the split taken out, so it matches the "
-            "result already stored for them."
+            "window is also computed with the split taken out; 13 of them now match "
+            "a public second price source, and 1 could not be checked there."
         ),
         "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
