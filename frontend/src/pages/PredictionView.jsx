@@ -48,6 +48,11 @@ export default function PredictionView() {
 
   const isBull = data.direction === 'bullish';
   const isScored = data.outcome && data.outcome !== 'pending';
+  // Calls held back while they are checked again (reason starts with "rechecking",
+  // e.g. rechecking:target_date:target_scale) say so, like the badge on every list,
+  // instead of the generic "not scored" card (gap found in the 12-27 re-check).
+  const isRechecking = !!data.evaluation_deferred &&
+    (data.evaluation_deferred_reason || '').startsWith('rechecking');
   const movingInFavor = data.pct_change != null && ((isBull && data.pct_change > 0) || (!isBull && data.pct_change < 0));
 
   return (
@@ -152,7 +157,17 @@ export default function PredictionView() {
               <div className="text-xs text-muted mt-2">{data.evaluation_window_days} day window &middot; Expires {formatDate(data.expires_at)}</div>
             </div>
           )}
-          {data.outcome && !KNOWN_OUTCOMES.has(data.outcome) && (
+          {isRechecking && (
+            <div className="text-center" data-status="rechecking">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-bold text-lg mb-2 border border-border text-text-secondary">
+                BEING RE-CHECKED
+              </div>
+              <div className="text-xs text-muted max-w-sm mx-auto">
+                We are checking this call again. It does not count toward any record until the check ends.
+              </div>
+            </div>
+          )}
+          {data.outcome && !KNOWN_OUTCOMES.has(data.outcome) && !isRechecking && (
             <div className="text-center">
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono font-bold text-lg mb-2 border border-border text-text-secondary">
                 NOT SCORED

@@ -336,6 +336,26 @@ CORRECTIONS = [
         "unchanged": "The person, symbol, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
         "calls": 0,
     },
+    {
+        "date": "2026-12-27",
+        "title": "Set the target or end date that 104 YouTube and X calls actually said, and marked 16 as being re-checked",
+        "what": (
+            "An automatic check compared each shown YouTube and X call with its own "
+            "words. Claude then read every flagged call twice, the second time without "
+            "seeing the first answer; no person read them. Only calls where both reads "
+            "agreed were changed. For 65 scored calls we stored the target (43) or the "
+            "end date (27) that was said, and scored them again: 11 results changed (5 "
+            "to right, 2 from right to wrong, 4 from right to close) and 11 are open "
+            "again because their new end date has not come. For 39 calls not scored yet "
+            "we stored the target (32) or the end date (7) that was said. 16 coin calls "
+            "whose stored target was on the wrong scale (for example 70 for 70,000) are "
+            "marked \"being re-checked\" and count in no score until the right number is "
+            "settled. Ranges were stored as their middle, and calls with several targets "
+            "as the last one."
+        ),
+        "unchanged": "The person, stock, up or down, call date and source of each call stayed the same.",
+        "calls": 120,
+    },
 ]
 
 
