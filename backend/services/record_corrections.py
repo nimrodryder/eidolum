@@ -280,6 +280,46 @@ CORRECTIONS = [
         "unchanged": "The analyst, stock, rating, price target and date of each call stayed the same.",
         "calls": 6773,
     },
+    {
+        "date": "2026-12-27",
+        "title": "Took stock splits out of 130 rows of the 13-week measure",
+        "what": (
+            "The 13-week measure compares a call's stock with the S&P 500 over the "
+            "13 weeks after the call. When the stock split inside those 13 weeks, "
+            "our stored prices before and after the split were on different "
+            "levels, so a 2-for-1 split read as a 50% fall. We now take a split out "
+            "when our list of splits names it for those days, and we fixed 130 "
+            "stored rows this way. Before the change we checked them against a "
+            "public second price source: 127 agreed with the new value, none with "
+            "the old one, and 3 could not be checked. 8 rows that the alpha board "
+            "ranks moved; the top 20 and top 100 names did not change. Jumps that "
+            "no listed split explains were left as real moves. From 27 December "
+            "the daily job that adds new rows uses the same rule."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date, source and result of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
+    {
+        "date": "2026-12-27",
+        "title": "Put stored prices of 136 stocks back on their real level and checked 72 calls again",
+        "what": (
+            "When our nightly price job caught up on missed days late, it was given "
+            "prices already adjusted for a stock split that happened after those days, "
+            "so some stocks had a stretch of days stored at a level 2 to 30 times too "
+            "low or too high (for example SITM from 18 August, at a third of its real "
+            "price until its 3-for-1 split on 7 December). Using a public second price "
+            "source, we put 9,166 such daily prices of 136 stocks back on the price "
+            "they really traded at, and added 146 splits that were missing from our "
+            "list of splits. The old prices were kept, not deleted. We then checked "
+            "again the 72 calls whose dates span such a stretch: 12 results changed (8 "
+            "from right to wrong, 2 from wrong to right, 2 from wrong to close), 12 "
+            "returns moved, and 8 calls that the second source could not confirm are "
+            "now marked \"being re-checked\" and count in no score until they are "
+            "checked."
+        ),
+        "unchanged": "The person, stock, up or down, price target, date and source of each call stayed the same, so no locked call changed.",
+        "calls": 0,
+    },
 ]
 
 

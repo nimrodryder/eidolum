@@ -173,6 +173,16 @@ def plan_sha(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
+def change_rows(path):
+    """The rows of a plan.csv that change something (update / remove), as
+    read from the file. Apply compares these, not the whole file: the
+    insert-only 13-week job adds rows all day, and a new row that changes
+    nothing must not void an approved plan (2026-12-27: one new SCYX row
+    between plan and apply stopped the approved run)."""
+    with open(path, newline="") as f:
+        return [r for r in csv.DictReader(f) if r.get("action") in ("update", "remove")]
+
+
 def write_plan(rows, out):
     path = os.path.join(out, "plan.csv")
     with open(path, "w", newline="") as f:
@@ -442,10 +452,18 @@ def cmd_apply(a):
     rows = build_plan(db)
     tmp = os.path.join(a.out, "replan")
     os.makedirs(tmp, exist_ok=True)
-    got = plan_sha(write_plan(rows, tmp))
+    replan = write_plan(rows, tmp)
+    got = plan_sha(replan)
     if got != want:
-        db.rollback()
-        sys.exit(f"STOP: the plan changed since it was read (now {got}); nothing written")
+        if change_rows(replan) != change_rows(os.path.join(a.out, "plan.csv")):
+            db.rollback()
+            sys.exit(f"STOP: the rows to change differ from the plan (now {got}); nothing written")
+        with open(replan, newline="") as f:
+            n_now = sum(1 for _ in csv.DictReader(f))
+        with open(os.path.join(a.out, "plan.csv"), newline="") as f:
+            n_then = sum(1 for _ in csv.DictReader(f))
+        print(f"plan file now {got}: plan rows {n_then} -> {n_now}; "
+              f"the rows to change are identical, going on", flush=True)
     ups = [r for r in rows if r["action"] == "update"]
     rms = [r for r in rows if r["action"] == "remove"]
     if len(ups) + len(rms) > a.max_rows:
