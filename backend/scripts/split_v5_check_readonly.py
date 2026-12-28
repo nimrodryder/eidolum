@@ -1,4 +1,8 @@
-"""READ ONLY. Split rule v5.2 (services/return_display) against Yahoo, before merge.
+"""READ ONLY. Split rule v6 (services/return_display) against Yahoo, before merge.
+
+v6 run (12-28, after XAIR 135983): the bar judges v6 against v4 (live); the
+column "v52_shown" shows v5.2 beside it, and "v6 changes" lists every call
+where v6 differs from v5.2. Description of the v5.2 run follows.
 
 v5.2 run (after v5r1, 12-27): v5.2 = v5 plus the ratio guard (only plain
 split ratios are taken out; spin-offs such as VRNT 1.963 / VGR 1.41 go to
@@ -64,7 +68,8 @@ PASS only if
  (2) of changed calls Yahoo decides, v5 disagrees on at most 2% (at most 1 when fewer than 50 are decided);
  (3) no regress id that agreed with Yahoo under v4 disagrees under v5.
 agree = |shown - Yahoo| <= max(3, 10% of |Yahoo|); dash vs number = disagree; Yahoo undecided is not counted.
-(v5.2 run) "v5" in (1)-(3) means v5.2, the rule to be merged. Check (4), REPORT only, each row explained by hand
+(v6 run, 12-28) "v5" in (1)-(3) means v6 (v5.2 + other real moves no longer block a confirmed listed split, only when
+that brings the shown value to the stored return), the rule to be merged; v5.2 is shown beside it. Check (4), REPORT only, each row explained by hand
 before a merge ask: changed calls Yahoo cannot decide where v5.2 is further from the stored return than v4
 (|v5.2 - stored| > max(3, 10% of |stored|) while |v4 - stored| is within it).
 """
@@ -385,7 +390,7 @@ def main(argv=None):
     print(f"candidates {len(rows)} on {len({r[1] for r in rows})} tickers ({time.time() - t0:.0f}s); "
           f"regress ids found visible+scored {len(found_rg)} of {len(regress)}", flush=True)
 
-    items = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]) for r in rows]
+    items = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]) for r in rows]  # r[8] stored return (v6)
     old, new, raw5, partial = {}, {}, {}, False
     rd._JUMP_CACHE.clear()
     t0 = time.time()
@@ -397,10 +402,10 @@ def main(argv=None):
         rd._V5 = False
         old.update(rd.verified_true_returns_batch(db, part))
         rd._V5 = True
-        rd._V5_RATIO_GUARD = False
-        raw5.update(rd.verified_true_returns_batch(db, part))
-        rd._V5_RATIO_GUARD = True
-        new.update(rd.verified_true_returns_batch(db, part))
+        rd._V6 = False
+        raw5.update(rd.verified_true_returns_batch(db, part))   # v5.2 (the rule before v6)
+        rd._V6 = True
+        new.update(rd.verified_true_returns_batch(db, part))    # v6, the rule to be merged
         db.rollback()
         print(f"  returns {min(i + CHUNK, len(items))}/{len(items)} ({time.time() - t0:.0f}s)", flush=True)
     rd._V5 = True
@@ -443,7 +448,7 @@ def main(argv=None):
         out.append({
             "id": pid, "ticker": tk, "direction": di, "outcome": oc, "prediction_date": d0, "evaluation_date": d1,
             "stored_return": None if ar is None else round(float(ar), 2), "v4_shown": o, "v5_shown": n,
-            "v5_noguard_shown": raw5.get(pid),
+            "v52_shown": raw5.get(pid),
             "yahoo": yr, "v4_agrees": agree(o, yr), "v5_agrees": agree(n, yr), "changed": pid in set(ch),
             "regress": pid in found_rg,
             "listed_in_window": " ".join(f"{d}:{round(f, 4)}" for d, f in inside(listed.get(tk.upper(), []))),
@@ -485,17 +490,17 @@ def main(argv=None):
          f"CHECK (4) REPORT: undecided changed calls moved away from the stored return: {len(away)}",
          f"split table ratios by class: {dict(ratio_cls)}; 'other' rows on candidate tickers {len(other_in)} "
          f"(all 'other' rows in ratios_other.csv, PC only)",
-         f"calls where the guard changes the result (v5 vs v5.2): {len(guard_diff)}",
+         f"calls where v6 changes the result (v5.2 vs v6): {len(guard_diff)}",
          "regress ids (id ticker outcome v4 v5 Yahoo stored | listed | split-sized | other moves):"]
     fmt = lambda r: (f"  {r['id']} {r['ticker']} {r['outcome']} {r['prediction_date']}..{r['evaluation_date']} "  # noqa: E731
-                     f"v4 {r['v4_shown']} v5.2 {r['v5_shown']} v5 {r['v5_noguard_shown']} Yahoo {r['yahoo']} stored {r['stored_return']} | "
+                     f"v4 {r['v4_shown']} v6 {r['v5_shown']} v5.2 {r['v52_shown']} Yahoo {r['yahoo']} stored {r['stored_return']} | "
                      f"{r['listed_in_window']} | {r['split_sized_jumps']} | {r['other_big_moves']}")
     L += [fmt(r) for r in out if r["regress"]]
     L.append(f"check (4) moved away from stored ({len(away)}):")
     L += [fmt(r) for r in away]
     L.append(f"'other' ratios on candidate tickers ({len(other_in)}), first 40: ticker date ratio")
     L += [f"  {o[0]} {o[1]} {o[4]}" for o in other_in[:40]]
-    L.append(f"guard changes (v5 vs v5.2) ({len(guard_diff)}):")
+    L.append(f"v6 changes (v5.2 vs v6) ({len(guard_diff)}):")
     L += [fmt(r) for r in out if r["id"] in set(guard_diff)]
     L.append(f"made worse ({len(worse)}):")
     L += [fmt(r) for r in worse]

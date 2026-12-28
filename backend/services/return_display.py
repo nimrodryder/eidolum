@@ -69,6 +69,7 @@ _JUMP_FAILURES = 0             # failed jump queries (the old rule was used)
 _HIT = ("hit", "correct")
 _V5 = True                     # rule v5 on (scripts/split_v5_check_readonly.py compares with it off)
 _V5_RATIO_GUARD = True   # v5.2: only plain split ratios (see _split_ratio_class); False = v5 as read in v5r1
+_V6 = True               # v6: other real big moves no longer block a confirmed split (see _confirmed_listed); False = v5.2
 
 
 def split_ratio(prev_close, close, next_close=None) -> Optional[float]:
@@ -144,6 +145,29 @@ def _lasting(close, next_close) -> bool:
     return not (n and n > 0 and float(close) > 0) or 0.8 <= n / float(close) <= 1.25
 
 
+def _not_back(prev_close, close, next_close) -> bool:
+    """A big move whose next day moves again (outside 0.8-1.25) but does not
+    come back: the next close stays more than half the move (log) away from
+    the previous close. XAIR 2026-07-13: listed 1:20 shown as x17.96, next day
+    -23% (x0.77). Rule v6 uses these only next to a listed split."""
+    import math
+    try:
+        pv, c, n = float(prev_close), float(close), float(next_close)
+    except (TypeError, ValueError):
+        return False
+    if pv <= 0 or c <= 0 or n <= 0:
+        return False
+    a = math.log(c / pv)
+    return abs(math.log(n / pv)) >= abs(a) / 2 and math.log(n / pv) * a > 0
+
+
+def _loose_moves(db, tickers) -> dict:
+    """{ticker: [(bar_date, ratio)]} of big moves that _not_back keeps (v6)."""
+    _split_jumps(db, tickers)
+    return {t: ([] if _foreign(t) else (_JUMP_CACHE.get(t, (0, [], [], [], []))[4:5] or [[]])[0])
+            for t in sorted({t for t in tickers if t})}
+
+
 def _load_jumps(db, miss, now) -> None:
     """One query for a chunk of tickers; a failure is counted and leaves them
     without jumps (the old display rule) until the next try."""
@@ -152,6 +176,7 @@ def _load_jumps(db, miss, now) -> None:
     if miss:
         found = {t: [] for t in miss}
         other = {t: [] for t in miss}
+        loose = {t: [] for t in miss}
         try:
             with db.begin_nested():
                 rows = db.execute(_t("""
@@ -170,6 +195,8 @@ def _load_jumps(db, miss, now) -> None:
                     found.setdefault(tk, []).append((_as_date(d), r))
                 elif _lasting(c, nx):
                     other.setdefault(tk, []).append((_as_date(d), float(c) / float(pv)))
+                elif _not_back(pv, c, nx):
+                    loose.setdefault(tk, []).append((_as_date(d), float(c) / float(pv)))
         except Exception:
             _JUMP_FAILURES += 1
             return
@@ -177,7 +204,8 @@ def _load_jumps(db, miss, now) -> None:
             _JUMP_CACHE.clear()
         for t in miss:
             moves = sorted(other.get(t, []))
-            _JUMP_CACHE[t] = (now, sorted(found.get(t, [])), [d for d, _r in moves], moves)
+            _JUMP_CACHE[t] = (now, sorted(found.get(t, [])), [d for d, _r in moves], moves,
+                              sorted(loose.get(t, [])))
 
 
 def _listed_splits(db, tickers) -> dict:
@@ -245,16 +273,16 @@ def _split_ratio_class(f):
     return "other"
 
 
-def _confirmed_listed(inside, listed, moves):
+def _confirmed_listed(inside, listed, moves, v6=False):
     """Rule v5: [(split_day, price factor)] for listed splits that a clean
     window confirms, else []. A listed split is confirmed by a lasting move
     within SPLIT_LISTED_DAYS of its date, in its direction, of at least half
     and at most one and a half times its size in log terms (the split plus
     that day's real move: SITM 3:1 with a 17% fall the same day, x0.275).
-    The window counts only when EVERY lasting big move in it (split-sized or
-    not) confirms a listed split; any other one leaves the decision to rule v4
-    (a stretch at another scale that comes back, CAN/MBRX/OPAD, or a real
-    crash next to the split: neither can be told apart from the bars)."""
+    v5/v5.2: the window counts only when EVERY lasting big move in it confirms
+    a listed split; any other one leaves the decision to rule v4. v6 (_V6):
+    other big moves stay in as real moves, and the window goes to v4 only when
+    one of them comes back (a stretch at another scale, CAN/MBRX/OPAD)."""
     import math
     cand = sorted(set(inside) | set(moves))
     if not cand:
@@ -279,18 +307,34 @@ def _confirmed_listed(inside, listed, moves):
         if best:
             used.add(best[1])
             out.append((sd, 1.0 / f))
-    if not out or len(used) != len(cand):
+    if not out:
         return []
+    if len(used) != len(cand):
+        if not v6:
+            return []
+        # v6 (12-28, XAIR 135983: a real x2.5 news jump on 2026-01-13 blocked
+        # the listed 1:20 of 2026-07-13, shown +72% where the holder lost 91%):
+        # other big moves are real moves and stay in, unless one of them comes
+        # back (an opposite move of 0.5-1.5x its size in log terms, matched or
+        # not): a stretch at another scale, CAN/MBRX/OPAD -> v4.
+        logs = [math.log(r) for _d, r in cand if r and r > 0]
+        for d, r in cand:
+            if (d, r) in used or not r or r <= 0:
+                continue
+            a = math.log(r)
+            for b in logs:
+                if a * b < 0 and 0.5 <= abs(b / a) <= 1.5:
+                    return []
     return out
 
 
-def split_factors(inside, listed, others=(), moves=None):
+def split_factors(inside, listed, others=(), moves=None, v6=False):
     """(factor to take out, factor the verdict may settle) for the jumps in a
     window (module docstring, rules v3 and v5). others: dates of other lasting
     big moves inside the window; moves: the same moves with their ratios
     (rule v5; None = v4 behaviour)."""
     if moves is not None and listed:
-        conf = _confirmed_listed(list(inside), listed, list(moves))
+        conf = _confirmed_listed(list(inside), listed, list(moves), v6)
         if conf:
             take = 1.0
             for _sd, pf in conf:
@@ -310,7 +354,12 @@ def split_factors(inside, listed, others=(), moves=None):
     return take, maybe
 
 
-def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=(), moves=None) -> Optional[float]:
+def _agrees(v, s) -> bool:
+    return v is not None and s is not None and abs(v - s) <= max(3.0, 0.1 * abs(s))
+
+
+def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=(), moves=None,
+          stored=None, loose=()) -> Optional[float]:
     """Display value with lasting split-sized jumps in (d0, d1] handled (module docstring)."""
     inside = [(d, r) for d, r in jumps if d and d0 < d <= d1]
     oth = [d for d in (others or ()) if d and d0 < d <= d1]
@@ -321,6 +370,21 @@ def _pick(direction, entry, ref, ev, outcome, jumps, listed, d0, d1, others=(), 
         b = _display_from_closes(direction, entry, ref, ev / (take * maybe) if ev else ev)
         if val is not None and b is not None and (val > 0) != (b > 0) and min(val, b) < 0:
             val = max(val, b)  # a right call: the reading that shows a gain
+    if _V6 and mv is not None and listed and stored is not None and not _agrees(val, stored):
+        # Rule v6 (12-28): a confirmed listed split comes out even when other
+        # real big moves sit in the window (XAIR 135983: a x2.5 news jump
+        # blocked the listed 1:20; shown +72%, the holder lost 91%), but ONLY
+        # when that brings the shown value to the verdict's own stored return.
+        # It never moves a row away from it (the CAN stretch, raw right, stays).
+        # A big move next to a listed split that is followed by another big
+        # day (not a come-back) also confirms it (_not_back).
+        near = [(d, r) for d, r in (loose or ()) if d and d0 < d <= d1
+                and any(sd and abs((d - sd).days) <= SPLIT_LISTED_DAYS for sd, _f in listed)]
+        t6, _m6 = split_factors(inside, listed, oth, mv + near, v6=True)
+        if t6 != take:
+            v6 = _display_from_closes(direction, entry, ref, ev / t6 if ev else ev)
+            if _agrees(v6, stored):
+                val = v6
     return val
 
 
@@ -350,7 +414,7 @@ def _display_from_closes(direction, entry, ref, ev) -> Optional[float]:
 
 def verified_true_return(
     db, ticker, direction, entry_price, prediction_date, evaluation_date, window_days,
-    outcome=None,
+    outcome=None, stored=None,
 ) -> Optional[float]:
     """Single-row recompute of the TRUE direction-signed return from price_bars,
     or None when unverified/invalid (caller → "—"). For batches prefer
@@ -370,17 +434,26 @@ def verified_true_return(
     eval_date = evaluation_date or (prediction_date + timedelta(days=window_days or 90))
     if _coin_priced(ticker):
         got = verified_true_returns_batch(db, [(0, ticker, direction, entry_price,
-                                                prediction_date, evaluation_date, window_days, outcome)])
+                                                prediction_date, evaluation_date, window_days, outcome, stored)])
         return got.get(0)
     ref = get_close(ticker, prediction_date, db=db)
     ev = get_close(ticker, eval_date, db=db)
     tk = ticker.upper()
     jumps = _split_jumps(db, [tk]).get(tk, [])
     moves = _other_moves_r(db, [tk]).get(tk, [])
-    listed = _listed_splits(db, [tk]).get(tk, []) if (jumps or moves) else []
+    loose = _loose_moves(db, [tk]).get(tk, []) if _V6 else []
+    listed = _listed_splits(db, [tk]).get(tk, []) if (jumps or moves or loose) else []
     others = _other_moves(db, [tk]).get(tk, []) if jumps else []
     return _pick(direction, entry, ref, ev, outcome, jumps, listed,
-                 _as_date(prediction_date), _as_date(eval_date), others, moves if _V5 else None)
+                 _as_date(prediction_date), _as_date(eval_date), others, moves if _V5 else None,
+                 _f_or_none(stored), loose)
+
+
+def _f_or_none(x):
+    try:
+        return None if x is None or x == "" else float(x)
+    except (TypeError, ValueError):
+        return None
 
 
 def _coin_priced(ticker) -> bool:
@@ -402,9 +475,11 @@ def verified_true_returns_batch(db, items) -> dict:
     (per-row get_close measured ~5.9s for a 20-row page; batched ~0.15s).
 
     items: iterable of (key, ticker, direction, entry_price, prediction_date,
-    evaluation_date, window_days[, outcome]). Returns {key: display_percent or
+    evaluation_date, window_days[, outcome[, stored actual_return]]). Returns {key: display_percent or
     None}. Pass the stored outcome where the caller has it: it settles a
-    split-sized jump the split table does not list (module docstring).
+    split-sized jump the split table does not list (module docstring). Pass the
+    stored actual_return too: rule v6 only fires when it brings the shown value
+    to it.
     """
     from sqlalchemy import text as _t
 
@@ -415,6 +490,7 @@ def verified_true_returns_batch(db, items) -> dict:
     dates = []
     for it in items:
         (key, ticker, direction, entry_price, pd, ed, wd), outcome = it[:7], (it[7] if len(it) > 7 else None)
+        stored = _f_or_none(it[8]) if len(it) > 8 else None
         if not ticker or not pd or entry_price in (None, ""):
             out[key] = None
             continue
@@ -427,7 +503,7 @@ def verified_true_returns_batch(db, items) -> dict:
             out[key] = None
             continue
         eval_date = ed or (pd + timedelta(days=wd or 90))
-        meta[key] = (direction, entry, ticker.upper(), outcome, _as_date(pd), _as_date(eval_date))
+        meta[key] = (direction, entry, ticker.upper(), outcome, _as_date(pd), _as_date(eval_date), stored)
         slot_key.append((key, "ref")); tickers.append(ticker.upper()); dates.append(pd)
         slot_key.append((key, "eval")); tickers.append(ticker.upper()); dates.append(eval_date)
 
@@ -474,14 +550,15 @@ def verified_true_returns_batch(db, items) -> dict:
     eq_tks = {m[2] for m in meta.values() if not _coin_priced(m[2])}
     jumps = _split_jumps(db, eq_tks) if eq_tks else {}
     moves = _other_moves_r(db, eq_tks) if eq_tks else {}
+    loose = _loose_moves(db, eq_tks) if (eq_tks and _V6) else {}
     with_jumps = [t for t, j in jumps.items() if j]
-    with_any = sorted({t for t in eq_tks if jumps.get(t) or moves.get(t)})
+    with_any = sorted({t for t in eq_tks if jumps.get(t) or moves.get(t) or loose.get(t)})
     listed = _listed_splits(db, with_any) if with_any else {}
     others = _other_moves(db, with_jumps) if with_jumps else {}
-    for key, (direction, entry, tk, outcome, d0, d1) in meta.items():
+    for key, (direction, entry, tk, outcome, d0, d1, stored) in meta.items():
         out[key] = _pick(direction, entry, closes.get((key, "ref")), closes.get((key, "eval")),
                          outcome, jumps.get(tk, []), listed.get(tk, []), d0, d1, others.get(tk, []),
-                         moves.get(tk, []) if _V5 else None)
+                         moves.get(tk, []) if _V5 else None, stored, loose.get(tk, []))
     return out
 
 
