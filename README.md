@@ -14,7 +14,7 @@ Markets are full of confident stock calls, from Wall Street analysts to finance 
 
 https://www.eidolum.com
 
-575,000+ calls tracked, 475,000+ of them checked, from 5,700+ analysts, YouTube channels and X accounts (December 2026; the live counts are on the site).
+370,000+ calls tracked, 300,000+ of them checked, from 5,600+ analysts, YouTube channels and X accounts (December 2026; the live counts are on the site).
 
 ## Use it from an AI assistant
 
